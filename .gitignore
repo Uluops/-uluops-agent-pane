@@ -1,0 +1,10 @@
+# Both forms: `node_modules/` alone does not match a symlink named node_modules.
+node_modules/
+node_modules
+dist/
+dist-test/
+*.tsbuildinfo
+*.tgz
+
+# Local Verdaccio opt-in (per-project, never commit)
+.npmrc

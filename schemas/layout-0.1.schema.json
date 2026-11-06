@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uluops.ai/schemas/agent-pane/layout/0.1.json",
+  "title": "Agent pane layout",
+  "description": "How panes are arranged in one view. Data only. A layout belongs to a viewer or workspace, never to an agent: it names no agent, and it cannot, because top-level keys are closed. It is the first argument of the pure function apply_layout(layout, view, profile, ctx). See agent-pane-layout-spec-v0_3_0.md.",
+  "type": "object",
+  "required": [
+    "spec",
+    "layout_id",
+    "layout_version",
+    "tiers"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "spec": {
+      "const": "agent-pane-layout/0.1"
+    },
+    "layout_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "maxLength": 64
+    },
+    "layout_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "maxLength": 50
+    },
+    "labels": {
+      "description": "Region labels for this view, the same on every pane. A theme's caption replaces one at tiers that carry voice, unless voice is off. Omitted keys take the default label.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "token_meter": {
+          "$ref": "#/$defs/label"
+        },
+        "file_ledger": {
+          "$ref": "#/$defs/label"
+        },
+        "findings": {
+          "$ref": "#/$defs/label"
+        },
+        "counters": {
+          "$ref": "#/$defs/label"
+        },
+        "report": {
+          "$ref": "#/$defs/label"
+        }
+      }
+    },
+    "surface": {
+      "enum": [
+        "theme",
+        "host"
+      ],
+      "default": "theme",
+      "description": "theme: each pane paints its own ground, as the design sheets do. host: every pane sits on the host surface and takes only accent and alert."
+    },
+    "voice": {
+      "type": "boolean",
+      "default": true,
+      "description": "false: every pane uses this layout's plain labels and no theme captions."
+    },
+    "tiers": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 8,
+      "description": "Ordered smallest to largest. arrange picks a tier from the space a pane gets; apply_layout fills it.",
+      "items": {
+        "$ref": "#/$defs/tier"
+      }
+    }
+  },
+  "$defs": {
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12
+    },
+    "tier": {
+      "type": "object",
+      "required": [
+        "id",
+        "min",
+        "regions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 24
+        },
+        "min": {
+          "type": "object",
+          "required": [
+            "cols",
+            "rows"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "cols": {
+              "type": "integer",
+              "minimum": 8
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "description": "Smallest outer size, border included, in terminal cells. R2 converts its pixel box to cells before calling arrange."
+        },
+        "voice": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether theme captions apply at this tier. Small tiers have no room for them."
+        },
+        "regions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "required": [
+              "region"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "region": {
+                "enum": [
+                  "header",
+                  "token_meter",
+                  "file_ledger",
+                  "findings",
+                  "counters",
+                  "report"
+                ]
+              },
+              "mode": {
+                "enum": [
+                  "inline",
+                  "line",
+                  "full"
+                ],
+                "default": "full"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "sprite": {
+                "enum": [
+                  "none",
+                  "glyph",
+                  "small"
+                ],
+                "description": "header only: sprite level (D40)."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uluops.ai/schemas/agent-pane/theme/0.3.json",
+  "title": "AgentPaneTheme",
+  "description": "Identity for an agent pane, and nothing else. Data only: no code, no URLs, no executable content. The pane grid (region order, meter, ledger, findings and report presentation, visibility) belongs to the layout layer (agent-pane-layout/0.1) and is the same for every pane in a view; a theme cannot change it. A theme supplies: what it binds to (a definition name, a profile key, or both), a title and epigraph, a palette used across the pane as identity, never to carry state (D38), a sprite (archetype body + emblem), and status words. Legibility floor: every theme must pass the contrast check at truecolor, 256 and 16 colours, read as a single static frame, and read with no sprite (glyph only); see validate_0_3.py. State is painted in a spec-owned cell, so no ground can hide it (spec \u00a78.8).",
+  "type": "object",
+  "required": [
+    "spec",
+    "theme_id",
+    "theme_version",
+    "agent",
+    "display",
+    "palette",
+    "sprite"
+  ],
+  "properties": {
+    "spec": {
+      "const": "agent-pane-theme/0.3"
+    },
+    "theme_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "theme_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "agent": {
+      "type": "object",
+      "description": "What this theme binds to. At least one of name and profile. An exact name wins over a profile (spec \u00a78.4).",
+      "anyOf": [
+        {
+          "required": [
+            "name"
+          ]
+        },
+        {
+          "required": [
+            "profile"
+          ]
+        }
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(:[A-Za-z0-9][A-Za-z0-9_-]*)?$",
+          "maxLength": 128,
+          "description": "One definition, as the harness reports it: socrates-analyst, my-reviewer, Explore, or plugin:agent for a plugin-scoped agent."
+        },
+        "profile": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 48,
+          "description": "Every name profiles.json maps to this profile, generated from ADL `agent.cognitive_lens.thinker`. Same pattern as that field. A key, not a claim that the agent is a thinker."
+        }
+      },
+      "additionalProperties": false
+    },
+    "display": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "epigraph": {
+          "type": "string",
+          "maxLength": 60
+        }
+      },
+      "additionalProperties": false
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How this agent speaks in its pane: captions over data regions and a closing line under the report. Captions change the words, never where or whether a fact appears. Painted from a separate slice, so the tree stays profile-blind. A viewer can switch all of it off in the layout, status words included (D38).",
+      "properties": {
+        "labels": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "file_ledger": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20
+            },
+            "findings": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20
+            },
+            "counters": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20
+            },
+            "report": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20
+            }
+          }
+        },
+        "closing": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      }
+    },
+    "palette": {
+      "type": "object",
+      "required": [
+        "ground",
+        "ink",
+        "accent",
+        "alert",
+        "muted"
+      ],
+      "description": "accent is the identity hue (sprite, glyph, title). ground/ink/muted are used only when a renderer paints a per-pane ground; hosts with their own surface (console-kit) use theirs. alert appears only in the sprite's error mood; pane state uses Tone (D13).",
+      "properties": {
+        "ground": {
+          "$ref": "#/$defs/color"
+        },
+        "ink": {
+          "$ref": "#/$defs/color"
+        },
+        "accent": {
+          "$ref": "#/$defs/color"
+        },
+        "alert": {
+          "$ref": "#/$defs/color"
+        },
+        "muted": {
+          "$ref": "#/$defs/color"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sprite": {
+      "type": "object",
+      "required": [
+        "glyph",
+        "legend",
+        "emblem"
+      ],
+      "properties": {
+        "glyph": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2,
+          "description": "Single-cell stand-in for collapsed rows and sprite-off. Must occupy exactly one terminal cell (validator checks East Asian width)."
+        },
+        "legend": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/roleT"
+          },
+          "minProperties": 2
+        },
+        "emblem": {
+          "$ref": "#/$defs/emblem"
+        }
+      },
+      "additionalProperties": false
+    },
+    "status_words": {
+      "type": "object",
+      "description": "Persona words. working and done are shown as the status, and may not spell a spec-owned state (validator rule). There are no blocked or error words (D107): the full header's lead slot carries agent_error.kind on error, not theme prose. With layout voice off, none of these show.",
+      "properties": {
+        "working": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "done": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "working",
+        "done"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "color": {
+      "type": "object",
+      "required": [
+        "truecolor",
+        "ansi256",
+        "ansi16"
+      ],
+      "properties": {
+        "truecolor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "ansi256": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "ansi16": {
+          "enum": [
+            "black",
+            "red",
+            "green",
+            "yellow",
+            "blue",
+            "magenta",
+            "cyan",
+            "white",
+            "bright_black",
+            "bright_red",
+            "bright_green",
+            "bright_yellow",
+            "bright_blue",
+            "bright_magenta",
+            "bright_cyan",
+            "bright_white"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "roleT": {
+      "enum": [
+        "ink",
+        "accent",
+        "alert",
+        "muted",
+        "transparent"
+      ]
+    },
+    "emblem": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "string",
+        "minLength": 6,
+        "maxLength": 6
+      },
+      "description": "6x6 rows through sprite.legend, placed at (3,3) of the 12x12 body."
+    }
+  }
+}

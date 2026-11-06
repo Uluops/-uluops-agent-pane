@@ -1,0 +1,494 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uluops.ai/schemas/agent-pane/event/0.3.json",
+  "title": "AgentPaneEvent",
+  "description": "One normalized event about one agent instance, or, for session_ended, about the session. Adapters emit these and pipeline stages consume them; nothing downstream knows which adapter produced an event. The stream is a view feed: it exists to draw panes, is not stored, and is rebuilt from its sources on restart (spec §5.3). Events carry sizes, hashes, ids and short labels, never content. Report bodies stay in the transcript and are referenced.",
+  "type": "object",
+  "required": [
+    "spec",
+    "event_id",
+    "t_ms",
+    "session_id",
+    "agent_instance_id",
+    "type",
+    "data"
+  ],
+  "properties": {
+    "spec": {
+      "const": "agent-pane-event/0.3"
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Derived from the source record (message.id, tool_use_id, a hook record's time), so a restarted follower reproduces the same id."
+    },
+    "t_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix milliseconds. When the fact happened, from the source record, not when it arrived. Stages compare these times, so facts don't depend on arrival order."
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "agent_instance_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The instance this event is about, or `session` for session_ended."
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "inferred": {
+          "type": "boolean",
+          "description": "True when this fact is inferred rather than observed."
+        }
+      },
+      "additionalProperties": false
+    },
+    "type": {
+      "enum": [
+        "agent_spawned",
+        "token_delta",
+        "file_touched",
+        "tool_call",
+        "agent_done",
+        "agent_error",
+        "blocked",
+        "report_ready",
+        "session_ended"
+      ]
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "$ref": "#/$defs/agent_spawned"
+    },
+    {
+      "$ref": "#/$defs/token_delta"
+    },
+    {
+      "$ref": "#/$defs/file_touched"
+    },
+    {
+      "$ref": "#/$defs/tool_call"
+    },
+    {
+      "$ref": "#/$defs/agent_done"
+    },
+    {
+      "$ref": "#/$defs/agent_error"
+    },
+    {
+      "$ref": "#/$defs/blocked"
+    },
+    {
+      "$ref": "#/$defs/report_ready"
+    },
+    {
+      "$ref": "#/$defs/session_ended"
+    }
+  ],
+  "$defs": {
+    "agent_spawned": {
+      "properties": {
+        "type": {
+          "const": "agent_spawned"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "agent"
+          ],
+          "properties": {
+            "agent": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "description": "The agent name as the harness reports it. Theme lookup key."
+                },
+                "agent_type": {
+                  "enum": [
+                    "validator",
+                    "executor",
+                    "analyst",
+                    "generator",
+                    "explorer",
+                    "forecaster"
+                  ],
+                  "description": "The ADL role, from profiles.json (spec §8.4.3)."
+                },
+                "profile": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                  "maxLength": 48,
+                  "description": "From profiles.json (spec §8.4.3). A label: it confers no trust."
+                }
+              },
+              "additionalProperties": false
+            },
+            "task_summary": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "token_delta": {
+      "properties": {
+        "type": {
+          "const": "token_delta"
+        },
+        "data": {
+          "type": "object",
+          "description": "Tokens spent since the previous token_delta for this instance, split by billing class.",
+          "required": [
+            "input",
+            "cache_creation",
+            "cache_read",
+            "output",
+            "accuracy"
+          ],
+          "properties": {
+            "input": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Provider-reported input."
+            },
+            "cached_input": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Subset of input served from cache."
+            },
+            "cache_creation": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Cache write."
+            },
+            "cache_read": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Cache read."
+            },
+            "output": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Gross output."
+            },
+            "reasoning_output": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Stored subset of output."
+            },
+            "thinking": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Stored subset of output."
+            },
+            "tool": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Stored subset of output."
+            },
+            "accuracy": {
+              "enum": [
+                "exact",
+                "estimated"
+              ],
+              "description": "estimated when an adapter can only approximate, or when the usage canary trips (spec §5.5). The pane marks it with ~."
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "file_touched": {
+      "properties": {
+        "type": {
+          "const": "file_touched"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "path",
+            "op"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "op": {
+              "enum": [
+                "edit",
+                "glob",
+                "read",
+                "search",
+                "write"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "description": "A path a file tool named. Bash and MCP calls never produce this event: they are counted as calls (spec §5.2.3)."
+        }
+      }
+    },
+    "tool_call": {
+      "properties": {
+        "type": {
+          "const": "tool_call"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "call_id",
+            "phase"
+          ],
+          "properties": {
+            "call_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tool": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Required on phase=start. A tool_result line doesn't name its tool."
+            },
+            "phase": {
+              "enum": [
+                "start",
+                "end"
+              ]
+            },
+            "answered": {
+              "const": true,
+              "description": "On phase=end only: a person answered this call's prompt, at some time before this result. The result's time holds the answer plus the tool's run. Absent means no recorded answer, never no block."
+            }
+          },
+          "additionalProperties": false,
+          "if": {
+            "properties": {
+              "phase": {
+                "const": "start"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "tool"
+            ]
+          }
+        }
+      }
+    },
+    "agent_done": {
+      "properties": {
+        "type": {
+          "const": "agent_done"
+        },
+        "data": {
+          "type": "object",
+          "description": "The agent stopped. Stopped is all this says: no 0.x source can tell success from failure (spec §5.2.6). Findings and verdict arrive later, on report_ready.",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    },
+    "agent_error": {
+      "properties": {
+        "type": {
+          "const": "agent_error"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "description": "An error line on the agent's transcript. From a line with isApiErrorMessage true. It holds until the agent does something later (spec §6.2)."
+        }
+      }
+    },
+    "blocked": {
+      "properties": {
+        "type": {
+          "const": "blocked"
+        },
+        "data": {
+          "type": "object",
+          "description": "The agent began waiting on something outside itself. A block has no end event and no timeout: the stages take its end from the call's answered result, else the agent's next request (spec §6.2), so arrival order can't change it.",
+          "required": [
+            "block_id"
+          ],
+          "properties": {
+            "block_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "subject": {
+              "type": "string",
+              "maxLength": 120,
+              "description": "The tool name. Never its input."
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "report_ready": {
+      "properties": {
+        "type": {
+          "const": "report_ready"
+        },
+        "data": {
+          "type": "object",
+          "description": "The agent's full output is available, and its structured block has been read. The body is never in the stream: this is a reference, resolved on demand. A later report_ready for an instance replaces the earlier one, findings included.",
+          "required": [
+            "report_id",
+            "bytes",
+            "sha256",
+            "store",
+            "locator",
+            "findings"
+          ],
+          "properties": {
+            "report_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Identifies the body. The pane shows its first eight characters as an id; nothing compares it with the transcript afterwards."
+            },
+            "store": {
+              "const": "transcript",
+              "description": "The only store in 0.x."
+            },
+            "locator": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,64}/[A-Za-z0-9_-]{8,64}$",
+              "description": "<session_id>/<agent_id>. Never a path. Resolved under the session's own transcript folder (spec §7.1)."
+            },
+            "source": {
+              "enum": [
+                "handback",
+                "final_text",
+                "transcript_tail"
+              ],
+              "description": "Where the body came from (spec §5.2.5)."
+            },
+            "findings": {
+              "enum": [
+                "known",
+                "unavailable"
+              ],
+              "description": "known: the block has a recognised key, possibly empty. unavailable: no block, or none of the keys (spec §5.2.4)."
+            },
+            "items": {
+              "type": "array",
+              "description": "The findings the block lists, agent-reported, in the block's order. Present exactly when findings is known; an empty list is a real zero.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "title"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "severity": {
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low",
+                      "info"
+                    ],
+                    "description": "Omitted when the block gives none: 806 of 1,352 findings in the census carry none."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "verdict_summary": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "The block's decision and summary. Agent-reported."
+            }
+          },
+          "additionalProperties": false,
+          "if": {
+            "properties": {
+              "findings": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "items"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "items"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "session_ended": {
+      "properties": {
+        "type": {
+          "const": "session_ended"
+        },
+        "agent_instance_id": {
+          "const": "session"
+        },
+        "data": {
+          "type": "object",
+          "description": "The session ended. Stages apply this when reading: it stops whatever was still open (spec §6.2).",
+          "required": [
+            "reason"
+          ],
+          "properties": {
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  }
+}

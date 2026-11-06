@@ -1,0 +1,27 @@
+name: CI
+
+# Pre-merge only. Published by hand, so nothing here publishes. Every branch, because merges here
+# are local and a `branches: [main]` gate would first run on a commit that has already landed.
+# No NPM_TOKEN: the package has no @uluops dependency (spec D75).
+on:
+  push:
+    # mutation/** holds deliberately broken commits; ~200 such runs exhausted the org's Actions
+    # minutes on 2026-10-10.
+    branches: ['**', '!mutation/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # The floor matches `engines.node`. Keep the two in step.
+        node-version: [22, 24]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: npm ci
+      - run: npm run verify
