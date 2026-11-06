@@ -181,7 +181,7 @@ const result = (uuid: string) => ({
 const named = { agentType: 'socrates-analyst', description: 'read the spec' };
 const joinedOf = (records: SourceRecord[]) => records.map((r) => (r.event === 'line' ? r.joined : undefined));
 
-test('agents and their lines reach ingest, and the main transcript is not read', () => {
+test('agents and their lines reach ingest, and the main transcript makes no record', () => {
   const s = session();
   writeFileSync(s.transcript, `${JSON.stringify(plain('main'))}\n`);
   s.meta(AGENT, named);
@@ -202,7 +202,7 @@ test('agents and their lines reach ingest, and the main transcript is not read',
 test('only a start carries the join', () => {
   const s = session();
   s.meta(AGENT, named);
-  s.lines(AGENT, plain('p1'), result('r1'), { type: 'assistant', uuid: 'a1' });
+  s.lines(AGENT, plain('p1'), result('r1'), { type: 'assistant', uuid: 'a1', timestamp: plain('a1').timestamp });
   const [start, ...rest] = joinedOf(new Ingest(s.binding).poll().records);
   assert.ok(start);
   assert.deepEqual(rest, [undefined, undefined]);

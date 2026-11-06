@@ -22,6 +22,7 @@ export interface TailRead {
   readonly more: boolean;
   /** The file shrank or was replaced, so it is read again from the top. */
   readonly restarted: boolean;
+  readonly mtimeMs: number;
   readonly refusal?: OpenRefusal;
 }
 
@@ -37,7 +38,8 @@ export class Tail {
   read(budget: number = READ_BUDGET): TailRead {
     const opened = safeOpen(this.path);
     if (!opened.ok) {
-      return { lines: [], skipped: 0, bytes: 0, more: false, restarted: false, refusal: opened.refusal };
+      const { refusal } = opened;
+      return { lines: [], skipped: 0, bytes: 0, more: false, restarted: false, mtimeMs: 0, refusal };
     }
     const { fd, stat } = opened;
     const lines: string[] = [];
@@ -55,7 +57,7 @@ export class Tail {
         bytes += count;
         skipped += this.take(chunk.subarray(0, count), lines);
       }
-      return { lines, skipped, bytes, more: this.offset < stat.size, restarted };
+      return { lines, skipped, bytes, more: this.offset < stat.size, restarted, mtimeMs: stat.mtimeMs };
     } finally {
       closeSync(fd);
     }

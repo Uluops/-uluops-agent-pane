@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Ingest` polls `<session>/subagents/`, joins `meta.json` onto a start, sends a start again once a
   late `meta.json` names it, and makes a record from each `finished` flip. Library only, until
   `follow` wires it in.
+- The shape gate and lost-source checks (spec unit U3b). A line missing what the stages need stops
+  that source for the session and raises a notice. So does a session whose lines all go
+  unrecognised, one with a successful `Agent` call and no agent file, and a version that never
+  writes `finished`. `Ingest` carries `health` and the notices, and bounds replay's `now` by the
+  newest file's mtime, so one future-dated line can't stall every other pane.
 - The event 0.3, theme 0.3 and layout 0.1 schemas, byte-identical to the reviewed drafts at spec
   commit `9b11f11`. The spec folder keeps its copies because six prototype scripts read them; a
   change to a contract lands here first.

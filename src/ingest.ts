@@ -1,9 +1,13 @@
 // Turns one bound session's files into the records `normalize` reads. Panes are for subagents
-// only (D17), so the source is <session>/subagents/, found by polling (D72): each agent's
-// transcript, and its meta.json, which names it and carries the `finished` flag (§5.2.1).
+// only (D17), so records come from <session>/subagents/, found by polling (D72): each agent's
+// transcript, and its meta.json, which names it and carries the `finished` flag (§5.2.1). The main
+// transcript makes no record. It is read for one thing: whether an `Agent` call succeeded, because
+// a moved subagents/ writes nothing and no agent line could ever show the loss (§5.5).
 import { lstatSync, readdirSync, readFileSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Binding } from './binding.js';
+import type { Binding, Notice } from './binding.js';
+import { viewNow } from './clock.js';
+import { blocksOf, isDoc, lineTime, ShapeGate } from './gate.js';
 import { safeOpen } from './safe_open.js';
 import { LINE_CAP, READ_BUDGET, Tail } from './tail.js';
 
@@ -39,6 +43,14 @@ export interface IngestRead {
   readonly more: boolean;
 }
 
+/** The shell's word on its sources, as `project` reads it (§5.5). */
+export interface Health {
+  /** False means the gate stopped the meter, so tokens print `—`. */
+  readonly tokens: boolean;
+  /** By agent. Above zero, that agent's totals are short and print `~`. */
+  readonly skipped: Readonly<Record<string, number>>;
+}
+
 interface Agent {
   readonly id: string;
   readonly tail: Tail;
@@ -46,21 +58,22 @@ interface Agent {
   metaKey?: string;
   joined?: Joined;
   finished: boolean;
+  /** meta.json has said `finished` at least once. */
+  flagged: boolean;
+  /** The latest handback's time. */
+  handbackMs?: number;
   /** The first start, sent unnamed. Holds its ids and time only, never the prompt. */
   unnamedStart?: Doc;
 }
 
 const AGENT_FILE = /^agent-([A-Za-z0-9_-]{8,64})\.jsonl$/;
-
-function isDoc(value: unknown): value is Doc {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+const HANDBACK = 'SubagentHandback';
+/** A handback's flag lands with its last lines; this is margin, not a measurement. */
+const FLAG_WAIT_MS = 5000;
 
 /** A plain user line: no tool_result in it. `normalize` decides what it means; this only joins. */
 function isStart(line: Doc): boolean {
-  if (line['type'] !== 'user') return false;
-  const content = isDoc(line['message']) ? line['message']['content'] : undefined;
-  return !(Array.isArray(content) && content.some((b) => isDoc(b) && b['type'] === 'tool_result'));
+  return line['type'] === 'user' && !blocksOf(line).some((b) => b['type'] === 'tool_result');
 }
 
 function parse(text: string): Doc | undefined {
@@ -75,11 +88,58 @@ function parse(text: string): Doc | undefined {
 export class Ingest {
   private readonly agents = new Map<string, Agent>();
   private readonly folder: string;
+  private readonly gate = new ShapeGate();
+  private readonly main: Tail;
+  private readonly agentCalls = new Set<string>();
+  private agentCallsMade = 0;
+  private agentFiles = 0;
+  private caughtUp = false;
+  private newestLineMs = 0;
+  private newestFileMs = 0;
   private readonly refusedFiles = new Set<string>();
   private readonly skippedLines = new Map<string, number>();
 
   constructor(private readonly binding: Binding) {
     this.folder = join(binding.transcript.slice(0, -'.jsonl'.length), 'subagents');
+    this.main = new Tail(binding.transcript);
+  }
+
+  /** Replay has caught up once every file has been read to its end once (§5.3). */
+  now(wallMs: number): number {
+    const { caughtUp, newestLineMs, newestFileMs } = this;
+    return viewNow({ caughtUp, wallMs, newestLineMs, newestFileMs });
+  }
+
+  get health(): Health {
+    const { stopped, lost } = this.gate;
+    return {
+      tokens: !lost && !stopped.has('lines') && !stopped.has('tokens'),
+      skipped: Object.fromEntries(this.skippedLines),
+    };
+  }
+
+  /** Unordered: `view_line` ranks them. Fixed text, and the version is pattern-checked. */
+  notices(nowMs: number): Notice[] {
+    const { stopped, lost, version } = this.gate;
+    const notices: Notice[] = [];
+    const source = (what: string) =>
+      notices.push({ kind: 'source', text: `${what} unavailable for Claude Code ${version}` });
+    if (lost || stopped.has('lines')) source('transcript lines');
+    if (stopped.has('tokens')) source('token meter');
+    if (stopped.has('tools')) source('tool calls');
+    if (this.agentCallsMade > 0 && this.agentFiles === 0) source('agent files');
+    if (this.flagMissing(nowMs)) source('finished flag');
+    const skipped = [...this.skippedLines.values()].reduce((sum, n) => sum + n, 0);
+    if (skipped > 0) notices.push({ kind: 'skipped', text: `${skipped} records skipped` });
+    if (this.refused > 0) notices.push({ kind: 'file', text: `${this.refused} files refused` });
+    return notices;
+  }
+
+  /** Stops still come from the handback, so this only says which of the two is missing (§5.5). */
+  private flagMissing(nowMs: number): boolean {
+    const agents = [...this.agents.values()];
+    if (agents.some((a) => a.flagged)) return false;
+    return agents.some((a) => a.handbackMs !== undefined && nowMs - a.handbackMs > FLAG_WAIT_MS);
   }
 
   /** Lines skipped so far, by agent. A count above zero means that agent's totals are short. */
@@ -93,25 +153,54 @@ export class Ingest {
   }
 
   poll(budget: number = READ_BUDGET): IngestRead {
+    // The main transcript first: an agent's first line lands before its call's result (1,838 of
+    // 1,838 real calls), so a result read here means the listing below can see the file.
+    const main = this.main.read(budget);
+    this.seeFile(main.mtimeMs);
+    for (const text of main.lines) this.takeMainLine(text);
     this.discover();
     const records: SourceRecord[] = [];
-    let left = budget;
-    let more = false;
+    let left = budget - main.bytes;
+    let more = main.more;
     for (const agent of this.agents.values()) {
       this.readMeta(agent, records);
       const read = agent.tail.read(left);
       left -= read.bytes;
       more ||= read.more;
+      this.seeFile(read.mtimeMs);
       if (read.refusal !== undefined && read.refusal !== 'missing') this.refusedFiles.add(agent.tail.path);
       this.count(agent, read.skipped);
       for (const text of read.lines) this.takeLine(agent, text, records);
       this.sendLateStart(agent, records);
     }
+    this.caughtUp ||= !more;
     return { records, more };
+  }
+
+  private seeFile(mtimeMs: number): void {
+    this.newestFileMs = Math.max(this.newestFileMs, mtimeMs);
+  }
+
+  /** Only a call that succeeded promises a file: a failed one spawns nothing (7 real sessions). */
+  private takeMainLine(text: string): void {
+    if (!text.includes('tool_use') && !text.includes('tool_result')) return;
+    const line = parse(text);
+    if (line === undefined) return;
+    this.gate.noteVersion(line);
+    for (const block of blocksOf(line)) {
+      const { id, name, tool_use_id: answered, is_error: failed } = block;
+      if (block['type'] === 'tool_use' && name === 'Agent' && typeof id === 'string') {
+        this.agentCalls.add(id);
+      }
+      if (block['type'] === 'tool_result' && typeof answered === 'string' && this.agentCalls.delete(answered)) {
+        if (failed !== true) this.agentCallsMade += 1;
+      }
+    }
   }
 
   private discover(): void {
     let entries;
+    this.agentFiles = 0;
     try {
       entries = readdirSync(this.folder, { withFileTypes: true });
     } catch {
@@ -120,6 +209,7 @@ export class Ingest {
     for (const entry of entries) {
       if (!entry.name.endsWith('.jsonl')) continue; // meta.json, and the harness's own side files.
       const id = AGENT_FILE.exec(entry.name)?.[1];
+      if (id !== undefined) this.agentFiles += 1;
       if (id !== undefined && this.agents.has(id)) continue; // Its tail refuses what changes later.
       const path = join(this.folder, entry.name);
       if (id === undefined) {
@@ -128,7 +218,7 @@ export class Ingest {
       }
       const tail = new Tail(path); // A link or a FIFO is refused at its first read.
       const metaPath = join(this.folder, `agent-${id}.meta.json`);
-      this.agents.set(id, { id, tail, metaPath, finished: false });
+      this.agents.set(id, { id, tail, metaPath, finished: false, flagged: false });
     }
   }
 
@@ -136,6 +226,7 @@ export class Ingest {
   private readMeta(agent: Agent, records: SourceRecord[]): void {
     const stat = lstatSync(agent.metaPath, { throwIfNoEntry: false });
     if (stat === undefined) return;
+    this.seeFile(stat.mtimeMs);
     const key = `${stat.mtimeMs}:${stat.size}`;
     if (key === agent.metaKey) return;
     agent.metaKey = key;
@@ -166,14 +257,16 @@ export class Ingest {
       });
     }
     agent.finished = finished === true;
+    agent.flagged ||= agent.finished;
   }
 
   private takeLine(agent: Agent, text: string, records: SourceRecord[]): void {
     const line = parse(text);
-    if (line === undefined) {
-      this.count(agent, 1);
-      return;
-    }
+    if (line === undefined) this.count(agent, 1);
+    if (!this.gate.admit(line) || line === undefined) return;
+    const time = lineTime(line);
+    if (!Number.isNaN(time)) this.newestLineMs = Math.max(this.newestLineMs, time);
+    if (blocksOf(line).some((b) => b['name'] === HANDBACK)) agent.handbackMs = time;
     const start = isStart(line);
     if (start && agent.joined === undefined && agent.unnamedStart === undefined) {
       const { type, timestamp, uuid } = line;

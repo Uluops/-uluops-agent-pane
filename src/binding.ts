@@ -47,7 +47,7 @@ export interface BindInput {
 
 /** Spec §7.5's notice shape, as `view_line` ranks it. */
 export interface Notice {
-  readonly kind: 'bind' | 'session';
+  readonly kind: 'source' | 'bind' | 'skipped' | 'session' | 'file';
   readonly text: string;
 }
 
