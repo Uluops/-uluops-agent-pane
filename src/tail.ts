@@ -1,0 +1,100 @@
+// Reads one growing file as lines. A line counts only at its newline byte, so a half-written last
+// line waits and a session killed mid-write costs nothing (§5.3). The split is on the byte, not
+// through `readline`, which also ends a line at U+2028, U+2029 and a bare CR, all of which JSON
+// allows inside a string. Held bytes stay under the cap, whatever a file does.
+import { closeSync, readSync } from 'node:fs';
+import { safeOpen, type OpenRefusal } from './safe_open.js';
+
+/** D79: the largest real line is 1.3 MB. */
+export const LINE_CAP = 4 * 1024 * 1024;
+/** Per read, so a cold start hands lines to the screen as it goes (§5.3). */
+export const READ_BUDGET = 8 * 1024 * 1024;
+
+const NEWLINE = 0x0a;
+const chunk = Buffer.allocUnsafe(1024 * 1024); // Shared: every read here is synchronous.
+
+export interface TailRead {
+  readonly lines: string[];
+  /** Lines over the cap, each counted once at its newline. */
+  readonly skipped: number;
+  readonly bytes: number;
+  /** The file holds more than this read's budget took. */
+  readonly more: boolean;
+  /** The file shrank or was replaced, so it is read again from the top. */
+  readonly restarted: boolean;
+  readonly refusal?: OpenRefusal;
+}
+
+export class Tail {
+  private offset = 0;
+  private inode: number | undefined;
+  private held: Buffer[] = [];
+  private heldBytes = 0;
+  private overflowed = false;
+
+  constructor(readonly path: string) {}
+
+  read(budget: number = READ_BUDGET): TailRead {
+    const opened = safeOpen(this.path);
+    if (!opened.ok) {
+      return { lines: [], skipped: 0, bytes: 0, more: false, restarted: false, refusal: opened.refusal };
+    }
+    const { fd, stat } = opened;
+    const lines: string[] = [];
+    let skipped = 0;
+    let bytes = 0;
+    try {
+      const restarted = stat.size < this.offset || (this.inode !== undefined && stat.ino !== this.inode);
+      if (restarted) this.restart();
+      this.inode = stat.ino;
+      while (this.offset < stat.size && bytes < budget) {
+        const length = Math.min(chunk.length, stat.size - this.offset);
+        const count = readSync(fd, chunk, 0, length, this.offset);
+        if (count === 0) break;
+        this.offset += count;
+        bytes += count;
+        skipped += this.take(chunk.subarray(0, count), lines);
+      }
+      return { lines, skipped, bytes, more: this.offset < stat.size, restarted };
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  private restart(): void {
+    this.offset = 0;
+    this.drop();
+    this.overflowed = false;
+  }
+
+  private drop(): void {
+    this.held = [];
+    this.heldBytes = 0;
+  }
+
+  /** Moves whole lines out of one chunk and returns how many were over the cap. */
+  private take(bytes: Buffer, lines: string[]): number {
+    let skipped = 0;
+    let start = 0;
+    for (let end = bytes.indexOf(NEWLINE); end !== -1; end = bytes.indexOf(NEWLINE, start)) {
+      const piece = bytes.subarray(start, end);
+      if (this.overflowed || this.heldBytes + piece.length > LINE_CAP) {
+        skipped += 1;
+      } else {
+        lines.push(Buffer.concat([...this.held, piece]).toString('utf8'));
+      }
+      this.drop();
+      this.overflowed = false;
+      start = end + 1;
+    }
+    const rest = bytes.subarray(start);
+    if (this.heldBytes + rest.length > LINE_CAP) {
+      this.drop();
+      this.overflowed = true;
+    } else if (!this.overflowed && rest.length > 0) {
+      this.held.push(Buffer.from(rest)); // A copy: the chunk is reused.
+      this.heldBytes += rest.length;
+    }
+    return skipped;
+  }
+}

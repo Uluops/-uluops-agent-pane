@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it in later, and nothing produces a `transcript_path` until the hooks land.
 - `agent-pane sessions`: every session under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`), newest
   first, with id prefix, age, agent count and folder.
+- Follower I/O (spec unit U3a). `safe_open` refuses a symlinked leaf and anything but a regular
+  file, without hanging on a FIFO. `Tail` splits on the newline byte, so U+2028, U+2029 and a bare
+  CR stay inside a line, a half-written line waits, and a line over 4 MiB is skipped and counted.
+  `Ingest` polls `<session>/subagents/`, joins `meta.json` onto a start, sends a start again once a
+  late `meta.json` names it, and makes a record from each `finished` flip. Library only, until
+  `follow` wires it in.
 - The event 0.3, theme 0.3 and layout 0.1 schemas, byte-identical to the reviewed drafts at spec
   commit `9b11f11`. The spec folder keeps its copies because six prototype scripts read them; a
   change to a contract lands here first.
