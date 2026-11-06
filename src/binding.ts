@@ -1,0 +1,113 @@
+// Which session a view watches (D101). In order: `--session`, the engine's `transcript_path`, then
+// the `cwd` + newest guess, which MS-2 showed is wrong under worktrees and concurrent siblings and
+// so always says it is one. Nothing here opens a transcript; `present` is a stat.
+import { lstatSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, sep } from 'node:path';
+import {
+  listSessions,
+  realpathOrSelf,
+  sessionsIn,
+  SESSION_ID,
+  SLUG,
+  type Roots,
+  type Session,
+} from './sessions.js';
+
+export type BindingSource = 'flag' | 'engine' | 'guess';
+
+export interface Binding {
+  readonly source: BindingSource;
+  readonly sessionId: string;
+  /** The launch-cwd slug: the legible label beside the 8-char id (D114). */
+  readonly label: string;
+  readonly transcript: string;
+  /** False when the engine named a session with no file yet: it writes none before its first message (MS-2). */
+  readonly present: boolean;
+}
+
+export type Refusal =
+  | 'invalid_id' // `--session` fails the id pattern
+  | 'invalid_path' // `transcript_path` isn't an absolute <slug>/<id>.jsonl
+  | 'outside_root' // resolves outside ~/.claude/projects (D113)
+  | 'not_a_file' // the transcript is a symlink or other non-file
+  | 'not_found' // `--session` matched nothing
+  | 'ambiguous' // `--session` matched more than one
+  | 'no_session'; // nothing under `cwd`
+
+export type BindResult =
+  | { readonly ok: true; readonly binding: Binding }
+  | { readonly ok: false; readonly refusal: Refusal };
+
+export interface BindInput {
+  readonly roots: Roots;
+  readonly cwd: string;
+  readonly session?: string | undefined;
+  readonly transcriptPath?: string | undefined;
+}
+
+/** Spec §7.5's notice shape, as `view_line` ranks it. */
+export interface Notice {
+  readonly kind: 'bind' | 'session';
+  readonly text: string;
+}
+
+const refuse = (refusal: Refusal): BindResult => ({ ok: false, refusal });
+
+function bound(source: BindingSource, session: Session): BindResult {
+  const { id: sessionId, slug: label, transcript } = session;
+  return { ok: true, binding: { source, sessionId, label, transcript, present: true } };
+}
+
+function bindFlag(roots: Roots, wanted: string): BindResult {
+  if (!SESSION_ID.test(wanted)) return refuse('invalid_id');
+  const all = listSessions(roots);
+  const exact = all.filter((s) => s.id === wanted);
+  const matches = exact.length > 0 ? exact : all.filter((s) => s.id.startsWith(wanted));
+  const [first] = matches;
+  if (first === undefined) return refuse('not_found');
+  return matches.length > 1 ? refuse('ambiguous') : bound('flag', first);
+}
+
+function bindEngine(roots: Roots, path: string): BindResult {
+  if (!isAbsolute(path) || path.split(sep).includes('..')) return refuse('invalid_path');
+  const name = basename(path);
+  const sessionId = name.slice(0, -'.jsonl'.length);
+  const label = basename(dirname(path));
+  if (!name.endsWith('.jsonl') || !SESSION_ID.test(sessionId) || !SLUG.test(label)) {
+    return refuse('invalid_path');
+  }
+  // The path is checked against the root, then rebuilt from its two checked names, so what
+  // binds is always below the root the follower resolved.
+  if (realpathOrSelf(dirname(dirname(path))) !== roots.projects) return refuse('outside_root');
+  const folder = join(roots.projects, label);
+  const transcript = join(folder, name);
+  if (!realpathOrSelf(folder).startsWith(roots.projects + sep)) return refuse('outside_root');
+  const stat = lstatSync(transcript, { throwIfNoEntry: false });
+  if (stat !== undefined && !stat.isFile()) return refuse('not_a_file');
+  const present = stat !== undefined;
+  return { ok: true, binding: { source: 'engine', sessionId, label, transcript, present } };
+}
+
+function bindGuess(roots: Roots, cwd: string): BindResult {
+  const slug = cwd.replace(/[^A-Za-z0-9]/g, '-');
+  const [newest] = sessionsIn(roots, slug).sort(
+    (a, b) => b.mtimeMs - a.mtimeMs || a.id.localeCompare(b.id),
+  );
+  return newest === undefined ? refuse('no_session') : bound('guess', newest);
+}
+
+export function bind({ roots, cwd, session, transcriptPath }: BindInput): BindResult {
+  if (session !== undefined) return bindFlag(roots, session);
+  if (transcriptPath !== undefined) return bindEngine(roots, transcriptPath);
+  return bindGuess(roots, cwd);
+}
+
+/** A guess always speaks (D114). Empty for a bound-by-id session, which has nothing to warn of. */
+export function bindingNotices(result: BindResult): Notice[] {
+  if (result.ok) {
+    return result.binding.source === 'guess'
+      ? [{ kind: 'bind', text: `bound by guess: ${result.binding.label}` }]
+      : [];
+  }
+  return result.refusal === 'no_session' ? [{ kind: 'session', text: 'no session found under cwd' }] : [];
+}

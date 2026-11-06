@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { bind, bindingNotices, type BindResult } from '../src/binding.js';
+import { resolveRoots } from '../src/sessions.js';
+
+const A = 'aaaaaaaa-0000-4000-8000-000000000001';
+const B = 'bbbbbbbb-0000-4000-8000-000000000002';
+const A2 = 'aaaaaaaa-0000-4000-8000-000000000003';
+const PARENT = '/Users/me/repo';
+const SLUG = '-Users-me-repo';
+
+function store() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-pane-bind-')));
+  const roots = resolveRoots({}, home);
+  const touch = (slug: string, id: string, seconds: number) => {
+    mkdirSync(join(roots.projects, slug), { recursive: true });
+    const path = join(roots.projects, slug, `${id}.jsonl`);
+    writeFileSync(path, '');
+    utimesSync(path, seconds, seconds);
+    return path;
+  };
+  return { home, roots, touch };
+}
+
+function bound(result: BindResult) {
+  assert.ok(result.ok, `refused: ${JSON.stringify(result)}`);
+  return result.binding;
+}
+
+const refusal = (result: BindResult) => (result.ok ? 'bound' : result.refusal);
+
+test('--session binds a session filed under the launch cwd from inside a worktree (MS-2)', () => {
+  const { roots, touch } = store();
+  const transcript = touch(SLUG, A, 100);
+  const cwd = `${PARENT}/_worktrees/feature`;
+  assert.equal(refusal(bind({ roots, cwd })), 'no_session');
+  assert.deepEqual(bound(bind({ roots, cwd, session: A })), {
+    source: 'flag',
+    sessionId: A,
+    label: SLUG,
+    transcript,
+    present: true,
+  });
+});
+
+test('with two live siblings, an id binds the older one and the guess takes the newer (MS-2)', () => {
+  const { roots, touch } = store();
+  touch(SLUG, A, 100);
+  touch(SLUG, B, 101);
+  assert.equal(bound(bind({ roots, cwd: PARENT, session: A })).sessionId, A);
+  const path = join(roots.projects, SLUG, `${A}.jsonl`);
+  assert.equal(bound(bind({ roots, cwd: PARENT, transcriptPath: path })).sessionId, A);
+  const guess = bound(bind({ roots, cwd: PARENT }));
+  assert.deepEqual([guess.sessionId, guess.source], [B, 'guess']);
+});
+
+test('--session outranks the engine, and the engine outranks the guess', () => {
+  const { roots, touch } = store();
+  const older = touch(SLUG, A, 100);
+  touch(SLUG, B, 101);
+  const both = bind({ roots, cwd: PARENT, session: B, transcriptPath: older });
+  assert.deepEqual([bound(both).sessionId, bound(both).source], [B, 'flag']);
+  assert.equal(bound(bind({ roots, cwd: PARENT, transcriptPath: older })).source, 'engine');
+});
+
+test('an 8-char prefix binds when unique, and is refused when it is not', () => {
+  const { roots, touch } = store();
+  touch(SLUG, A, 100);
+  assert.equal(bound(bind({ roots, cwd: '/', session: A.slice(0, 8) })).sessionId, A);
+  touch('-other', A2, 100);
+  assert.equal(refusal(bind({ roots, cwd: '/', session: A.slice(0, 8) })), 'ambiguous');
+  assert.equal(bound(bind({ roots, cwd: '/', session: A })).sessionId, A, 'an exact id still binds');
+});
+
+test('an exact id binds even when it is also a prefix of another id', () => {
+  const { roots, touch } = store();
+  touch(SLUG, 'cccccccc', 100);
+  touch(SLUG, 'cccccccc-longer', 100);
+  assert.equal(bound(bind({ roots, cwd: '/', session: 'cccccccc' })).sessionId, 'cccccccc');
+});
+
+test('--session refuses a bad id and reports an unknown one', () => {
+  const { roots } = store();
+  for (const session of ['', 'short', '../../etc/passwd', 'a'.repeat(65), 'aaaaaaaa/bbbb']) {
+    assert.equal(refusal(bind({ roots, cwd: '/', session })), 'invalid_id', session);
+  }
+  assert.equal(refusal(bind({ roots, cwd: '/', session: B })), 'not_found');
+});
+
+test('the engine can name a session that has no file yet (MS-2)', () => {
+  const { roots } = store();
+  const transcriptPath = join(roots.projects, SLUG, `${A}.jsonl`);
+  const binding = bound(bind({ roots, cwd: '/', transcriptPath }));
+  assert.deepEqual([binding.present, binding.source, binding.label], [false, 'engine', SLUG]);
+});
+
+test('a transcript_path is refused unless it is <root>/<slug>/<id>.jsonl (D113)', () => {
+  const { roots, touch } = store();
+  const good = touch(SLUG, A, 100);
+  const cases: [string, string][] = [
+    [`${roots.projects}/../${SLUG}/${A}.jsonl`, 'invalid_path'],
+    [`${SLUG}/${A}.jsonl`, 'invalid_path'],
+    [`${roots.projects}/${SLUG}/${A}.txt`, 'invalid_path'],
+    [`${roots.projects}/${SLUG}/bad.id!.jsonl`, 'invalid_path'],
+    [`${roots.projects}/s.lug/${A}.jsonl`, 'invalid_path'],
+    [`/tmp/elsewhere/${SLUG}/${A}.jsonl`, 'outside_root'],
+    [`${roots.projects}/${SLUG}/deeper/${A}.jsonl`, 'outside_root'],
+  ];
+  for (const [transcriptPath, expected] of cases) {
+    assert.equal(refusal(bind({ roots, cwd: '/', transcriptPath })), expected, transcriptPath);
+  }
+  assert.equal(bound(bind({ roots, cwd: '/', transcriptPath: good })).transcript, good);
+});
+
+test('a project folder linked out of the root is refused, and a linked transcript is not bound', () => {
+  const { home, roots, touch } = store();
+  const outside = join(home, 'outside');
+  mkdirSync(outside);
+  writeFileSync(join(outside, `${A}.jsonl`), '');
+  mkdirSync(roots.projects, { recursive: true });
+  symlinkSync(outside, join(roots.projects, 'linked'));
+  const viaFolder = join(roots.projects, 'linked', `${A}.jsonl`);
+  assert.equal(refusal(bind({ roots, cwd: '/', transcriptPath: viaFolder })), 'outside_root');
+  assert.equal(refusal(bind({ roots, cwd: '/', session: A })), 'not_found');
+  const noFileYet = join(roots.projects, 'linked', `${B}.jsonl`);
+  assert.equal(refusal(bind({ roots, cwd: '/', transcriptPath: noFileYet })), 'outside_root');
+
+  touch(SLUG, B, 100);
+  const leaf = join(roots.projects, SLUG, `${A}.jsonl`);
+  symlinkSync(join(outside, `${A}.jsonl`), leaf);
+  assert.equal(refusal(bind({ roots, cwd: '/', transcriptPath: leaf })), 'not_a_file');
+  assert.equal(refusal(bind({ roots, cwd: '/', session: A })), 'not_found');
+});
+
+test('only a guess or an empty cwd raises a notice, and the guess names what it bound (D114)', () => {
+  const { roots, touch } = store();
+  const path = touch(SLUG, A, 100);
+  assert.deepEqual(bindingNotices(bind({ roots, cwd: PARENT })), [
+    { kind: 'bind', text: `bound by guess: ${SLUG}` },
+  ]);
+  assert.deepEqual(bindingNotices(bind({ roots, cwd: '/nowhere' })), [
+    { kind: 'session', text: 'no session found under cwd' },
+  ]);
+  assert.deepEqual(bindingNotices(bind({ roots, cwd: PARENT, session: A })), []);
+  assert.deepEqual(bindingNotices(bind({ roots, cwd: PARENT, transcriptPath: path })), []);
+});

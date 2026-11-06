@@ -3,8 +3,8 @@
 A pane per Claude Code subagent, in the terminal: identity, status, tokens by component, read and
 write counts, and the agent's report once it finishes.
 
-**Status: scaffold.** The package carries its three contracts and an `agent-pane` entry that
-answers `--version` and `--help`. Nothing follows a session yet. Published restricted and
+**Status: early build.** The package carries its three contracts, and `agent-pane sessions` lists
+sessions newest first. Nothing follows a session yet. Published restricted and
 unlicensed until it is polished (spec D85). Claude Code on macOS and Linux only.
 
 ## Contracts

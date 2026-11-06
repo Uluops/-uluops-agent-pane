@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// The `agent-pane` binary. U1 ships the entry only: `follow`, `sessions`, `hooks`, `init`,
-// `validate` and `preview` arrive with their units (spec §11). No argument parser dependency:
-// spec §3's package graph keeps this binary to `.` and `./validate`.
+// The `agent-pane` binary. `follow`, `hooks`, `init`, `validate` and `preview` arrive with their
+// units (spec §11). No argument parser dependency: spec §3's package graph keeps this binary to
+// `.` and `./validate`.
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { formatSessions, listSessions, resolveRoots } from './sessions.js';
 
 const USAGE = `Usage: agent-pane [--version] [--help]
-
-Nothing else is built yet.
+       agent-pane sessions    list sessions, newest first: id, age, agents, folder
 `;
 
 // Read from the shipped manifest, so the version printed is the version installed.
@@ -26,10 +27,21 @@ function main(args: readonly string[]): number {
     process.stdout.write(USAGE);
     return 0;
   }
+  if (args.length === 1 && first === 'sessions') {
+    const roots = resolveRoots(process.env, homedir());
+    process.stdout.write(formatSessions(listSessions(roots), Date.now()));
+    return 0;
+  }
   // The argument is not echoed: anything printed from outside passes `clean` (§7.4), and that
   // stage does not exist yet.
   process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
   return 2;
 }
+
+// `agent-pane sessions | head` closes the pipe early, which is not a failure.
+process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'EPIPE') throw error;
+  process.exit(0);
+});
 
 process.exitCode = main(process.argv.slice(2));
