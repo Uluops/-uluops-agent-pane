@@ -47,6 +47,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`. Library only, until `follow` wires it in.
+- `compose` (spec unit U11b), the ninth stage: the view line and the painted panes in, one frame out.
+  The view line takes the top row and panes count from the row below, so none covers it. The frame
+  is a grid of terminal cells, so a wide character takes two and shifts no neighbour, and every
+  character passes `clean` on the way in. A box's content is clipped to its inside before its sides
+  are drawn, so no line runs over a border. `inner(placement)` says what `paint` gets: a strip keeps
+  two cells for the cursor mark, and a box loses its border, which also gives `paint` its spare rows
+  (D130). The prototype painted a strip at its full width and then cut it by two, losing its last
+  fact. Library only, until `follow` wires it in.
 - `paint` (spec unit U11a), the eighth stage, for `row` and `tile`: a tree and a width in, lines out,
   measured in cells. Status is placed first, so no title clips it. Width alone decides what gives way,
   so rows in a strip show the same facts (D129): a row drops its cache share under 72 columns and its
@@ -113,6 +121,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `lost` is judged per agent, so one that resumes on a changed format can't hide behind the others.
 
 ### Fixed
+
+- An agent with no theme, or any agent with voice off, printed its status during a long tool call as
+  the signal's own name, `◷ long_tool` on a row and `◷ LONG_TOOL` on a tile: the fallback skipped the
+  mapping that gives a theme's `working` word to `long_tool`. It now reads `◷ working`, and `◷` says
+  the call is long. The prototype had the same gap, so the differentials matched it.
 
 From the end-of-2b review (tracker run #1). None of it had reached a user: `follow` isn't wired yet.
 

@@ -205,7 +205,9 @@ function header(
   const state = STATE[signal];
   // With voice off the pane speaks plainly everywhere, status included.
   const words = plain ? {} : (profile.status_words ?? {});
-  const themed = words[signal === 'long_tool' ? 'working' : signal];
+  // A long tool call is still work: it takes the working word, a theme's or the plain one, and `◷` says the rest.
+  const spoken = signal === 'long_tool' ? 'working' : signal;
+  const themed = words[spoken];
   const display = profile.display ?? {};
   const name = identity['name'] as string;
   // Every key is always present. A profile changes values here, never the shape.
@@ -224,7 +226,7 @@ function header(
       signal,
       glyph: state.glyph,
       tone: state.tone,
-      word: state.word || themed || signal,
+      word: state.word || themed || spoken,
       error_kind: status.error_kind,
       stop: status.stop,
       age: signal === 'blocked' ? age(status.block_s) : null,

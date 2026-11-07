@@ -192,7 +192,10 @@ test('the states a theme can word still keep the spec glyph and tone', () => {
   assert.deepEqual([at('long_tool', socrates).word, at('long_tool', socrates).glyph], ['questioning', '◷']);
   assert.deepEqual([at('done', socrates).word, at('done', socrates).glyph], ['aporia reached', '■']);
   assert.equal(at('working', nameless).word, 'working');
-  assert.equal(at('long_tool', nameless).word, 'long_tool');
+  assert.equal(at('long_tool', nameless).word, 'working', 'the signal name never prints');
+  assert.deepEqual([at('long_tool', nameless).glyph, at('long_tool', nameless).signal], ['◷', 'long_tool']);
+  const quiet = head(tweak({ status: { signal: 'long_tool' } }), 'tile', socrates, { ...layout, voice: false }).status;
+  assert.equal(quiet.word, 'working', 'voice off speaks plainly, not in identifiers');
   assert.equal(at('done', nameless).word, 'done');
 });
 

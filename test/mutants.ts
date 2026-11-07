@@ -21,6 +21,7 @@ const VIEW_LINE = 'src/view_line.ts';
 const CELLS = 'src/cells.ts';
 const LAYOUT = 'src/apply_layout.ts';
 const PAINT = 'src/paint.ts';
+const COMPOSE = 'src/compose.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -2070,8 +2071,8 @@ function count(value: number): string {
   {
     file: LAYOUT,
     name: `layout: theme renames blocked`,
-    from: `word: state.word || themed || signal,`,
-    to: `word: themed || state.word || signal,`,
+    from: `word: state.word || themed || spoken,`,
+    to: `word: themed || state.word || spoken,`,
   },
   {
     file: LAYOUT,
@@ -2232,8 +2233,8 @@ function count(value: number): string {
   {
     file: LAYOUT,
     name: `a long tool loses the working word`,
-    from: `const themed = words[signal === 'long_tool' ? 'working' : signal];`,
-    to: `const themed = words[signal];`,
+    from: `const spoken = signal === 'long_tool' ? 'working' : signal;`,
+    to: `const spoken = signal;`,
   },
   {
     file: LAYOUT,
@@ -2669,6 +2670,153 @@ const cacheText`,
     name: `a spare row leaves the action beside the tally`,
     from: `if (spare) return cells(tally) <= width ? [tally, action] : [action];`,
     to: `if (spare) return [\`\${tally}\${GAP}\${action}\`];`,
+  },
+  {
+    file: COMPOSE,
+    name: `compose skips the backstop`,
+    from: `for (const char of clean(text, row.length)) {`,
+    to: `for (const char of text) {`,
+  },
+  {
+    file: COMPOSE,
+    name: `scroll ignored`,
+    from: `const shown = pane.lines.slice(Math.min(pane.scroll ?? 0, Math.max(0, pane.lines.length - 1)));`,
+    to: `const shown = pane.lines;`,
+  },
+  {
+    file: COMPOSE,
+    name: `panes cover the view line`,
+    from: `    const y = pane.y + 1;
+`,
+    to: `    const y = pane.y;
+`,
+  },
+  {
+    file: COMPOSE,
+    name: `scroll runs past the last line`,
+    from: `Math.min(pane.scroll ?? 0, Math.max(0, pane.lines.length - 1))`,
+    to: `pane.scroll ?? 0`,
+  },
+  {
+    file: COMPOSE,
+    name: `the strip's mark eats the row`,
+    from: `return h === 1 ? { width: w - 2, rows: 1 }`,
+    to: `return h === 1 ? { width: w, rows: 1 }`,
+  },
+  {
+    file: COMPOSE,
+    name: `a box's rows include its border`,
+    from: `{ width: w - 2, rows: h - 2 };`,
+    to: `{ width: w - 2, rows: h };`,
+  },
+  {
+    file: COMPOSE,
+    name: `a box's width includes its border`,
+    from: `: { width: w - 2, rows: h - 2 };`,
+    to: `: { width: w, rows: h - 2 };`,
+  },
+  {
+    file: COMPOSE,
+    name: `content runs over the border`,
+    from: `put(canvas, x + 1, y + k, fit(shown[k - 1] ?? '', space.width));`,
+    to: `put(canvas, x + 1, y + k, shown[k - 1] ?? '');`,
+  },
+  {
+    file: COMPOSE,
+    name: `the sides are drawn first`,
+    from: `      put(canvas, x + 1, y + k, fit(shown[k - 1] ?? '', space.width));
+      put(canvas, x, y + k, '│');
+      put(canvas, x + w - 1, y + k, '│');`,
+    to: `      put(canvas, x, y + k, '│');
+      put(canvas, x + w - 1, y + k, '│');
+      put(canvas, x + 1, y + k, shown[k - 1] ?? '');`,
+  },
+  {
+    file: COMPOSE,
+    name: `a strip runs over its neighbour`,
+    from: `fit(pane.lines[0] ?? '', space.width)`,
+    to: `pane.lines[0] ?? ''`,
+  },
+  {
+    file: COMPOSE,
+    name: `the view line runs on`,
+    from: `put(canvas, 0, 0, fit(line, cols));`,
+    to: `put(canvas, 0, 0, line);`,
+  },
+  {
+    file: COMPOSE,
+    name: `characters are cells`,
+    from: `const size = cells(char);`,
+    to: `const size = char === '' ? 0 : 1;`,
+  },
+  {
+    file: COMPOSE,
+    name: `a wide character's half survives`,
+    from: `if (row[at] === '' && at > 0) row[at - 1] = ' ';`,
+    to: ``,
+  },
+  {
+    file: COMPOSE,
+    name: `a wide character's tail survives`,
+    from: `if (at + 1 < row.length && row[at + 1] === '' && cells(row[at] as string) === 2) row[at + 1] = ' ';`,
+    to: ``,
+  },
+  {
+    file: COMPOSE,
+    name: `a wide character keeps no continuation`,
+    from: `if (size === 2) set(row, at + 1, '');`,
+    to: ``,
+  },
+  {
+    file: COMPOSE,
+    name: `half a character at the edge`,
+    from: `if (at >= 0 && at < row.length) set(row, at, ' ');`,
+    to: ``,
+  },
+  {
+    file: COMPOSE,
+    name: `a combining mark takes a frame cell`,
+    from: `    if (size === 0) {
+`,
+    to: `    if (size === -1) {
+`,
+  },
+  {
+    file: COMPOSE,
+    name: `the cursor never shows on a strip`,
+    from: `pane.id === cursor ? '▸ ' : '  '`,
+    to: `'  '`,
+  },
+  {
+    file: COMPOSE,
+    name: `the cursor never shows on a box`,
+    from: `pane.id === cursor ? '━' : '─'`,
+    to: `'─'`,
+  },
+  {
+    file: COMPOSE,
+    name: `the bottom border is missed`,
+    from: `put(canvas, x, y + h - 1, \`└\${edge}┘\`);`,
+    to: ``,
+  },
+  {
+    file: COMPOSE,
+    name: `the right side is missed`,
+    from: `      put(canvas, x + w - 1, y + k, '│');
+`,
+    to: ``,
+  },
+  {
+    file: COMPOSE,
+    name: `trailing space kept`,
+    from: `return canvas.map((row) => row.join('').trimEnd());`,
+    to: `return canvas.map((row) => row.join(''));`,
+  },
+  {
+    file: LAYOUT,
+    name: `an unthemed long tool prints its signal name`,
+    from: `word: state.word || themed || spoken,`,
+    to: `word: state.word || themed || signal,`,
   },
   {
     file: VIEW_LINE,
