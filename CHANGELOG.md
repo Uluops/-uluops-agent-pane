@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`. Library only, until `follow` wires it in.
+- `project`, the fifth stage (spec unit U8): the view the layout reads, with totals worked out once, the
+  mood off the signal, and what `Ingest` and `fold` lost marking that agent's numbers. A wait prints no
+  number with no hooks (D124), and the stop cause reaches the header (D127). Library only until `follow`.
 - `agent_done` carries `interrupted` when the harness's marker ended the turn, in the event schema too.
   `fold` keeps its time, and `stopCause` says what ended a finished agent: `interrupt`, `session`,
   `handback` or `flag` (D127). Library only until U8 shows it.

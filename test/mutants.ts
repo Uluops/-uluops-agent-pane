@@ -14,6 +14,7 @@ const NORMALIZE = 'src/normalize.ts';
 const FOLD = 'src/fold.ts';
 const DERIVE = 'src/derive.ts';
 const SANITIZE = 'src/sanitize.ts';
+const PROJECT = 'src/project.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -1467,6 +1468,317 @@ export function foldAll(`,
     name: `reads a clock`,
     from: `const quiet = now - (life.last_t as number);`,
     to: `const quiet = Date.now() - (life.last_t as number);`,
+  },
+  {
+    file: PROJECT,
+    name: `a hookless wait prints zero`,
+    from: `waited_ms: health.hooks ? blocks.waited_ms : null,`,
+    to: `waited_ms: blocks.waited_ms,`,
+  },
+  {
+    file: PROJECT,
+    name: `findings shown while running`,
+    from: `const state = report !== null && finished(life) ? (report.findings as FindingsState) : 'pending';`,
+    to: `const state = report !== null ? (report.findings as FindingsState) : 'pending';`,
+  },
+  {
+    file: PROJECT,
+    name: `pending lost before the report`,
+    from: `(report.findings as FindingsState) : 'pending';`,
+    to: `(report.findings as FindingsState) : finished(life) ? 'unavailable' : 'pending';`,
+  },
+  {
+    file: PROJECT,
+    name: `findings shown in reverse`,
+    from: `items: shown.map(({ severity, title }) => ({ severity, title })),`,
+    to: `items: [...shown].reverse().map(({ severity, title }) => ({ severity, title })),`,
+  },
+  {
+    file: PROJECT,
+    name: `findings lose their trust mark`,
+    from: `trust: state === 'known' ? 'agent-reported' : null,`,
+    to: `trust: null,`,
+  },
+  {
+    file: PROJECT,
+    name: `writes counted as reads`,
+    from: `writes: tally(agent.files, WRITE_OPS),`,
+    to: `writes: tally(agent.files, READ_OPS),`,
+  },
+  {
+    file: PROJECT,
+    name: `other not in the view`,
+    from: `other: tools.other,`,
+    to: `other: 0,`,
+  },
+  {
+    file: PROJECT,
+    name: `thrashing one edit early`,
+    from: `const THRASHING_EDITS = 8;`,
+    to: `const THRASHING_EDITS = 7;`,
+  },
+  {
+    file: PROJECT,
+    name: `a change tick returns to the view`,
+    from: `    report,
+  };
+}`,
+    to: `    report,
+    changed: [],
+  } as PaneView;
+}`,
+  },
+  {
+    file: PROJECT,
+    name: `a context key comes back`,
+    from: `    report,
+  };
+}`,
+    to: `    report,
+    context: { fill: null },
+  } as PaneView;
+}`,
+  },
+  {
+    file: PROJECT,
+    name: `mood ignores the signal`,
+    from: `mood: DEFAULT_MOOD[signals.signal],`,
+    to: `mood: 'working',`,
+  },
+  {
+    file: PROJECT,
+    name: `an error shows a calm sprite`,
+    from: `  error: 'error',
+  blocked: 'waiting',`,
+    to: `  error: 'calm',
+  blocked: 'waiting',`,
+  },
+  {
+    file: PROJECT,
+    name: `a mood stage comes back`,
+    from: `export function project(`,
+    to: `export function mood(signals: Signals): string {
+  return DEFAULT_MOOD[signals.signal];
+}
+
+export function project(`,
+  },
+  {
+    file: PROJECT,
+    name: `a moment comes back`,
+    from: `mood: DEFAULT_MOOD[signals.signal],
+`,
+    to: `mood: DEFAULT_MOOD[signals.signal],
+      moment: null,
+`,
+  },
+  {
+    file: PROJECT,
+    name: `version falls back to the facts`,
+    from: `version: typeof version === 'string' ? version : null }`,
+    to: `version: typeof version === 'string' ? version : (_transcriptVersion as string) ?? null }`,
+  },
+  {
+    file: PROJECT,
+    name: `health's versions unread`,
+    from: `const version = health.versions.get(id);`,
+    to: `const version = undefined as unknown;`,
+  },
+  {
+    file: PROJECT,
+    name: `one version for every agent`,
+    from: `const version = health.versions.get(id);`,
+    to: `const version = [...health.versions.values()][0];`,
+  },
+  {
+    file: PROJECT,
+    name: `a non-string version reaches paint`,
+    from: `version: typeof version === 'string' ? version : null }`,
+    to: `version: version as string }`,
+  },
+  {
+    file: PROJECT,
+    name: `total includes cache_read`,
+    from: `total_effective: fresh + k.cache_creation + k.output,`,
+    to: `total_effective: fresh + k.cache_creation + k.output + k.cache_read,`,
+  },
+  {
+    file: PROJECT,
+    name: `shape gate unseen`,
+    from: `available: health.tokens,`,
+    to: `available: true,`,
+  },
+  {
+    file: PROJECT,
+    name: `lost records leave the tokens exact`,
+    from: `accuracy: skipped > 0 ? 'estimated' : k.accuracy,`,
+    to: `accuracy: k.accuracy,`,
+  },
+  {
+    file: PROJECT,
+    name: `lost records leave the tally unmarked`,
+    from: `tally_estimated: skipped > 0 || lostBlocks > 0,`,
+    to: `tally_estimated: lostBlocks > 0,`,
+  },
+  {
+    file: PROJECT,
+    name: `skips are read for every agent`,
+    from: `const skipped = health.skipped.get(id) ?? 0;`,
+    to: `const skipped = [...health.skipped.values()].reduce((sum, n) => sum + n, 0);`,
+  },
+  {
+    file: PROJECT,
+    name: `an estimate becomes exact`,
+    from: `accuracy: skipped > 0 ? 'estimated' : k.accuracy,`,
+    to: `accuracy: skipped > 0 ? 'estimated' : 'exact',`,
+  },
+  {
+    file: PROJECT,
+    name: `stalled sprite goes idle`,
+    from: `  stalled: 'working',
+`,
+    to: `  stalled: 'idle',
+`,
+  },
+  {
+    file: PROJECT,
+    name: `a lost block leaves the tally unmarked`,
+    from: `tally_estimated: skipped > 0 || lostBlocks > 0,`,
+    to: `tally_estimated: skipped > 0,`,
+  },
+  {
+    file: PROJECT,
+    name: `a lost block shorts the tokens`,
+    from: `accuracy: skipped > 0 ? 'estimated' : k.accuracy,`,
+    to: `accuracy: skipped > 0 || lostBlocks > 0 ? 'estimated' : k.accuracy,`,
+  },
+  {
+    file: PROJECT,
+    name: `lost blocks are read for every agent`,
+    from: `[...(health.lostBlocks.get(id)?.values() ?? [])]`,
+    to: `[...health.lostBlocks.values()].flatMap((kinds) => [...kinds.values()])`,
+  },
+  {
+    file: PROJECT,
+    name: `an empty kind list shorts the tally`,
+    from: `tally_estimated: skipped > 0 || lostBlocks > 0,`,
+    to: `tally_estimated: skipped > 0 || health.lostBlocks.has(id),`,
+  },
+  {
+    file: PROJECT,
+    name: `the stop cause does not reach the header`,
+    from: `      stop: stopCause(life),
+`,
+    to: `      stop: null,
+`,
+  },
+  {
+    file: PROJECT,
+    name: `an error kind does not reach the lead`,
+    from: `error_kind: agent.error_kind,`,
+    to: `error_kind: null,`,
+  },
+  {
+    file: PROJECT,
+    name: `the uncached input ignores the cached`,
+    from: `const fresh = k.input - k.cached_input;`,
+    to: `const fresh = k.input;`,
+  },
+  {
+    file: PROJECT,
+    name: `a zero prompt side divides`,
+    from: `cache_share: promptSide > 0 ? k.cache_read / promptSide : 0,`,
+    to: `cache_share: k.cache_read / promptSide,`,
+  },
+  {
+    file: PROJECT,
+    name: `cache share leaves the fresh out`,
+    from: `const promptSide = fresh + k.cache_creation + k.cache_read;`,
+    to: `const promptSide = k.cache_creation + k.cache_read;`,
+  },
+  {
+    file: PROJECT,
+    name: `output is left out of the total`,
+    from: `total_effective: fresh + k.cache_creation + k.output,`,
+    to: `total_effective: fresh + k.cache_creation,`,
+  },
+  {
+    file: PROJECT,
+    name: `the tape is not capped`,
+    from: `      .slice(-TAPE_CELLS)
+`,
+    to: ``,
+  },
+  {
+    file: PROJECT,
+    name: `the tape takes the oldest`,
+    from: `.slice(-TAPE_CELLS)`,
+    to: `.slice(0, TAPE_CELLS)`,
+  },
+  {
+    file: PROJECT,
+    name: `reads count as thrashing`,
+    from: `ops.filter((op) => WRITE_OPS.includes(op)).length >= THRASHING_EDITS`,
+    to: `ops.length >= THRASHING_EDITS`,
+  },
+  {
+    file: PROJECT,
+    name: `a tally counts ops, not paths`,
+    from: `return rows.filter((row) => row.ops.some((op) => ops.includes(op))).length;`,
+    to: `return rows.flatMap((row) => row.ops).filter((op) => ops.includes(op)).length;`,
+  },
+  {
+    file: PROJECT,
+    name: `an estimated wait reads as exact`,
+    from: `waited_estimated: blocks.inferred,`,
+    to: `waited_estimated: false,`,
+  },
+  {
+    file: PROJECT,
+    name: `the newest block is named`,
+    from: `open_block: blocks.open[0]?.subject ?? null,`,
+    to: `open_block: blocks.open.at(-1)?.subject ?? null,`,
+  },
+  {
+    file: PROJECT,
+    name: `an open block loses its subject`,
+    from: `open_block: blocks.open[0]?.subject ?? null,`,
+    to: `open_block: null,`,
+  },
+  {
+    file: PROJECT,
+    name: `latest is not in the view`,
+    from: `latest: agent.latest,`,
+    to: `latest: null,`,
+  },
+  {
+    file: PROJECT,
+    name: `age is not in the view`,
+    from: `age_s: signals.age_s,`,
+    to: `age_s: null,`,
+  },
+  {
+    file: PROJECT,
+    name: `the block age is lost to the view`,
+    from: `      block_s: signals.block_s,
+      latest`,
+    to: `      block_s: null,
+      latest`,
+  },
+  {
+    file: PROJECT,
+    name: `the status loses the block age`,
+    from: `      block_s: signals.block_s,
+      error_kind`,
+    to: `      block_s: null,
+      error_kind`,
+  },
+  {
+    file: PROJECT,
+    name: `an unknown op prints undefined`,
+    from: `TAPE[op] ?? ''`,
+    to: `TAPE[op]`,
+    equivalent: `No op outside the five reaches a tape: normalize only makes those.`,
   },
   {
     file: SANITIZE,
