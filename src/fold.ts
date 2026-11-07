@@ -62,7 +62,7 @@ export interface FindingFact {
 export interface Life {
   readonly born_t: number | null;
   readonly last_t: number | null;
-  /** The last tool start, block or start. A handback isn't activity. */
+  /** The last tool start or start. A handback isn't activity, and nor is a block (D123). */
   readonly act_t: number | null;
   readonly start_t: number | null;
   /** The last stop a line or the session said. */
@@ -232,7 +232,7 @@ function high(held: number | null, t: number): number {
 }
 
 /** In time order, whichever arrived first, so replays give the same facts and not just the same set. */
-function inOrder(times: readonly number[], t: number): readonly number[] {
+export function inOrder(times: readonly number[], t: number): readonly number[] {
   let at = times.length;
   while (at > 0 && (times[at - 1] as number) > t) at -= 1;
   return [...times.slice(0, at), t, ...times.slice(at)];
@@ -240,7 +240,9 @@ function inOrder(times: readonly number[], t: number): readonly number[] {
 
 function lived(life: Life, event: PaneEvent): Life {
   const { type, data, t_ms: t } = event;
-  const started = type === 'agent_spawned' || type === 'blocked' || (type === 'tool_call' && data['phase'] === 'start');
+  // A block isn't activity: its stamp is taken by an async hook, and can land after the agent's last
+  // line. A real wake needs no help, because a call's own line comes before its prompt (D123).
+  const started = type === 'agent_spawned' || (type === 'tool_call' && data['phase'] === 'start');
   const acts = started && data['tool'] !== HANDBACK;
   // Any sign the agent has moved on, for a block with no answer on record. Tool calls don't count, at
   // either end: a parallel call's result lands during the prompt, and its tool_use line can too (P0b).

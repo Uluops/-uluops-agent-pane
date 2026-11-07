@@ -109,12 +109,13 @@ test('a line stop and a flag are kept apart', () => {
   assert.deepEqual([direct.life.done_t, direct.life.flag_t], [5, null]);
 });
 
-test('activity is a start, a block or a tool start, and a handback is not one', () => {
+test('activity is a start or a tool start, and a handback or a block is not one (D123)', () => {
   assert.equal(agentOf([start(4)]).life.act_t, 4);
   assert.equal(agentOf([start(4)]).life.start_t, 4);
-  assert.equal(agentOf([event('blocked', 5, { block_id: 'b' })]).life.act_t, 5);
+  assert.equal(agentOf([event('blocked', 5, { block_id: 'b' })]).life.act_t, null);
   assert.equal(agentOf([event('blocked', 5, { block_id: 'b' })]).life.start_t, null);
   assert.equal(agentOf([call(6, 'Read')]).life.act_t, 6);
+  assert.equal(agentOf([call(6, 'Read')]).life.start_t, null, 'a tool start is activity, not a start');
   assert.equal(agentOf([call(6, 'SubagentHandback')]).life.act_t, null);
   assert.equal(agentOf([end(7, 'x')]).life.act_t, null);
   assert.equal(agentOf([tokens(8), event('agent_done', 9), flag(10)]).life.act_t, null);
