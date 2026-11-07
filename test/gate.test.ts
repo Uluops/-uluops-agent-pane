@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import {
+import fs, {
   appendFileSync,
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -10,6 +11,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -51,7 +53,7 @@ test('a healthy line has no fault, and each needed field stops its own source', 
   assert.deepEqual(faults(assistant('a', { usage, content: [] })), ['tokens']);
   assert.deepEqual(faults(assistant('a', { id: 'm', content: [] })), ['tokens']);
   for (const key of Object.keys(usage)) {
-    assert.deepEqual(faults(assistant('a', { id: 'm', usage: without(usage, key) })), ['tokens'], key);
+    assert.deepEqual(faults(assistant('a', { id: 'm', usage: without(usage, key), content: [] })), ['tokens'], key);
   }
   const tools = (block: object) => faults(user('u', 0, { message: { content: [block] } }));
   assert.deepEqual(tools({ type: 'tool_use', name: 'Read' }), ['tools']);
@@ -59,6 +61,16 @@ test('a healthy line has no fault, and each needed field stops its own source', 
   assert.deepEqual(tools({ type: 'tool_use', id: 't', name: 'Read' }), []);
   assert.deepEqual(tools({ type: 'tool_result' }), ['tools']);
   assert.deepEqual(tools({ type: 'tool_result', tool_use_id: 't' }), []);
+  assert.deepEqual(tools({ type: 'tool_use', id: '', name: 'Read' }), ['tools']);
+  assert.deepEqual(tools({ type: 'tool_result', tool_use_id: '' }), ['tools']);
+  assert.deepEqual(faults(assistant('a', { id: '', usage, content: [] })), ['tokens']);
+});
+
+test('content renamed stops tool calls: no blocks must not read as no calls', () => {
+  assert.deepEqual(faults(assistant('a', { id: 'm', usage, text: [] })), ['tools']);
+  assert.deepEqual(faults(user('u', 0, { message: { text: 'go' } })), ['tools']);
+  assert.deepEqual(faults(user('u', 0, { message: 'go' })), ['tools']);
+  assert.deepEqual(faults(user('u', 0, { message: { content: [] } })), [], 'a list and a string are both real');
 });
 
 test('the gate holds back a line no event could come from, and passes the rest', () => {
@@ -94,7 +106,7 @@ function session() {
   const transcript = join(root, `${SID}.jsonl`);
   const folder = join(root, SID, 'subagents');
   mkdirSync(folder, { recursive: true });
-  const binding: Binding = { source: 'flag', sessionId: SID, label: '-x', transcript, present: true };
+  const binding: Binding = { source: 'flag', sessionId: SID, label: '-x', transcript, present: false };
   const file = join(folder, `agent-${AGENT}.jsonl`);
   const write = (path: string, docs: unknown[]) =>
     appendFileSync(path, docs.map((d) => `${typeof d === 'string' ? d : JSON.stringify(d)}\n`).join(''));
@@ -115,6 +127,8 @@ function session() {
 }
 
 const said = (ingest: Ingest, now = T0) => ingest.notices(now).map((n) => `${n.kind}: ${n.text}`);
+const handback = (uuid: string, ms: number) =>
+  assistant(uuid, { id: uuid, usage, content: [{ type: 'tool_use', id: uuid, name: 'SubagentHandback' }] }, ms);
 const call = (id: string) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Agent' }] } });
 const answer = (id: string, is_error = false) => ({
   type: 'user',
@@ -222,9 +236,6 @@ test('a result for some other tool is not an Agent call', () => {
   assert.deepEqual(said(ingest), []);
 });
 
-const handbackAt = (uuid: string, ms: number) =>
-  assistant(uuid, { id: uuid, usage, content: [{ type: 'tool_use', id: `h${uuid}`, name: 'SubagentHandback' }] }, ms);
-
 test('a handback with no finished flag says so only after the wait, and a flag clears it', () => {
   const s = session();
   s.agent(user('u'), handback('a', 1000));
@@ -311,7 +322,7 @@ test('the wait for a flag runs from the latest handback', () => {
 
 const pad = `{"pad":"${'x'.repeat(2_000_000)}"}`;
 
-test('the mtime cap counts every source file: main transcript and meta.json too', () => {
+test('the mtime cap is the agent files: a newer main transcript or meta.json cannot loosen it', () => {
   const seconds = T0 / 1000;
   const viaMain = session();
   viaMain.agent(user('u', 5000), pad);
@@ -320,15 +331,15 @@ test('the mtime cap counts every source file: main transcript and meta.json too'
   utimesSync(viaMain.binding.transcript, seconds + 10, seconds + 10);
   const a = viaMain.ingest();
   a.poll(1_000_000);
-  assert.equal(a.now(0), T0 + 5000);
+  assert.equal(a.now(0), T0);
 
   const viaMeta = session();
   viaMeta.agent(user('u', 5000), pad);
   utimesSync(viaMeta.file, seconds, seconds);
   viaMeta.meta({ agentType: 'x' }, seconds + 10);
   const b = viaMeta.ingest();
-  b.poll(1);
-  assert.equal(b.now(0), T0 + 5000);
+  b.poll(1_000_000);
+  assert.equal(b.now(0), T0);
 });
 
 test('the main transcript spends the same budget, and holds replay open', () => {
@@ -341,12 +352,6 @@ test('the main transcript spends the same budget, and holds replay open', () => 
   assert.notEqual(ingest.now(123), 123, 'still replaying');
   while (ingest.poll(1).more);
   assert.equal(ingest.now(123), 123);
-});
-
-test('a main transcript still being read holds replay open with no agent at all', () => {
-  const s = session();
-  s.main(pad);
-  assert.equal(s.ingest().poll(1).more, true);
 });
 
 test('once caught up, a burst of new lines does not reopen replay', () => {
@@ -393,8 +398,300 @@ test('`assistant` renamed alone stops the meter, though user lines still make ev
   s.agent(user('u'), { ...assistant('a'), type: 'model' });
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 1);
-  assert.deepEqual(said(ingest), ['source: token meter unavailable for Claude Code 2.1.316']);
+  assert.deepEqual(said(ingest), [
+    'source: token meter unavailable for Claude Code 2.1.316',
+    'skipped: 1 records skipped',
+  ]);
   assert.equal(ingest.health.tokens, false);
+  assert.equal(ingest.health.skipped.get(AGENT), 1, 'its tool calls are gone too, so the tally is short');
+});
+
+test('`user` renamed alone reads as a lost source, though assistant lines still make events', () => {
+  const s = session();
+  s.agent({ ...user('u'), type: 'human' }, assistant('a'));
+  const ingest = s.ingest();
+  assert.equal(ingest.poll().records.length, 1);
+  assert.deepEqual(said(ingest), ['source: transcript lines unavailable for Claude Code 2.1.316']);
+  assert.equal(ingest.health.tokens, false);
+});
+
+test('an agent still on its opening user line is not lost', () => {
+  const s = session();
+  s.agent(user('u'));
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual(said(ingest), []);
+});
+
+test('a message with no usage on another type stops nothing: every real api-request-blob has one', () => {
+  const s = session();
+  s.agent(user('u'), assistant('a'), { type: 'api-request-blob', message: { role: 'user', content: 'x' } });
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual(said(ingest), []);
+  assert.equal(ingest.health.skipped.size, 0);
+});
+
+test('health.skipped is a snapshot: a held value does not move', () => {
+  const s = session();
+  s.agent('{broken', user('u'));
+  const ingest = s.ingest();
+  ingest.poll();
+  const held = ingest.health.skipped;
+  s.agent('{broken');
+  ingest.poll();
+  assert.equal(held.get(AGENT), 1);
+  assert.equal(ingest.health.skipped.get(AGENT), 2);
+});
+
+test('a main line the gate cannot trust stops tool calls: it could hide the call the file check needs', () => {
+  const bad = [
+    { type: 'user', message: { content: [{ type: 'tool_result' }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Agent' }] } },
+    '{"tool_use" broken',
+  ];
+  for (const line of bad) {
+    const s = session();
+    s.main(line);
+    const ingest = s.ingest();
+    ingest.poll();
+    assert.deepEqual(said(ingest), ['source: tool calls unavailable for Claude Code unknown'], String(line));
+  }
+  const over = session();
+  over.main(`{"pad":"${'x'.repeat(5 * 1024 * 1024)}"}`);
+  const ingest = over.ingest();
+  while (ingest.poll().more);
+  assert.deepEqual(said(ingest), ['source: tool calls unavailable for Claude Code unknown']);
+});
+
+test('a main line with no tool in it is not the gate\'s business', () => {
+  const s = session();
+  s.main('{broken but says nothing of tools');
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual(said(ingest), []);
+});
+
+test('a session moved after an Agent call reads only "no session found"', () => {
+  const s = session();
+  s.main(call('c1'), answer('c1'));
+  s.agent(user('u'));
+  const ingest = s.ingest();
+  ingest.poll();
+  renameSync(s.root, `${s.root}.moved`);
+  ingest.poll();
+  assert.deepEqual(said(ingest), ['session: no session found']);
+  renameSync(`${s.root}.moved`, s.root);
+});
+
+test('a session bound present and gone before the first poll reads "no session found"', () => {
+  const s = session();
+  const ingest = new Ingest({ ...s.binding, present: true });
+  ingest.poll();
+  assert.deepEqual(said(ingest), ['session: no session found']);
+});
+
+test('a main transcript refused and then removed reads "no session found"', () => {
+  const s = session();
+  symlinkSync(join(s.root, 'nowhere'), s.binding.transcript);
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.equal(ingest.refused, 1);
+  rmSync(s.binding.transcript);
+  ingest.poll();
+  assert.deepEqual(said(ingest), ['session: no session found']);
+});
+
+const metaPath = (s: ReturnType<typeof session>) => join(s.folder, `agent-${AGENT}.meta.json`);
+
+test('a refused folder is not read through: known agents stop with it', () => {
+  const s = session();
+  s.agent(user('u1'));
+  const ingest = s.ingest();
+  assert.equal(ingest.poll().records.length, 1);
+  const outside = mkdtempSync(join(tmpdir(), 'pane-outside-'));
+  writeFileSync(join(outside, `agent-${AGENT}.jsonl`), `${JSON.stringify(user('outside'))}\n`);
+  writeFileSync(join(outside, `agent-${AGENT}.meta.json`), '{"agentType":"outside","finished":true}');
+  renameSync(s.folder, `${s.folder}.aside`);
+  symlinkSync(outside, s.folder);
+  assert.deepEqual(ingest.poll().records, []);
+  assert.equal(ingest.refused, 1);
+  rmSync(s.folder);
+  renameSync(`${s.folder}.aside`, s.folder);
+  s.agent(user('u2'));
+  assert.equal(ingest.poll().records.length, 1);
+  assert.equal(ingest.refused, 0);
+});
+
+test('a listing that fails counts as refused, then clears', (t) => {
+  const s = session();
+  s.agent(user('u1'));
+  const ingest = s.ingest();
+  ingest.poll();
+  chmodSync(s.folder, 0o311);
+  t.after(() => chmodSync(s.folder, 0o755));
+  ingest.poll();
+  assert.equal(ingest.refused, 1);
+  chmodSync(s.folder, 0o755);
+  ingest.poll();
+  assert.equal(ingest.refused, 0);
+});
+
+test('a refusal goes when the file does: a meta link, a bad name, an over-cap meta', () => {
+  const s = session();
+  s.agent(user('u'));
+  symlinkSync(join(s.root, 'nowhere'), metaPath(s));
+  writeFileSync(join(s.folder, 'agent-x.jsonl'), '');
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.equal(ingest.refused, 2);
+  rmSync(metaPath(s));
+  rmSync(join(s.folder, 'agent-x.jsonl'));
+  ingest.poll();
+  assert.equal(ingest.refused, 0);
+
+  writeFileSync(metaPath(s), 'x'.repeat(5 * 1024 * 1024));
+  ingest.poll();
+  assert.equal(ingest.refused, 1);
+  rmSync(metaPath(s));
+  ingest.poll();
+  assert.equal(ingest.refused, 0);
+});
+
+test('a meta swapped for a link and back on the same key clears', () => {
+  const s = session();
+  s.agent(user('u'));
+  s.meta({ agentType: 'x' });
+  const ingest = s.ingest();
+  ingest.poll();
+  renameSync(metaPath(s), `${metaPath(s)}.aside`);
+  symlinkSync(join(s.root, 'nowhere'), metaPath(s));
+  ingest.poll();
+  assert.equal(ingest.refused, 1);
+  rmSync(metaPath(s));
+  renameSync(`${metaPath(s)}.aside`, metaPath(s));
+  ingest.poll();
+  assert.equal(ingest.refused, 0);
+});
+
+test('bad names stay a count, not a growing set', () => {
+  const s = session();
+  s.agent(user('u'));
+  const ingest = s.ingest();
+  for (let i = 0; i < 5; i += 1) {
+    const path = join(s.folder, `agent-${i}.jsonl`);
+    writeFileSync(path, '');
+    ingest.poll();
+    assert.equal(ingest.refused, 1);
+    rmSync(path);
+  }
+});
+
+test('bad names go with their folder, whether it leaves or turns into a link', () => {
+  const s = session();
+  s.agent(user('u'));
+  writeFileSync(join(s.folder, 'agent-x.jsonl'), '');
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.equal(ingest.refused, 1);
+  renameSync(s.folder, `${s.folder}.aside`);
+  ingest.poll();
+  assert.equal(ingest.refused, 0, 'folder gone');
+  renameSync(`${s.folder}.aside`, s.folder);
+  ingest.poll();
+  assert.equal(ingest.refused, 1);
+  renameSync(s.folder, `${s.folder}.aside`);
+  symlinkSync(`${s.folder}.aside`, s.folder);
+  ingest.poll();
+  assert.equal(ingest.refused, 1, 'the link alone');
+});
+
+test('a meta.json that stays broken counts as refused; a half-written one gets a poll to move', () => {
+  const s = session();
+  s.agent(user('u'));
+  writeFileSync(metaPath(s), '{"agentType":"x"');
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.equal(ingest.refused, 0, 'it may be half-written');
+  ingest.poll();
+  assert.equal(ingest.refused, 1, 'unchanged across a poll, it is not');
+  writeFileSync(metaPath(s), '{"agentType":"x"}');
+  const records = ingest.poll().records as LineRecord[];
+  assert.equal(ingest.refused, 0);
+  assert.equal(records[0]?.joined?.late, true, 'and the name still joins');
+});
+
+test('a whole meta.json that is not an object stops the names', () => {
+  for (const body of ['[]', 'null', '"x"', '1']) {
+    const s = session();
+    s.agent(user('u'));
+    writeFileSync(metaPath(s), body);
+    const ingest = s.ingest();
+    ingest.poll();
+    assert.deepEqual(said(ingest), ['source: agent names unavailable for Claude Code 2.1.316'], body);
+  }
+});
+
+test('a broken or over-cap meta.json is not read again until it moves', (t) => {
+  const s = session();
+  s.agent(user('u'));
+  const reads = { count: 0 };
+  const real = fs.readSync;
+  const counting = (...args: Parameters<typeof real>) => {
+    reads.count += 1; // Nothing else reads here: the transcripts don't change after the first poll.
+    return real(...args);
+  };
+  t.mock.method(fs, 'readSync', counting);
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  writeFileSync(metaPath(s), '{broken');
+  const ingest = s.ingest();
+  ingest.poll();
+  const first = reads.count;
+  ingest.poll();
+  ingest.poll();
+  assert.equal(reads.count, first, 'broken: not read again');
+  writeFileSync(metaPath(s), 'x'.repeat(5 * 1024 * 1024));
+  ingest.poll();
+  ingest.poll();
+  assert.equal(reads.count, first, 'over the cap: never read');
+});
+
+test('a read that fails during replay keeps replay open while it makes progress', (t) => {
+  const s = session();
+  s.agent(user('u', 5000), `{"pad":"${'x'.repeat(3 * 1024 * 1024)}"}`, user('v', 6000));
+  const ingest = s.ingest();
+  const real = fs.readSync;
+  let calls = 0;
+  t.mock.method(fs, 'readSync', (...args: Parameters<typeof real>) => {
+    calls += 1;
+    if (calls === 2) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  assert.equal(ingest.poll().more, true);
+  assert.notEqual(ingest.now(123), 123, 'still replaying');
+});
+
+test('a session folder not there yet, behind a linked root, is no refusal when it arrives', () => {
+  const real = realpathSync(mkdtempSync(join(tmpdir(), 'pane-real-')));
+  const link = `${real}-link`;
+  symlinkSync(real, link);
+  const transcript = join(link, `${SID}.jsonl`);
+  const binding: Binding = { source: 'flag', sessionId: SID, label: '-x', transcript, present: false };
+  const ingest = new Ingest(binding);
+  ingest.poll();
+  assert.equal(ingest.refused, 0);
+  mkdirSync(join(real, SID, 'subagents'), { recursive: true });
+  ingest.poll();
+  assert.equal(ingest.refused, 0);
 });
 
 test('a line of another type with no usage stops nothing and makes no record', () => {
@@ -423,14 +720,14 @@ test('a healthy meta.json stops nothing, with or without `finished`', () => {
   const ingest = s.ingest();
   ingest.poll();
   assert.deepEqual(said(ingest), []);
+  s.meta({ agentType: 'x', description: 'y', finished: true }, T0 / 1000 + 1);
+  ingest.poll();
+  assert.deepEqual(said(ingest), []);
 });
-
-const handback = (uuid: string, ms: number) =>
-  assistant(uuid, { id: uuid, usage, content: [{ type: 'tool_use', id: uuid, name: 'SubagentHandback' }] }, ms);
 
 test('a wake clears the wait for a flag, so a follower started mid-wake says nothing false', () => {
   const s = session();
-  s.agent(user('u1', 0), handbackAt('h', 1000), user('u2', 2000));
+  s.agent(user('u1', 0), handback('h', 1000), user('u2', 2000));
   s.meta({ agentType: 'x', description: 'y' });
   const ingest = s.ingest();
   ingest.poll();
@@ -439,7 +736,7 @@ test('a wake clears the wait for a flag, so a follower started mid-wake says not
 
 test('a timeless line of another type cannot blank the wait for a flag', () => {
   const s = session();
-  s.agent(user('u1', 0), handbackAt('h', 1000), {
+  s.agent(user('u1', 0), handback('h', 1000), {
     type: 'progress',
     message: { content: [{ type: 'tool_use', id: 'p', name: 'SubagentHandback' }] },
   });

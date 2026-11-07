@@ -5,8 +5,10 @@ import { readdirSync, realpathSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { statOf } from './safe_open.js';
 
-/** §5.3. The same pattern guards the spool path, `--session` and `ingest`. */
+/** §5.3. The same pattern guards the spool path and `--session`. */
 export const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/;
+/** What `ingest` reads and `sessions` counts, so the two can't disagree on what an agent file is. */
+export const AGENT_FILE = /^agent-([A-Za-z0-9_-]{8,64})\.jsonl$/;
 /** D113. No dot, so `.` and `..` can't pass. */
 export const SLUG = /^[A-Za-z0-9_-]+$/;
 
@@ -65,7 +67,7 @@ export function listSessions(roots: Roots): Session[] {
 
 export function agentCount(session: Session): number {
   const dir = join(session.transcript.slice(0, -'.jsonl'.length), 'subagents');
-  return entries(dir).filter((e) => e.isFile() && /^agent-.*\.jsonl$/.test(e.name)).length;
+  return entries(dir).filter((e) => e.isFile() && AGENT_FILE.test(e.name)).length;
 }
 
 function age(ms: number): string {

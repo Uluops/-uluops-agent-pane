@@ -21,23 +21,36 @@ export function statOf(path: string): Stats | undefined {
   }
 }
 
-/** A socket can't be opened at all, and Linux and macOS fail it differently, so its type decides. */
-function refusalFor(path: string, code: string | undefined): OpenRefusal {
+function refusalFor(code: string | undefined): OpenRefusal {
   if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing';
-  if (code === 'ELOOP') return 'symlink';
-  const stat = statOf(path);
-  return stat !== undefined && !stat.isFile() ? 'not_regular' : 'unreadable';
+  return code === 'ELOOP' ? 'symlink' : 'unreadable';
 }
 
+/** A failed close has nothing left to lose, and a throw here would take the read's lines with it. */
+export function closeQuietly(fd: number): void {
+  try {
+    closeSync(fd);
+  } catch {
+    // The descriptor is gone either way.
+  }
+}
+
+/** Never throws: `poll` reads every file through here, and one throw loses every record it holds. */
 export function safeOpen(path: string): Opened {
   let fd: number;
   try {
     fd = openSync(path, FLAGS);
   } catch (error) {
-    return { ok: false, refusal: refusalFor(path, (error as NodeJS.ErrnoException).code) };
+    return { ok: false, refusal: refusalFor((error as NodeJS.ErrnoException).code) };
   }
-  const stat = fstatSync(fd);
+  let stat: Stats;
+  try {
+    stat = fstatSync(fd);
+  } catch {
+    closeQuietly(fd);
+    return { ok: false, refusal: 'unreadable' };
+  }
   if (stat.isFile()) return { ok: true, fd, stat };
-  closeSync(fd);
+  closeQuietly(fd);
   return { ok: false, refusal: 'not_regular' };
 }

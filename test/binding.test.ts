@@ -153,6 +153,9 @@ test('only a guess or an empty cwd raises a notice, and the guess names what it 
   assert.deepEqual(bindingNotices(bind({ roots, cwd: '/nowhere' })), [
     { kind: 'session', text: 'no session found under cwd' },
   ]);
+  assert.deepEqual(bindingNotices({ ok: false, refusal: 'outside_root' }), [
+    { kind: 'session', text: 'session folder refused' },
+  ]);
   assert.deepEqual(bindingNotices(bind({ roots, cwd: PARENT, session: A })), []);
   assert.deepEqual(bindingNotices(bind({ roots, cwd: PARENT, transcriptPath: path })), []);
 });

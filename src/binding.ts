@@ -28,8 +28,8 @@ export interface Binding {
 export type Refusal =
   | 'invalid_id' // `--session` fails the id pattern
   | 'invalid_path' // `transcript_path` isn't an absolute <slug>/<id>.jsonl
-  | 'outside_root' // resolves outside ~/.claude/projects (D113)
-  | 'not_a_file' // the transcript is a symlink or other non-file
+  | 'outside_root' // the transcript, or the folder a guess would read, resolves outside ~/.claude/projects (D113)
+  | 'not_a_file' // the transcript is a symlink or other non-file, or can't be examined
   | 'not_found' // `--session` matched nothing
   | 'ambiguous' // `--session` matched more than one
   | 'no_session'; // nothing under `cwd`
@@ -106,6 +106,7 @@ function bindGuess(roots: Roots, cwd: string): BindResult {
   return newest === undefined ? refuse('no_session') : bound('guess', newest);
 }
 
+/** Takes the first route given: `--session`, then the engine's path, then the `cwd` guess. Refuses, never throws. */
 export function bind({ roots, cwd, session, transcriptPath }: BindInput): BindResult {
   if (session !== undefined) return bindFlag(roots, session);
   if (transcriptPath !== undefined) return bindEngine(roots, transcriptPath);
@@ -119,5 +120,6 @@ export function bindingNotices(result: BindResult): Notice[] {
       ? [{ kind: 'bind', text: `bound by guess: ${result.binding.label}` }]
       : [];
   }
-  return result.refusal === 'no_session' ? [{ kind: 'session', text: 'no session found under cwd' }] : [];
+  if (result.refusal === 'no_session') return [{ kind: 'session', text: 'no session found under cwd' }];
+  return result.refusal === 'outside_root' ? [{ kind: 'session', text: 'session folder refused' }] : [];
 }

@@ -41,7 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The gate takes a counter only as a non-negative integer and a `uuid` only if non-empty. It now also
   stops the meter on a `usage` block on an unread line type, which is how `assistant` renamed alone
   shows, and raises "agent names unavailable" for a `meta.json` with no `agentType`. Neither fires on
-  a real session (412 read).
+  the real store (412 sessions, 1,945 `meta.json` files, 89,508 lines of other types).
+- The gate also takes an id only if non-empty, faults a read line with no `message.content`, and
+  reads as lost a session with assistant lines and no user line, which is how `user` renamed alone
+  shows. A renamed `content` used to look like a line with no tool calls. Tool blocks on the main
+  transcript are checked too, since a bad one could hide the call the agent-file check needs.
+- A `usage` block on an unread line type counts as a skip as well as stopping the meter: that line's
+  tool calls are gone too, so the tally is short. No other unread line is a skip.
+- The replay cap reads agent files only. A newer main transcript or `meta.json` could only loosen it.
+  This changes what `now` can be during replay, and only ever lowers it.
+- `health.skipped` is a copy. `sessions` counts agent files by the pattern `ingest` reads them by, so
+  a name `ingest` refuses isn't counted.
 
 ### Fixed
 
@@ -62,6 +72,30 @@ From the end-of-2b review (tracker run #1). None of it had reached a user: `foll
 - A replaced file no longer counts its skips twice, and one that leaves and comes back is read again.
   A wake clears the wait for a `finished` flag, so a follower started mid-wake raises no false notice.
 - A blank line is no longer a skipped record. A failure to list `subagents/` no longer reads as no
-  agent files. A socket is refused as not a regular file on macOS, not only on Linux.
-- `--version` prints `unknown` on a damaged manifest, not `undefined` or a stack. `os` now names
+  agent files.
+- `--version` prints `unknown` on a deleted manifest or one with no version. An unparseable manifest
+  stops Node before the program runs, so no guard here can reach it. `os` now names
   macOS and Linux: on Windows `O_NOFOLLOW` is undefined, so the guard would vanish without a word.
+
+From the second wave of that review (tracker run #2), which re-read the fixes above. Most of these
+sat between a new guard and the code beside it.
+
+- A refused `subagents/` is no longer read through: known agents stop with it. Before, the view said
+  refused while lines and a foreign `finished` flag still arrived.
+- A `meta.json` that won't parse gets one poll to move, then counts as refused, and isn't read again
+  until it changes. A whole one that isn't an object stops the names. Both used to be silent, with
+  the agent left unnamed and its flag unseen. An over-cap one is no longer read at all: the first fix
+  had it re-read on every poll, outside the budget.
+- A failure to list `subagents/`, other than it being absent, counts as refused. New agents were
+  hidden with nothing on screen.
+- A moved session reads only "no session found", not "agent files unavailable" above it. A session
+  gone before the first poll, or refused and then removed, reads the same.
+- A refusal goes when the file does, including a removed `meta.json` and a removed bad name. Bad names
+  are a count rebuilt at each listing, so they can't grow.
+- A file a link stood in for restarts, because something else may stand there now. An unreadable file
+  is still the same file and picks up where it was.
+- A read that fails partway holds replay open while reads make progress, so one failure can't end
+  replay with bytes unread.
+- `fstat` and `close` can no longer throw out of `poll`, which leaked a descriptor and lost records.
+- A session folder that doesn't exist yet, behind a linked root, no longer reads as refused when it
+  arrives. A refused guess says so.

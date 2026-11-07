@@ -3,13 +3,13 @@
 // transcript, and its meta.json, which names it and carries the `finished` flag (§5.2.1). The main
 // transcript makes no record. It is read for one thing: whether an `Agent` call succeeded, because
 // a moved subagents/ writes nothing and no agent line could ever show the loss (§5.5).
-import { closeSync, readdirSync, readSync } from 'node:fs';
+import { readdirSync, readSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
-import { blocksOf, isDoc, isRead, lineTime, ShapeGate, type Doc } from './gate.js';
-import { safeOpen, statOf, type OpenRefusal } from './safe_open.js';
-import { realpathOrSelf } from './sessions.js';
+import { blocksOf, carriesUsage, isDoc, isRead, lineTime, ShapeGate, type Doc } from './gate.js';
+import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
+import { AGENT_FILE, realpathOrSelf } from './sessions.js';
 import { LINE_CAP, READ_BUDGET, Tail } from './tail.js';
 
 export interface Joined {
@@ -55,6 +55,8 @@ interface Agent {
   readonly tail: Tail;
   readonly metaPath: string;
   metaKey?: string;
+  /** Read and didn't parse. Seen unchanged on a later poll, it isn't half-written: it's broken. */
+  failedKey?: string;
   joined?: Joined;
   finished: boolean;
   /** meta.json has said `finished` at least once. */
@@ -65,7 +67,6 @@ interface Agent {
   unnamedStart?: Doc;
 }
 
-const AGENT_FILE = /^agent-([A-Za-z0-9_-]{8,64})\.jsonl$/;
 const HANDBACK = 'SubagentHandback';
 /** A handback's flag lands with its last lines; this is margin, not a measurement. */
 const FLAG_WAIT_MS = 5000;
@@ -75,37 +76,45 @@ function isStart(line: Doc): boolean {
   return line['type'] === 'user' && !blocksOf(line).some((b) => b['type'] === 'tool_result');
 }
 
-function parse(text: string): Doc | undefined {
+const NOT_JSON = Symbol('not JSON');
+
+function parseJson(text: string): unknown {
   try {
-    const value: unknown = JSON.parse(text);
-    return isDoc(value) ? value : undefined;
+    return JSON.parse(text);
   } catch {
-    return undefined;
+    return NOT_JSON;
   }
+}
+
+function parse(text: string): Doc | undefined {
+  const value = parseJson(text);
+  return isDoc(value) ? value : undefined;
 }
 
 export class Ingest {
   private readonly agents = new Map<string, Agent>();
   private readonly folder: string;
   /** Where `folder` must really be: its project folder is what `bind` checked (§5.3, D113). */
-  private readonly realFolder: string;
+  private realFolder?: string;
   private readonly gate = new ShapeGate();
   private readonly main: Tail;
   private readonly agentCalls = new Set<string>();
   private agentCallsMade = 0;
   private agentFiles = 0;
   private caughtUp = false;
-  private mainSeen = false;
+  private mainSeen: boolean;
   private mainGone = false;
   private newestLineMs = 0;
   private newestFileMs = 0;
   private readonly refusedFiles = new Set<string>();
+  /** Rebuilt at each listing, so a file that goes stops counting. */
+  private badNames = 0;
   private readonly skippedLines = new Map<string, number>();
 
   constructor(private readonly binding: Binding) {
     const { transcript } = binding;
     this.folder = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
-    this.realFolder = join(realpathOrSelf(dirname(transcript)), basename(transcript, '.jsonl'), 'subagents');
+    this.mainSeen = binding.present;
     this.main = new Tail(transcript);
   }
 
@@ -119,7 +128,7 @@ export class Ingest {
     const { stopped, lost } = this.gate;
     return {
       tokens: !lost && !stopped.has('lines') && !stopped.has('tokens'),
-      skipped: this.skippedLines,
+      skipped: new Map(this.skippedLines),
     };
   }
 
@@ -133,7 +142,7 @@ export class Ingest {
     if (stopped.has('tokens')) source('token meter');
     if (stopped.has('tools')) source('tool calls');
     if (stopped.has('names')) source('agent names');
-    if (this.agentCallsMade > 0 && this.agentFiles === 0) source('agent files');
+    if (!this.mainGone && this.agentCallsMade > 0 && this.agentFiles === 0) source('agent files');
     if (this.flagMissing(nowMs)) source('finished flag');
     const skipped = [...this.skippedLines.values()].reduce((sum, n) => sum + n, 0);
     if (skipped > 0) notices.push({ kind: 'skipped', text: `${skipped} records skipped` });
@@ -149,31 +158,35 @@ export class Ingest {
     return agents.some((a) => a.handbackMs !== undefined && nowMs - a.handbackMs > FLAG_WAIT_MS);
   }
 
-  /** Files seen and never read: a bad name, a link, a FIFO. Names stay in here, unprintable. */
+  /** Files that can't be read right now: a bad name, a link, a FIFO. Names stay in here, unprintable. */
   get refused(): number {
-    return this.refusedFiles.size;
+    return this.refusedFiles.size + this.badNames;
   }
 
+  /**
+   * One pass over the session's files, spending `budget` on transcript bytes. Never throws: what a
+   * file can't give shows in `refused`, `health` and `notices`. Poll again at once while `more`.
+   */
   poll(budget: number = READ_BUDGET): IngestRead {
     // The main transcript first: an agent's first line lands before its call's result (1,838 of
     // 1,838 real calls), so a result read here means the listing below can see the file.
     const main = this.main.read(budget);
-    this.seeFile(main.mtimeMs);
     this.noteRefusal(this.main.path, main.refusal);
-    this.mainSeen ||= main.refusal === undefined;
+    this.mainSeen ||= main.refusal !== 'missing';
     this.mainGone = this.mainSeen && main.refusal === 'missing';
-    // A line skipped here shorts no total: this file makes no record. It can only hide a call.
+    // A line skipped here shorts no total, since this file makes no record, but it can hide a call.
+    if (main.skipped > 0) this.gate.checkMain(undefined);
     for (const text of main.lines) this.takeMainLine(text);
-    this.discover();
+    const listed = this.discover();
     const records: SourceRecord[] = [];
     let left = budget - main.bytes;
     let more = main.more;
-    for (const agent of this.agents.values()) {
+    for (const agent of listed ? this.agents.values() : []) {
       this.readMeta(agent, records);
       const read = agent.tail.read(left);
       left -= read.bytes;
       more ||= read.more;
-      this.seeFile(read.mtimeMs);
+      this.seeFile(read.mtimeMs); // Agent files only: no other file's time can lower a line's.
       this.noteRefusal(agent.tail.path, read.refusal);
       if (read.restarted) this.skippedLines.delete(agent.id); // The same lines are about to count again.
       this.count(agent, read.skipped);
@@ -198,6 +211,7 @@ export class Ingest {
   private takeMainLine(text: string): void {
     if (!text.includes('tool_use') && !text.includes('tool_result')) return;
     const line = parse(text);
+    this.gate.checkMain(line);
     if (line === undefined) return;
     this.gate.noteVersion(line);
     for (const block of blocksOf(line)) {
@@ -211,67 +225,109 @@ export class Ingest {
     }
   }
 
-  private discover(): void {
+  /** False when the folder is a link: nothing is read through it, known agents included. */
+  private discover(): boolean {
     let entries;
-    if (realpathOrSelf(this.folder) !== this.realFolder) {
+    if (this.isLinked()) {
       this.refusedFiles.add(this.folder); // A link, here or above: `readdir` would follow it.
       this.agentFiles = 0;
-      return;
+      this.badNames = 0;
+      return false;
     }
     this.refusedFiles.delete(this.folder);
     try {
       entries = readdirSync(this.folder, { withFileTypes: true });
     } catch (error) {
-      // No agent yet, or none any more. Any other failure says nothing about how many there are.
+      // No agent yet, or none any more. Any other failure says nothing about how many there are,
+      // but it hides any agent that starts now, so it counts.
       const { code } = error as NodeJS.ErrnoException;
-      if (code === 'ENOENT' || code === 'ENOTDIR') this.agentFiles = 0;
-      return;
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        this.agentFiles = 0;
+        this.badNames = 0;
+      } else {
+        this.refusedFiles.add(this.folder);
+      }
+      return true;
     }
     this.agentFiles = 0;
+    this.badNames = 0;
     for (const entry of entries) {
       if (!entry.name.endsWith('.jsonl')) continue; // meta.json, and the harness's own side files.
       const id = AGENT_FILE.exec(entry.name)?.[1];
       if (id !== undefined) this.agentFiles += 1;
-      if (id !== undefined && this.agents.has(id)) continue; // Its tail refuses what changes later.
-      const path = join(this.folder, entry.name);
       if (id === undefined) {
-        this.refusedFiles.add(path);
+        this.badNames += 1;
         continue;
       }
-      const tail = new Tail(path); // A link or a FIFO is refused at its first read.
+      if (this.agents.has(id)) continue; // Its tail refuses what changes later.
+      const tail = new Tail(join(this.folder, entry.name)); // A link or a FIFO is refused at its first read.
       const metaPath = join(this.folder, `agent-${id}.meta.json`);
       this.agents.set(id, { id, tail, metaPath, finished: false, flagged: false });
     }
+    return true;
   }
 
-  /** Re-read only once read: a failure or a half-written file is tried again at the next poll. */
+  /**
+   * The folder's real path against its project folder's. Worked out once both exist, because a
+   * session's folder doesn't exist before its first message, and an unresolved path can't be compared.
+   */
+  private isLinked(): boolean {
+    const real = realpathOrSelf(this.folder);
+    if (real === this.folder && statOf(this.folder) === undefined) return false; // Nothing there to follow.
+    const { transcript } = this.binding;
+    this.realFolder ??= join(realpathOrSelf(dirname(transcript)), basename(transcript, '.jsonl'), 'subagents');
+    return real !== this.realFolder;
+  }
+
+  /**
+   * Reads a meta.json once per change. A read failure is tried again at the next poll, because this
+   * can be an agent's only stop. A file that won't parse may be half-written, so it gets one poll to
+   * move; one that stays put counts as refused and isn't read again until it does.
+   */
   private readMeta(agent: Agent, records: SourceRecord[]): void {
     const stat = statOf(agent.metaPath);
-    if (stat === undefined) return;
-    this.seeFile(stat.mtimeMs);
+    if (stat === undefined) {
+      this.noteRefusal(agent.metaPath, undefined);
+      return;
+    }
     const key = `${stat.mtimeMs}:${stat.size}`;
-    if (key === agent.metaKey) return;
+    if (key === agent.metaKey) {
+      this.noteRefusal(agent.metaPath, undefined);
+      return;
+    }
+    if (key === agent.failedKey) {
+      this.noteRefusal(agent.metaPath, 'unreadable');
+      return;
+    }
     const opened = safeOpen(agent.metaPath);
     if (!opened.ok) {
       this.noteRefusal(agent.metaPath, opened.refusal);
       return;
     }
-    const size = Math.min(opened.stat.size, LINE_CAP + 1); // It can grow after the stat.
-    const buffer = Buffer.allocUnsafe(size);
-    let meta: Doc | undefined;
+    let value: unknown = NOT_JSON;
     try {
-      const count = readSync(opened.fd, buffer, 0, size, 0);
-      this.noteRefusal(agent.metaPath, count > LINE_CAP ? 'unreadable' : undefined);
-      if (count <= LINE_CAP) meta = parse(buffer.toString('utf8', 0, count));
+      if (opened.stat.size > LINE_CAP) {
+        this.noteRefusal(agent.metaPath, 'unreadable');
+        return;
+      }
+      const buffer = Buffer.allocUnsafe(opened.stat.size);
+      const count = readSync(opened.fd, buffer, 0, buffer.length, 0);
+      this.noteRefusal(agent.metaPath, undefined);
+      value = parseJson(buffer.toString('utf8', 0, count));
     } catch {
       this.noteRefusal(agent.metaPath, 'unreadable');
+      return;
     } finally {
-      closeSync(opened.fd);
+      closeQuietly(opened.fd);
     }
-    if (meta === undefined) return;
+    if (value === NOT_JSON) {
+      agent.failedKey = key;
+      return;
+    }
     agent.metaKey = key;
-    this.gate.checkMeta(meta);
-    const { agentType, description, finished } = meta;
+    this.gate.checkMeta(value);
+    if (!isDoc(value)) return;
+    const { agentType, description, finished } = value;
     if (typeof agentType === 'string') {
       agent.joined = {
         agent: { name: agentType },
@@ -292,7 +348,10 @@ export class Ingest {
   private takeLine(agent: Agent, text: string, records: SourceRecord[]): void {
     const line = parse(text);
     const admitted = this.gate.admit(line);
-    if (line !== undefined && !isRead(line)) return; // Nothing lost: `normalize` reads neither.
+    if (line !== undefined && !isRead(line)) {
+      if (carriesUsage(line)) this.count(agent, 1); // A lost assistant line, so its totals are short.
+      return; // Otherwise nothing lost: `normalize` reads neither.
+    }
     if (line === undefined || !admitted) {
       this.count(agent, 1);
       return;

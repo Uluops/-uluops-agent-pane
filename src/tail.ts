@@ -2,8 +2,8 @@
 // line waits and a session killed mid-write costs nothing (§5.3). The split is on the byte, not
 // through `readline`, which also ends a line at U+2028, U+2029 and a bare CR, all of which JSON
 // allows inside a string. Held bytes stay under the cap, whatever a file does.
-import { closeSync, readSync } from 'node:fs';
-import { safeOpen, type OpenRefusal } from './safe_open.js';
+import { readSync } from 'node:fs';
+import { closeQuietly, safeOpen, type OpenRefusal } from './safe_open.js';
 
 /** D79: the largest real line is 1.3 MB. */
 export const LINE_CAP = 4 * 1024 * 1024;
@@ -22,7 +22,11 @@ export interface TailRead {
   readonly bytes: number;
   /** The file holds more than this read's budget took. */
   readonly more: boolean;
-  /** The file shrank or was replaced, so it is read again from the top. */
+  /**
+   * The file shrank or was replaced, so it is read again from the top. A rewrite in place that
+   * doesn't shrink reads as an append (D117), and so does a delete and recreate that lands on the
+   * same inode with no read between: ext4 reuses the number at once, APFS doesn't.
+   */
   readonly restarted: boolean;
   readonly mtimeMs: number;
   readonly refusal?: OpenRefusal;
@@ -37,11 +41,16 @@ export class Tail {
 
   constructor(readonly path: string) {}
 
+  /**
+   * Reads on from the last offset. Never throws: a file that can't be opened comes back as a
+   * `refusal`, and one that fails partway returns the lines it had with `refusal` set.
+   */
   read(budget: number = READ_BUDGET): TailRead {
     const opened = safeOpen(this.path);
     if (!opened.ok) {
       const { refusal } = opened;
-      if (refusal === 'missing' && this.inode !== undefined) this.inode = GONE;
+      // Something else may stand here now. An unreadable file is the same file, so it picks up where it was.
+      if (refusal !== 'unreadable' && this.inode !== undefined) this.inode = GONE;
       return { lines: [], skipped: 0, bytes: 0, more: false, restarted: false, mtimeMs: 0, refusal };
     }
     const { fd, stat } = opened;
@@ -64,11 +73,12 @@ export class Tail {
         }
       } catch {
         // The offset has moved past these lines, so they go back with the failure, not down with it.
-        return { lines, skipped, bytes, more: false, ...done, refusal: 'unreadable' };
+        // `more` holds replay open while reads make progress; one that makes none can't spin.
+        return { lines, skipped, bytes, more: bytes > 0, ...done, refusal: 'unreadable' };
       }
       return { lines, skipped, bytes, more: this.offset < stat.size, ...done };
     } finally {
-      closeSync(fd);
+      closeQuietly(fd);
     }
   }
 

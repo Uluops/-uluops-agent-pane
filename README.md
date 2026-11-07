@@ -1,11 +1,28 @@
 # @uluops/agent-pane
 
-A pane per Claude Code subagent, in the terminal: identity, status, tokens by component, read and
-write counts, and the agent's report once it finishes.
+Lists Claude Code sessions today. It is being built into a pane per subagent, in the terminal:
+identity, status, tokens by component, read and write counts, and the agent's report once it
+finishes.
 
-**Status: early build.** The package carries its three contracts, and `agent-pane sessions` lists
-sessions newest first. Nothing follows a session yet. Published restricted and
-unlicensed until it is polished (spec D85). Claude Code on macOS and Linux only.
+**Status: early build.** The package carries its three contracts and `agent-pane sessions`. Nothing
+follows a session yet. Not published: it will go out restricted and unlicensed until it is polished
+(spec D85). Claude Code on macOS and Linux only.
+
+## Use
+
+```bash
+agent-pane sessions
+```
+
+```text
+56a1c0de    3m     4  -Users-me-project
+9f2b7e11    2h     0  -Users-me-other
+```
+
+One line a session, newest first: the id's first eight characters, age, agent count, and the folder
+it launched from. It reads `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set,
+and only names and file times, never a transcript's content. `--version` and `--help` do what they
+say.
 
 ## Contracts
 

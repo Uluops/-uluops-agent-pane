@@ -17,8 +17,9 @@ function fixture() {
   mkdirSync(join(roots.projects, '-two'));
   writeFileSync(join(roots.projects, '-one', `${A}.jsonl`), '');
   writeFileSync(join(roots.projects, '-two', `${B}.jsonl`), '');
-  writeFileSync(join(roots.projects, '-one', A, 'subagents', 'agent-x.jsonl'), '');
-  writeFileSync(join(roots.projects, '-one', A, 'subagents', 'agent-x.meta.json'), '');
+  writeFileSync(join(roots.projects, '-one', A, 'subagents', 'agent-a16c5fbf.jsonl'), '');
+  writeFileSync(join(roots.projects, '-one', A, 'subagents', 'agent-a16c5fbf.meta.json'), '');
+  writeFileSync(join(roots.projects, '-one', A, 'subagents', 'agent-x.jsonl'), ''); // A name `ingest` refuses.
   utimesSync(join(roots.projects, '-one', `${A}.jsonl`), 100, 100);
   utimesSync(join(roots.projects, '-two', `${B}.jsonl`), 200, 200);
   return { claude, roots };

@@ -7,8 +7,9 @@ import { homedir } from 'node:os';
 import { isDoc } from './gate.js';
 import { formatSessions, listSessions, resolveRoots } from './sessions.js';
 
-const USAGE = `Usage: agent-pane [--version] [--help]
-       agent-pane sessions    list sessions, newest first: id, age, agents, folder
+const USAGE = `Usage: agent-pane sessions    list sessions, newest first: id, age, agents, folder
+       agent-pane -V, --version
+       agent-pane -h, --help
 `;
 
 // Read from the shipped manifest, so the version printed is the version installed.
@@ -18,7 +19,7 @@ function version(): string {
     const manifest: unknown = JSON.parse(readFileSync(url, 'utf8'));
     if (isDoc(manifest) && typeof manifest['version'] === 'string') return manifest['version'];
   } catch {
-    // Damaged install: say so below rather than print a stack for `--version`.
+    // A deleted manifest. An unparseable one stops Node before this runs, so it never gets here.
   }
   return 'unknown';
 }
