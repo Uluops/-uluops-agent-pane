@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unrecognised, one with a successful `Agent` call and no agent file, and a version that never
   writes `finished`. `Ingest` carries `health` and the notices, and bounds replay's `now` by the
   newest file's mtime, so one future-dated line can't stall every other pane.
+- `normalize` (spec unit U4), the first stage: a source record and the carry in, the next carry and
+  its events out. Pure, and it never changes what it is given. It reads tool calls, the paths file
+  tools name, tokens as each message's running maximum, handback and interrupt stops, the `finished`
+  flag as an inferred stop, API errors, and the hook records U17 will supply. An interrupt on a plain
+  user line is a stop; one inside a `tool_result` only ends its call (D110). The carry is per agent,
+  where the prototype's was per session, so its copies stay small. Library only, until `follow` wires
+  it in.
+- `clean`, the string contract every event passes through (§7.4). It lands here because `normalize`
+  needs it; U16 adds the suite.
 - The event 0.3, theme 0.3 and layout 0.1 schemas, byte-identical to the reviewed drafts at spec
   commit `9b11f11`. The spec folder keeps its copies because six prototype scripts read them; a
   change to a contract lands here first.
