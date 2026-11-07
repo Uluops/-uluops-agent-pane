@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -146,4 +155,32 @@ test('only a guess or an empty cwd raises a notice, and the guess names what it 
   ]);
   assert.deepEqual(bindingNotices(bind({ roots, cwd: PARENT, session: A })), []);
   assert.deepEqual(bindingNotices(bind({ roots, cwd: PARENT, transcriptPath: path })), []);
+});
+
+test('a guess refuses a linked project folder, as the engine route does (D113)', () => {
+  const { home, roots, touch } = store();
+  touch('-outside', A, 100);
+  renameSync(join(roots.projects, '-outside'), join(home, 'outside'));
+  symlinkSync(join(home, 'outside'), join(roots.projects, SLUG));
+  assert.equal(refusal(bind({ roots, cwd: PARENT })), 'outside_root');
+});
+
+test('a guess on equal times takes the lower id, whichever the folder lists first', () => {
+  const { roots, touch } = store();
+  touch(SLUG, B, 100);
+  touch(SLUG, A, 100);
+  assert.equal(bound(bind({ roots, cwd: PARENT })).sessionId, A);
+});
+
+test('an engine path through a file or a closed folder is refused, not thrown', (t) => {
+  const { roots, touch } = store();
+  const transcript = touch(SLUG, A, 100);
+  const folder = join(roots.projects, SLUG);
+  chmodSync(folder, 0o000);
+  t.after(() => chmodSync(folder, 0o755));
+  assert.equal(refusal(bind({ roots, cwd: PARENT, transcriptPath: transcript })), 'not_a_file');
+  chmodSync(folder, 0o755);
+  writeFileSync(join(roots.projects, '-plain'), '');
+  const through = join(roots.projects, '-plain', `${A}.jsonl`);
+  assert.equal(refusal(bind({ roots, cwd: PARENT, transcriptPath: through })), 'not_a_file');
 });

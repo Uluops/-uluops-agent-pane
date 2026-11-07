@@ -6,5 +6,8 @@ dist-test/
 *.tsbuildinfo
 *.tgz
 
+# The harness's agent worktrees
+.claude/
+
 # Local Verdaccio opt-in (per-project, never commit)
 .npmrc

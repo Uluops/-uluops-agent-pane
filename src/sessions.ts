@@ -1,8 +1,9 @@
 // Discovery: what sessions exist under ~/.claude/projects. Reads names and stats only, never a
 // transcript's content. A name failing its pattern is skipped, so everything this returns is
 // safe to print. `~/.claude` means $CLAUDE_CONFIG_DIR when set (spec §5.2).
-import { lstatSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
+import { readdirSync, realpathSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
+import { statOf } from './safe_open.js';
 
 /** §5.3. The same pattern guards the spool path, `--session` and `ingest`. */
 export const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -48,7 +49,7 @@ export function sessionsIn(roots: Roots, slug: string): Session[] {
     const id = entry.name.slice(0, -'.jsonl'.length);
     if (!entry.isFile() || !entry.name.endsWith('.jsonl') || !SESSION_ID.test(id)) continue;
     const transcript = join(roots.projects, slug, entry.name);
-    const stat = lstatSync(transcript, { throwIfNoEntry: false }); // A live store: it can vanish.
+    const stat = statOf(transcript); // A live store: it can vanish.
     if (stat !== undefined) found.push({ id, slug, transcript, mtimeMs: stat.mtimeMs });
   }
   return found;

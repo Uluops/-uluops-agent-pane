@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 const cli = new URL('../../dist/cli.js', import.meta.url).pathname;
@@ -29,4 +31,31 @@ test('an unknown argument exits 2 and is not echoed', () => {
   assert.equal(r.status, 2);
   assert.equal(r.stdout, '');
   assert.ok(!r.stderr.includes('planted'));
+});
+
+test('-V, -h and --help answer like their long forms', () => {
+  assert.equal(run('-V').stdout, `${manifest.version}\n`);
+  assert.match(run('-h').stdout, /^Usage: agent-pane/);
+  assert.match(run('--help').stdout, /^Usage: agent-pane/);
+});
+
+test('`sessions` takes no argument', () => {
+  assert.equal(run('sessions', 'extra').status, 2);
+});
+
+test('a pipe closed early is not a failure', async () => {
+  const child = spawn('sh', ['-c', `"${process.execPath}" "${cli}" --help | true`], { stdio: 'pipe' });
+  let stderr = '';
+  child.stderr.on('data', (data: Buffer) => (stderr += data.toString()));
+  await new Promise((done) => child.on('close', done));
+  assert.ok(!stderr.includes('EPIPE'), stderr);
+});
+
+test('a damaged manifest prints unknown, not a stack or undefined', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-pane-cli-'));
+  mkdirSync(join(root, 'dist'));
+  for (const name of readdirSync(dirname(cli))) copyFileSync(join(dirname(cli), name), join(root, 'dist', name));
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'x', type: 'module' }));
+  const r = spawnSync(process.execPath, [join(root, 'dist', 'cli.js'), '--version'], { encoding: 'utf8' });
+  assert.deepEqual([r.status, r.stdout], [0, 'unknown\n']);
 });

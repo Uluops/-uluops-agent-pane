@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import {
+import fs, {
   appendFileSync,
+  chmodSync,
   closeSync,
   mkdirSync,
   mkdtempSync,
@@ -13,8 +14,10 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Binding } from '../src/binding.js';
 import { Ingest, type LineRecord, type SourceRecord } from '../src/ingest.js';
@@ -251,7 +254,7 @@ test('a half-written meta.json is tried again, not lost', () => {
   s.meta(AGENT, '{"agentType": "soc');
   const ingest = new Ingest(s.binding);
   assert.deepEqual(joinedOf(ingest.poll().records), [undefined]);
-  assert.equal(ingest.skipped.size, 0);
+  assert.equal(ingest.health.skipped.size, 0);
   s.meta(AGENT, named);
   assert.equal((ingest.poll().records[0] as LineRecord).joined?.late, true);
 });
@@ -280,7 +283,7 @@ test('a bad line is skipped and counted for its agent, and the next still arrive
   s.lines(AGENT, '{not json', '[1,2]', 'null', plain('p1'));
   const ingest = new Ingest(s.binding);
   assert.deepEqual((ingest.poll().records as LineRecord[]).map((r) => r.line['uuid']), ['p1']);
-  assert.deepEqual([...ingest.skipped], [[AGENT, 3]]);
+  assert.deepEqual([...ingest.health.skipped], [[AGENT, 3]]);
 });
 
 test('a line over the cap counts against its agent too', () => {
@@ -288,7 +291,7 @@ test('a line over the cap counts against its agent too', () => {
   s.lines(AGENT, 'x'.repeat(LINE_CAP + 1), plain('p1'));
   const ingest = new Ingest(s.binding);
   assert.equal(ingest.poll(Infinity).records.length, 1);
-  assert.deepEqual([...ingest.skipped], [[AGENT, 1]]);
+  assert.deepEqual([...ingest.health.skipped], [[AGENT, 1]]);
 });
 
 test('a link, a FIFO, a folder and a bad name are refused and counted, and nothing hangs', () => {
@@ -369,4 +372,205 @@ test('a budget spreads a read over polls, and a restart reads the same records',
   assert.ok(sliced.polls > 1);
   assert.deepEqual(sliced.records, whole.records);
   assert.deepEqual(drain(Infinity).records, whole.records);
+});
+
+test('a blank line is neither a line nor a skip', () => {
+  const path = join(dir(), 'f');
+  writeFileSync(path, '\n\none\n\n');
+  const read = new Tail(path).read();
+  assert.deepEqual([read.lines, read.skipped], [['one'], 0]);
+});
+
+test('a line split by a read is not mistaken for a blank one', () => {
+  const path = join(dir(), 'f');
+  writeFileSync(path, 'par');
+  const tail = new Tail(path);
+  tail.read();
+  appendFileSync(path, '\nnext\n');
+  assert.deepEqual(tail.read().lines, ['par', 'next']);
+});
+
+test('a file that leaves and returns on the same inode is read again, and says so', () => {
+  const root = dir();
+  const path = join(root, 'f');
+  writeFileSync(path, 'one\n');
+  const tail = new Tail(path);
+  tail.read();
+  renameSync(path, join(root, 'aside'));
+  assert.equal(tail.read().refusal, 'missing');
+  renameSync(join(root, 'aside'), path);
+  const back = tail.read();
+  assert.deepEqual([back.restarted, back.lines], [true, ['one']]);
+});
+
+test('a read that fails partway keeps what it read and loses no line', (t) => {
+  const path = join(dir(), 'f');
+  const want = Array.from({ length: 300 }, (_, i) => `${i}`.padEnd(10_000, 'x'));
+  writeFileSync(path, want.map((l) => `${l}\n`).join(''));
+  const real = fs.readSync;
+  let calls = 0;
+  const failing = t.mock.method(fs, 'readSync', (...args: Parameters<typeof real>) => {
+    calls += 1;
+    if (calls === 2) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  const tail = new Tail(path);
+  const failed = tail.read();
+  failing.mock.restore();
+  syncBuiltinESMExports();
+  assert.equal(failed.refusal, 'unreadable');
+  assert.equal(failed.more, false, 'an endless failure must not read as "poll again at once"');
+  assert.ok(failed.lines.length > 0);
+  assert.deepEqual([...failed.lines, ...tail.read().lines], want);
+});
+
+test('safeOpen refuses a socket as not a regular file', async (t) => {
+  const path = join(dir(), 's');
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(path, done));
+  t.after(() => server.close());
+  assert.deepEqual(safeOpen(path), { ok: false, refusal: 'not_regular' });
+});
+
+test('a folder gone unreadable never throws out of poll, and a real session reads on after', (t) => {
+  const s = session();
+  s.lines(AGENT, plain('u1'));
+  const ingest = new Ingest(s.binding);
+  ingest.poll();
+  chmodSync(s.folder, 0o000);
+  t.after(() => chmodSync(s.folder, 0o755));
+  assert.deepEqual(ingest.poll().records, []);
+  assert.equal(ingest.refused, 1, 'the agent file it can no longer open');
+  chmodSync(s.folder, 0o755);
+  s.lines(AGENT, plain('u2'));
+  assert.equal(ingest.poll().records.length, 1);
+  assert.equal(ingest.refused, 0);
+});
+
+test('subagents/ replaced by a file never throws out of poll', () => {
+  const s = session();
+  s.lines(AGENT, plain('u1'));
+  const ingest = new Ingest(s.binding);
+  ingest.poll();
+  rmSync(s.folder, { recursive: true });
+  writeFileSync(s.folder, '');
+  assert.deepEqual(ingest.poll().records, []);
+});
+
+test('a transient failure to read meta.json is tried again, and its flip still arrives', (t) => {
+  const s = session();
+  s.lines(AGENT, plain('u1'));
+  s.meta(AGENT, { ...named, finished: true });
+  const metaPath = join(s.folder, `agent-${AGENT}.meta.json`);
+  chmodSync(metaPath, 0o000);
+  t.after(() => chmodSync(metaPath, 0o644));
+  const ingest = new Ingest(s.binding);
+  const first = ingest.poll().records;
+  assert.equal(first.filter((r) => r.event === 'Finished').length, 0);
+  assert.equal(ingest.refused, 1);
+  chmodSync(metaPath, 0o644);
+  const second = ingest.poll().records;
+  assert.equal(second.filter((r) => r.event === 'Finished').length, 1);
+  assert.equal(ingest.refused, 0);
+  assert.deepEqual(ingest.poll().records, [], 'once read, it is not read again');
+});
+
+test('a meta.json over the cap is refused and counted, not silently dropped', () => {
+  const s = session();
+  s.lines(AGENT, plain('u1'));
+  s.meta(AGENT, { ...named, pad: 'x'.repeat(LINE_CAP) });
+  const ingest = new Ingest(s.binding);
+  ingest.poll();
+  assert.equal(ingest.refused, 1);
+});
+
+test('a replaced file counts its skips once, not once per read', () => {
+  const s = session();
+  s.lines(AGENT, '{broken', plain('u1'));
+  const ingest = new Ingest(s.binding);
+  ingest.poll();
+  assert.equal(ingest.health.skipped.get(AGENT), 1);
+  const next = `${s.file(AGENT)}.next`;
+  writeFileSync(next, `{broken\n${JSON.stringify(plain('u1'))}\n`);
+  renameSync(next, s.file(AGENT));
+  ingest.poll();
+  assert.equal(ingest.health.skipped.get(AGENT), 1);
+});
+
+test('a linked subagents/ or session folder is refused, with nothing read through it', () => {
+  for (const linked of ['subagents', 'session'] as const) {
+    const s = session();
+    const elsewhere = join(dir(), 'real');
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, `agent-${AGENT}.jsonl`), `${JSON.stringify(plain('u1'))}\n`);
+    if (linked === 'subagents') {
+      rmSync(s.folder, { recursive: true });
+      symlinkSync(elsewhere, s.folder);
+    } else {
+      const at = s.folder.slice(0, -'/subagents'.length);
+      rmSync(at, { recursive: true });
+      mkdirSync(join(dirname(elsewhere), 'above'));
+      renameSync(elsewhere, join(dirname(elsewhere), 'above', 'subagents'));
+      symlinkSync(join(dirname(elsewhere), 'above'), at);
+    }
+    const ingest = new Ingest(s.binding);
+    assert.deepEqual(ingest.poll().records, [], linked);
+    assert.equal(ingest.refused, 1, linked);
+  }
+});
+
+test('a transient failure to list keeps the agents already known', (t) => {
+  const s = session();
+  const call = { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'c', name: 'Agent' }] } };
+  const answer = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'c' }] } };
+  writeFileSync(s.transcript, `${JSON.stringify(call)}\n${JSON.stringify(answer)}\n`);
+  s.lines(AGENT, plain('u1'));
+  const ingest = new Ingest(s.binding);
+  ingest.poll();
+  chmodSync(s.folder, 0o000);
+  t.after(() => chmodSync(s.folder, 0o755));
+  ingest.poll();
+  const notices = ingest.notices(0).map((n) => n.text);
+  assert.ok(!notices.some((text) => text.includes('agent files')), notices.join());
+});
+
+test('a link taken away clears its refusal, and the real folder reads', () => {
+  const s = session();
+  const elsewhere = join(dir(), 'real');
+  mkdirSync(elsewhere);
+  rmSync(s.folder, { recursive: true });
+  symlinkSync(elsewhere, s.folder);
+  const ingest = new Ingest(s.binding);
+  ingest.poll();
+  assert.equal(ingest.refused, 1);
+  rmSync(s.folder);
+  mkdirSync(s.folder);
+  s.lines(AGENT, plain('u1'));
+  assert.equal(ingest.poll().records.length, 1);
+  assert.equal(ingest.refused, 0);
+});
+
+test('a meta.json read that fails is refused, then tried again', (t) => {
+  const s = session();
+  s.lines(AGENT, plain('u1'));
+  s.meta(AGENT, { ...named, finished: true });
+  const real = fs.readSync;
+  let failing = true;
+  const reads = t.mock.method(fs, 'readSync', (...args: Parameters<typeof real>) => {
+    // The transcript reads through its shared 1 MiB chunk; only meta.json sizes a buffer to itself.
+    if (failing && (args[1] as Buffer).length < 1024) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    reads.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const ingest = new Ingest(s.binding);
+  ingest.poll();
+  assert.equal(ingest.refused, 1);
+  failing = false;
+  assert.equal(ingest.poll().records.filter((r) => r.event === 'Finished').length, 1);
+  assert.equal(ingest.refused, 0);
 });

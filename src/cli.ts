@@ -4,6 +4,7 @@
 // `.` and `./validate`.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { isDoc } from './gate.js';
 import { formatSessions, listSessions, resolveRoots } from './sessions.js';
 
 const USAGE = `Usage: agent-pane [--version] [--help]
@@ -13,8 +14,13 @@ const USAGE = `Usage: agent-pane [--version] [--help]
 // Read from the shipped manifest, so the version printed is the version installed.
 function version(): string {
   const url = new URL('../package.json', import.meta.url);
-  const manifest = JSON.parse(readFileSync(url, 'utf8')) as { version: string };
-  return manifest.version;
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(url, 'utf8'));
+    if (isDoc(manifest) && typeof manifest['version'] === 'string') return manifest['version'];
+  } catch {
+    // Damaged install: say so below rather than print a stack for `--version`.
+  }
+  return 'unknown';
 }
 
 function main(args: readonly string[]): number {

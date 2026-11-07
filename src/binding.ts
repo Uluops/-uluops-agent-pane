@@ -68,6 +68,10 @@ function bindFlag(roots: Roots, wanted: string): BindResult {
   return matches.length > 1 ? refuse('ambiguous') : bound('flag', first);
 }
 
+function isUnderRoot(roots: Roots, folder: string): boolean {
+  return realpathOrSelf(folder).startsWith(roots.projects + sep);
+}
+
 function bindEngine(roots: Roots, path: string): BindResult {
   if (!isAbsolute(path) || path.split(sep).includes('..')) return refuse('invalid_path');
   const name = basename(path);
@@ -81,8 +85,13 @@ function bindEngine(roots: Roots, path: string): BindResult {
   if (realpathOrSelf(dirname(dirname(path))) !== roots.projects) return refuse('outside_root');
   const folder = join(roots.projects, label);
   const transcript = join(folder, name);
-  if (!realpathOrSelf(folder).startsWith(roots.projects + sep)) return refuse('outside_root');
-  const stat = lstatSync(transcript, { throwIfNoEntry: false });
+  if (!isUnderRoot(roots, folder)) return refuse('outside_root');
+  let stat;
+  try {
+    stat = lstatSync(transcript, { throwIfNoEntry: false });
+  } catch {
+    return refuse('not_a_file'); // Not "not there yet": something at this path can't be read.
+  }
   if (stat !== undefined && !stat.isFile()) return refuse('not_a_file');
   const present = stat !== undefined;
   return { ok: true, binding: { source: 'engine', sessionId, label, transcript, present } };
@@ -90,6 +99,7 @@ function bindEngine(roots: Roots, path: string): BindResult {
 
 function bindGuess(roots: Roots, cwd: string): BindResult {
   const slug = cwd.replace(/[^A-Za-z0-9]/g, '-');
+  if (!isUnderRoot(roots, join(roots.projects, slug))) return refuse('outside_root');
   const [newest] = sessionsIn(roots, slug).sort(
     (a, b) => b.mtimeMs - a.mtimeMs || a.id.localeCompare(b.id),
   );

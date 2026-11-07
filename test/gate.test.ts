@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -54,7 +64,7 @@ test('a healthy line has no fault, and each needed field stops its own source', 
 test('the gate holds back a line no event could come from, and passes the rest', () => {
   const gate = new ShapeGate();
   assert.equal(gate.admit(user('u')), true);
-  assert.equal(gate.admit({ type: 'api-request-blob' }), true, 'other types are normalize\'s to ignore');
+  assert.equal(gate.admit({ type: 'api-request-blob' }), false, 'normalize reads no other type');
   assert.equal(gate.admit(assistant('a', { content: [] })), true, 'its tool calls still count');
   assert.deepEqual([...gate.stopped], ['tokens']);
   assert.equal(gate.admit(without(user('u'), 'timestamp')), false);
@@ -118,7 +128,7 @@ test('a healthy session says nothing', () => {
   const ingest = s.ingest();
   ingest.poll();
   assert.deepEqual(said(ingest), []);
-  assert.deepEqual(ingest.health, { tokens: true, skipped: {} });
+  assert.deepEqual(ingest.health, { tokens: true, skipped: new Map() });
 });
 
 test('usage renamed stops the meter and names the version, and the lines still pass', () => {
@@ -136,7 +146,7 @@ test('every line renamed reads as a stopped source, not a skip count', () => {
   const ingest = s.ingest();
   ingest.poll();
   assert.deepEqual(said(ingest), ['source: transcript lines unavailable for Claude Code 2.1.316']);
-  assert.deepEqual(ingest.health, { tokens: false, skipped: {} });
+  assert.deepEqual(ingest.health, { tokens: false, skipped: new Map() });
 });
 
 test('every timestamp renamed holds every line back and stops the source', () => {
@@ -144,7 +154,10 @@ test('every timestamp renamed holds every line back and stops the source', () =>
   s.agent(without(user('u1'), 'timestamp'), without(user('u2'), 'timestamp'));
   const ingest = s.ingest();
   assert.deepEqual(ingest.poll().records, []);
-  assert.deepEqual(said(ingest), ['source: transcript lines unavailable for Claude Code 2.1.316']);
+  assert.deepEqual(said(ingest), [
+    'source: transcript lines unavailable for Claude Code 2.1.316',
+    'skipped: 2 records skipped',
+  ]);
   assert.equal(ingest.health.tokens, false);
 });
 
@@ -163,7 +176,7 @@ test('a skipped line raises health.skipped and a count, and a refused file its o
   writeFileSync(join(s.folder, 'agent-bad.name!.jsonl'), '');
   const ingest = s.ingest();
   ingest.poll();
-  assert.deepEqual(ingest.health, { tokens: true, skipped: { [AGENT]: 1 } });
+  assert.deepEqual(ingest.health, { tokens: true, skipped: new Map([[AGENT, 1]]) });
   assert.deepEqual(said(ingest), ['skipped: 1 records skipped', 'file: 1 files refused']);
 });
 
@@ -209,7 +222,7 @@ test('a result for some other tool is not an Agent call', () => {
   assert.deepEqual(said(ingest), []);
 });
 
-const handback = (uuid: string, ms: number) =>
+const handbackAt = (uuid: string, ms: number) =>
   assistant(uuid, { id: uuid, usage, content: [{ type: 'tool_use', id: `h${uuid}`, name: 'SubagentHandback' }] }, ms);
 
 test('a handback with no finished flag says so only after the wait, and a flag clears it', () => {
@@ -262,8 +275,12 @@ test('one line missing its time among good ones still stops the source', () => {
   s.agent(user('u1'), without(user('u2'), 'timestamp'), user('u3'));
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 2);
-  assert.deepEqual(said(ingest), ['source: transcript lines unavailable for Claude Code 2.1.316']);
+  assert.deepEqual(said(ingest), [
+    'source: transcript lines unavailable for Claude Code 2.1.316',
+    'skipped: 1 records skipped',
+  ]);
   assert.equal(ingest.health.tokens, false);
+  assert.equal(ingest.health.skipped.get(AGENT), 1, 'the tally is short, so it must not print exact');
 });
 
 test('a session that never had an agent file says so, with the version from the main transcript', () => {
@@ -360,4 +377,109 @@ test('a held-back line sets no time', () => {
   const ingest = s.ingest();
   ingest.poll(1);
   assert.equal(ingest.now(0), T0 + 1000);
+});
+
+test('a counter that is not a count stops the meter, and an empty uuid stops the lines', () => {
+  for (const bad of [-1, 1.5, Infinity, '7']) {
+    const line = assistant('a', { id: 'm', usage: { ...usage, output_tokens: bad }, content: [] });
+    assert.deepEqual(faults(line), ['tokens'], String(bad));
+  }
+  assert.deepEqual(faults(user('')), ['lines']);
+  assert.deepEqual(faults(assistant('a', { id: 'm', usage: { ...usage, output_tokens: 0 }, content: [] })), []);
+});
+
+test('`assistant` renamed alone stops the meter, though user lines still make events', () => {
+  const s = session();
+  s.agent(user('u'), { ...assistant('a'), type: 'model' });
+  const ingest = s.ingest();
+  assert.equal(ingest.poll().records.length, 1);
+  assert.deepEqual(said(ingest), ['source: token meter unavailable for Claude Code 2.1.316']);
+  assert.equal(ingest.health.tokens, false);
+});
+
+test('a line of another type with no usage stops nothing and makes no record', () => {
+  const s = session();
+  s.agent(user('u'), { type: 'api-request-blob', blob: 'x' }, { type: 'attachment', message: { content: [] } });
+  const ingest = s.ingest();
+  assert.equal(ingest.poll().records.length, 1);
+  assert.deepEqual(said(ingest), []);
+  assert.deepEqual(ingest.health, { tokens: true, skipped: new Map() });
+});
+
+test('meta.json without its agent name says so, and stops only the names', () => {
+  const s = session();
+  s.agent(user('u'));
+  s.meta({ agent_type: 'x', description: 'y' });
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual(said(ingest), ['source: agent names unavailable for Claude Code 2.1.316']);
+  assert.equal(ingest.health.tokens, true);
+});
+
+test('a healthy meta.json stops nothing, with or without `finished`', () => {
+  const s = session();
+  s.agent(user('u'));
+  s.meta({ agentType: 'x', description: 'y' });
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual(said(ingest), []);
+});
+
+const handback = (uuid: string, ms: number) =>
+  assistant(uuid, { id: uuid, usage, content: [{ type: 'tool_use', id: uuid, name: 'SubagentHandback' }] }, ms);
+
+test('a wake clears the wait for a flag, so a follower started mid-wake says nothing false', () => {
+  const s = session();
+  s.agent(user('u1', 0), handbackAt('h', 1000), user('u2', 2000));
+  s.meta({ agentType: 'x', description: 'y' });
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual(said(ingest, T0 + 60_000), []);
+});
+
+test('a timeless line of another type cannot blank the wait for a flag', () => {
+  const s = session();
+  s.agent(user('u1', 0), handbackAt('h', 1000), {
+    type: 'progress',
+    message: { content: [{ type: 'tool_use', id: 'p', name: 'SubagentHandback' }] },
+  });
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual(said(ingest, T0 + 60_000), ['source: finished flag unavailable for Claude Code 2.1.316']);
+});
+
+test('a linked main transcript is refused and counted, and clears once it is a file', () => {
+  const s = session();
+  writeFileSync(join(s.root, 'elsewhere'), '');
+  symlinkSync(join(s.root, 'elsewhere'), s.binding.transcript);
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual(said(ingest), ['file: 1 files refused']);
+  rmSync(s.binding.transcript);
+  writeFileSync(s.binding.transcript, '');
+  ingest.poll();
+  assert.deepEqual(said(ingest), []);
+});
+
+test('a session that moves away reads "no session found"; one not begun yet does not', () => {
+  const s = session();
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual(said(ingest), [], 'a pending bind has written nothing yet');
+  s.main(user('m'));
+  ingest.poll();
+  renameSync(s.binding.transcript, `${s.binding.transcript}.moved`);
+  ingest.poll();
+  assert.deepEqual(said(ingest), ['session: no session found']);
+  renameSync(`${s.binding.transcript}.moved`, s.binding.transcript);
+  ingest.poll();
+  assert.deepEqual(said(ingest), []);
+});
+
+test('an agent id that names an Object method reads as no skips', () => {
+  const s = session();
+  writeFileSync(join(s.folder, 'agent-constructor.jsonl'), `${JSON.stringify(user('u'))}\n`);
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.equal(ingest.health.skipped.get('constructor'), undefined);
 });

@@ -11,6 +11,8 @@ export const LINE_CAP = 4 * 1024 * 1024;
 export const READ_BUDGET = 8 * 1024 * 1024;
 
 const NEWLINE = 0x0a;
+/** No inode: a file that vanished comes back as a new one, even on the same number. */
+const GONE = -1;
 const chunk = Buffer.allocUnsafe(1024 * 1024); // Shared: every read here is synchronous.
 
 export interface TailRead {
@@ -39,6 +41,7 @@ export class Tail {
     const opened = safeOpen(this.path);
     if (!opened.ok) {
       const { refusal } = opened;
+      if (refusal === 'missing' && this.inode !== undefined) this.inode = GONE;
       return { lines: [], skipped: 0, bytes: 0, more: false, restarted: false, mtimeMs: 0, refusal };
     }
     const { fd, stat } = opened;
@@ -49,15 +52,21 @@ export class Tail {
       const restarted = stat.size < this.offset || (this.inode !== undefined && stat.ino !== this.inode);
       if (restarted) this.restart();
       this.inode = stat.ino;
-      while (this.offset < stat.size && bytes < budget) {
-        const length = Math.min(chunk.length, stat.size - this.offset);
-        const count = readSync(fd, chunk, 0, length, this.offset);
-        if (count === 0) break;
-        this.offset += count;
-        bytes += count;
-        skipped += this.take(chunk.subarray(0, count), lines);
+      const done = { restarted, mtimeMs: stat.mtimeMs };
+      try {
+        while (this.offset < stat.size && bytes < budget) {
+          const length = Math.min(chunk.length, stat.size - this.offset);
+          const count = readSync(fd, chunk, 0, length, this.offset);
+          if (count === 0) break;
+          this.offset += count;
+          bytes += count;
+          skipped += this.take(chunk.subarray(0, count), lines);
+        }
+      } catch {
+        // The offset has moved past these lines, so they go back with the failure, not down with it.
+        return { lines, skipped, bytes, more: false, ...done, refusal: 'unreadable' };
       }
-      return { lines, skipped, bytes, more: this.offset < stat.size, restarted, mtimeMs: stat.mtimeMs };
+      return { lines, skipped, bytes, more: this.offset < stat.size, ...done };
     } finally {
       closeSync(fd);
     }
@@ -82,7 +91,7 @@ export class Tail {
       const piece = bytes.subarray(start, end);
       if (this.overflowed || this.heldBytes + piece.length > LINE_CAP) {
         skipped += 1;
-      } else {
+      } else if (this.heldBytes + piece.length > 0) { // A blank line says nothing, so it costs nothing.
         lines.push(Buffer.concat([...this.held, piece]).toString('utf8'));
       }
       this.drop();

@@ -3,15 +3,14 @@
 // transcript, and its meta.json, which names it and carries the `finished` flag (§5.2.1). The main
 // transcript makes no record. It is read for one thing: whether an `Agent` call succeeded, because
 // a moved subagents/ writes nothing and no agent line could ever show the loss (§5.5).
-import { lstatSync, readdirSync, readFileSync, closeSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, readdirSync, readSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
-import { blocksOf, isDoc, lineTime, ShapeGate } from './gate.js';
-import { safeOpen } from './safe_open.js';
+import { blocksOf, isDoc, isRead, lineTime, ShapeGate, type Doc } from './gate.js';
+import { safeOpen, statOf, type OpenRefusal } from './safe_open.js';
+import { realpathOrSelf } from './sessions.js';
 import { LINE_CAP, READ_BUDGET, Tail } from './tail.js';
-
-type Doc = Record<string, unknown>;
 
 export interface Joined {
   readonly agent: { readonly name: string };
@@ -47,8 +46,8 @@ export interface IngestRead {
 export interface Health {
   /** False means the gate stopped the meter, so tokens print `—`. */
   readonly tokens: boolean;
-  /** By agent. Above zero, that agent's totals are short and print `~`. */
-  readonly skipped: Readonly<Record<string, number>>;
+  /** By agent. Above zero, that agent's totals are short and print `~`. A Map: `constructor` is a valid id. */
+  readonly skipped: ReadonlyMap<string, number>;
 }
 
 interface Agent {
@@ -88,20 +87,26 @@ function parse(text: string): Doc | undefined {
 export class Ingest {
   private readonly agents = new Map<string, Agent>();
   private readonly folder: string;
+  /** Where `folder` must really be: its project folder is what `bind` checked (§5.3, D113). */
+  private readonly realFolder: string;
   private readonly gate = new ShapeGate();
   private readonly main: Tail;
   private readonly agentCalls = new Set<string>();
   private agentCallsMade = 0;
   private agentFiles = 0;
   private caughtUp = false;
+  private mainSeen = false;
+  private mainGone = false;
   private newestLineMs = 0;
   private newestFileMs = 0;
   private readonly refusedFiles = new Set<string>();
   private readonly skippedLines = new Map<string, number>();
 
   constructor(private readonly binding: Binding) {
-    this.folder = join(binding.transcript.slice(0, -'.jsonl'.length), 'subagents');
-    this.main = new Tail(binding.transcript);
+    const { transcript } = binding;
+    this.folder = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
+    this.realFolder = join(realpathOrSelf(dirname(transcript)), basename(transcript, '.jsonl'), 'subagents');
+    this.main = new Tail(transcript);
   }
 
   /** Replay has caught up once every file has been read to its end once (§5.3). */
@@ -114,7 +119,7 @@ export class Ingest {
     const { stopped, lost } = this.gate;
     return {
       tokens: !lost && !stopped.has('lines') && !stopped.has('tokens'),
-      skipped: Object.fromEntries(this.skippedLines),
+      skipped: this.skippedLines,
     };
   }
 
@@ -127,11 +132,13 @@ export class Ingest {
     if (lost || stopped.has('lines')) source('transcript lines');
     if (stopped.has('tokens')) source('token meter');
     if (stopped.has('tools')) source('tool calls');
+    if (stopped.has('names')) source('agent names');
     if (this.agentCallsMade > 0 && this.agentFiles === 0) source('agent files');
     if (this.flagMissing(nowMs)) source('finished flag');
     const skipped = [...this.skippedLines.values()].reduce((sum, n) => sum + n, 0);
     if (skipped > 0) notices.push({ kind: 'skipped', text: `${skipped} records skipped` });
     if (this.refused > 0) notices.push({ kind: 'file', text: `${this.refused} files refused` });
+    if (this.mainGone) notices.push({ kind: 'session', text: 'no session found' });
     return notices;
   }
 
@@ -140,11 +147,6 @@ export class Ingest {
     const agents = [...this.agents.values()];
     if (agents.some((a) => a.flagged)) return false;
     return agents.some((a) => a.handbackMs !== undefined && nowMs - a.handbackMs > FLAG_WAIT_MS);
-  }
-
-  /** Lines skipped so far, by agent. A count above zero means that agent's totals are short. */
-  get skipped(): ReadonlyMap<string, number> {
-    return this.skippedLines;
   }
 
   /** Files seen and never read: a bad name, a link, a FIFO. Names stay in here, unprintable. */
@@ -157,6 +159,10 @@ export class Ingest {
     // 1,838 real calls), so a result read here means the listing below can see the file.
     const main = this.main.read(budget);
     this.seeFile(main.mtimeMs);
+    this.noteRefusal(this.main.path, main.refusal);
+    this.mainSeen ||= main.refusal === undefined;
+    this.mainGone = this.mainSeen && main.refusal === 'missing';
+    // A line skipped here shorts no total: this file makes no record. It can only hide a call.
     for (const text of main.lines) this.takeMainLine(text);
     this.discover();
     const records: SourceRecord[] = [];
@@ -168,13 +174,20 @@ export class Ingest {
       left -= read.bytes;
       more ||= read.more;
       this.seeFile(read.mtimeMs);
-      if (read.refusal !== undefined && read.refusal !== 'missing') this.refusedFiles.add(agent.tail.path);
+      this.noteRefusal(agent.tail.path, read.refusal);
+      if (read.restarted) this.skippedLines.delete(agent.id); // The same lines are about to count again.
       this.count(agent, read.skipped);
       for (const text of read.lines) this.takeLine(agent, text, records);
       this.sendLateStart(agent, records);
     }
     this.caughtUp ||= !more;
     return { records, more };
+  }
+
+  /** Clears as well as sets: a failure that passes shouldn't read as refused for the whole session. */
+  private noteRefusal(path: string, refusal: OpenRefusal | undefined): void {
+    if (refusal === undefined || refusal === 'missing') this.refusedFiles.delete(path);
+    else this.refusedFiles.add(path);
   }
 
   private seeFile(mtimeMs: number): void {
@@ -200,12 +213,21 @@ export class Ingest {
 
   private discover(): void {
     let entries;
-    this.agentFiles = 0;
+    if (realpathOrSelf(this.folder) !== this.realFolder) {
+      this.refusedFiles.add(this.folder); // A link, here or above: `readdir` would follow it.
+      this.agentFiles = 0;
+      return;
+    }
+    this.refusedFiles.delete(this.folder);
     try {
       entries = readdirSync(this.folder, { withFileTypes: true });
-    } catch {
-      return; // No agent yet.
+    } catch (error) {
+      // No agent yet, or none any more. Any other failure says nothing about how many there are.
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === 'ENOENT' || code === 'ENOTDIR') this.agentFiles = 0;
+      return;
     }
+    this.agentFiles = 0;
     for (const entry of entries) {
       if (!entry.name.endsWith('.jsonl')) continue; // meta.json, and the harness's own side files.
       const id = AGENT_FILE.exec(entry.name)?.[1];
@@ -222,26 +244,33 @@ export class Ingest {
     }
   }
 
-  /** Re-read only when the file moves. A half-written file moves again when it is finished. */
+  /** Re-read only once read: a failure or a half-written file is tried again at the next poll. */
   private readMeta(agent: Agent, records: SourceRecord[]): void {
-    const stat = lstatSync(agent.metaPath, { throwIfNoEntry: false });
+    const stat = statOf(agent.metaPath);
     if (stat === undefined) return;
     this.seeFile(stat.mtimeMs);
     const key = `${stat.mtimeMs}:${stat.size}`;
     if (key === agent.metaKey) return;
-    agent.metaKey = key;
     const opened = safeOpen(agent.metaPath);
     if (!opened.ok) {
-      if (opened.refusal !== 'missing') this.refusedFiles.add(agent.metaPath);
+      this.noteRefusal(agent.metaPath, opened.refusal);
       return;
     }
+    const size = Math.min(opened.stat.size, LINE_CAP + 1); // It can grow after the stat.
+    const buffer = Buffer.allocUnsafe(size);
     let meta: Doc | undefined;
     try {
-      if (opened.stat.size <= LINE_CAP) meta = parse(readFileSync(opened.fd, 'utf8'));
+      const count = readSync(opened.fd, buffer, 0, size, 0);
+      this.noteRefusal(agent.metaPath, count > LINE_CAP ? 'unreadable' : undefined);
+      if (count <= LINE_CAP) meta = parse(buffer.toString('utf8', 0, count));
+    } catch {
+      this.noteRefusal(agent.metaPath, 'unreadable');
     } finally {
       closeSync(opened.fd);
     }
     if (meta === undefined) return;
+    agent.metaKey = key;
+    this.gate.checkMeta(meta);
     const { agentType, description, finished } = meta;
     if (typeof agentType === 'string') {
       agent.joined = {
@@ -262,12 +291,17 @@ export class Ingest {
 
   private takeLine(agent: Agent, text: string, records: SourceRecord[]): void {
     const line = parse(text);
-    if (line === undefined) this.count(agent, 1);
-    if (!this.gate.admit(line) || line === undefined) return;
-    const time = lineTime(line);
-    if (!Number.isNaN(time)) this.newestLineMs = Math.max(this.newestLineMs, time);
+    const admitted = this.gate.admit(line);
+    if (line !== undefined && !isRead(line)) return; // Nothing lost: `normalize` reads neither.
+    if (line === undefined || !admitted) {
+      this.count(agent, 1);
+      return;
+    }
+    const time = lineTime(line); // An admitted line has a real one.
+    this.newestLineMs = Math.max(this.newestLineMs, time);
     if (blocksOf(line).some((b) => b['name'] === HANDBACK)) agent.handbackMs = time;
     const start = isStart(line);
+    if (start) delete agent.handbackMs; // A wake: that handback no longer says a flag is due.
     if (start && agent.joined === undefined && agent.unnamedStart === undefined) {
       const { type, timestamp, uuid } = line;
       agent.unnamedStart = { type, timestamp, uuid, message: { content: [] } };
