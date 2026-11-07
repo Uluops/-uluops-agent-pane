@@ -20,6 +20,7 @@ const ARRANGE = 'src/arrange.ts';
 const VIEW_LINE = 'src/view_line.ts';
 const CELLS = 'src/cells.ts';
 const LAYOUT = 'src/apply_layout.ts';
+const PAINT = 'src/paint.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -2398,6 +2399,264 @@ function count(value: number): string {
     mode: entry.mode ?? 'full',`,
     to: `    region: 'counters',
     mode: entry.mode ?? 'inline',`,
+  },
+  {
+    file: PAINT,
+    name: `title can hide state`,
+    from: `return [who(header, width - cells(status) - GAP.length), status].filter((part) => part !== '').join(GAP);`,
+    to: `return [\`\${header.glyph} \${header.title}\`, status].join(GAP);`,
+  },
+  {
+    file: PAINT,
+    name: `row can hide state`,
+    from: `return [who(header, title), status, shown].filter((part) => part !== '').join(GAP);`,
+    to: `return [\`\${header.glyph} \${header.title}\`, status, shown].filter((part) => part !== '').join(GAP);`,
+  },
+  {
+    file: PAINT,
+    name: `paint ignores width`,
+    from: `return lines.map((line) => fit(line, width));`,
+    to: `return lines;`,
+  },
+  {
+    file: PAINT,
+    name: `other unpainted`,
+    from: `Object.entries({ bash, mcp, other })`,
+    to: `Object.entries({ bash, mcp })`,
+  },
+  {
+    file: PAINT,
+    name: `bare zero beside uncounted calls`,
+    from: `...uncounted.map(([kind, calls]) => \`+\${mark}\${calls} \${kind}\`)]`,
+    to: `]`,
+  },
+  {
+    file: PAINT,
+    name: `uncounted calls unmarked`,
+    from: `\`+\${mark}\${calls} \${kind}\``,
+    to: `\`+\${calls} \${kind}\``,
+  },
+  {
+    file: PAINT,
+    name: `block age not painted`,
+    from: `['⏸', String(open), blockAge]`,
+    to: `['⏸', String(open), null]`,
+  },
+  {
+    file: PAINT,
+    name: `tally mark not painted`,
+    from: `const mark = estimated ? '~' : '';`,
+    to: `const mark = '';`,
+  },
+  {
+    file: PAINT,
+    name: `every tally is marked`,
+    from: `const mark = estimated ? '~' : '';`,
+    to: `const mark = '~';`,
+  },
+  {
+    file: PAINT,
+    name: `a row keeps its cache share under the step`,
+    from: `width >= ROW_CACHE_FROM ? cacheText(meter) : undefined,`,
+    to: `cacheText(meter),`,
+  },
+  {
+    file: PAINT,
+    name: `a row keeps its findings under the step`,
+    from: `width >= ROW_FINDINGS_FROM ? found?.text : undefined,`,
+    to: `found?.text,`,
+  },
+  {
+    file: PAINT,
+    name: `the cache step moves down`,
+    from: `const ROW_CACHE_FROM = 72;`,
+    to: `const ROW_CACHE_FROM = 71;`,
+  },
+  {
+    file: PAINT,
+    name: `the cache step moves up`,
+    from: `const ROW_CACHE_FROM = 72;`,
+    to: `const ROW_CACHE_FROM = 73;`,
+  },
+  {
+    file: PAINT,
+    name: `the findings step moves down`,
+    from: `const ROW_FINDINGS_FROM = 60;`,
+    to: `const ROW_FINDINGS_FROM = 59;`,
+  },
+  {
+    file: PAINT,
+    name: `the findings step moves up`,
+    from: `const ROW_FINDINGS_FROM = 60;`,
+    to: `const ROW_FINDINGS_FROM = 61;`,
+  },
+  {
+    file: PAINT,
+    name: `the width test goes from the tally`,
+    from: `const fits = width >= TALLY_FROM && cells(tally) + GAP.length + ACTION_FLOOR <= width;`,
+    to: `const fits = cells(tally) + GAP.length + ACTION_FLOOR <= width;`,
+  },
+  {
+    file: PAINT,
+    name: `the tally is not measured`,
+    from: `const fits = width >= TALLY_FROM && cells(tally) + GAP.length + ACTION_FLOOR <= width;`,
+    to: `const fits = width >= TALLY_FROM;`,
+  },
+  {
+    file: PAINT,
+    name: `the tally step moves down`,
+    from: `const TALLY_FROM = 34;`,
+    to: `const TALLY_FROM = 33;`,
+  },
+  {
+    file: PAINT,
+    name: `the action loses its floor`,
+    from: `const ACTION_FLOOR = 3;`,
+    to: `const ACTION_FLOOR = 2;`,
+  },
+  {
+    file: PAINT,
+    name: `the action's floor grows`,
+    from: `const ACTION_FLOOR = 3;`,
+    to: `const ACTION_FLOOR = 4;`,
+  },
+  {
+    file: PAINT,
+    name: `the title clips the ordinal`,
+    from: `return fit(glyph === null ? title : \`\${glyph} \${title}\`, limit - cells(number)) + number;`,
+    to: `return fit((glyph === null ? title : \`\${glyph} \${title}\`) + number, limit);`,
+  },
+  {
+    file: PAINT,
+    name: `the ordinal is lost`,
+    from: `const number = ordinal === null ? '' : \` #\${ordinal}\`;`,
+    to: `const number = '';`,
+  },
+  {
+    file: PAINT,
+    name: `no glyph prints null`,
+    from: `glyph === null ? title : \`\${glyph} \${title}\``,
+    to: `\`\${glyph} \${title}\``,
+  },
+  {
+    file: PAINT,
+    name: `findings go before the cache share`,
+    from: `const tries = [[total, cache, found], [total, found], [total]];`,
+    to: `const tries = [[total, cache, found], [total, cache], [total]];`,
+  },
+  {
+    file: PAINT,
+    name: `a fact is cut, not dropped`,
+    from: `return tries.map((parts) => parts.filter((part) => part !== undefined).join(GAP)).find((text) => cells(text) <= room) ?? '';`,
+    to: `return (tries[0] as (string | undefined)[]).filter((part) => part !== undefined).join(GAP);`,
+  },
+  {
+    file: PAINT,
+    name: `the total never drops`,
+    from: `?? '';
+}
+
+const cacheText`,
+    to: `?? (total as string);
+}
+
+const cacheText`,
+  },
+  {
+    file: PAINT,
+    name: `a row prints status in capitals`,
+    from: `const status = state(header, false);`,
+    to: `const status = state(header, true);`,
+  },
+  {
+    file: PAINT,
+    name: `a tile prints status as worded`,
+    from: `const status = state(header, true);`,
+    to: `const status = state(header, false);`,
+  },
+  {
+    file: PAINT,
+    name: `the status loses its age`,
+    from: `return [status.glyph, word, status.age].filter((part) => part !== null).join(' ');`,
+    to: `return [status.glyph, word].join(' ');`,
+  },
+  {
+    file: PAINT,
+    name: `the title's floor drops`,
+    from: `const TITLE_FLOOR = 8;`,
+    to: `const TITLE_FLOOR = 0;`,
+  },
+  {
+    file: PAINT,
+    name: `cells are code points`,
+    from: `const title = width - cells(status) - GAP.length - (shown === '' ? 0 : cells(shown) + GAP.length);`,
+    to: `const title = width - status.length - GAP.length - (shown === '' ? 0 : shown.length + GAP.length);`,
+  },
+  {
+    file: PAINT,
+    name: `an empty facts line keeps its gap`,
+    from: `(shown === '' ? 0 : cells(shown) + GAP.length)`,
+    to: `(cells(shown) + GAP.length)`,
+  },
+  {
+    file: PAINT,
+    name: `the action hides its age`,
+    from: `const parts = open === null ? ['›', latest ?? '—', age] :`,
+    to: `const parts = open === null ? ['›', latest ?? '—', null] :`,
+  },
+  {
+    file: PAINT,
+    name: `the open block is ignored`,
+    from: `const parts = open === null ?`,
+    to: `const parts = true ?`,
+  },
+  {
+    file: PAINT,
+    name: `no action prints null`,
+    from: `latest ?? '—'`,
+    to: `String(latest)`,
+  },
+  {
+    file: PAINT,
+    name: `a row's line can overrun`,
+    from: `return [fit(row(header, meter, found, width), width)];`,
+    to: `return [row(header, meter, found, width)];`,
+  },
+  {
+    file: PAINT,
+    name: `a tile drops its findings`,
+    from: `if (meter !== undefined) lines.push(facts(meter.total.text, cacheText(meter), inline?.text, width));`,
+    to: `if (meter !== undefined) lines.push(facts(meter.total.text, cacheText(meter), undefined, width));`,
+  },
+  {
+    file: PAINT,
+    name: `a card loses its findings line`,
+    from: `if (found !== undefined && inline === undefined) lines.push(findingsLine(found));`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `a card's findings drop the top row`,
+    from: `return top === undefined ? text : \`\${text}\${GAP}\${top.glyph} \${top.title}\`;`,
+    to: `return text;`,
+  },
+  {
+    file: PAINT,
+    name: `a tile drops its counters`,
+    from: `if (counters !== undefined) lines.push(countersLine(counters, width));`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `the facts' room counts code points`,
+    from: `const room = width - cells(status) - TITLE_FLOOR - 2 * GAP.length;`,
+    to: `const room = width - status.length - TITLE_FLOOR - 2 * GAP.length;`,
+  },
+  {
+    file: PAINT,
+    name: `a tile's title counts code points`,
+    from: `return [who(header, width - cells(status) - GAP.length), status]`,
+    to: `return [who(header, width - status.length - GAP.length), status]`,
   },
   {
     file: VIEW_LINE,

@@ -47,6 +47,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`. Library only, until `follow` wires it in.
+- `paint` (spec unit U11a), the eighth stage, for `row` and `tile`: a tree and a width in, lines out,
+  measured in cells. Status is placed first, so no title clips it. Width alone decides what gives way,
+  so rows in a strip show the same facts (D129): a row drops its cache share under 72 columns and its
+  findings under 60. A total, a cache share and `n reported` each print whole or not at all, so a tile
+  of 24 cells keeps `reported` and loses the cache share. The tally prints only from 34 columns and
+  only if it fits, and the ordinal survives a clipped title. Expanded forms are U13's, and until then a
+  `full` region prints its line form. Library only, until `follow` wires it in.
 - `applyLayout` (spec unit U10), the seventh stage: a pane's view, a layout, a theme and a tier in, the
   tree a painter reads out. It writes the state cell a theme can't reach: glyph, tone and the words
   `BLOCKED`, `STALLED`, `ERROR`. The title falls back to the harness's name, then `Agent` (D121). Two
