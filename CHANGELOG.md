@@ -25,8 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `follow` wires it in.
 - The shape gate and lost-source checks (spec unit U3b). A line missing what the stages need stops
   that source for the session and raises a notice. So does a session whose lines all go
-  unrecognised, one with a successful `Agent` call and no agent file, and a version that never
-  writes `finished`. `Ingest` carries `health` and the notices, and bounds replay's `now` by the
+  unrecognised, and one with a successful `Agent` call and no agent file. `Ingest` carries `health` and the notices, and bounds replay's `now` by the
   newest file's mtime, so one future-dated line can't stall every other pane.
 - `normalize` (spec unit U4), the first stage: a source record and the carry in, the next carry and
   its events out. Pure, and it never changes what it is given. It reads tool calls, the paths file
@@ -40,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The event 0.3, theme 0.3 and layout 0.1 schemas, byte-identical to the reviewed drafts at spec
   commit `9b11f11`. The spec folder keeps its copies because six prototype scripts read them; a
   change to a contract lands here first.
+- `fold`, the second stage (spec unit U5): facts from events, with no clock and no lifecycle state.
+  `foldAll` takes a batch, so a run pays for its seen-ids set once per batch and not per event; the
+  prototype's fold grew faster than the run. Library only, until `follow` wires it in. An event
+  that throws is skipped and counted per agent on the facts.
 
 ### Changed
 

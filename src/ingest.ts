@@ -63,17 +63,9 @@ interface Agent {
   failedKey?: string;
   joined?: Joined;
   finished: boolean;
-  /** meta.json has said `finished` at least once. */
-  flagged: boolean;
-  /** The latest handback's time. */
-  handbackMs?: number;
   /** The first start, sent unnamed. Holds its ids and time only, never the prompt. */
   unnamedStart?: Doc;
 }
-
-const HANDBACK = 'SubagentHandback';
-/** A handback's flag lands with its last lines; this is margin, not a measurement. */
-const FLAG_WAIT_MS = 5000;
 
 /** A plain user line: no tool_result in it. `normalize` decides what it means; this only joins. */
 function isStart(line: Doc): boolean {
@@ -153,7 +145,6 @@ export class Ingest {
     if (stopped.has('tools')) source('tool calls', stopped.get('tools'));
     if (stopped.has('names')) source('agent names', stopped.get('names'));
     if (!this.mainGone && this.agentCallsMade > 0 && this.agentFiles === 0) source('agent files');
-    if (this.flagMissing(nowMs)) source('finished flag');
     const skipped = [...this.skippedLines.values()].reduce((sum, n) => sum + n, 0);
     if (skipped > 0) notices.push({ kind: 'skipped', text: `${skipped} records skipped` });
     const blocks = this.lostBlockText();
@@ -175,13 +166,6 @@ export class Ingest {
     if (ranked.length > 3) named.push(`${ranked.length - 3} more kinds`);
     const total = ranked.reduce((sum, [, n]) => sum + n, 0);
     return `${total} tool blocks lost: ${named.join(', ')}`;
-  }
-
-  /** Stops still come from the handback, so this only says which of the two is missing (§5.5). */
-  private flagMissing(nowMs: number): boolean {
-    const agents = [...this.agents.values()];
-    if (agents.some((a) => a.flagged)) return false;
-    return agents.some((a) => a.handbackMs !== undefined && nowMs - a.handbackMs > FLAG_WAIT_MS);
   }
 
   /** Files that can't be read right now: a bad name, a link, a FIFO. Names stay in here, unprintable. */
@@ -291,7 +275,7 @@ export class Ingest {
       if (this.agents.has(id)) continue; // Its tail refuses what changes later.
       const tail = new Tail(join(this.folder, entry.name)); // A link or a FIFO is refused at its first read.
       const metaPath = join(this.folder, `agent-${id}.meta.json`);
-      this.agents.set(id, { id, tail, metaPath, finished: false, flagged: false });
+      this.agents.set(id, { id, tail, metaPath, finished: false });
     }
     return true;
   }
@@ -371,7 +355,6 @@ export class Ingest {
       });
     }
     agent.finished = finished === true;
-    agent.flagged ||= agent.finished;
   }
 
   private takeLine(agent: Agent, text: string, records: SourceRecord[]): void {
@@ -389,9 +372,7 @@ export class Ingest {
     }
     const time = lineTime(line); // An admitted line has a real one.
     this.newestLineMs = Math.max(this.newestLineMs, time);
-    if (blocksOf(line).some((b) => b['name'] === HANDBACK)) agent.handbackMs = time;
     const start = isStart(line);
-    if (start) delete agent.handbackMs; // A wake: that handback no longer says a flag is due.
     if (start && agent.joined === undefined && agent.unnamedStart === undefined) {
       const { type, timestamp, uuid } = line;
       agent.unnamedStart = { type, timestamp, uuid, message: { content: [] } };

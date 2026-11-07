@@ -274,8 +274,6 @@ function session() {
 }
 
 const said = (ingest: Ingest, now = T0) => ingest.notices(now).map((n) => `${n.kind}: ${n.text}`);
-const handback = (uuid: string, ms: number) =>
-  assistant(uuid, { id: uuid, usage, content: [{ type: 'tool_use', id: uuid, name: 'SubagentHandback' }] }, ms);
 const call = (id: string) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Agent' }] } });
 const answer = (id: string, is_error = false) => ({
   type: 'user',
@@ -386,29 +384,6 @@ test('a result for some other tool is not an Agent call', () => {
   assert.deepEqual(said(ingest), []);
 });
 
-test('a handback with no finished flag says so only after the wait, and a flag clears it', () => {
-  const s = session();
-  s.agent(user('u'), handback('a', 1000));
-  const ingest = s.ingest();
-  ingest.poll();
-  assert.deepEqual(said(ingest, T0 + 6000), []);
-  assert.deepEqual(said(ingest, T0 + 6001), ['source: finished flag unavailable for Claude Code 2.1.316']);
-  s.meta({ agentType: 'x', finished: true });
-  ingest.poll();
-  assert.deepEqual(said(ingest, T0 + 60_000), []);
-  s.meta({ agentType: 'x' }, T0 / 1000 + 1);
-  ingest.poll();
-  assert.deepEqual(said(ingest, T0 + 60_000), [], 'a wake clears the flag, and the version still writes it');
-});
-
-test('no handback, no flag notice: a running agent says nothing', () => {
-  const s = session();
-  s.agent(user('u'));
-  const ingest = s.ingest();
-  ingest.poll();
-  assert.deepEqual(said(ingest, T0 + 3_600_000), []);
-});
-
 test('replay `now` tracks source time, a future line can\'t pass the mtime, and live is the wall clock', () => {
   const s = session();
   s.agent(user('u1', 0), user('u2', 1000), `{"pad":"${'x'.repeat(2_000_000)}"}`);
@@ -459,15 +434,6 @@ test('a badly named file is not an agent file', () => {
   const ingest = s.ingest();
   ingest.poll();
   assert.ok(said(ingest).includes('source: agent files unavailable for Claude Code 2.1.316'));
-});
-
-test('the wait for a flag runs from the latest handback', () => {
-  const s = session();
-  s.agent(user('u'), handback('a', 1000), handback('b', 9000));
-  const ingest = s.ingest();
-  ingest.poll();
-  assert.deepEqual(said(ingest, T0 + 9000), []);
-  assert.equal(said(ingest, T0 + 14_001).length, 1);
 });
 
 const pad = `{"pad":"${'x'.repeat(2_000_000)}"}`;
@@ -874,26 +840,6 @@ test('a healthy meta.json stops nothing, with or without `finished`', () => {
   s.meta({ agentType: 'x', description: 'y', finished: true }, T0 / 1000 + 1);
   ingest.poll();
   assert.deepEqual(said(ingest), []);
-});
-
-test('a wake clears the wait for a flag, so a follower started mid-wake says nothing false', () => {
-  const s = session();
-  s.agent(user('u1', 0), handback('h', 1000), user('u2', 2000));
-  s.meta({ agentType: 'x', description: 'y' });
-  const ingest = s.ingest();
-  ingest.poll();
-  assert.deepEqual(said(ingest, T0 + 60_000), []);
-});
-
-test('a timeless line of another type cannot blank the wait for a flag', () => {
-  const s = session();
-  s.agent(user('u1', 0), handback('h', 1000), {
-    type: 'progress',
-    message: { content: [{ type: 'tool_use', id: 'p', name: 'SubagentHandback' }] },
-  });
-  const ingest = s.ingest();
-  ingest.poll();
-  assert.deepEqual(said(ingest, T0 + 60_000), ['source: finished flag unavailable for Claude Code 2.1.316']);
 });
 
 test('a linked main transcript is refused and counted, and clears once it is a file', () => {
