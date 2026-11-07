@@ -205,7 +205,7 @@ test('agents and their lines reach ingest, and the main transcript makes no reco
 test('only a start carries the join', () => {
   const s = session();
   s.meta(AGENT, named);
-  s.lines(AGENT, plain('p1'), result('r1'), { type: 'assistant', uuid: 'a1', timestamp: plain('a1').timestamp });
+  s.lines(AGENT, plain('p1'), result('r1'), { type: 'assistant', uuid: 'a1', timestamp: plain('a1').timestamp, message: { content: [] } });
   const [start, ...rest] = joinedOf(new Ingest(s.binding).poll().records);
   assert.ok(start);
   assert.deepEqual(rest, [undefined, undefined]);

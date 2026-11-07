@@ -42,7 +42,7 @@ const assistant = (uuid: string, message: object = { id: 'm1', usage, content: [
   message,
 });
 const without = (doc: object, key: string) => Object.fromEntries(Object.entries(doc).filter(([k]) => k !== key));
-const faults = (doc: object) => [...faultsOf(doc as Record<string, unknown>)];
+const faults = (doc: object) => [...faultsOf(doc as Record<string, unknown>).keys()];
 
 test('a healthy line has no fault, and each needed field stops its own source', () => {
   assert.deepEqual(faults(user('u')), []);
@@ -66,6 +66,153 @@ test('a healthy line has no fault, and each needed field stops its own source', 
   assert.deepEqual(faults(assistant('a', { id: '', usage, content: [] })), ['tokens']);
 });
 
+test('a line goes on without its bad tool block, its tokens and other blocks intact', () => {
+  const s = session();
+  const text = { type: 'text', text: 'hi' };
+  const good = { type: 'tool_use', id: 't1', name: 'Write' };
+  s.agent(user('u'), assistant('a', { id: 'm', usage, content: [text, { type: 'tool_use', name: 'Read' }, good] }));
+  const ingest = s.ingest();
+  const records = ingest.poll().records as LineRecord[];
+  const message = records[1]?.line['message'] as Record<string, unknown>;
+  assert.deepEqual(message['content'], [text, good]);
+  assert.deepEqual(message['usage'], usage);
+  assert.deepEqual(said(ingest), [
+    'source: tool calls unavailable for Claude Code 2.1.316 (tool_use.id)',
+    'skipped: 1 tool blocks lost: 1 Read',
+  ]);
+  assert.deepEqual([...(ingest.health.lostBlocks.get(AGENT) ?? [])], [['Read', 1]]);
+  assert.equal(ingest.health.tokens, true);
+  assert.equal(ingest.health.skipped.size, 0, 'a line was not lost, so it is not a skipped line');
+  assert.deepEqual([...ingest.health.stopped], ['tools']);
+});
+
+test('lost blocks say what they were, most first, and a name that could carry anything does not print', () => {
+  const s = session();
+  const call = (name?: string) => ({ type: 'tool_use', ...(name === undefined ? {} : { name }) });
+  s.agent(
+    user('u'),
+    assistant('a', {
+      id: 'm',
+      usage,
+      content: [call('Read'), call('Read'), call('Agent'), call('Write'), call('Bash'), call(), call('\u001b[31mx')],
+    }),
+  );
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual([...(ingest.health.lostBlocks.get(AGENT) ?? [])].sort(), [
+    ['Agent', 1],
+    ['Bash', 1],
+    ['Read', 2],
+    ['Write', 1],
+    ['unnamed tool', 2],
+  ]);
+  assert.equal(said(ingest)[1], 'skipped: 7 tool blocks lost: 2 Read, 2 unnamed tool, 1 Agent, 2 more kinds');
+});
+
+test('a user line left with no result is held back: it would read as a wake', () => {
+  const s = session();
+  s.agent(user('u'), user('r', 0, { message: { content: [{ type: 'tool_result' }] } }));
+  const ingest = s.ingest();
+  assert.equal(ingest.poll().records.length, 1);
+  assert.deepEqual([...(ingest.health.lostBlocks.get(AGENT) ?? [])], [['tool result', 1]]);
+  assert.equal(ingest.health.skipped.size, 0, 'the block is the count, once');
+});
+
+test('a user line keeps its sound results', () => {
+  const s = session();
+  const good = { type: 'tool_result', tool_use_id: 't' };
+  s.agent(user('u'), user('r', 0, { message: { content: [{ type: 'tool_result' }, good] } }));
+  const ingest = s.ingest();
+  const records = ingest.poll().records as LineRecord[];
+  assert.deepEqual((records[1]?.line['message'] as Record<string, unknown>)['content'], [good]);
+});
+
+test('a bad usage leaves the line and its tool calls, without the counters', () => {
+  const s = session();
+  const call = { type: 'tool_use', id: 't', name: 'Read' };
+  s.agent(user('u'), assistant('a', { id: 'm', usage: without(usage, 'output_tokens'), content: [call] }));
+  const ingest = s.ingest();
+  const records = ingest.poll().records as LineRecord[];
+  const message = records[1]?.line['message'] as Record<string, unknown>;
+  assert.deepEqual(message['content'], [call]);
+  assert.equal('usage' in message, false);
+  assert.deepEqual(said(ingest), ['source: token meter unavailable for Claude Code 2.1.316 (usage.output_tokens)']);
+});
+
+test('a line with no content is held back and counted: a user one would read as a wake', () => {
+  const s = session();
+  s.agent(user('u'), user('r', 0, { message: { text: 'go' } }));
+  const ingest = s.ingest();
+  assert.equal(ingest.poll().records.length, 1);
+  assert.equal(ingest.health.skipped.get(AGENT), 1);
+});
+
+test('a notice names the field that stopped the source first, and keeps it', () => {
+  const s = session();
+  s.agent(user('u'), assistant('a', { usage, content: [] }), assistant('b', { id: 'm', content: [] }));
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.deepEqual(said(ingest), ['source: token meter unavailable for Claude Code 2.1.316 (message.id)']);
+});
+
+test('of two bad fields on a line, the first is the one named', () => {
+  const line = without(without(user('u'), 'timestamp'), 'uuid');
+  assert.equal(faultsOf(line as Record<string, unknown>).get('lines'), 'timestamp');
+});
+
+test('an agent whose every line has no content is lost, with nothing left to read', () => {
+  const s = session();
+  s.agent(user('u', 0, { message: { text: 'go' } }));
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.ok(said(ingest).includes('source: transcript lines unavailable for Claude Code 2.1.316 (no line recognised)'));
+  assert.equal(ingest.health.tokens, false);
+});
+
+test('health.lostBlocks is a snapshot: a held count does not move', () => {
+  const s = session();
+  const bad = (id: string) => assistant(id, { id, usage, content: [{ type: 'tool_use', name: 'Read' }] });
+  s.agent(user('u'), bad('a'));
+  const ingest = s.ingest();
+  ingest.poll();
+  const held = ingest.health.lostBlocks;
+  s.agent(bad('b'));
+  ingest.poll();
+  assert.equal(held.get(AGENT)?.get('Read'), 1);
+  assert.equal(ingest.health.lostBlocks.get(AGENT)?.get('Read'), 2);
+});
+
+test('a replaced file counts its lost blocks once', () => {
+  const s = session();
+  s.agent(user('u'), assistant('a', { id: 'm', usage, content: [{ type: 'tool_use', name: 'Read' }] }));
+  const ingest = s.ingest();
+  ingest.poll();
+  rmSync(s.file);
+  ingest.poll();
+  s.agent(user('u'), assistant('a', { id: 'm', usage, content: [{ type: 'tool_use', name: 'Read' }] }));
+  ingest.poll();
+  assert.deepEqual([...(ingest.health.lostBlocks.get(AGENT) ?? [])], [['Read', 1]]);
+});
+
+test('one agent on a changed format reads as lost, though another is healthy', () => {
+  const s = session();
+  s.agent(user('u'), assistant('a'));
+  const other = join(s.folder, 'agent-bbbbbbbbbbbb.jsonl');
+  writeFileSync(other, `${JSON.stringify({ ...user('v'), timestamp: undefined })}\n`);
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.equal(said(ingest).some((n) => n.includes('transcript lines unavailable')), true);
+
+  const t = session();
+  t.agent(user('u'), assistant('a'));
+  writeFileSync(join(t.folder, 'agent-bbbbbbbbbbbb.jsonl'), `${JSON.stringify(assistant('b'))}\n`);
+  const second = t.ingest();
+  second.poll();
+  assert.deepEqual(said(second), ['source: transcript lines unavailable for Claude Code 2.1.316 (no user line)']);
+  assert.equal(second.health.stopped.has('lines'), true);
+  assert.equal(second.health.tokens, false);
+});
+
 test('content renamed stops tool calls: no blocks must not read as no calls', () => {
   assert.deepEqual(faults(assistant('a', { id: 'm', usage, text: [] })), ['tools']);
   assert.deepEqual(faults(user('u', 0, { message: { text: 'go' } })), ['tools']);
@@ -75,22 +222,22 @@ test('content renamed stops tool calls: no blocks must not read as no calls', ()
 
 test('the gate holds back a line no event could come from, and passes the rest', () => {
   const gate = new ShapeGate();
-  assert.equal(gate.admit(user('u')), true);
-  assert.equal(gate.admit({ type: 'api-request-blob' }), false, 'normalize reads no other type');
-  assert.equal(gate.admit(assistant('a', { content: [] })), true, 'its tool calls still count');
-  assert.deepEqual([...gate.stopped], ['tokens']);
-  assert.equal(gate.admit(without(user('u'), 'timestamp')), false);
-  assert.equal(gate.admit(undefined), false);
+  assert.ok(gate.admit('a', user('u')));
+  assert.equal(gate.admit('a', { type: 'api-request-blob' }), undefined, 'normalize reads no other type');
+  assert.ok(gate.admit('a', assistant('a', { content: [] })), 'its tool calls still count');
+  assert.deepEqual([...gate.stopped.keys()], ['tokens']);
+  assert.equal(gate.admit('a', without(user('u'), 'timestamp')), undefined);
+  assert.equal(gate.admit('a', undefined), undefined);
   assert.deepEqual(gate.version, '2.1.316');
-  assert.equal(gate.lost, false);
+  assert.equal(gate.lost, undefined);
 });
 
 test('a version that fails its pattern is never kept', () => {
   const gate = new ShapeGate();
-  gate.admit(user('u', 0, { version: '\u001b[31m9.9.9' }));
+  gate.admit('a', user('u', 0, { version: '\u001b[31m9.9.9' }));
   assert.equal(gate.version, 'unknown');
-  gate.admit(user('u', 0, { version: '2.1.316' }));
-  gate.admit(user('u', 0, { version: '2.1.316 evil' }));
+  gate.admit('a', user('u', 0, { version: '2.1.316' }));
+  gate.admit('a', user('u', 0, { version: '2.1.316 evil' }));
   assert.equal(gate.version, '2.1.316');
 });
 
@@ -142,7 +289,7 @@ test('a healthy session says nothing', () => {
   const ingest = s.ingest();
   ingest.poll();
   assert.deepEqual(said(ingest), []);
-  assert.deepEqual(ingest.health, { tokens: true, skipped: new Map() });
+  assert.deepEqual(ingest.health, { tokens: true, skipped: new Map(), lostBlocks: new Map(), stopped: new Set() });
 });
 
 test('usage renamed stops the meter and names the version, and the lines still pass', () => {
@@ -150,7 +297,7 @@ test('usage renamed stops the meter and names the version, and the lines still p
   s.agent(user('u'), assistant('a', { id: 'm1', usageX: usage, content: [] }));
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 2);
-  assert.deepEqual(said(ingest), ['source: token meter unavailable for Claude Code 2.1.316']);
+  assert.deepEqual(said(ingest), ['source: token meter unavailable for Claude Code 2.1.316 (usage.input_tokens)']);
   assert.equal(ingest.health.tokens, false);
 });
 
@@ -159,8 +306,8 @@ test('every line renamed reads as a stopped source, not a skip count', () => {
   s.agent(...Array.from({ length: 3 }, (_, i) => ({ kind: 'user', uuid: `u${i}`, version: '2.1.316' })));
   const ingest = s.ingest();
   ingest.poll();
-  assert.deepEqual(said(ingest), ['source: transcript lines unavailable for Claude Code 2.1.316']);
-  assert.deepEqual(ingest.health, { tokens: false, skipped: new Map() });
+  assert.deepEqual(said(ingest), ['source: transcript lines unavailable for Claude Code 2.1.316 (no line recognised)']);
+  assert.deepEqual(ingest.health, { tokens: false, skipped: new Map(), lostBlocks: new Map(), stopped: new Set(['lines']) });
 });
 
 test('every timestamp renamed holds every line back and stops the source', () => {
@@ -169,7 +316,7 @@ test('every timestamp renamed holds every line back and stops the source', () =>
   const ingest = s.ingest();
   assert.deepEqual(ingest.poll().records, []);
   assert.deepEqual(said(ingest), [
-    'source: transcript lines unavailable for Claude Code 2.1.316',
+    'source: transcript lines unavailable for Claude Code 2.1.316 (timestamp)',
     'skipped: 2 records skipped',
   ]);
   assert.equal(ingest.health.tokens, false);
@@ -180,7 +327,10 @@ test('tool fields renamed stop tool calls alone', () => {
   s.agent(user('u'), assistant('a', { id: 'm', usage, content: [{ type: 'tool_use', id: 't' }] }));
   const ingest = s.ingest();
   ingest.poll();
-  assert.deepEqual(said(ingest), ['source: tool calls unavailable for Claude Code 2.1.316']);
+  assert.deepEqual(said(ingest), [
+    'source: tool calls unavailable for Claude Code 2.1.316 (tool_use.name)',
+    'skipped: 1 tool blocks lost: 1 unnamed tool',
+  ]);
   assert.equal(ingest.health.tokens, true);
 });
 
@@ -190,7 +340,7 @@ test('a skipped line raises health.skipped and a count, and a refused file its o
   writeFileSync(join(s.folder, 'agent-bad.name!.jsonl'), '');
   const ingest = s.ingest();
   ingest.poll();
-  assert.deepEqual(ingest.health, { tokens: true, skipped: new Map([[AGENT, 1]]) });
+  assert.deepEqual(ingest.health, { tokens: true, skipped: new Map([[AGENT, 1]]), lostBlocks: new Map(), stopped: new Set() });
   assert.deepEqual(said(ingest), ['skipped: 1 records skipped', 'file: 1 files refused']);
 });
 
@@ -199,7 +349,7 @@ test('lines that are all garbage are a lost source too', () => {
   s.agent('{broken', '{also');
   const ingest = s.ingest();
   ingest.poll();
-  assert.ok(said(ingest).includes('source: transcript lines unavailable for Claude Code unknown'));
+  assert.ok(said(ingest).includes('source: transcript lines unavailable for Claude Code unknown (no line recognised)'));
 });
 
 test('a successful Agent call with no agent file is a lost source; renamed subagents/ raises it', () => {
@@ -287,7 +437,7 @@ test('one line missing its time among good ones still stops the source', () => {
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 2);
   assert.deepEqual(said(ingest), [
-    'source: transcript lines unavailable for Claude Code 2.1.316',
+    'source: transcript lines unavailable for Claude Code 2.1.316 (timestamp)',
     'skipped: 1 records skipped',
   ]);
   assert.equal(ingest.health.tokens, false);
@@ -399,7 +549,7 @@ test('`assistant` renamed alone stops the meter, though user lines still make ev
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 1);
   assert.deepEqual(said(ingest), [
-    'source: token meter unavailable for Claude Code 2.1.316',
+    'source: token meter unavailable for Claude Code 2.1.316 (usage on another line type)',
     'skipped: 1 records skipped',
   ]);
   assert.equal(ingest.health.tokens, false);
@@ -411,7 +561,7 @@ test('`user` renamed alone reads as a lost source, though assistant lines still 
   s.agent({ ...user('u'), type: 'human' }, assistant('a'));
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 1);
-  assert.deepEqual(said(ingest), ['source: transcript lines unavailable for Claude Code 2.1.316']);
+  assert.deepEqual(said(ingest), ['source: transcript lines unavailable for Claude Code 2.1.316 (no user line)']);
   assert.equal(ingest.health.tokens, false);
 });
 
@@ -455,13 +605,14 @@ test('a main line the gate cannot trust stops tool calls: it could hide the call
     s.main(line);
     const ingest = s.ingest();
     ingest.poll();
-    assert.deepEqual(said(ingest), ['source: tool calls unavailable for Claude Code unknown'], String(line));
+    assert.equal(said(ingest).length, 1, String(line));
+    assert.match(said(ingest)[0] ?? '', /^source: tool calls unavailable for Claude Code unknown \(.+\)$/);
   }
   const over = session();
   over.main(`{"pad":"${'x'.repeat(5 * 1024 * 1024)}"}`);
   const ingest = over.ingest();
   while (ingest.poll().more);
-  assert.deepEqual(said(ingest), ['source: tool calls unavailable for Claude Code unknown']);
+  assert.deepEqual(said(ingest), ['source: tool calls unavailable for Claude Code unknown (main transcript line)']);
 });
 
 test('a main line with no tool in it is not the gate\'s business', () => {
@@ -628,7 +779,7 @@ test('a whole meta.json that is not an object stops the names', () => {
     writeFileSync(metaPath(s), body);
     const ingest = s.ingest();
     ingest.poll();
-    assert.deepEqual(said(ingest), ['source: agent names unavailable for Claude Code 2.1.316'], body);
+    assert.deepEqual(said(ingest), ['source: agent names unavailable for Claude Code 2.1.316 (meta.json shape)'], body);
   }
 });
 
@@ -700,7 +851,7 @@ test('a line of another type with no usage stops nothing and makes no record', (
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 1);
   assert.deepEqual(said(ingest), []);
-  assert.deepEqual(ingest.health, { tokens: true, skipped: new Map() });
+  assert.deepEqual(ingest.health, { tokens: true, skipped: new Map(), lostBlocks: new Map(), stopped: new Set() });
 });
 
 test('meta.json without its agent name says so, and stops only the names', () => {
@@ -709,7 +860,7 @@ test('meta.json without its agent name says so, and stops only the names', () =>
   s.meta({ agent_type: 'x', description: 'y' });
   const ingest = s.ingest();
   ingest.poll();
-  assert.deepEqual(said(ingest), ['source: agent names unavailable for Claude Code 2.1.316']);
+  assert.deepEqual(said(ingest), ['source: agent names unavailable for Claude Code 2.1.316 (agentType)']);
   assert.equal(ingest.health.tokens, true);
 });
 

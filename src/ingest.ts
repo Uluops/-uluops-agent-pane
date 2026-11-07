@@ -7,7 +7,7 @@ import { readdirSync, readSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
-import { blocksOf, carriesUsage, isDoc, isRead, lineTime, ShapeGate, type Doc } from './gate.js';
+import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, type Doc, type Source } from './gate.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
 import { AGENT_FILE, realpathOrSelf } from './sessions.js';
 import { LINE_CAP, READ_BUDGET, Tail } from './tail.js';
@@ -48,6 +48,10 @@ export interface Health {
   readonly tokens: boolean;
   /** By agent. Above zero, that agent's totals are short and print `~`. A Map: `constructor` is a valid id. */
   readonly skipped: ReadonlyMap<string, number>;
+  /** By agent, then by what each was: a tool's name, or `tool result`. Its tally is short too. */
+  readonly lostBlocks: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  /** Every stopped source, so each value can print `—`, not only the meter (§5.5). */
+  readonly stopped: ReadonlySet<Source>;
 }
 
 interface Agent {
@@ -110,6 +114,7 @@ export class Ingest {
   /** Rebuilt at each listing, so a file that goes stops counting. */
   private badNames = 0;
   private readonly skippedLines = new Map<string, number>();
+  private readonly blocksLost = new Map<string, Map<string, number>>();
 
   constructor(private readonly binding: Binding) {
     const { transcript } = binding;
@@ -127,8 +132,10 @@ export class Ingest {
   get health(): Health {
     const { stopped, lost } = this.gate;
     return {
-      tokens: !lost && !stopped.has('lines') && !stopped.has('tokens'),
+      tokens: lost === undefined && !stopped.has('lines') && !stopped.has('tokens'),
       skipped: new Map(this.skippedLines),
+      lostBlocks: new Map([...this.blocksLost].map(([id, kinds]) => [id, new Map(kinds)])),
+      stopped: new Set([...stopped.keys(), ...(lost === undefined ? [] : (['lines'] as const))]),
     };
   }
 
@@ -136,19 +143,38 @@ export class Ingest {
   notices(nowMs: number): Notice[] {
     const { stopped, lost, version } = this.gate;
     const notices: Notice[] = [];
-    const source = (what: string) =>
-      notices.push({ kind: 'source', text: `${what} unavailable for Claude Code ${version}` });
-    if (lost || stopped.has('lines')) source('transcript lines');
-    if (stopped.has('tokens')) source('token meter');
-    if (stopped.has('tools')) source('tool calls');
-    if (stopped.has('names')) source('agent names');
+    const source = (what: string, field?: string) =>
+      notices.push({
+        kind: 'source',
+        text: `${what} unavailable for Claude Code ${version}${field === undefined ? '' : ` (${field})`}`,
+      });
+    if (lost !== undefined || stopped.has('lines')) source('transcript lines', stopped.get('lines') ?? lost);
+    if (stopped.has('tokens')) source('token meter', stopped.get('tokens'));
+    if (stopped.has('tools')) source('tool calls', stopped.get('tools'));
+    if (stopped.has('names')) source('agent names', stopped.get('names'));
     if (!this.mainGone && this.agentCallsMade > 0 && this.agentFiles === 0) source('agent files');
     if (this.flagMissing(nowMs)) source('finished flag');
     const skipped = [...this.skippedLines.values()].reduce((sum, n) => sum + n, 0);
     if (skipped > 0) notices.push({ kind: 'skipped', text: `${skipped} records skipped` });
+    const blocks = this.lostBlockText();
+    if (blocks !== undefined) notices.push({ kind: 'skipped', text: blocks });
     if (this.refused > 0) notices.push({ kind: 'file', text: `${this.refused} files refused` });
     if (this.mainGone) notices.push({ kind: 'session', text: 'no session found' });
     return notices;
+  }
+
+  /** Most-lost first, three at most: `4 tool blocks lost: 2 Read, 1 Agent, 1 tool result`. */
+  private lostBlockText(): string | undefined {
+    const totals = new Map<string, number>();
+    for (const kinds of this.blocksLost.values()) {
+      for (const [kind, n] of kinds) totals.set(kind, (totals.get(kind) ?? 0) + n);
+    }
+    if (totals.size === 0) return undefined;
+    const ranked = [...totals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const named = ranked.slice(0, 3).map(([kind, n]) => `${n} ${kind}`);
+    if (ranked.length > 3) named.push(`${ranked.length - 3} more kinds`);
+    const total = ranked.reduce((sum, [, n]) => sum + n, 0);
+    return `${total} tool blocks lost: ${named.join(', ')}`;
   }
 
   /** Stops still come from the handback, so this only says which of the two is missing (§5.5). */
@@ -188,7 +214,10 @@ export class Ingest {
       more ||= read.more;
       this.seeFile(read.mtimeMs); // Agent files only: no other file's time can lower a line's.
       this.noteRefusal(agent.tail.path, read.refusal);
-      if (read.restarted) this.skippedLines.delete(agent.id); // The same lines are about to count again.
+      if (read.restarted) {
+        this.skippedLines.delete(agent.id); // The same lines are about to count again.
+        this.blocksLost.delete(agent.id);
+      }
       this.count(agent, read.skipped);
       for (const text of read.lines) this.takeLine(agent, text, records);
       this.sendLateStart(agent, records);
@@ -346,14 +375,16 @@ export class Ingest {
   }
 
   private takeLine(agent: Agent, text: string, records: SourceRecord[]): void {
-    const line = parse(text);
-    const admitted = this.gate.admit(line);
-    if (line !== undefined && !isRead(line)) {
-      if (carriesUsage(line)) this.count(agent, 1); // A lost assistant line, so its totals are short.
+    const parsed = parse(text);
+    const line = this.gate.admit(agent.id, parsed);
+    if (parsed !== undefined && !isRead(parsed)) {
+      if (carriesUsage(parsed)) this.count(agent, 1); // A lost assistant line, so its totals are short.
       return; // Otherwise nothing lost: `normalize` reads neither.
     }
-    if (line === undefined || !admitted) {
-      this.count(agent, 1);
+    const lost = parsed === undefined ? [] : lostBlocks(parsed);
+    this.countBlocks(agent, lost);
+    if (line === undefined) {
+      if (lost.length === 0) this.count(agent, 1); // Otherwise the blocks are the count.
       return;
     }
     const time = lineTime(line); // An admitted line has a real one.
@@ -377,6 +408,13 @@ export class Ingest {
   private record(agent: Agent, line: Doc, joined: Joined | undefined): LineRecord {
     const base = { event: 'line', session_id: this.binding.sessionId, agent: agent.id, line } as const;
     return joined === undefined ? base : { ...base, joined };
+  }
+
+  private countBlocks(agent: Agent, kinds: readonly string[]): void {
+    if (kinds.length === 0) return;
+    const counts = this.blocksLost.get(agent.id) ?? new Map<string, number>();
+    for (const kind of kinds) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    this.blocksLost.set(agent.id, counts);
   }
 
   private count(agent: Agent, skipped: number): void {

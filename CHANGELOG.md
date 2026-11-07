@@ -52,6 +52,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   This changes what `now` can be during replay, and only ever lowers it.
 - `health.skipped` is a copy. `sessions` counts agent files by the pattern `ingest` reads them by, so
   a name `ingest` refuses isn't counted.
+- What passes the gate is now well-shaped, so `normalize` can trust it. `admit` returns the line to
+  send, not a yes or no: a bad `usage` or tool block comes off and the rest of the line still counts.
+  A line with no `message.content`, or a user line left with no result, is held back, because it
+  would otherwise read as a wake. Lost tool blocks are counted per agent by what they were, in
+  `health.lostBlocks` and a notice: `3 tool blocks lost: 2 Read, 1 tool result`. A tool's name prints
+  only if it passes a pattern.
+- `health.stopped` carries every stopped source, so each value can print `—`, not only the meter. A
+  source notice names the field that stopped it first: fixed text, never transcript text.
+- `lost` is judged per agent, so one that resumes on a changed format can't hide behind the others.
 
 ### Fixed
 
