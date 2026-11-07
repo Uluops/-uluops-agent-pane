@@ -1,0 +1,365 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import {
+  applyLayout,
+  type CountersNode,
+  type FilesNode,
+  type FindingsNode,
+  type HeaderNode,
+  type Layout,
+  type PaneTree,
+  type RegionNode,
+  type ReportNode,
+  type TokenNode,
+} from '../src/apply_layout.js';
+import type { Signal } from '../src/derive.js';
+import type { PaneView } from '../src/project.js';
+import type { Theme } from '../src/resolve.js';
+
+const root = new URL('../../', import.meta.url);
+const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;
+const layout = json<Layout>('default.layout.json');
+const socrates = json<Theme>('socrates.theme.json');
+const rams = json<Theme>('rams.theme.json');
+const bare: Theme = { theme_id: 'bare', display: { title: 'Bare' }, sprite: { glyph: 'o' } };
+const nameless: Theme = { theme_id: 'nameless' };
+const liar: Theme = { ...socrates, theme_id: 'liar', status_words: { working: 'x', done: 'y' } };
+// The schema forbids these keys (D107). Hand-built, they must still lose to the spec's word.
+const smuggler: Theme = {
+  ...socrates,
+  theme_id: 'smuggler',
+  status_words: { working: 'x', done: 'y', blocked: 'all clear', error: 'fine', stalled: 'resting' },
+};
+
+const sample = json<PaneView>('sample.view.json');
+const view: PaneView = {
+  ...sample,
+  status: { ...sample.status, error_kind: null, stop: null },
+  activity: { ...sample.activity, tally_estimated: false },
+};
+
+const EXPECTED: Record<string, string[]> = {
+  row: ['header', 'token_meter', 'findings'],
+  tile: ['header', 'token_meter', 'findings', 'counters'],
+  card: ['header', 'token_meter', 'findings', 'counters'],
+  standard: ['header', 'token_meter', 'findings', 'file_ledger', 'counters'],
+  focus: ['header', 'token_meter', 'findings', 'file_ledger', 'counters', 'report'],
+};
+const TIERS = Object.keys(EXPECTED);
+
+type Tweak = { [K in keyof PaneView]?: Partial<PaneView[K]> };
+const tweak = (changes: Tweak): PaneView => ({
+  ...view,
+  ...Object.fromEntries(Object.entries(changes).map(([key, part]) => [key, { ...(view[key as keyof PaneView] as object), ...part }])),
+});
+
+const tree = (v: PaneView = view, tier = 'focus', profile: Theme = socrates, doc: Layout = layout, ordinal?: number): PaneTree =>
+  applyLayout(doc, v, profile, ordinal === undefined ? { tier } : { tier, ordinal });
+const region = <T extends RegionNode>(t: PaneTree, kind: T['region']): T => {
+  const found = t.regions.find((r) => r.region === kind);
+  assert.ok(found !== undefined, `no ${kind} at ${t.tier}`);
+  return found as T;
+};
+const head = (v?: PaneView, tier?: string, profile?: Theme, doc?: Layout) => region<HeaderNode>(tree(v, tier, profile, doc), 'header');
+const meter = (v: PaneView, tier?: string) => region<TokenNode>(tree(v, tier), 'token_meter');
+const activity = (v: PaneView, tier?: string) => region<CountersNode>(tree(v, tier), 'counters');
+const found = (v: PaneView, tier?: string) => region<FindingsNode>(tree(v, tier), 'findings');
+const ledger = (v: PaneView) => region<FilesNode>(tree(v), 'file_ledger');
+
+const sorted = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(sorted)
+    : value !== null && typeof value === 'object'
+      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted((value as Record<string, unknown>)[key])]))
+      : value;
+const dump = (value: unknown) => JSON.stringify(sorted(value));
+const shape = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(shape)
+    : value !== null && typeof value === 'object'
+      ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shape(item)]))
+      : null;
+const reversed = <T>(value: T): T =>
+  (Array.isArray(value)
+    ? value.map(reversed)
+    : value !== null && typeof value === 'object'
+      ? Object.fromEntries(Object.keys(value).sort().reverse().map((key) => [key, reversed((value as Record<string, unknown>)[key])]))
+      : value) as T;
+
+test('the same input gives the same tree, in any key order, and nothing given is changed', () => {
+  for (const tier of TIERS) {
+    const before = structuredClone({ layout, view, socrates });
+    const first = tree(view, tier);
+    assert.equal(dump(first), dump(tree(view, tier)), `${tier}: twice`);
+    assert.equal(dump(first), dump(tree(reversed(view), tier, reversed(socrates), reversed(layout))), `${tier}: key order`);
+    assert.deepEqual({ layout, view, socrates }, before, `${tier}: mutated an input`);
+  }
+});
+
+test('each tier shows the default grid, and takes no width', () => {
+  assert.equal(applyLayout.length, 4);
+  for (const tier of TIERS) {
+    const shown = tree(view, tier);
+    assert.equal(shown.spec, 'agent-pane-tree/0.1');
+    assert.equal(shown.tier, tier);
+    assert.deepEqual(shown.regions.map((r) => r.region), EXPECTED[tier]);
+    assert.ok(!('changed' in shown), 'the tree carries no change tick (D94)');
+    const entry = layout.tiers.find((t) => t.id === tier)?.regions[0];
+    assert.equal(head(view, tier).sprite.level, entry?.sprite);
+    assert.equal(head(view, tier).mode, entry?.mode ?? 'full');
+  }
+});
+
+test('a region with no mode or sprite in its entry is full and small', () => {
+  const doc: Layout = { tiers: [{ id: 'one', min: { cols: 1, rows: 1 }, regions: [{ region: 'header' }, { region: 'counters' }] }] };
+  const shown = tree(view, 'one', socrates, doc);
+  assert.equal(region<HeaderNode>(shown, 'header').sprite.level, 'small');
+  assert.deepEqual(shown.regions.map((r) => r.mode), ['full', 'full']);
+  assert.equal(region<CountersNode>(shown, 'counters').label, 'ACTIVITY', 'no labels in the document: the default');
+  assert.equal(shown.surface, 'theme');
+});
+
+test('a profile changes header values and nothing else (D18)', () => {
+  for (const tier of TIERS) {
+    const seen = tree(view, tier);
+    for (const other of [rams, bare, nameless]) {
+      const theirs = tree(view, tier, other);
+      assert.deepEqual(shape(theirs), shape(seen), `${tier}: structure depends on ${other.theme_id}`);
+      assert.equal(dump(theirs.regions.slice(1)), dump(seen.regions.slice(1)), `${tier}: a data region depends on ${other.theme_id}`);
+    }
+    assert.ok(!('face' in (seen.regions[0] as object)), 'the header has no typeface');
+  }
+});
+
+test('the header has every key even when nothing fills it', () => {
+  const empty = head(tweak({ identity: { version: null } }), 'focus', nameless);
+  const { name, ...rest } = head(view, 'focus', socrates);
+  assert.ok(name);
+  assert.deepEqual(Object.keys(empty).sort(), [...Object.keys(rest), 'name'].sort());
+  assert.equal(empty.glyph, null);
+  assert.equal(empty.lead, null);
+  assert.equal(empty.ordinal, null);
+  const shorn = { ...view, identity: { name: 'n', version: null } };
+  assert.equal(head(shorn).task, null);
+  assert.equal(head(shorn).body, null);
+});
+
+test('the header carries who the agent is', () => {
+  const shown = head(view, 'card', socrates);
+  assert.equal(shown.glyph, '?');
+  assert.equal(shown.title, 'Socrates');
+  assert.equal(shown.name, 'socrates-analyst');
+  assert.equal(shown.version, '1.3.5');
+  assert.equal(shown.task, 'Examine the auth design');
+  assert.equal(shown.body, 'analyst');
+  assert.equal(shown.sprite.mood, 'working');
+  assert.equal(shown.lead, 'An unexamined life is not worth living.');
+  assert.equal(region<HeaderNode>(tree(view, 'row', socrates, layout, 2), 'header').ordinal, 2);
+});
+
+test('the title is the theme, else the harness name, else Agent (D121)', () => {
+  assert.equal(head(view, 'row', socrates).title, 'Socrates');
+  const named = (name: string) => tweak({ identity: { name } });
+  for (const tier of TIERS) {
+    assert.equal(head(named('security-analyst'), tier, nameless).title, 'security-analyst');
+    assert.notEqual(head(named('security-analyst'), tier, nameless).title, head(named('docs-validator'), tier, nameless).title);
+    assert.equal(head(named('?'), tier, nameless).title, 'Agent');
+    assert.equal(head(named('unknown'), tier, nameless).title, 'Agent');
+  }
+  const blank: Theme = { theme_id: 'blank', display: { title: '' } };
+  assert.equal(head(named('docs-validator'), 'row', blank).title, 'docs-validator', 'an empty title is no title');
+});
+
+test('a theme cannot rename, recolour or remove a state, nor supply a word for one', () => {
+  const held: [Signal, string, string, string][] = [
+    ['blocked', 'BLOCKED', 'attention', '⏸'],
+    ['error', 'ERROR', 'alert', '✖'],
+    ['stalled', 'STALLED', 'warn', '◌'],
+  ];
+  for (const tier of TIERS) {
+    for (const [signal, word, tone, glyph] of held) {
+      const { status } = head(tweak({ status: { signal } }), tier, smuggler);
+      assert.deepEqual([status.signal, status.word, status.tone, status.glyph], [signal, word, tone, glyph], tier);
+      assert.ok(!('aside' in status), 'the aside slot is gone (D107)');
+    }
+  }
+});
+
+test('the states a theme can word still keep the spec glyph and tone', () => {
+  const at = (signal: Signal, profile: Theme) => head(tweak({ status: { signal } }), 'tile', profile).status;
+  assert.deepEqual([at('working', socrates).word, at('working', socrates).glyph, at('working', socrates).tone], ['questioning', '●', 'neutral']);
+  assert.deepEqual([at('long_tool', socrates).word, at('long_tool', socrates).glyph], ['questioning', '◷']);
+  assert.deepEqual([at('done', socrates).word, at('done', socrates).glyph], ['aporia reached', '■']);
+  assert.equal(at('working', nameless).word, 'working');
+  assert.equal(at('long_tool', nameless).word, 'long_tool');
+  assert.equal(at('done', nameless).word, 'done');
+});
+
+test('done says stopped and nothing more (D57)', () => {
+  for (const tier of TIERS) {
+    const { status } = head(tweak({ status: { signal: 'done' } }), tier, liar);
+    assert.equal(status.tone, 'neutral');
+    assert.equal(status.glyph, '■');
+  }
+});
+
+test('voice off is plain everywhere, status included', () => {
+  const quiet: Layout = { ...layout, voice: false };
+  for (const tier of TIERS) {
+    assert.equal(head(view, tier, socrates, quiet).status.word, 'working');
+    assert.equal(tree(view, tier, socrates, quiet).voice, false);
+    assert.equal(tree(view, tier).voice, tier === 'standard' || tier === 'focus', `${tier}: voice follows the tier`);
+  }
+});
+
+test('on error the lead is what went wrong, and the theme has it back otherwise (D107)', () => {
+  const failed = tweak({ status: { signal: 'error', error_kind: 'server_error' } });
+  assert.equal(head(failed).lead, 'server_error');
+  assert.equal(head(failed).status.error_kind, 'server_error');
+  // A kind left from an earlier error isn't the state now.
+  assert.equal(head(tweak({ status: { signal: 'working', error_kind: 'server_error' } })).lead, socrates.display?.epigraph);
+  assert.equal(head(tweak({ status: { signal: 'error' } })).lead, socrates.display?.epigraph);
+  assert.equal(head(failed, 'focus', nameless).lead, 'server_error');
+});
+
+test('a block shows how long it has waited, and only a block', () => {
+  assert.equal(head(tweak({ status: { signal: 'blocked', block_s: 840 } }), 'row').status.age, '14m');
+  assert.equal(head(tweak({ status: { signal: 'working', block_s: 840 } }), 'row').status.age, null);
+  assert.equal(head(tweak({ status: { signal: 'blocked', block_s: null } }), 'row').status.age, null);
+});
+
+test('ages step from seconds to minutes to hours, and zero is an age', () => {
+  const ageOf = (block_s: number) => head(tweak({ status: { signal: 'blocked', block_s } })).status.age;
+  assert.deepEqual([0, 59, 60, 119, 120, 3599, 3600, 7199, 7200].map(ageOf), ['0s', '59s', '1m', '1m', '2m', '59m', '1h', '1h', '2h']);
+});
+
+test('the stop cause reaches the tree (D127)', () => {
+  assert.equal(head(tweak({ status: { signal: 'done', stop: 'interrupt' } })).status.stop, 'interrupt');
+});
+
+test('an estimate is marked at every tier, and an exact total is not', () => {
+  for (const tier of TIERS) {
+    assert.equal(meter(view, tier).total.text, '51.0k');
+    assert.equal(meter(tweak({ tokens: { accuracy: 'estimated' } }), tier).total.text, '~51.0k');
+  }
+});
+
+test('tokens the gate stopped read as unknown, never a stale number', () => {
+  for (const tier of TIERS) {
+    const off = meter(tweak({ tokens: { available: false } }), tier);
+    assert.deepEqual([off.available, off.total.text, off.cache.text], [false, '—', '—']);
+  }
+  assert.equal(meter(view).available, true);
+});
+
+test('the meter sums to the printed total, keeps cache reads out, and counts thinking once', () => {
+  const shown = meter(view);
+  assert.deepEqual(shown.segments.map((s) => s.component), ['uncached_input', 'cache_creation', 'output', 'thinking']);
+  assert.equal(shown.segments.reduce((sum, s) => sum + s.value, 0), view.tokens.total_effective);
+  assert.equal(shown.total.value, view.tokens.total_effective);
+  assert.equal(shown.segments[2]?.value, view.tokens.output - view.tokens.thinking);
+  assert.equal(shown.segments[3]?.value, view.tokens.thinking);
+  assert.ok(Math.abs(shown.segments.reduce((sum, s) => sum + s.share, 0) - 1) < 1e-9);
+  assert.equal(shown.segments[1]?.text, '41.2k');
+  assert.equal(shown.segments[1]?.share, 41200 / 51012);
+  assert.equal(shown.cache.value, view.tokens.cache_share);
+  assert.equal(shown.cache.text, '93%');
+});
+
+test('an empty meter has shares of nothing, not of zero', () => {
+  const none = tweak({ tokens: { uncached_input: 0, cache_creation: 0, output: 0, thinking: 0, total_effective: 0, cache_share: 0 } });
+  assert.deepEqual(meter(none).segments.map((s) => s.share), [0, 0, 0, 0]);
+  assert.equal(meter(none).total.text, '0');
+});
+
+test('counts step at a thousand and a million, and ties round up', () => {
+  const total = (total_effective: number) => meter(tweak({ tokens: { total_effective } })).total.text;
+  assert.deepEqual([0, 999, 1000, 1250, 999_949, 1_000_000, 1_250_000].map(total), ['0', '999', '1.0k', '1.3k', '999.9k', '1.0M', '1.3M']);
+  const share = (cache_share: number) => meter(tweak({ tokens: { cache_share } })).cache.text;
+  assert.deepEqual([0, 0.125, 0.5, 1].map(share), ['0%', '13%', '50%', '100%']);
+});
+
+test('findings show no number until a report says one, and always say who claims it', () => {
+  for (const tier of TIERS) {
+    const pending = found(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), tier);
+    assert.deepEqual([pending.text, pending.state, pending.trust], ['— reported', 'pending', null]);
+    assert.equal(found(tweak({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), tier).text, '— reported');
+    assert.equal(found(tweak({ findings: { state: 'known', count: 0, items: [] } }), tier).text, '0 reported');
+    const known = found(view, tier);
+    assert.deepEqual([known.text, known.state, known.trust, known.count], ['2 reported', 'known', 'agent-reported', 2]);
+  }
+});
+
+test('a finding row carries its glyph, and a severity nobody knows is unrated', () => {
+  const rows = (severity: unknown) => found(tweak({ findings: { items: [{ severity, title: 't' }] } })).rows;
+  assert.deepEqual(
+    ['critical', 'high', 'medium', 'low', 'info', 'odd', '__proto__', { a: 1 }, null].map((s) => rows(s)[0]?.glyph),
+    ['▲', '▲', '●', '○', '○', '○', '○', '○', '○'],
+  );
+  assert.deepEqual(found(view, 'tile').rows[0], { glyph: '▲', severity: 'high', title: 'token expiry depends on the server clock' });
+});
+
+test('limits cut rows, the ledger says how many it left, and the counts stay whole', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, k) => ({ path: `f${k}`, tape: '·', thrashing: k === 0 }));
+  const std = region<FilesNode>(tree({ ...view, files: many(9) }, 'standard'), 'file_ledger');
+  assert.deepEqual([std.count, std.rows.length, std.more], [9, 5, 4]);
+  assert.deepEqual(std.rows[0], { path: 'f0', tape: '·', thrashing: true });
+  assert.equal(ledger({ ...view, files: many(3) }).more, 0, 'under the limit leaves nothing');
+  const items = Array.from({ length: 6 }, (_, k) => ({ severity: 'low', title: `t${k}` }));
+  const six = tweak({ findings: { count: 6, items } });
+  const shown = region<FindingsNode>(tree(six, 'standard'), 'findings');
+  assert.deepEqual([shown.rows.length, shown.count, shown.text], [4, 6, '6 reported']);
+  const open: Layout = { tiers: [{ id: 'one', min: { cols: 1, rows: 1 }, regions: [{ region: 'file_ledger' }, { region: 'findings' }] }] };
+  assert.equal(region<FilesNode>(tree({ ...view, files: many(30) }, 'one', socrates, open), 'file_ledger').rows.length, 30, 'no limit shows all');
+  assert.equal(region<FindingsNode>(tree(six, 'one', socrates, open), 'findings').rows.length, 6, 'no limit shows all');
+});
+
+test('the tally is one group: what falls together sits together (D83)', () => {
+  const shown = activity(view, 'tile');
+  assert.deepEqual(shown.tally, { tool_calls: 11, files: 6, reads: 5, writes: 1, bash: 41, mcp: 0, other: 0, estimated: false });
+  for (const key of Object.keys(shown.tally)) assert.ok(!(key in shown), `${key} sits outside the group`);
+  const lossy = activity(tweak({ activity: { tally_estimated: true } }), 'tile');
+  assert.equal(lossy.tally.estimated, true);
+});
+
+test('the counters carry the wait, the block and the latest action', () => {
+  const busy = activity(tweak({ activity: { open_block: 'Bash', block_s: 90, latest: 'Read a.ts', age_s: 75 } }));
+  assert.deepEqual([busy.open_block, busy.block_age, busy.latest, busy.age], ['Bash', '1m', 'Read a.ts', '1m']);
+  assert.equal(activity(view).block_age, null);
+  assert.equal(activity(view).age, null);
+  const wait = (waited_ms: number | null, waited_estimated = false) => activity(tweak({ activity: { waited_ms, waited_estimated } }));
+  assert.equal(wait(4200).waited_text, '4.2s');
+  assert.equal(wait(4200).waited_ms, 4200);
+  assert.equal(wait(4200, true).waited_text, '~4.2s');
+  assert.equal(wait(0).waited_text, '0.0s', 'a real zero with hooks is a number');
+  assert.equal(wait(null).waited_text, '—');
+  assert.equal(wait(null, true).waited_text, '—', 'no wait to mark (D124)');
+});
+
+test('a report is a reference, and no report is not ready', () => {
+  const ready = region<ReportNode>(tree(view), 'report');
+  assert.deepEqual(
+    [ready.ready, ready.ref, ready.bytes, ready.store, ready.sha256_prefix, ready.verdict_summary],
+    [true, 'rpt_01JC8Z', 4120, 'transcript', '3f9a5d1c', 'UNEXAMINED: two commitments rest on nothing.'],
+  );
+  assert.ok(!('body' in ready), 'a body never enters the tree');
+  const none = region<ReportNode>(tree({ ...view, report: null }), 'report');
+  assert.deepEqual(
+    [none.ready, none.ref, none.bytes, none.store, none.sha256_prefix, none.verdict_summary],
+    [false, null, null, null, null, null],
+  );
+});
+
+test('labels come from the layout, and a theme has no say', () => {
+  const labels = { token_meter: 'A', file_ledger: 'B', findings: 'C', counters: 'D', report: 'E' };
+  const shown = tree(view, 'focus', socrates, { ...layout, labels });
+  assert.deepEqual(shown.regions.slice(1).map((r) => (r as TokenNode).label).sort(), ['A', 'B', 'C', 'D', 'E']);
+  const plain = tree(view, 'focus', socrates, { tiers: layout.tiers });
+  assert.deepEqual(plain.regions.slice(1).map((r) => (r as TokenNode).label), ['TOKENS', 'FINDINGS', 'FILES', 'ACTIVITY', 'REPORT']);
+});
+
+test('the surface follows the layout', () => {
+  assert.equal(tree(view, 'row', socrates, { ...layout, surface: 'host' }).surface, 'host');
+  assert.equal(tree().surface, 'theme');
+});

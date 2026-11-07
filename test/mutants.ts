@@ -19,6 +19,7 @@ const RESOLVE = 'src/resolve.ts';
 const ARRANGE = 'src/arrange.ts';
 const VIEW_LINE = 'src/view_line.ts';
 const CELLS = 'src/cells.ts';
+const LAYOUT = 'src/apply_layout.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -2003,6 +2004,400 @@ export function project(`,
     name: `a grid fits by width alone`,
     from: `if (n === 0 || across === 0 || down === 0 || across * down < n) continue;`,
     to: `if (n === 0 || across === 0 || down === 0) continue;`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: reads a clock`,
+    from: `const UNRATED = '○';`,
+    to: `const UNRATED = '○';
+const born = Date.now();`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: branches on the profile`,
+    from: `  const regions = tier.regions.map((entry): RegionNode => {`,
+    to: `  if (profile.theme_id === 'rams') return { spec: 'agent-pane-tree/0.1', tier: ctx.tier, voice: false, surface: 'theme', regions: [] };
+  const regions = tier.regions.map((entry): RegionNode => {`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: omits an absent epigraph`,
+    from: `  // Every key is always present. A profile changes values here, never the shape.
+  return {
+    region: 'header',`,
+    to: `  if (!display.epigraph) return { region: 'header', title: display.title } as HeaderNode;
+  return {
+    region: 'header',`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: header carries a typeface`,
+    from: `    ordinal,
+    lead:`,
+    to: `    ordinal,
+    face: (display as Record<string, unknown>)['face'] ?? null,
+    lead:`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: colours findings by theme`,
+    from: `        return findings(entry, layout, view.findings);`,
+    to: `        return { ...findings(entry, layout, view.findings), hue: profile.theme_id } as RegionNode;`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: sorts the view in place`,
+    from: `  const limit = entry.limit ?? rows.length;
+  return {
+    region: 'file_ledger',`,
+    to: `  const limit = entry.limit ?? rows.length;
+  (rows as unknown[]).reverse();
+  return {
+    region: 'file_ledger',`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: keeps memory between calls`,
+    from: `function count(value: number): string {
+`,
+    to: `const CALLS: number[] = [];
+function count(value: number): string {
+  CALLS.push(value);
+  return String(CALLS.length);
+`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: theme renames blocked`,
+    from: `word: state.word || themed || signal,`,
+    to: `word: themed || state.word || signal,`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: findings print a false zero`,
+    from: `text: f.state === 'known' ? \`\${f.count} reported\` : '— reported',`,
+    to: `text: \`\${f.count} reported\`,`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: done claims success`,
+    from: `done: { glyph: '■', tone: 'neutral', word: null },`,
+    to: `done: { glyph: '✔', tone: 'ok' as Tone, word: null },`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: voice off keeps persona words`,
+    from: `const words = plain ? {} : (profile.status_words ?? {});`,
+    to: `const words = profile.status_words ?? {};`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: block age dropped`,
+    from: `age: signal === 'blocked' ? age(status.block_s) : null,`,
+    to: `age: null,`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: ordinal dropped`,
+    from: `    ordinal,
+    lead:`,
+    to: `    ordinal: null,
+    lead:`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: stopped meter prints a number`,
+    from: `text: t.available ? mark + count(t.total_effective) : '—'`,
+    to: `text: mark + count(t.total_effective)`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: stopped meter prints a share`,
+    from: `text: t.available ? \`\${Math.round(t.cache_share * 100)}%\` : '—'`,
+    to: `text: \`\${Math.round(t.cache_share * 100)}%\``,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: hides the tally estimate`,
+    from: `estimated: a.tally_estimated,`,
+    to: `estimated: false,`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: hides the estimate mark`,
+    from: `const mark = t.accuracy === 'exact' ? '' : '~';`,
+    to: `const mark = '';`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: cache_read joins the bar`,
+    from: `    ['thinking', t.thinking],
+  ];`,
+    to: `    ['thinking', t.thinking],
+    ['cache_read', t.cache_read],
+  ];`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: the tree carries a change tick`,
+    from: `    surface: layout.surface ?? 'theme',
+    regions,`,
+    to: `    surface: layout.surface ?? 'theme',
+    changed: [],
+    regions,`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: counts thinking twice`,
+    from: `['output', t.output - t.thinking],`,
+    to: `['output', t.output],`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: ignores the tier`,
+    from: `const tier = layout.tiers.find(({ id }) => id === ctx.tier) as LayoutTier;`,
+    to: `const tier = layout.tiers.at(-1) as LayoutTier;`,
+  },
+  {
+    file: LAYOUT,
+    name: `layout: drops the sprite level`,
+    from: `sprite: { level: entry.sprite ?? 'small', mood: status.mood },`,
+    to: `sprite: { level: 'small', mood: status.mood },`,
+  },
+  {
+    file: LAYOUT,
+    name: `title ignores the harness name`,
+    from: `title: display.title || (NAMELESS.includes(name) ? 'Agent' : name),`,
+    to: `title: display.title || 'Agent',`,
+  },
+  {
+    file: LAYOUT,
+    name: `title prints a placeholder`,
+    from: `title: display.title || (NAMELESS.includes(name) ? 'Agent' : name),`,
+    to: `title: display.title || name,`,
+  },
+  {
+    file: LAYOUT,
+    name: `title beats the theme`,
+    from: `title: display.title || (NAMELESS.includes(name) ? 'Agent' : name),`,
+    to: `title: NAMELESS.includes(name) ? (display.title || 'Agent') : name,`,
+  },
+  {
+    file: LAYOUT,
+    name: `an unknown name reads as a name`,
+    from: `const NAMELESS: readonly string[] = ['?', 'unknown'];`,
+    to: `const NAMELESS: readonly string[] = ['?'];`,
+  },
+  {
+    file: LAYOUT,
+    name: `a question mark reads as a name`,
+    from: `const NAMELESS: readonly string[] = ['?', 'unknown'];`,
+    to: `const NAMELESS: readonly string[] = ['unknown'];`,
+  },
+  {
+    file: LAYOUT,
+    name: `error keeps the theme's lead`,
+    from: `lead: (signal === 'error' ? status.error_kind : null) || display.epigraph || null,`,
+    to: `lead: display.epigraph || null,`,
+  },
+  {
+    file: LAYOUT,
+    name: `a stale kind takes the lead`,
+    from: `lead: (signal === 'error' ? status.error_kind : null) || display.epigraph || null,`,
+    to: `lead: status.error_kind || display.epigraph || null,`,
+  },
+  {
+    file: LAYOUT,
+    name: `an error with no kind loses the epigraph`,
+    from: `lead: (signal === 'error' ? status.error_kind : null) || display.epigraph || null,`,
+    to: `lead: signal === 'error' ? status.error_kind : display.epigraph || null,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the error kind leaves the status`,
+    from: `      error_kind: status.error_kind,
+      stop:`,
+    to: `      error_kind: null,
+      stop:`,
+  },
+  {
+    file: LAYOUT,
+    name: `the stop cause is dropped`,
+    from: `      stop: status.stop,
+`,
+    to: `      stop: null,
+`,
+  },
+  {
+    file: LAYOUT,
+    name: `a long tool loses the working word`,
+    from: `const themed = words[signal === 'long_tool' ? 'working' : signal];`,
+    to: `const themed = words[signal];`,
+  },
+  {
+    file: LAYOUT,
+    name: `every block age shows`,
+    from: `age: signal === 'blocked' ? age(status.block_s) : null,`,
+    to: `age: age(status.block_s),`,
+  },
+  {
+    file: LAYOUT,
+    name: `a zero age reads as none`,
+    from: `if (seconds === null) return null;`,
+    to: `if (!seconds) return null;`,
+  },
+  {
+    file: LAYOUT,
+    name: `a minute reads as seconds`,
+    from: `if (seconds < 60) return \`\${seconds}s\`;`,
+    to: `if (seconds <= 60) return \`\${seconds}s\`;`,
+  },
+  {
+    file: LAYOUT,
+    name: `an hour reads as minutes`,
+    from: `return seconds < 3600 ?`,
+    to: `return seconds <= 3600 ?`,
+  },
+  {
+    file: LAYOUT,
+    name: `minutes round up`,
+    from: `\`\${Math.floor(seconds / 60)}m\``,
+    to: `\`\${Math.ceil(seconds / 60)}m\``,
+  },
+  {
+    file: LAYOUT,
+    name: `hours round up`,
+    from: `\`\${Math.floor(seconds / 3600)}h\``,
+    to: `\`\${Math.ceil(seconds / 3600)}h\``,
+  },
+  {
+    file: LAYOUT,
+    name: `a thousand prints whole`,
+    from: `if (value < 1000) return String(value);`,
+    to: `if (value <= 1000) return String(value);`,
+  },
+  {
+    file: LAYOUT,
+    name: `a million prints in thousands`,
+    from: `if (value < 1_000_000) return`,
+    to: `if (value <= 1_000_000) return`,
+  },
+  {
+    file: LAYOUT,
+    name: `the layout's labels are ignored`,
+    from: `return layout.labels?.[key] ?? DEFAULT_LABELS[key];`,
+    to: `return DEFAULT_LABELS[key];`,
+  },
+  {
+    file: LAYOUT,
+    name: `a meter of nothing divides by zero`,
+    from: `const whole = parts.reduce((sum, [, value]) => sum + value, 0) || 1;`,
+    to: `const whole = parts.reduce((sum, [, value]) => sum + value, 0);`,
+  },
+  {
+    file: LAYOUT,
+    name: `the total prints its parts`,
+    from: `total: { value: t.total_effective, text:`,
+    to: `total: { value: t.total_effective + t.cache_read, text:`,
+  },
+  {
+    file: LAYOUT,
+    name: `the ledger hides what it left`,
+    from: `more: Math.max(0, rows.length - limit),`,
+    to: `more: 0,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the ledger counts what it showed`,
+    from: `    count: rows.length,
+    rows: rows.slice(0, limit),`,
+    to: `    count: Math.min(rows.length, limit),
+    rows: rows.slice(0, limit),`,
+  },
+  {
+    file: LAYOUT,
+    name: `the ledger goes negative`,
+    from: `more: Math.max(0, rows.length - limit),`,
+    to: `more: rows.length - limit,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the ledger ignores its limit`,
+    from: `    rows: rows.slice(0, limit),
+    more:`,
+    to: `    rows,
+    more:`,
+  },
+  {
+    file: LAYOUT,
+    name: `findings ignore their limit`,
+    from: `rows: f.items.slice(0, limit).map(`,
+    to: `rows: f.items.map(`,
+  },
+  {
+    file: LAYOUT,
+    name: `unrated reads as medium`,
+    from: `const UNRATED = '○';`,
+    to: `const UNRATED = '●';`,
+  },
+  {
+    file: LAYOUT,
+    name: `the wait hides its estimate`,
+    from: `\`\${a.waited_estimated ? '~' : ''}\${(a.waited_ms / 1000).toFixed(1)}s\``,
+    to: `\`\${(a.waited_ms / 1000).toFixed(1)}s\``,
+  },
+  {
+    file: LAYOUT,
+    name: `no hooks prints a zero wait`,
+    from: `const waited = a.waited_ms === null ? '—' :`,
+    to: `const waited = !a.waited_ms ? '—' :`,
+  },
+  {
+    file: LAYOUT,
+    name: `the wait prints in milliseconds`,
+    from: `(a.waited_ms / 1000).toFixed(1)`,
+    to: `a.waited_ms.toFixed(1)`,
+  },
+  {
+    file: LAYOUT,
+    name: `no report reads as ready`,
+    from: `ready: r?.ready ?? false,`,
+    to: `ready: r?.ready ?? true,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the tally leaves its group`,
+    from: `    tally: {
+      tool_calls: a.tool_calls,`,
+    to: `    bash: a.bash,
+    tally: {
+      tool_calls: a.tool_calls,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the surface is always the theme's`,
+    from: `surface: layout.surface ?? 'theme',`,
+    to: `surface: 'theme',`,
+  },
+  {
+    file: LAYOUT,
+    name: `every tier has a voice`,
+    from: `voice: Boolean(tier.voice) && (layout.voice ?? true),`,
+    to: `voice: layout.voice ?? true,`,
+  },
+  {
+    file: LAYOUT,
+    name: `voice off leaves the tree a voice`,
+    from: `voice: Boolean(tier.voice) && (layout.voice ?? true),`,
+    to: `voice: Boolean(tier.voice),`,
+  },
+  {
+    file: LAYOUT,
+    name: `a region defaults to inline`,
+    from: `    region: 'counters',
+    mode: entry.mode ?? 'full',`,
+    to: `    region: 'counters',
+    mode: entry.mode ?? 'inline',`,
   },
   {
     file: VIEW_LINE,

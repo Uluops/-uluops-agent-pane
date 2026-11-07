@@ -47,6 +47,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`. Library only, until `follow` wires it in.
+- `applyLayout` (spec unit U10), the seventh stage: a pane's view, a layout, a theme and a tier in, the
+  tree a painter reads out. It writes the state cell a theme can't reach: glyph, tone and the words
+  `BLOCKED`, `STALLED`, `ERROR`. The title falls back to the harness's name, then `Agent` (D121). Two
+  things differ from the prototype's tree (D128). `lead` replaces `epigraph`, so the rule that an
+  `error` shows its kind in place of the theme's line lives here and not in each painter. `tally`
+  nests the counts in `counters`, so the group that must print whole or not at all (D83) is a node.
+  Ties round up, where the prototype's printf rounds to even: `1250` is `1.3k`, not `1.2k`. Library
+  only, until `follow` wires it in.
 - `resolve`, `arrange` and `viewLine` (spec unit U9), with `cells`, which measures terminal cells rather
   than code points. The view line carries the session's label, keeping its end and at most a quarter of
   the width, so it can't cost the notice beside it, and `catching up` while replaying. Library only

@@ -1,0 +1,95 @@
+{
+  "identity": {
+    "name": "socrates-analyst",
+    "version": "1.3.5",
+    "task_summary": "Examine the auth design",
+    "agent_type": "analyst"
+  },
+  "status": {
+    "signal": "working",
+    "mood": "working",
+    "block_s": null
+  },
+  "tokens": {
+    "accuracy": "exact",
+    "uncached_input": 12,
+    "cache_creation": 41200,
+    "cache_read": 512000,
+    "output": 9800,
+    "thinking": 4700,
+    "total_effective": 51012,
+    "cache_share": 0.9255,
+    "available": true
+  },
+  "files": [
+    {
+      "path": "src/auth/session.ts",
+      "tape": "··▪",
+      "thrashing": false
+    },
+    {
+      "path": "docs/auth-design.md",
+      "tape": "·",
+      "thrashing": false
+    },
+    {
+      "path": "src/auth/index.ts",
+      "tape": "·∘",
+      "thrashing": false
+    },
+    {
+      "path": "src/auth/refresh.ts",
+      "tape": "·",
+      "thrashing": false
+    },
+    {
+      "path": "src/auth/claims.ts",
+      "tape": "·",
+      "thrashing": false
+    },
+    {
+      "path": "src/auth/policy.ts",
+      "tape": "·",
+      "thrashing": false
+    }
+  ],
+  "findings": {
+    "state": "known",
+    "trust": "agent-reported",
+    "count": 2,
+    "items": [
+      {
+        "severity": "high",
+        "title": "token expiry depends on the server clock"
+      },
+      {
+        "severity": "medium",
+        "title": "refresh is assumed to always exist"
+      }
+    ]
+  },
+  "activity": {
+    "tool_calls": 11,
+    "files": 6,
+    "waited_ms": 4200,
+    "open_block": null,
+    "latest": "Read src/auth/session.ts",
+    "reads": 5,
+    "writes": 1,
+    "waited_estimated": false,
+    "age_s": null,
+    "block_s": null,
+    "bash": 41,
+    "mcp": 0,
+    "other": 0
+  },
+  "report": {
+    "ready": true,
+    "ref": "rpt_01JC8Z",
+    "bytes": 4120,
+    "store": "transcript",
+    "sha256_prefix": "3f9a5d1c",
+    "verdict_summary": "UNEXAMINED: two commitments rest on nothing.",
+    "findings": "known"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "rams",
+  "theme_version": "2.0.0",
+  "agent": {
+    "profile": "dieter-rams"
+  },
+  "display": {
+    "title": "Dieter Rams",
+    "epigraph": "Less, but better."
+  },
+  "voice": {
+    "closing": "Less, but better."
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#e9e7e2",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#1a1a1a",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#c94a0a",
+      "ansi256": 130,
+      "ansi16": "red"
+    },
+    "alert": {
+      "truecolor": "#b02525",
+      "ansi256": 124,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#6e6e69",
+      "ansi256": 243,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "o",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted",
+      "x": "alert"
+    },
+    "emblem": [
+      "m.m.m.",
+      "......",
+      "m.a.m.",
+      "......",
+      "m.m.m.",
+      "......"
+    ]
+  },
+  "status_words": {
+    "working": "working",
+    "done": "done"
+  }
+}

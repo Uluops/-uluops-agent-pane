@@ -1,0 +1,350 @@
+// Stage 7: a pane's view in, what it shows at its tier out (layout spec §2). Pure, and takes no width:
+// the tier decides content, so a title's length can't decide whether a fact shows. The tree's shape is
+// what a painter may truncate by (D83): `status` never clips, `tally` prints whole or not at all, and
+// every other text may clip. Each region function sees only its own slice of the view, and only the
+// header sees the profile, so a theme can't reach a data region.
+//
+// Rounding is JavaScript's, ties up: the Python prototype's printf rounds them to even, so `1250` is
+// `1.3k` here and `1.2k` there. Every painter prints the tree's text, so this is the one rounding.
+import type { Tier } from './arrange.js';
+import type { Signal, StopCause } from './derive.js';
+import type { FindingsState, PaneView } from './project.js';
+import type { Theme } from './resolve.js';
+
+type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report';
+type Labelled = Exclude<Region, 'header'>;
+export type Mode = 'inline' | 'line' | 'full';
+export type Tone = 'neutral' | 'attention' | 'warn' | 'alert';
+
+export interface RegionEntry {
+  readonly region: Region;
+  readonly mode?: Mode;
+  readonly limit?: number;
+  readonly sprite?: string;
+}
+
+export interface LayoutTier extends Tier {
+  readonly voice?: boolean;
+  readonly regions: readonly RegionEntry[];
+}
+
+export interface Layout {
+  readonly tiers: readonly LayoutTier[];
+  readonly labels?: Readonly<Partial<Record<Labelled, string>>>;
+  readonly surface?: 'theme' | 'host';
+  readonly voice?: boolean;
+}
+
+export interface PaneContext {
+  readonly tier: string;
+  /** `2`, `3` … when agents share a definition, from `ordinals`. */
+  readonly ordinal?: number | null;
+}
+
+export interface HeaderNode {
+  readonly region: 'header';
+  readonly mode: Mode;
+  readonly glyph: string | null;
+  readonly title: string;
+  readonly ordinal: number | null;
+  /** The theme's epigraph, or on `error` what went wrong: a fact a person can act on (D107). */
+  readonly lead: string | null;
+  readonly name: string;
+  readonly version: string | null;
+  readonly task: string | null;
+  readonly status: {
+    readonly signal: Signal;
+    readonly glyph: string;
+    readonly tone: Tone;
+    readonly word: string;
+    readonly error_kind: string | null;
+    readonly stop: StopCause | null;
+    readonly age: string | null;
+  };
+  readonly sprite: { readonly level: string; readonly mood: string };
+  readonly body: string | null;
+}
+
+export interface TokenNode {
+  readonly region: 'token_meter';
+  readonly mode: Mode;
+  readonly label: string;
+  readonly available: boolean;
+  readonly total: { readonly value: number; readonly text: string };
+  readonly cache: { readonly value: number; readonly text: string };
+  readonly segments: readonly {
+    readonly component: string;
+    readonly value: number;
+    readonly share: number;
+    readonly text: string;
+  }[];
+}
+
+export interface FilesNode {
+  readonly region: 'file_ledger';
+  readonly mode: Mode;
+  readonly label: string;
+  readonly count: number;
+  readonly rows: PaneView['files'];
+  readonly more: number;
+}
+
+export interface FindingsNode {
+  readonly region: 'findings';
+  readonly mode: Mode;
+  readonly label: string;
+  readonly state: FindingsState;
+  readonly count: number;
+  readonly text: string;
+  readonly trust: PaneView['findings']['trust'];
+  readonly rows: readonly { readonly glyph: string; readonly severity: unknown; readonly title: string }[];
+}
+
+export interface CountersNode {
+  readonly region: 'counters';
+  readonly mode: Mode;
+  readonly label: string;
+  /** One group (D83): a `+n` cut off alone would make the counts beside it read as complete. */
+  readonly tally: {
+    readonly tool_calls: number;
+    readonly files: number;
+    readonly reads: number;
+    readonly writes: number;
+    readonly bash: number;
+    readonly mcp: number;
+    readonly other: number;
+    readonly estimated: boolean;
+  };
+  readonly waited_ms: number | null;
+  readonly waited_text: string;
+  readonly open_block: unknown;
+  readonly block_age: string | null;
+  readonly latest: string | null;
+  readonly age: string | null;
+}
+
+export interface ReportNode {
+  readonly region: 'report';
+  readonly mode: Mode;
+  readonly label: string;
+  readonly ready: boolean;
+  readonly ref: string | null;
+  readonly bytes: number | null;
+  readonly store: string | null;
+  readonly sha256_prefix: string | null;
+  readonly verdict_summary: unknown;
+}
+
+export type RegionNode = HeaderNode | TokenNode | FilesNode | FindingsNode | CountersNode | ReportNode;
+
+export interface PaneTree {
+  readonly spec: 'agent-pane-tree/0.1';
+  readonly tier: string;
+  readonly voice: boolean;
+  readonly surface: 'theme' | 'host';
+  readonly regions: readonly RegionNode[];
+}
+
+/** Severity comes off a report, so it can be anything: a Map, so `__proto__` is just unrated. */
+const SEVERITY: ReadonlyMap<unknown, string> = new Map([
+  ['critical', '▲'],
+  ['high', '▲'],
+  ['medium', '●'],
+  ['low', '○'],
+  ['info', '○'],
+]);
+const UNRATED = '○';
+
+/** Spec-owned (D38, §8.2): no theme key reaches this. `done` means stopped, and nothing here can say
+ *  an agent succeeded, because no source can (D57). */
+const STATE: Readonly<Record<Signal, { readonly glyph: string; readonly tone: Tone; readonly word: string | null }>> = {
+  working: { glyph: '●', tone: 'neutral', word: null },
+  long_tool: { glyph: '◷', tone: 'neutral', word: null },
+  done: { glyph: '■', tone: 'neutral', word: null },
+  blocked: { glyph: '⏸', tone: 'attention', word: 'BLOCKED' },
+  stalled: { glyph: '◌', tone: 'warn', word: 'STALLED' },
+  error: { glyph: '✖', tone: 'alert', word: 'ERROR' },
+};
+
+const DEFAULT_LABELS: Readonly<Record<Labelled, string>> = {
+  token_meter: 'TOKENS',
+  file_ledger: 'FILES',
+  findings: 'FINDINGS',
+  counters: 'ACTIVITY',
+  report: 'REPORT',
+};
+
+/** The harness's words for "no name": `fold`'s placeholder and `normalize`'s. */
+const NAMELESS: readonly string[] = ['?', 'unknown'];
+
+function count(value: number): string {
+  if (value < 1000) return String(value);
+  if (value < 1_000_000) return `${(value / 1000).toFixed(1)}k`;
+  return `${(value / 1_000_000).toFixed(1)}M`;
+}
+
+function age(seconds: number | null): string | null {
+  if (seconds === null) return null;
+  if (seconds < 60) return `${seconds}s`;
+  return seconds < 3600 ? `${Math.floor(seconds / 60)}m` : `${Math.floor(seconds / 3600)}h`;
+}
+
+function label(layout: Layout, key: Labelled): string {
+  return layout.labels?.[key] ?? DEFAULT_LABELS[key];
+}
+
+function header(
+  entry: RegionEntry,
+  identity: PaneView['identity'],
+  status: PaneView['status'],
+  profile: Theme,
+  plain: boolean,
+  ordinal: number | null,
+): HeaderNode {
+  const { signal } = status;
+  const state = STATE[signal];
+  // With voice off the pane speaks plainly everywhere, status included.
+  const words = plain ? {} : (profile.status_words ?? {});
+  const themed = words[signal === 'long_tool' ? 'working' : signal];
+  const display = profile.display ?? {};
+  const name = identity['name'] as string;
+  // Every key is always present. A profile changes values here, never the shape.
+  return {
+    region: 'header',
+    mode: entry.mode ?? 'full',
+    glyph: profile.sprite?.glyph ?? null,
+    // D121: a theme's title, else the harness's name for the agent, so unthemed panes differ.
+    title: display.title || (NAMELESS.includes(name) ? 'Agent' : name),
+    ordinal,
+    lead: (signal === 'error' ? status.error_kind : null) || display.epigraph || null,
+    name,
+    version: identity.version,
+    task: (identity['task_summary'] as string | undefined) ?? null,
+    status: {
+      signal,
+      glyph: state.glyph,
+      tone: state.tone,
+      word: state.word || themed || signal,
+      error_kind: status.error_kind,
+      stop: status.stop,
+      age: signal === 'blocked' ? age(status.block_s) : null,
+    },
+    sprite: { level: entry.sprite ?? 'small', mood: status.mood },
+    body: (identity['agent_type'] as string | undefined) ?? null,
+  };
+}
+
+function tokens(entry: RegionEntry, layout: Layout, t: PaneView['tokens']): TokenNode {
+  const mark = t.accuracy === 'exact' ? '' : '~';
+  const parts: readonly (readonly [string, number])[] = [
+    ['uncached_input', t.uncached_input],
+    ['cache_creation', t.cache_creation],
+    ['output', t.output - t.thinking],
+    ['thinking', t.thinking],
+  ];
+  const whole = parts.reduce((sum, [, value]) => sum + value, 0) || 1;
+  return {
+    region: 'token_meter',
+    mode: entry.mode ?? 'full',
+    label: label(layout, 'token_meter'),
+    available: t.available,
+    total: { value: t.total_effective, text: t.available ? mark + count(t.total_effective) : '—' },
+    cache: { value: t.cache_share, text: t.available ? `${Math.round(t.cache_share * 100)}%` : '—' },
+    segments: parts.map(([component, value]) => ({ component, value, share: value / whole, text: count(value) })),
+  };
+}
+
+function files(entry: RegionEntry, layout: Layout, rows: PaneView['files']): FilesNode {
+  const limit = entry.limit ?? rows.length;
+  return {
+    region: 'file_ledger',
+    mode: entry.mode ?? 'full',
+    label: label(layout, 'file_ledger'),
+    count: rows.length,
+    rows: rows.slice(0, limit),
+    more: Math.max(0, rows.length - limit),
+  };
+}
+
+function findings(entry: RegionEntry, layout: Layout, f: PaneView['findings']): FindingsNode {
+  const limit = entry.limit ?? f.items.length;
+  return {
+    region: 'findings',
+    mode: entry.mode ?? 'full',
+    label: label(layout, 'findings'),
+    state: f.state,
+    count: f.count,
+    // Findings exist only once an agent reports, so until then there is no number to show. `reported`
+    // is the trust mark: it says who claims this at every tier, with no key to remove it.
+    text: f.state === 'known' ? `${f.count} reported` : '— reported',
+    trust: f.trust,
+    rows: f.items.slice(0, limit).map(({ severity, title }) => ({ glyph: SEVERITY.get(severity) ?? UNRATED, severity, title })),
+  };
+}
+
+function counters(entry: RegionEntry, layout: Layout, a: PaneView['activity']): CountersNode {
+  const waited = a.waited_ms === null ? '—' : `${a.waited_estimated ? '~' : ''}${(a.waited_ms / 1000).toFixed(1)}s`;
+  return {
+    region: 'counters',
+    mode: entry.mode ?? 'full',
+    label: label(layout, 'counters'),
+    tally: {
+      tool_calls: a.tool_calls,
+      files: a.files,
+      reads: a.reads,
+      writes: a.writes,
+      bash: a.bash,
+      mcp: a.mcp,
+      other: a.other,
+      estimated: a.tally_estimated,
+    },
+    waited_ms: a.waited_ms,
+    waited_text: waited,
+    open_block: a.open_block,
+    block_age: age(a.block_s),
+    latest: a.latest,
+    age: age(a.age_s),
+  };
+}
+
+/** A reference only. Reading it is I/O, so the shell does that and hands `paint` the body. */
+function report(entry: RegionEntry, layout: Layout, r: PaneView['report']): ReportNode {
+  return {
+    region: 'report',
+    mode: entry.mode ?? 'full',
+    label: label(layout, 'report'),
+    ready: r?.ready ?? false,
+    ref: r?.ref ?? null,
+    bytes: r?.bytes ?? null,
+    store: r?.store ?? null,
+    sha256_prefix: r?.sha256_prefix ?? null,
+    verdict_summary: r?.verdict_summary ?? null,
+  };
+}
+
+export function applyLayout(layout: Layout, view: PaneView, profile: Theme, ctx: PaneContext): PaneTree {
+  const tier = layout.tiers.find(({ id }) => id === ctx.tier) as LayoutTier;
+  const regions = tier.regions.map((entry): RegionNode => {
+    switch (entry.region) {
+      case 'header':
+        return header(entry, view.identity, view.status, profile, layout.voice === false, ctx.ordinal ?? null);
+      case 'token_meter':
+        return tokens(entry, layout, view.tokens);
+      case 'file_ledger':
+        return files(entry, layout, view.files);
+      case 'findings':
+        return findings(entry, layout, view.findings);
+      case 'counters':
+        return counters(entry, layout, view.activity);
+      case 'report':
+        return report(entry, layout, view.report);
+    }
+  });
+  return {
+    spec: 'agent-pane-tree/0.1',
+    tier: ctx.tier,
+    voice: Boolean(tier.voice) && (layout.voice ?? true),
+    surface: layout.surface ?? 'theme',
+    regions,
+  };
+}

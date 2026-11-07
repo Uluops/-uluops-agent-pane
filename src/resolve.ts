@@ -4,6 +4,10 @@
 export interface Theme {
   readonly theme_id: string;
   readonly agent?: { readonly name?: string; readonly profile?: string };
+  readonly display?: { readonly title?: string; readonly epigraph?: string };
+  readonly sprite?: { readonly glyph?: string };
+  /** `working` and `done` only, by schema. Keyed loosely so a hand-built theme is still a test of `applyLayout`. */
+  readonly status_words?: Readonly<Record<string, string>>;
   readonly [key: string]: unknown;
 }
 
