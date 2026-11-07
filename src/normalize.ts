@@ -11,7 +11,7 @@ import type { FinishedRecord, LineRecord } from './ingest.js';
 import { clean, cleanAll } from './sanitize.js';
 
 /** The tools whose input names a path. Everything else is counted as a call, never guessed at (D55). */
-const FILE_TOOLS: Readonly<Record<string, string>> = {
+export const FILE_TOOLS: Readonly<Record<string, string>> = {
   Read: 'read',
   Grep: 'search',
   Glob: 'glob',
@@ -20,7 +20,7 @@ const FILE_TOOLS: Readonly<Record<string, string>> = {
   NotebookEdit: 'edit',
 };
 const PATH_KEY: Readonly<Record<string, string>> = { Grep: 'path', Glob: 'path', NotebookEdit: 'notebook_path' };
-const HANDBACK = 'SubagentHandback';
+export const HANDBACK = 'SubagentHandback';
 /** A closed set, so an unknown source falls back to the next sign of life rather than closing a block. */
 const ANSWERED_BY: readonly unknown[] = ['user_temporary', 'user_reject'];
 const CANARY_RUN = 5;
@@ -85,7 +85,7 @@ interface Made {
   readonly inferred?: true;
 }
 
-function count(value: unknown): number {
+export function count(value: unknown): number {
   return typeof value === 'number' ? value : 0;
 }
 
