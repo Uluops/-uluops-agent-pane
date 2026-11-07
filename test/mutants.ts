@@ -15,6 +15,10 @@ const FOLD = 'src/fold.ts';
 const DERIVE = 'src/derive.ts';
 const SANITIZE = 'src/sanitize.ts';
 const PROJECT = 'src/project.ts';
+const RESOLVE = 'src/resolve.ts';
+const ARRANGE = 'src/arrange.ts';
+const VIEW_LINE = 'src/view_line.ts';
+const CELLS = 'src/cells.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -1779,6 +1783,482 @@ export function project(`,
     from: `TAPE[op] ?? ''`,
     to: `TAPE[op]`,
     equivalent: `No op outside the five reaches a tape: normalize only makes those.`,
+  },
+  {
+    file: RESOLVE,
+    name: `resolve reads the task`,
+    from: `  const ranked = [...candidates.filter`,
+    to: `  void (arguments[0] as { task_summary?: unknown }).task_summary;
+  const ranked = [...candidates.filter`,
+  },
+  {
+    file: RESOLVE,
+    name: `profile beats exact name`,
+    from: `  if (byName !== undefined) return byName.theme;
+`,
+    to: ``,
+  },
+  {
+    file: RESOLVE,
+    name: `shipped beats user`,
+    from: `const ranked = [...candidates.filter((c) => c.source === 'user'), ...candidates.filter((c) => c.source !== 'user')];`,
+    to: `const ranked = [...candidates.filter((c) => c.source !== 'user'), ...candidates.filter((c) => c.source === 'user')];`,
+  },
+  {
+    file: RESOLVE,
+    name: `a blank name binds a blank theme`,
+    from: `Boolean(name) && theme.agent?.name === name`,
+    to: `theme.agent?.name === name`,
+  },
+  {
+    file: RESOLVE,
+    name: `a blank profile binds a blank theme`,
+    from: `Boolean(profile) && theme.agent?.profile === profile`,
+    to: `theme.agent?.profile === profile`,
+  },
+  {
+    file: RESOLVE,
+    name: `a profile is never read`,
+    from: `  if (byProfile !== undefined) return byProfile.theme;
+`,
+    to: ``,
+  },
+  {
+    file: RESOLVE,
+    name: `the archetype is never read`,
+    from: `archetypes.get(agentType) ?? (archetypes.get('default') as Theme)`,
+    to: `archetypes.get('default') as Theme`,
+  },
+  {
+    file: RESOLVE,
+    name: `no default stands behind the archetype`,
+    from: `archetypes.get(agentType) ?? (archetypes.get('default') as Theme)`,
+    to: `archetypes.get(agentType) as Theme`,
+  },
+  {
+    file: ARRANGE,
+    name: `ordinals not numbered`,
+    from: `out.set(id, count > 1 ? count : null);`,
+    to: `out.set(id, null);`,
+  },
+  {
+    file: ARRANGE,
+    name: `the first of a name is numbered`,
+    from: `out.set(id, count > 1 ? count : null);`,
+    to: `out.set(id, count);`,
+  },
+  {
+    file: ARRANGE,
+    name: `selection ignored`,
+    from: `const chosen = panes.length === 1 ? (panes[0] as PaneRef).id : ui.selected;`,
+    to: `const chosen = panes.length === 1 ? (panes[0] as PaneRef).id : undefined;`,
+  },
+  {
+    file: ARRANGE,
+    name: `lone agent stays in the grid`,
+    from: `const chosen = panes.length === 1 ? (panes[0] as PaneRef).id : ui.selected;`,
+    to: `const chosen = ui.selected;`,
+  },
+  {
+    file: ARRANGE,
+    name: `finished panes always shrink`,
+    from: `if (whole !== null && (live.length === 0 || (apart !== null && whole.tier === apart.tier))) {`,
+    to: `if (whole !== null && live.length === 0) {`,
+  },
+  {
+    file: ARRANGE,
+    name: `finished panes shrink live ones`,
+    from: `if (whole !== null && (live.length === 0 || (apart !== null && whole.tier === apart.tier))) {`,
+    to: `if (whole !== null) {`,
+  },
+  {
+    file: ARRANGE,
+    name: `oldest finished shown first`,
+    from: `return [...panes].sort((a, b) => (b.finished_at ?? 0) - (a.finished_at ?? 0));`,
+    to: `return [...panes];`,
+  },
+  {
+    file: ARRANGE,
+    name: `overflow not counted`,
+    from: `return { placements: strip(everyone.slice(0, fits), 0, cols, row), overflow: everyone.length - fits };`,
+    to: `return { placements: strip(everyone.slice(0, fits), 0, cols, row), overflow: 0 };`,
+  },
+  {
+    file: ARRANGE,
+    name: `blocked can scroll away`,
+    from: `const everyone = [...attentionFirst(live), ...done];`,
+    to: `const everyone = [...live, ...done];`,
+  },
+  {
+    file: ARRANGE,
+    name: `panes overlap`,
+    from: `y: Math.floor(k / wide) * h, w, h }`,
+    to: `y: 0, w, h }`,
+  },
+  {
+    file: ARRANGE,
+    name: `narrow columns`,
+    from: `const wide = Math.ceil(n / down);`,
+    to: `const wide = Math.min(across, n);`,
+  },
+  {
+    file: ARRANGE,
+    name: `smallest tier first`,
+    from: `for (const tier of [...tiers.slice(1)].reverse()) {`,
+    to: `for (const tier of tiers.slice(1)) {`,
+  },
+  {
+    file: ARRANGE,
+    name: `arrange reads the view`,
+    from: `  const row = (tiers[0] as Tier).id;
+`,
+    to: `  const row = (tiers[0] as Tier).id;
+  void panes.map((pane) => (pane as unknown as { tokens?: unknown }).tokens);
+`,
+  },
+  {
+    file: ARRANGE,
+    name: `selected pane not top tier`,
+    from: `tier: (tiers.at(-1) as Tier).id, x: 0, y: 0, w: cols, h, scroll: ui.scroll ?? 0`,
+    to: `tier: (tiers[1] as Tier).id, x: 0, y: 0, w: cols, h, scroll: ui.scroll ?? 0`,
+  },
+  {
+    file: ARRANGE,
+    name: `spawn order follows arrival`,
+    from: `return [...instances.keys()].sort((a, b) => born(a) - born(b) || (a < b ? -1 : a > b ? 1 : 0));`,
+    to: `return [...instances.keys()];`,
+  },
+  {
+    file: ARRANGE,
+    name: `a spawn tie follows arrival`,
+    from: `born(a) - born(b) || (a < b ? -1 : a > b ? 1 : 0)`,
+    to: `born(a) - born(b)`,
+  },
+  {
+    file: ARRANGE,
+    name: `the selected pane loses its scroll`,
+    from: `scroll: ui.scroll ?? 0 }`,
+    to: `scroll: 0 }`,
+  },
+  {
+    file: ARRANGE,
+    name: `a selected pane fills the screen`,
+    from: `const h = rows - room;
+    const shown`,
+    to: `const h = rows;
+    const shown`,
+  },
+  {
+    file: ARRANGE,
+    name: `beside a selection, attention is forgotten`,
+    from: `const shown = [...attentionFirst(rest.filter((p) => p.signal !== 'done')), ...newest(`,
+    to: `const shown = [...rest.filter((p) => p.signal !== 'done'), ...newest(`,
+  },
+  {
+    file: ARRANGE,
+    name: `beside a selection, the oldest lead`,
+    from: `...newest(rest.filter((p) => p.signal === 'done'))];`,
+    to: `...rest.filter((p) => p.signal === 'done')];`,
+  },
+  {
+    file: ARRANGE,
+    name: `beside a selection, nothing is counted`,
+    from: `overflow: rest.length - room };`,
+    to: `overflow: 0 };`,
+  },
+  {
+    file: ARRANGE,
+    name: `a stalled pane needs no attention`,
+    from: `const ATTENTION: readonly Signal[] = ['error', 'blocked', 'stalled'];`,
+    to: `const ATTENTION: readonly Signal[] = ['error', 'blocked'];`,
+  },
+  {
+    file: ARRANGE,
+    name: `an error needs no attention`,
+    from: `const ATTENTION: readonly Signal[] = ['error', 'blocked', 'stalled'];`,
+    to: `const ATTENTION: readonly Signal[] = ['blocked', 'stalled'];`,
+  },
+  {
+    file: ARRANGE,
+    name: `the row tier is the top one`,
+    from: `const row = (tiers[0] as Tier).id;`,
+    to: `const row = (tiers.at(-1) as Tier).id;`,
+  },
+  {
+    file: ARRANGE,
+    name: `finished rows are not counted`,
+    from: `overflow: done.length - room };`,
+    to: `overflow: 0 };`,
+  },
+  {
+    file: ARRANGE,
+    name: `finished panes take every row`,
+    from: `const room = Math.min(done.length, Math.floor(rows / 3));
+  const apart`,
+    to: `const room = Math.min(done.length, rows);
+  const apart`,
+  },
+  {
+    file: ARRANGE,
+    name: `a grid fits by width alone`,
+    from: `if (n === 0 || across === 0 || down === 0 || across * down < n) continue;`,
+    to: `if (n === 0 || across === 0 || down === 0) continue;`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `view line drops the overflow`,
+    from: `  if (view.hidden > 0) parts.push(\`+\${view.hidden} off screen\`);
+`,
+    to: ``,
+  },
+  {
+    file: VIEW_LINE,
+    name: `notices not ranked`,
+    from: `const notes = [...view.notices].sort((a, b) => rank(a) - rank(b));`,
+    to: `const notes = [...view.notices];`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `session pushed off by a notice`,
+    from: `const parts = [label === '' ? view.session.slice(0, 8) : \`\${view.session.slice(0, 8)} \${label}\`];`,
+    to: `const parts: string[] = [];`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `skipped ranks last`,
+    from: `['source', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks']`,
+    to: `['source', 'bind', 'ended', 'session', 'file', 'report', 'hooks', 'skipped']`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `hooks ranks second`,
+    from: `['source', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks']`,
+    to: `['source', 'hooks', 'bind', 'skipped', 'ended', 'session', 'file', 'report']`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `an unknown notice ranks first`,
+    from: `return at === -1 ? NOTICE_RANK.length : at;`,
+    to: `return at;`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `an unknown notice raises`,
+    from: `return at === -1 ? NOTICE_RANK.length : at;`,
+    to: `if (at === -1) throw new Error(\`unknown \${kind}\`);
+  return at;`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `a third stage takes the clock`,
+    from: `export function viewLine(view: ViewState, cols: number): string {`,
+    to: `export function viewLine(view: ViewState, cols: number, now = 0): string {`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `view line overruns`,
+    from: `return fit(cells(text + KEYS) <= cols ? text + KEYS : text, cols);`,
+    to: `return text + KEYS;`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `keys always print`,
+    from: `return fit(cells(text + KEYS) <= cols ? text + KEYS : text, cols);`,
+    to: `return fit(text + KEYS, cols);`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `keys never print`,
+    from: `return fit(cells(text + KEYS) <= cols ? text + KEYS : text, cols);`,
+    to: `return fit(text, cols);`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `further notices are not counted`,
+    from: `\${notes.length > 1 ? \` (+\${notes.length - 1})\` : ''}`,
+    to: ``,
+  },
+  {
+    file: VIEW_LINE,
+    name: `the count includes the one shown`,
+    from: `(+\${notes.length - 1})`,
+    to: `(+\${notes.length})`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `a lone notice says (+0)`,
+    from: `notes.length > 1 ?`,
+    to: `notes.length > 0 ?`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `the whole id prints`,
+    from: `\`\${view.session.slice(0, 8)} \${label}\``,
+    to: `\`\${view.session} \${label}\``,
+  },
+  {
+    file: VIEW_LINE,
+    name: `the whole id prints with no label`,
+    from: `label === '' ? view.session.slice(0, 8)`,
+    to: `label === '' ? view.session`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `the label is dropped`,
+    from: `const parts = [label === '' ? view.session.slice(0, 8) : \`\${view.session.slice(0, 8)} \${label}\`];`,
+    to: `const parts = [view.session.slice(0, 8)];`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `a label keeps its head`,
+    from: `const label = fitTail(view.label,`,
+    to: `const label = fit(view.label,`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `a label has no cap`,
+    from: `const label = fitTail(view.label, Math.min(LABEL_CELLS, Math.floor(cols / 4)));`,
+    to: `const label = view.label;`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `a label ignores the width`,
+    from: `Math.min(LABEL_CELLS, Math.floor(cols / 4))`,
+    to: `LABEL_CELLS`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `a label ignores the cap`,
+    from: `Math.min(LABEL_CELLS, Math.floor(cols / 4))`,
+    to: `Math.floor(cols / 4)`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `replay does not show`,
+    from: `  if (view.replaying) parts.push('catching up');
+`,
+    to: ``,
+  },
+  {
+    file: VIEW_LINE,
+    name: `replay always shows`,
+    from: `if (view.replaying) parts.push('catching up');`,
+    to: `parts.push('catching up');`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `a zero overflow shows`,
+    from: `if (view.hidden > 0) parts`,
+    to: `if (view.hidden >= 0) parts`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `counts are dropped`,
+    from: `  parts.push(\`\${view.running} running · \${view.finished} finished\`);
+`,
+    to: ``,
+  },
+  {
+    file: CELLS,
+    name: `wide counts as one`,
+    from: `return isWide(char.codePointAt(0) as number) ? 2 : 1;`,
+    to: `return 1;`,
+  },
+  {
+    file: CELLS,
+    name: `a combining mark takes a cell`,
+    from: `  if (ZERO.test(char)) return 0;
+`,
+    to: ``,
+  },
+  {
+    file: CELLS,
+    name: `an enclosing mark takes a cell`,
+    from: `/^[\\p{Mn}\\p{Me}]$/u`,
+    to: `/^[\\p{Mn}]$/u`,
+  },
+  {
+    file: CELLS,
+    name: `the search misses the low half`,
+    from: `    if (code < first) high = middle - 1;
+`,
+    to: `    if (code < first) return false;
+`,
+  },
+  {
+    file: CELLS,
+    name: `the search misses the high half`,
+    from: `    else if (code > last) low = middle + 1;
+`,
+    to: `    else if (code > last) return false;
+`,
+  },
+  {
+    file: CELLS,
+    name: `the search stops one short`,
+    from: `let high = WIDE.length - 1;`,
+    to: `let high = WIDE.length - 2;`,
+  },
+  {
+    file: CELLS,
+    name: `fit overruns by the mark`,
+    from: `export function fit(text: string, limit: number): string {
+  if (cells(text) <= limit) return text;
+  if (limit < 1) return '';
+  let used = 1;`,
+    to: `export function fit(text: string, limit: number): string {
+  if (cells(text) <= limit) return text;
+  if (limit < 1) return '';
+  let used = 0;`,
+  },
+  {
+    file: CELLS,
+    name: `fit cuts what fits`,
+    from: `export function fit(text: string, limit: number): string {
+  if (cells(text) <= limit) return text;
+`,
+    to: `export function fit(text: string, limit: number): string {
+`,
+  },
+  {
+    file: CELLS,
+    name: `fit gives a mark at zero`,
+    from: `export function fit(text: string, limit: number): string {
+  if (cells(text) <= limit) return text;
+  if (limit < 1) return '';
+`,
+    to: `export function fit(text: string, limit: number): string {
+  if (cells(text) <= limit) return text;
+`,
+  },
+  {
+    file: CELLS,
+    name: `fitTail overruns by the mark`,
+    from: `export function fitTail(text: string, limit: number): string {
+  if (cells(text) <= limit) return text;
+  if (limit < 1) return '';
+  let used = 1;`,
+    to: `export function fitTail(text: string, limit: number): string {
+  if (cells(text) <= limit) return text;
+  if (limit < 1) return '';
+  let used = 0;`,
+  },
+  {
+    file: CELLS,
+    name: `fitTail gives a mark at zero`,
+    from: `export function fitTail(text: string, limit: number): string {
+  if (cells(text) <= limit) return text;
+  if (limit < 1) return '';
+`,
+    to: `export function fitTail(text: string, limit: number): string {
+  if (cells(text) <= limit) return text;
+`,
+  },
+  {
+    file: CELLS,
+    name: `fitTail keeps the head`,
+    from: `for (const char of Array.from(text).reverse()) {`,
+    to: `for (const char of Array.from(text)) {`,
   },
   {
     file: SANITIZE,

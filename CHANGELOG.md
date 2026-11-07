@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`. Library only, until `follow` wires it in.
+- `resolve`, `arrange` and `viewLine` (spec unit U9), with `cells`, which measures terminal cells rather
+  than code points. The view line carries the session's label, keeping its end and at most a quarter of
+  the width, so it can't cost the notice beside it, and `catching up` while replaying. Library only
+  until `follow`.
 - `project`, the fifth stage (spec unit U8): the view the layout reads, with totals worked out once, the
   mood off the signal, and what `Ingest` and `fold` lost marking that agent's numbers. A wait prints no
   number with no hooks (D124), and the stop cause reaches the header (D127). Library only until `follow`.

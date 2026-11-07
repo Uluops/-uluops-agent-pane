@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cells, fit, fitTail } from '../src/cells.js';
+import { viewLine, type ViewState } from '../src/view_line.js';
+
+const view: ViewState = { session: 'abcdef012345', label: '', running: 3, finished: 40, hidden: 37, replaying: false, notices: [] };
+const note = { kind: 'source', text: 'token meter unavailable for Claude Code 2.1.320' };
+const other = { kind: 'ended', text: 'session ended: exit' };
+
+test('a cell is what a terminal draws: wide takes two, a combining mark none', () => {
+  assert.equal(cells('abc'), 3);
+  assert.equal(cells('日本語'), 6);
+  assert.equal(cells('🙂'), 2);
+  assert.equal(cells('é'), 1);
+  assert.equal(cells('⃝'), 0, 'an enclosing mark');
+  assert.equal(cells('⚠'), 1, 'ambiguous and neutral count narrow');
+  assert.equal(cells(''), 0);
+  assert.equal(cells('Ａ'), 2, 'fullwidth');
+  assert.equal(cells('\u{1f9ff}\u{20000}'), 4);
+  assert.equal(cells('\u{30000}'), 2);
+  assert.equal(cells('\u{323af}'), 2, 'the end of the table');
+  assert.equal(cells('\u{323b0}'), 1, 'just past it');
+  assert.equal(cells('ᄀ'), 2, 'the first wide range');
+  assert.equal(cells('ჿ'), 1, 'just below it');
+});
+
+test('fit cuts by cells and never overruns, on a wide character or a tiny limit', () => {
+  assert.equal(fit('hello', 5), 'hello');
+  assert.equal(fit('hello', 4), 'hel…');
+  assert.equal(fit('日本語', 4), '日…');
+  assert.equal(fit('日本語', 5), '日本…');
+  assert.equal(fit('hello', 1), '…');
+  assert.equal(fit('hello', 0), '');
+  assert.equal(fit('hello', -3), '');
+  for (let limit = 0; limit < 8; limit += 1) assert.ok(cells(fit('日本語日本語', limit)) <= limit, `${limit}`);
+});
+
+test('fitTail keeps the end, the part that tells two slugs apart', () => {
+  assert.equal(fitTail('-Users-me-work', 14), '-Users-me-work');
+  assert.equal(fitTail('-Users-me-work', 5), '…work');
+  assert.equal(fitTail('日本語', 5), '…本語');
+  assert.equal(fitTail('hello', 1), '…');
+  assert.equal(fitTail('hello', 0), '');
+  for (let limit = 0; limit < 8; limit += 1) assert.ok(cells(fitTail('日本語日本語', limit)) <= limit, `${limit}`);
+});
+
+test('the line carries the session, the counts and what is off screen', () => {
+  const line = viewLine(view, 120);
+  assert.ok(line.startsWith('abcdef01 · 3 running · 40 finished · +37 off screen'), line);
+  assert.ok(!line.includes('abcdef012'), 'eight characters');
+  assert.ok(!viewLine({ ...view, hidden: 0 }, 120).includes('off screen'));
+});
+
+test('keys show only when there is room', () => {
+  assert.ok(viewLine(view, 120).endsWith('q quit'));
+  assert.ok(!viewLine(view, 60).includes('q quit'));
+  assert.ok(!viewLine(view, 60).includes('←'), 'all of them or none');
+});
+
+test('the session and the worst notice survive a narrow terminal, and further notices are counted', () => {
+  const narrow = viewLine({ ...view, notices: [other, note] }, 60);
+  assert.ok(narrow.startsWith('abcdef01 · ⚠ token meter unavailable for Claude Code'), narrow);
+  assert.ok(viewLine({ ...view, notices: [note, other] }, 120).includes('(+1)'));
+  assert.ok(!viewLine({ ...view, notices: [note] }, 120).includes('(+'));
+});
+
+test('the worst notice leads, in the spec\'s order, and an unknown or missing kind is last and never raises', () => {
+  const order = ['source', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks', 'mystery'];
+  const said = (kind: string) => ({ kind, text: `note-${kind}` });
+  order.slice(0, -1).forEach((worse, n) => {
+    const better = order[n + 1] as string;
+    const line = viewLine({ ...view, notices: [said(better), said(worse)] }, 200);
+    assert.ok(line.includes(`⚠ note-${worse} (+1)`), line);
+  });
+  const both = viewLine({ ...view, notices: [said('mystery'), { text: 'no kind' }, said('hooks')] }, 200);
+  assert.ok(both.includes('note-hooks (+2)'), both);
+});
+
+test('no line is wider than the terminal, in cells', () => {
+  const wide = { kind: 'file', text: '日'.repeat(150) };
+  for (const cols of [10, 24, 60, 80]) {
+    assert.ok(cells(viewLine({ ...view, notices: [wide] }, cols)) <= cols, `${cols}`);
+    assert.ok(cells(viewLine({ ...view, label: '日'.repeat(40), notices: [] }, cols)) <= cols, `${cols} label`);
+  }
+});
+
+test('a label rides beside the id, its end kept, and can\'t cost the notice (D114)', () => {
+  const slug = '-Users-aself-uluops-packages--uluops-agent-pane';
+  const line = viewLine({ ...view, label: slug, notices: [note] }, 80);
+  assert.ok(line.startsWith('abcdef01 …'), line);
+  assert.ok(line.includes('agent-pane · ⚠ token meter'), line);
+  assert.ok(viewLine({ ...view, label: 'demo' }, 120).startsWith('abcdef01 demo · '));
+  assert.ok(cells(/^abcdef01 (\S+) ·/.exec(viewLine({ ...view, label: slug }, 200))?.[1] ?? '') <= 24, 'capped however wide the line');
+  assert.ok(cells(/^abcdef01 (\S+) ·/.exec(viewLine({ ...view, label: slug }, 80))?.[1] ?? '') <= 20, 'a quarter of the line');
+});
+
+test('catching up shows while replaying, after the notice, and is not one', () => {
+  const line = viewLine({ ...view, replaying: true, notices: [note] }, 200);
+  assert.ok(line.includes('(usage') === false && line.includes('2.1.320 · catching up · 3 running'), line);
+  assert.ok(!viewLine(view, 200).includes('catching up'));
+});

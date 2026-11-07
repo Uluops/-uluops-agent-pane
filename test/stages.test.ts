@@ -9,8 +9,8 @@ import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
 
 const root = new URL('../../', import.meta.url);
-const STAGES = ['normalize', 'fold', 'derive', 'project', 'sanitize'];
-const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js']);
+const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'view_line', 'sanitize', 'cells'];
+const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js']);
 const CLOCKS = /\bDate\.|\bnew Date\b|\bperformance\.|\bprocess\.|\bMath\.random\b|\bconsole\.|\bsetTimeout\b|\bsetInterval\b|\brequire\(|\bfetch\(/;
 
 /** Comments may talk about clocks. Code may not. */
@@ -23,6 +23,7 @@ function impure(source: string): string[] {
     ...imports.filter((from) => !LOCAL.has(from)).map((from) => `imports ${from}`),
     ...(CLOCKS.test(body) ? ['reaches outside'] : []),
     ...(/^(?:export )?(?:let|var) /m.test(body) ? ['keeps module memory'] : []),
+    ...(/function \w+\([^)]*\bnow\b/.test(body) && !body.includes('export function derive(') ? ['takes the clock'] : []),
   ];
 }
 
@@ -38,6 +39,7 @@ test('the purity check can fail', () => {
   assert.deepEqual(impure('const now = Date.now();'), ['reaches outside']);
   assert.deepEqual(impure('const x = Math.random();'), ['reaches outside']);
   assert.deepEqual(impure('let seen = 0;'), ['keeps module memory']);
+  assert.deepEqual(impure('function viewLine(view, cols, now = 0) {}'), ['takes the clock']);
   assert.deepEqual(impure('// Date.now() in a comment is fine\n/* let x */'), []);
 });
 
