@@ -44,6 +44,11 @@ const assistant = (uuid: string, message: object = { id: 'm1', usage, content: [
 const without = (doc: object, key: string) => Object.fromEntries(Object.entries(doc).filter(([k]) => k !== key));
 const faults = (doc: object) => [...faultsOf(doc as Record<string, unknown>).keys()];
 
+test('a tool_use with an empty name is a fault: the event schema has no empty tool', () => {
+  const content = [{ type: 'tool_use', id: 't', name: '' }];
+  assert.deepEqual(faults(assistant('a', { id: 'm', usage, content })), ['tools']);
+});
+
 test('a healthy line has no fault, and each needed field stops its own source', () => {
   assert.deepEqual(faults(user('u')), []);
   assert.deepEqual(faults(assistant('a')), []);

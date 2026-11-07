@@ -24,7 +24,7 @@ const TOKEN_KEYS = ['input', 'cached_input', 'cache_creation', 'cache_read', 'ou
 
 type TokenKey = (typeof TOKEN_KEYS)[number];
 
-export type TokenFacts = Readonly<Record<TokenKey, number>> & { readonly accuracy: string };
+export type TokenFacts = Readonly<Record<TokenKey, number>> & { readonly accuracy: 'exact' | 'estimated' };
 
 export interface FileFact {
   readonly path: string;
@@ -64,6 +64,8 @@ export interface Life {
   readonly last_t: number | null;
   /** The last tool start or start. A handback isn't activity, and nor is a block (D123). */
   readonly act_t: number | null;
+  /** The last request, whatever it did: a retry that answers in text starts no tool. */
+  readonly request_t: number | null;
   readonly start_t: number | null;
   /** The last stop a line or the session said. */
   readonly done_t: number | null;
@@ -116,6 +118,7 @@ function newAgent(id: string): AgentFacts {
       born_t: null,
       last_t: null,
       act_t: null,
+      request_t: null,
       start_t: null,
       done_t: null,
       flag_t: null,
@@ -142,7 +145,7 @@ function tokenFacts(agent: AgentFacts, data: Doc): AgentFacts {
   const sum = (key: TokenKey) => agent.tokens[key] + count(data[key]);
   const added = Object.fromEntries(TOKEN_KEYS.map((key) => [key, sum(key)])) as Record<TokenKey, number>;
   // The canary's word on the run so far, not a latch: it clears when output falls (§5.5).
-  return { ...agent, tokens: { ...added, accuracy: data['accuracy'] as string } };
+  return { ...agent, tokens: { ...added, accuracy: data['accuracy'] as TokenFacts['accuracy'] } };
 }
 
 function fileFacts(agent: AgentFacts, data: Doc): AgentFacts {
@@ -246,7 +249,9 @@ function lived(life: Life, event: PaneEvent): Life {
   const acts = started && data['tool'] !== HANDBACK;
   // Any sign the agent has moved on, for a block with no answer on record. Tool calls don't count, at
   // either end: a parallel call's result lands during the prompt, and its tool_use line can too (P0b).
-  // Only a new request means the prompt is over, and a repeat line of one message emits no delta.
+  // Only a new request means the prompt is over. From 2.1.311 a repeat line of one message emits no
+  // delta (0 of 16,135); 2.1.280 and 281 wrote partial output on later lines, so there one can end a
+  // block early (§5.2.2).
   const moved = type === 'token_delta' || type === 'agent_done' || type === 'agent_error';
   const answered = type === 'tool_call' && data['answered'] === true;
   const flag = type === 'agent_done' && event.source?.inferred === true;
@@ -255,6 +260,7 @@ function lived(life: Life, event: PaneEvent): Life {
     born_t: life.born_t === null ? t : Math.min(life.born_t, t),
     last_t: high(life.last_t, t),
     act_t: acts ? high(life.act_t, t) : life.act_t,
+    request_t: type === 'token_delta' ? high(life.request_t, t) : life.request_t,
     start_t: type === 'agent_spawned' ? high(life.start_t, t) : life.start_t,
     done_t: direct ? high(life.done_t, t) : life.done_t,
     flag_t: flag ? high(life.flag_t, t) : life.flag_t,

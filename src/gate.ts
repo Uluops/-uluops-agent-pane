@@ -66,7 +66,7 @@ function hasContent(line: Doc): boolean {
 function blockFault(block: Doc): string | undefined {
   if (block['type'] === 'tool_use') {
     if (!isId(block['id'])) return 'tool_use.id';
-    return typeof block['name'] === 'string' ? undefined : 'tool_use.name';
+    return isId(block['name']) ? undefined : 'tool_use.name'; // The schema's `tool` can't be empty.
   }
   if (block['type'] === 'tool_result' && !isId(block['tool_use_id'])) return 'tool_result.tool_use_id';
   return undefined;

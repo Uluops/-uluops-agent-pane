@@ -8,7 +8,9 @@
 // kill. `node --test` exits 0 on no files, so a run counts only if tests passed: the baseline, a
 // must-die control and a no-op control all run before any result is believed.
 //
-// Not in CI: about two minutes a run, and Actions minutes run out (2026-10-10). It runs at the review
+// Not in CI: two minutes a run on an idle laptop, five under load, and Actions minutes run out
+// (2026-10-10). A kill says the suite went red, not that the named guarantee is what failed, and an
+// `equivalent` is a claim: this shows tests pin the code, not that a rule is right. It runs at the review
 // points (spec D116) and whenever a stage changes.
 //
 //   npm run test:mutants            every mutant
@@ -111,7 +113,8 @@ try {
     else tally.killed += 1;
   }
   if (!suite().green) throw new Error('the copy is red after the run: a mutant was left applied');
-  console.log(`${baseline.passed} tests · ${chosen.length} mutants: ${tally.killed} killed (${tally.timedOut} by timeout), ${tally.equivalent} equivalent, ${bad.length} bad`);
+  const scope = chosen.length === MUTANTS.length ? `${chosen.length} mutants` : `FILTERED ${chosen.length} of ${MUTANTS.length} mutants`;
+  console.log(`${baseline.passed} tests · ${scope}: ${tally.killed} killed (${tally.timedOut} by timeout), ${tally.equivalent} equivalent, ${bad.length} bad`);
   for (const line of bad) console.log(`  ${line}`);
   failed = bad.length > 0;
 } catch (error) {

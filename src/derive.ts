@@ -50,7 +50,8 @@ export function stoppedAt(life: Life): number | null {
 
 /** An error holds until the agent does something later, so a retried request clears it. */
 export function failing(life: Life): boolean {
-  return life.error_t !== null && (life.act_t === null || life.error_t >= life.act_t);
+  const { error_t: error, act_t: acted, request_t: asked } = life;
+  return error !== null && (acted === null || error >= acted) && (asked === null || error >= asked);
 }
 
 /**

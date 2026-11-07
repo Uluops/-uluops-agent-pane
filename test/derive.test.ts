@@ -120,6 +120,10 @@ test('an error holds until the agent does something later, and outranks every st
   assert.equal(failing(lifeOf([start(1), error(5), call(6)])), false);
   assert.equal(failing(lifeOf([start(5), error(5)])), true, 'at the same time it still stands');
   assert.equal(failing(lifeOf([start(1)])), false);
+  assert.equal(failing(lifeOf([start(1), error(5), tokens(6)])), false, 'a retry that answers in text clears it');
+  assert.equal(signalAt([start(1), error(5), tokens(6), stop(7)], 8), 'done');
+  assert.equal(failing(lifeOf([start(1), tokens(5), error(5)])), true, 'the failed request\'s own moment does not');
+  assert.equal(failing(lifeOf([start(1), tokens(4), error(5)])), true);
   assert.equal(signalAt([start(1), error(5), call(6, 'c', 'Read')], 7), 'working');
   assert.equal(signalAt([start(1), call(2), block(3), error(5), stop(6), flag(7)], 8), 'error');
   const both = derive(agentOf([start(1), call(1), error(2), block(3)]), 4);

@@ -111,7 +111,7 @@ test('facts and signals keep their shape: a new key has to be argued for here', 
     'blocks', 'error_kind', 'files', 'findings', 'id', 'identity', 'latest', 'life', 'report', 'tokens', 'tools',
   ]);
   assert.deepEqual(keys(agent.life), [
-    'act_t', 'answers', 'born_t', 'done_t', 'error_t', 'flag_t', 'last_t', 'start_t', 'ticks',
+    'act_t', 'answers', 'born_t', 'done_t', 'error_t', 'flag_t', 'last_t', 'request_t', 'start_t', 'ticks',
   ]);
   assert.deepEqual(keys(agent.tools), ['bash', 'count', 'mcp', 'open', 'other']);
   assert.deepEqual(keys(agent.report ?? {}), [

@@ -42,6 +42,7 @@ export function clean(text: string, limit = 512): string {
   return cut.replace(UNSAFE, '�');
 }
 
+/** For plain JSON. Keys pass as they are, and a Map or class instance would come back flattened. */
 export function cleanAll<T>(value: T): T;
 export function cleanAll(value: unknown): unknown {
   if (typeof value === 'string') return clean(value);

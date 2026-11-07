@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`. Library only, until `follow` wires it in.
+- A later request clears an error, as a tool start does, because a retry that answers in text starts
+  no tool. A `tool_use` with an empty name is now a fault: the event schema has no empty tool.
 - A `blocked` is no longer activity, and a stopped agent with no call open has no open block (D123).
   Hooks are async, so a late stamp used to leave `BLOCKED` on a stopped agent for good. A woken agent's
   prompt now waits for its own call's line, up to 1.6 s at p95.
@@ -101,7 +103,6 @@ From the end-of-2b review (tracker run #1). None of it had reached a user: `foll
 - A guess refuses a linked project folder, and a linked `subagents/` or session folder is refused,
   as the engine route already did.
 - A replaced file no longer counts its skips twice, and one that leaves and comes back is read again.
-  A wake clears the wait for a `finished` flag, so a follower started mid-wake raises no false notice.
 - A blank line is no longer a skipped record. A failure to list `subagents/` no longer reads as no
   agent files.
 - `--version` prints `unknown` on a deleted manifest or one with no version. An unparseable manifest

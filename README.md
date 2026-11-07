@@ -39,6 +39,7 @@ All three are drafts. Themes freeze at the public release, not before (D62, D106
 ```bash
 npm ci
 npm run verify   # typecheck, build, tests, then a real pack-install-run of the tarball
+npm run test:mutants   # the hand mutants, on a temp copy: run when a stage changes
 ```
 
 The design lives in `uluops-specifications/specs/cross-repo/drafts/agent-panes/`; build units are

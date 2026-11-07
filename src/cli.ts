@@ -39,8 +39,8 @@ function main(args: readonly string[]): number {
     process.stdout.write(formatSessions(listSessions(roots), Date.now()));
     return 0;
   }
-  // The argument is not echoed: anything printed from outside passes `clean` (§7.4), and that
-  // stage does not exist yet.
+  // The argument is not echoed: anything printed from outside passes `clean` (§7.4), and the CLI
+  // doesn't call it until U19.
   process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
   return 2;
 }

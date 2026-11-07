@@ -230,6 +230,18 @@ test('an interrupt on a plain user line is a direct stop, as a text block (D110)
   }
 });
 
+test('a marker can run to 80 characters and no further', () => {
+  const marker = (length: number) => `[Request interrupted${'x'.repeat(length - 21)}]`;
+  assert.equal(marker(80).length, 80);
+  assert.deepEqual(eventsOf(userLine('i', 4, [{ type: 'text', text: marker(80) }])).map((e) => e.type), ['agent_done']);
+  assert.deepEqual(eventsOf(userLine('i', 4, [{ type: 'text', text: marker(81) }])).map((e) => e.type), ['agent_spawned']);
+});
+
+test('a hook time rounds to the nearest millisecond', () => {
+  const at = (t_recv: number) => eventsOf({ event: 'SessionEnd', t_recv, payload: { session_id: SID, reason: 'exit' } })[0]?.t_ms;
+  assert.deepEqual([at(1.0004), at(1.0006)], [1000, 1001]);
+});
+
 test('a prompt of the exact marker is a start with its name, not a stop (D120)', () => {
   const marker = '[Request interrupted by user]';
   const events = eventsOf({ ...userLine('p', 4, marker), ...joined({ name: 'scout' }) });
@@ -475,4 +487,5 @@ test('clean cuts by code point, so a cut cannot split a pair', () => {
 
 test('cleanAll walks objects and arrays, and leaves numbers and keys', () => {
   assert.deepEqual(cleanAll({ a: ['x\u001b', { b: 1 }], c: true, d: null }), { a: ['x�', { b: 1 }], c: true, d: null });
+  assert.deepEqual(Object.keys(cleanAll({ 'k\u001b': 1 })), ['k\u001b'], 'a key is the closed schema\'s job, not this one\'s');
 });
