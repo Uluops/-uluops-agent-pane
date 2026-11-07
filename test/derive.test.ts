@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atEnd, blockState, derive, failing, finished, standingEnd, stoppedAt, type Signal } from '../src/derive.js';
+import { atEnd, blockState, derive, failing, finished, standingEnd, stopCause, stoppedAt, type Signal } from '../src/derive.js';
 import { foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from '../src/normalize.js';
 
@@ -112,6 +112,38 @@ test('stoppedAt is the later of the two stops, or nothing', () => {
   assert.equal(stoppedAt(lifeOf([stop(9000), flag(1000)])), 9000);
   assert.equal(stoppedAt(lifeOf([flag(1000)])), 1000);
   assert.equal(stoppedAt(lifeOf([start(1)])), null);
+});
+
+test('a finished agent says what ended it, and a running one says nothing (D127)', () => {
+  const interrupt = (t: number) => event('agent_done', t, { interrupted: true });
+  assert.equal(stopCause(lifeOf([start(1)])), null);
+  assert.equal(stopCause(lifeOf([start(1), interrupt(5)])), 'interrupt');
+  assert.equal(stopCause(lifeOf([start(1), stop(5)])), 'handback');
+  assert.equal(stopCause(lifeOf([start(1), flag(5)])), 'flag');
+  assert.equal(stopCause(lifeOf([start(1), interrupt(5), flag(6)])), 'interrupt', 'a flag lands after any stop');
+  assert.equal(stopCause(lifeOf([start(1), interrupt(5), call(6, 'x', 'Read')])), null, 'activity after it: running again');
+  assert.equal(stopCause(lifeOf([start(1), interrupt(5), start(6), stop(7)])), 'handback', 'an old interrupt outlives no wake');
+  assert.equal(stopCause(lifeOf([start(1), stop(5), start(6), interrupt(7)])), 'interrupt');
+  assert.equal(stopCause(lifeOf([start(1), stop(5), start(6), flag(7)])), 'flag', 'a direct stop before the wake is not this stop');
+  assert.equal(stopCause(lifeOf([start(1), interrupt(5), start(6), flag(7)])), 'flag', 'nor is an interrupt before the wake');
+  assert.equal(stopCause(lifeOf([stop(5), event('agent_done', 3, { interrupted: true })])), 'handback', 'the later stop stands');
+  assert.equal(stopCause(lifeOf([event('agent_done', 3, { interrupted: 'yes' })])), 'handback', 'the mark is exactly true');
+});
+
+test('the cause doesn\'t depend on arrival order', () => {
+  const run = [start(1), event('agent_done', 5, { interrupted: true }), flag(6), tokens(3)];
+  assert.deepEqual([...new Set(orders(run).map((events) => stopCause(lifeOf(events))))], ['interrupt']);
+  const twice = [event('agent_done', 5, { interrupted: true }), event('agent_done', 3, { interrupted: true })];
+  assert.deepEqual([...new Set(orders(twice).map((events) => stopCause(lifeOf(events))))], ['interrupt']);
+});
+
+test('a session\'s end is the cause only where it did the stopping', () => {
+  const facts = foldAll(NO_FACTS, [start(1), call(2), ended(9)]);
+  const agent = facts.instances.get('a') as AgentFacts;
+  assert.equal(stopCause(agent.life), null, 'until atEnd has run');
+  assert.equal(stopCause(atEnd(agent, facts.ended).life), 'session');
+  const before = foldAll(NO_FACTS, [start(1), stop(3), ended(9)]);
+  assert.equal(stopCause(atEnd(before.instances.get('a') as AgentFacts, before.ended).life), 'handback');
 });
 
 test('an error holds until the agent does something later, and outranks every state', () => {

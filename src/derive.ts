@@ -9,6 +9,8 @@ const AGE_SHOWN_MS = 10000;
 
 export type Signal = 'error' | 'blocked' | 'done' | 'stalled' | 'long_tool' | 'working';
 
+export type StopCause = 'interrupt' | 'session' | 'handback' | 'flag';
+
 /** Most urgent first: what a pane shows is the first of these that holds. */
 const PRECEDENCE: readonly Signal[] = ['error', 'blocked', 'done', 'stalled', 'long_tool', 'working'];
 
@@ -40,6 +42,18 @@ export function finished(life: Life): boolean {
   const direct = done !== null && (acted === null || done >= acted);
   const covered = done !== null && (started === null || done >= started);
   return direct || (flag !== null && !covered && (acted === null || flag >= acted));
+}
+
+/**
+ * What ended a finished agent, from times alone, so arrival order decides nothing. It says how the turn
+ * ended, never whether the work is good (§5.2.6, D127). `atEnd` has to run first for `session`.
+ */
+export function stopCause(life: Life): StopCause | null {
+  if (!finished(life)) return null;
+  const { act_t: acted, done_t: done, end_t: end, interrupt_t: interrupt } = life;
+  if (end !== null && done === end) return 'session';
+  if (done === null || (acted !== null && done < acted)) return 'flag';
+  return done === interrupt ? 'interrupt' : 'handback';
 }
 
 /** When the agent last stopped, by either kind of stop, so flag-only panes can still be ordered. */
@@ -93,7 +107,7 @@ export function blockState({ blocks, life, tools }: AgentFacts): BlockState {
 export function atEnd(agent: AgentFacts, ended: Facts['ended']): AgentFacts {
   const { life } = agent;
   if (ended === null || finished(life)) return agent;
-  return { ...agent, life: { ...life, done_t: ended.t, ticks: inOrder(life.ticks, ended.t) } };
+  return { ...agent, life: { ...life, done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t) } };
 }
 
 /** The session's end while it still stands: a resumed agent keeps its session id, so later activity outranks it. */

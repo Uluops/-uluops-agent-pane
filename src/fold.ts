@@ -69,6 +69,10 @@ export interface Life {
   readonly start_t: number | null;
   /** The last stop a line or the session said. */
   readonly done_t: number | null;
+  /** The last stop that was an interrupt, so a pane can say what ended the agent (D127). */
+  readonly interrupt_t: number | null;
+  /** Set when reading, by `atEnd`: the session's end, where that is what stopped the agent. */
+  readonly end_t: number | null;
   /** The last stop only a `meta.json` flag said, kept apart because it's weaker. */
   readonly flag_t: number | null;
   readonly error_t: number | null;
@@ -121,6 +125,8 @@ function newAgent(id: string): AgentFacts {
       request_t: null,
       start_t: null,
       done_t: null,
+      interrupt_t: null,
+      end_t: null,
       flag_t: null,
       error_t: null,
       ticks: [],
@@ -263,6 +269,8 @@ function lived(life: Life, event: PaneEvent): Life {
     request_t: type === 'token_delta' ? high(life.request_t, t) : life.request_t,
     start_t: type === 'agent_spawned' ? high(life.start_t, t) : life.start_t,
     done_t: direct ? high(life.done_t, t) : life.done_t,
+    interrupt_t: direct && data['interrupted'] === true ? high(life.interrupt_t, t) : life.interrupt_t,
+    end_t: life.end_t,
     flag_t: flag ? high(life.flag_t, t) : life.flag_t,
     error_t: type === 'agent_error' ? high(life.error_t, t) : life.error_t,
     ticks: moved ? inOrder(life.ticks, t) : life.ticks,

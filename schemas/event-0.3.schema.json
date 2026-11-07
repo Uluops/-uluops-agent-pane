@@ -302,7 +302,12 @@
         "data": {
           "type": "object",
           "description": "The agent stopped. Stopped is all this says: no 0.x source can tell success from failure (spec §5.2.6). Findings and verdict arrive later, on report_ready.",
-          "properties": {},
+          "properties": {
+            "interrupted": {
+              "const": true,
+              "description": "The harness's interrupt marker ended this turn, not the agent (spec D127). Absent means a stop by any other route."
+            }
+          },
           "additionalProperties": false
         }
       }

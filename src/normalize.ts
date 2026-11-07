@@ -228,7 +228,7 @@ function userEvents(record: LineRecord, t: number, state: AgentCarry): Made[] {
   if (results.length > 0) return made;
   const uuid = String(line['uuid']);
   if (interrupted(blocks)) {
-    return [{ type: 'agent_done', agent, key: `stop:${uuid}`, data: {}, t }];
+    return [{ type: 'agent_done', agent, key: `stop:${uuid}`, data: { interrupted: true }, t }];
   }
   // Keyed on the line: an agent wakes with a second plain user line, and one id would drop it as a
   // repeat. `late` is `ingest` re-sending a start once meta.json can be read: the same line, so it

@@ -1275,7 +1275,7 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `session end not applied`,
-    from: `  return { ...agent, life: { ...life, done_t: ended.t, ticks: inOrder(life.ticks, ended.t) } };
+    from: `  return { ...agent, life: { ...life, done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t) } };
 `,
     to: `  return agent;
 `,
@@ -1283,14 +1283,88 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `session end leaves blocks open`,
-    from: `done_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
-    to: `done_t: ended.t`,
+    from: `done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
+    to: `done_t: ended.t, end_t: ended.t`,
   },
   {
     file: DERIVE,
     name: `session end stops nothing`,
-    from: `done_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
-    to: `ticks: inOrder(life.ticks, ended.t)`,
+    from: `done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
+    to: `end_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
+  },
+  {
+    file: DERIVE,
+    name: `a session end reads as its stop`,
+    from: `  if (end !== null && done === end) return 'session';
+`,
+    to: ``,
+  },
+  {
+    file: DERIVE,
+    name: `a running agent has a cause`,
+    from: `  if (!finished(life)) return null;
+  const { act_t: acted, done_t: done, end_t`,
+    to: `  const { act_t: acted, done_t: done, end_t`,
+  },
+  {
+    file: DERIVE,
+    name: `a session end keeps no mark`,
+    from: `done_t: ended.t, end_t: ended.t, ticks`,
+    to: `done_t: ended.t, ticks`,
+  },
+  {
+    file: DERIVE,
+    name: `an interrupt reads as a handback`,
+    from: `return done === interrupt ? 'interrupt' : 'handback';`,
+    to: `return 'handback';`,
+  },
+  {
+    file: DERIVE,
+    name: `a handback reads as an interrupt`,
+    from: `return done === interrupt ? 'interrupt' : 'handback';`,
+    to: `return interrupt !== null ? 'interrupt' : 'handback';`,
+  },
+  {
+    file: DERIVE,
+    name: `a stale direct stop outranks the flag`,
+    from: `if (done === null || (acted !== null && done < acted)) return 'flag';`,
+    to: `if (done === null) return 'flag';`,
+  },
+  {
+    file: DERIVE,
+    name: `a flag never reads as the cause`,
+    from: `if (done === null || (acted !== null && done < acted)) return 'flag';`,
+    to: `if (acted !== null && done !== null && done < acted) return 'flag';`,
+  },
+  {
+    file: FOLD,
+    name: `an interrupt keeps no time`,
+    from: `interrupt_t: direct && data['interrupted'] === true ? high(life.interrupt_t, t) : life.interrupt_t,`,
+    to: `interrupt_t: life.interrupt_t,`,
+  },
+  {
+    file: FOLD,
+    name: `any stop is an interrupt`,
+    from: `interrupt_t: direct && data['interrupted'] === true ?`,
+    to: `interrupt_t: direct ?`,
+  },
+  {
+    file: FOLD,
+    name: `a truthy mark is an interrupt`,
+    from: `direct && data['interrupted'] === true ?`,
+    to: `direct && Boolean(data['interrupted']) ?`,
+  },
+  {
+    file: FOLD,
+    name: `an interrupt forgets the earlier time`,
+    from: `high(life.interrupt_t, t) : life.interrupt_t`,
+    to: `t : life.interrupt_t`,
+  },
+  {
+    file: NORMALIZE,
+    name: `an interrupt carries no mark`,
+    from: `key: \`stop:\${uuid}\`, data: { interrupted: true }, t`,
+    to: `key: \`stop:\${uuid}\`, data: {}, t`,
   },
   {
     file: DERIVE,

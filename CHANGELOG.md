@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`. Library only, until `follow` wires it in.
+- `agent_done` carries `interrupted` when the harness's marker ended the turn, in the event schema too.
+  `fold` keeps its time, and `stopCause` says what ended a finished agent: `interrupt`, `session`,
+  `handback` or `flag` (D127). Library only until U8 shows it.
 - A later request clears an error, as a tool start does, because a retry that answers in text starts
   no tool. A `tool_use` with an empty name is now a fault: the event schema has no empty tool.
 - A `blocked` is no longer activity, and a stopped agent with no call open has no open block (D123).

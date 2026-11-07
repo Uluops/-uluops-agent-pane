@@ -227,6 +227,7 @@ test('an interrupt on a plain user line is a direct stop, as a text block (D110)
     assert.deepEqual(events.map((e) => e.type), ['agent_done']);
     assert.ok(events[0]?.event_id.endsWith(':a:stop:i'));
     assert.equal('source' in (events[0] ?? {}), false);
+    assert.deepEqual(events[0]?.data, { interrupted: true }, 'a pane says what ended it (D127)');
   }
 });
 
@@ -249,7 +250,7 @@ test('a prompt of the exact marker is a start with its name, not a stop (D120)',
   assert.equal((events[0]?.data['agent'] as { name: string }).name, 'scout');
 });
 
-test('a tool_result interrupt is left to the handback and the flag: it only ends the call (D110)', () => {
+test('a tool_result that mentions the marker only ends its call: real ones are tool output (D127)', () => {
   const block = { ...result('t'), content: '[Request interrupted by user for tool use]' };
   const events = eventsOf(userLine('i', 4, [block, { type: 'text', text: '[Request interrupted by user]' }]));
   assert.deepEqual(events.map((e) => e.type), ['tool_call']);
