@@ -217,15 +217,22 @@ test('the same message id on two agents counts for each', () => {
   assert.equal(ofType(eventsOf(said('v1', 1, 'm', 4), b), 'token_delta').length, 2);
 });
 
-test('an interrupt on a plain user line is a direct stop, as a text block or the whole string (D110)', () => {
+test('an interrupt on a plain user line is a direct stop, as a text block (D110)', () => {
   const marker = '[Request interrupted by user]';
-  const forms: unknown[] = [[{ type: 'text', text: marker }], marker, [{ type: 'text', text: '[Request interrupted by user for tool use]' }]];
+  const forms: unknown[] = [[{ type: 'text', text: marker }], [{ type: 'text', text: '[Request interrupted by user for tool use]' }]];
   for (const content of forms) {
     const events = eventsOf(userLine('i', 4, content));
     assert.deepEqual(events.map((e) => e.type), ['agent_done']);
     assert.ok(events[0]?.event_id.endsWith(':a:stop:i'));
     assert.equal('source' in (events[0] ?? {}), false);
   }
+});
+
+test('a prompt of the exact marker is a start with its name, not a stop (D120)', () => {
+  const marker = '[Request interrupted by user]';
+  const events = eventsOf({ ...userLine('p', 4, marker), ...joined({ name: 'scout' }) });
+  assert.deepEqual(events.map((e) => e.type), ['agent_spawned']);
+  assert.equal((events[0]?.data['agent'] as { name: string }).name, 'scout');
 });
 
 test('a tool_result interrupt is left to the handback and the flag: it only ends the call (D110)', () => {

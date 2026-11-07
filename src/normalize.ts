@@ -111,17 +111,17 @@ function looksCumulative(run: OutputRun): boolean {
 }
 
 /**
- * The harness's own marker for a stopped request: a text block, or the whole string, that is exactly
- * `[Request interrupted ...]`. Measured shape: a user line, one text block, 29 characters. A long
- * prompt that merely mentions the phrase is not it (D110).
+ * The harness's own marker for a stopped request: a text block that is exactly
+ * `[Request interrupted ...]`. Measured shape: a user line, one text block, 29 characters, on all 16
+ * real markers. Never the whole string: that is how a prompt arrives, so a prompt of the exact words
+ * is a start, not a stop (D120). A long prompt that merely mentions the phrase is not it either.
  */
 function isMarker(text: unknown): boolean {
   if (typeof text !== 'string' || !text.startsWith('[Request interrupted') || !text.endsWith(']')) return false;
   return Array.from(text).length <= 80 && !text.slice(0, -1).includes(']');
 }
 
-function interrupted(content: unknown, blocks: readonly Doc[]): boolean {
-  if (typeof content === 'string') return isMarker(content);
+function interrupted(blocks: readonly Doc[]): boolean {
   return blocks.some((block) => block['type'] === 'text' && isMarker(block['text']));
 }
 
@@ -227,8 +227,7 @@ function userEvents(record: LineRecord, t: number, state: AgentCarry): Made[] {
   }
   if (results.length > 0) return made;
   const uuid = String(line['uuid']);
-  const message = isDoc(line['message']) ? line['message'] : {};
-  if (interrupted(message['content'], blocks)) {
+  if (interrupted(blocks)) {
     return [{ type: 'agent_done', agent, key: `stop:${uuid}`, data: {}, t }];
   }
   // Keyed on the line: an agent wakes with a second plain user line, and one id would drop it as a

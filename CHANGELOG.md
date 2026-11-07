@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `foldAll` takes a batch, so a run pays for its seen-ids set once per batch and not per event; the
   prototype's fold grew faster than the run. Library only, until `follow` wires it in. An event
   that throws is skipped and counted per agent on the facts.
+- `normalize` no longer takes a whole-string line as an interrupt: only a
+  text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 
 ### Changed
 
