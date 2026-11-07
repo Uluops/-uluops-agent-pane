@@ -80,6 +80,8 @@ test('Glob names its directory in path, and a Glob without one touches nothing',
 test('outside the cwd a path keeps two segments, so two index.ts stay apart', () => {
   const events = eventsOf(lineOf('u', 1, [tool('t', 'Read', { file_path: '/other/pkg/lib/index.ts' })]));
   assert.equal(ofType(events, 'file_touched')[0]?.data['path'], 'lib/index.ts');
+  const sibling = eventsOf(lineOf('v', 1, [tool('s', 'Read', { file_path: '/w2/a.ts' })]));
+  assert.equal(ofType(sibling, 'file_touched')[0]?.data['path'], 'w2/a.ts', 'a folder that only starts like the cwd is outside it');
 });
 
 test('a tool named after an object key is still only a call', () => {
@@ -346,8 +348,10 @@ test('an API error line is an agent_error keyed on the line, cleaned; a tool err
   assert.ok(event?.event_id.endsWith(':a:err:e'));
   const [long] = ofType(eventsOf(flagged({ isApiErrorMessage: true, error: 'e'.repeat(100) })), 'agent_error');
   assert.equal((long?.data['kind'] as string).length, 64);
+  const failedTool = userLine('f', 4, [{ ...result('f'), is_error: true }]);
   const quiet = eventsOf(
     userLine('t', 4, [{ ...result('t'), is_error: true }]),
+    { ...failedTool, line: { ...failedTool.line, error: 'tool failed' } },
     flagged({ error: 'server_error' }),
     flagged({ isApiErrorMessage: true, error: { x: 1 } }),
     flagged({ isApiErrorMessage: 'true', error: 'server_error' }),

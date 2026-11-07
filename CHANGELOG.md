@@ -50,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `blocked` is no longer activity, and a stopped agent with no call open has no open block (D123).
   Hooks are async, so a late stamp used to leave `BLOCKED` on a stopped agent for good. A woken agent's
   prompt now waits for its own call's line, up to 1.6 s at p95.
+- `npm run test:mutants` (spec unit U7): the hand list of mutants in `test/mutants.ts`, run on a temp
+  copy behind a green baseline, a must-die control and a no-op control. Stage purity and closed
+  event and fact shapes are checked in `test/stages.test.ts`.
 
 ### Changed
 

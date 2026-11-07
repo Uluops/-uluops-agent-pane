@@ -1,0 +1,132 @@
+// What holds across the stages, and no one stage's tests can say: nothing impure gets in, and nothing
+// grows a key. Stages are data in, data out (pipeline §1); the shell does the reading and the timing.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import { derive } from '../src/derive.js';
+import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
+import { EMPTY_CARRY, normalize, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
+
+const root = new URL('../../', import.meta.url);
+const STAGES = ['normalize', 'fold', 'derive', 'sanitize'];
+const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './sanitize.js']);
+const CLOCKS = /\bDate\.|\bnew Date\b|\bperformance\.|\bprocess\.|\bMath\.random\b|\bconsole\.|\bsetTimeout\b|\bsetInterval\b|\brequire\(|\bfetch\(/;
+
+/** Comments may talk about clocks. Code may not. */
+const code = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+function impure(source: string): string[] {
+  const body = code(source);
+  const imports = [...body.matchAll(/from '([^']+)'/g)].map((m) => m[1] as string);
+  return [
+    ...imports.filter((from) => !LOCAL.has(from)).map((from) => `imports ${from}`),
+    ...(CLOCKS.test(body) ? ['reaches outside'] : []),
+    ...(/^(?:export )?(?:let|var) /m.test(body) ? ['keeps module memory'] : []),
+  ];
+}
+
+test('a stage imports only other stages, reads no clock, and keeps no module memory', () => {
+  for (const stage of STAGES) {
+    const source = readFileSync(new URL(`src/${stage}.ts`, root), 'utf8');
+    assert.deepEqual(impure(source), [], stage);
+  }
+});
+
+test('the purity check can fail', () => {
+  assert.deepEqual(impure("import fs from 'node:fs';"), ['imports node:fs']);
+  assert.deepEqual(impure('const now = Date.now();'), ['reaches outside']);
+  assert.deepEqual(impure('const x = Math.random();'), ['reaches outside']);
+  assert.deepEqual(impure('let seen = 0;'), ['keeps module memory']);
+  assert.deepEqual(impure('// Date.now() in a comment is fine\n/* let x */'), []);
+});
+
+const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
+const at = (second: number) => new Date(Date.UTC(2026, 10, 7, 0, 0, second)).toISOString();
+const line = (type: string, uuid: string, second: number, message: object, more: object = {}): StageRecord => ({
+  event: 'line',
+  session_id: SID,
+  agent: 'a',
+  line: { type, uuid, timestamp: at(second), message, ...more },
+});
+const usage = { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 3, cache_creation_input_tokens: 4 };
+const use = (id: string, name: string, input = {}) => ({ type: 'tool_use', id, name, input });
+const result = (id: string) => ({ type: 'tool_result', tool_use_id: id });
+
+/** One record for each kind of event `normalize` can make, each carrying every field it can. */
+const EVERY_KIND: StageRecord[] = [
+  {
+    ...(line('user', 'u', 0, { content: 'go' }) as object),
+    joined: { agent: { name: 'scout', agent_type: 'explorer', version: '1.0.0' }, task_summary: 'look' },
+  } as unknown as StageRecord,
+  line('assistant', 'a1', 1, { id: 'm1', usage, content: [use('t1', 'Read', { file_path: '/w/a.ts' })] }, { cwd: '/w' }),
+  line('user', 'r1', 2, { content: [result('t1')] }, { permissionDecision: { source: 'user_temporary' } }),
+  line('assistant', 'a2', 3, { id: 'm2', usage, content: [use('h', 'SubagentHandback')] }),
+  line('user', 'r2', 4, { content: [result('h')] }),
+  line('user', 'i', 5, { content: [{ type: 'text', text: '[Request interrupted by user]' }] }),
+  line('assistant', 'e', 6, { id: 'm3', content: [] }, { isApiErrorMessage: true, error: 'server_error' }),
+  { event: 'Finished', t_recv: 7, payload: { session_id: SID, agent_id: 'a' } },
+  { event: 'PermissionRequest', t_recv: 8, payload: { session_id: SID, agent_id: 'a', tool_name: 'Bash' } },
+  { event: 'SessionEnd', t_recv: 9, payload: { session_id: SID, reason: 'exit' } },
+];
+
+function eventsOf(records: readonly StageRecord[]): PaneEvent[] {
+  let carry: Carry = EMPTY_CARRY;
+  return records.flatMap((record) => {
+    const next = normalize(record, carry);
+    carry = next.carry;
+    return next.events;
+  });
+}
+
+test('every event normalize makes passes the closed event schema, so none can grow a key', () => {
+  const schema = JSON.parse(readFileSync(new URL('schemas/event-0.3.schema.json', root), 'utf8')) as object;
+  const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
+  const events = eventsOf(EVERY_KIND);
+  const kinds = new Set(events.map((e) => e.type));
+  for (const kind of ['agent_spawned', 'token_delta', 'file_touched', 'tool_call', 'agent_done', 'agent_error', 'blocked', 'session_ended']) {
+    assert.ok(kinds.has(kind), `no ${kind} in the sample, so this proves nothing about it`);
+  }
+  for (const event of events) assert.ok(validate(event), `${event.type}: ${JSON.stringify(validate.errors)}`);
+});
+
+test('facts and signals keep their shape: a new key has to be argued for here', () => {
+  const report = {
+    report_id: 'r',
+    bytes: 1,
+    sha256: '0'.repeat(64),
+    store: 'transcript',
+    locator: 'x',
+    findings: 'unavailable',
+  };
+  const events = [
+    ...eventsOf(EVERY_KIND),
+    { ...(eventsOf(EVERY_KIND)[0] as PaneEvent), event_id: 'r', type: 'report_ready', data: report },
+  ];
+  const facts = foldAll(NO_FACTS, events);
+  assert.deepEqual(Object.keys(facts).sort(), ['ended', 'instances', 'seen', 'skipped']);
+  const agent = facts.instances.get('a') as AgentFacts;
+  const keys = (doc: object) => Object.keys(doc).sort();
+  assert.deepEqual(keys(agent), [
+    'blocks', 'error_kind', 'files', 'findings', 'id', 'identity', 'latest', 'life', 'report', 'tokens', 'tools',
+  ]);
+  assert.deepEqual(keys(agent.life), [
+    'act_t', 'answers', 'born_t', 'done_t', 'error_t', 'flag_t', 'last_t', 'start_t', 'ticks',
+  ]);
+  assert.deepEqual(keys(agent.tools), ['bash', 'count', 'mcp', 'open', 'other']);
+  assert.deepEqual(keys(agent.report ?? {}), [
+    'bytes', 'findings', 'ready', 'ref', 'sha256_prefix', 'store', 'verdict_summary',
+  ]);
+  assert.deepEqual(keys(derive(agent, 1e13)), ['active', 'age_s', 'block_s', 'signal']);
+});
+
+test('derive reads only the timing slice of the facts', () => {
+  const agent = foldAll(NO_FACTS, eventsOf(EVERY_KIND)).instances.get('a') as AgentFacts;
+  const slice = new Proxy(agent, {
+    get(target, key, receiver) {
+      if (key !== 'life' && key !== 'tools' && key !== 'blocks') throw new Error(`derive read ${String(key)}`);
+      return Reflect.get(target, key, receiver) as unknown;
+    },
+  });
+  assert.deepEqual(derive(slice, 1e13), derive(agent, 1e13));
+});

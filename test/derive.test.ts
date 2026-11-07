@@ -160,6 +160,12 @@ test('a stop, an error and an answer each end a block, and a tool call does not'
   assert.equal(blockState(agentOf([...held, call(6, 'other'), result(7, 'other')])).open.length, 1);
 });
 
+test('a recorded answer outranks an earlier tick, and its wait is still inferred (D69)', () => {
+  const state = blockState(agentOf([block(10), tokens(15), answer(30)]));
+  assert.deepEqual([state.open.length, state.waited_ms, state.inferred], [0, 20, true]);
+  assert.equal(blockState(agentOf([block(10), answer(30)])).inferred, true, 'an answer is the answer plus the tool\'s run');
+});
+
 test('each answer closes one block, oldest first, however they arrive', () => {
   const run = [block(10), block(20), answer(30, 'x'), answer(50, 'y')];
   for (const events of orders(run)) {

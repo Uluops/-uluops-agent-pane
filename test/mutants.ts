@@ -1,0 +1,1435 @@
+// The hand list (spec D96): each entry breaks one named guarantee, and `npm run test:mutants` must see the
+// suite fail. A name from `pipeline-0.1/test_pipeline.py` keeps that name, so the census in
+// `pipeline-0.1/differential/mutant_census.py` can show nothing was dropped. `equivalent` says why a mutant
+// can't change behaviour; the runner fails if one of those dies.
+export interface Mutant {
+  readonly file: string;
+  readonly name: string;
+  readonly from: string;
+  readonly to: string;
+  readonly equivalent?: string;
+}
+
+const NORMALIZE = 'src/normalize.ts';
+const FOLD = 'src/fold.ts';
+const DERIVE = 'src/derive.ts';
+const SANITIZE = 'src/sanitize.ts';
+
+export const MUTANTS: readonly Mutant[] = [
+  {
+    file: NORMALIZE,
+    name: `line time ignored`,
+    from: `const t = lineTime(line);
+  const state`,
+    to: `const t = 0;
+  const state`,
+  },
+  {
+    file: NORMALIZE,
+    name: `bash parsed for paths`,
+    from: `  const op = Object.hasOwn(FILE_TOOLS, tool) ? FILE_TOOLS[tool] : undefined;
+  const input = isDoc(block['input']) ? block['input'] : {};
+  const path = input[(Object.hasOwn(PATH_KEY, tool) ? PATH_KEY[tool] : undefined) ?? 'file_path'];`,
+    to: `  const op = Object.hasOwn(FILE_TOOLS, tool) ? FILE_TOOLS[tool] : 'read';
+  const input = isDoc(block['input']) ? block['input'] : {};
+  const path = input[(Object.hasOwn(PATH_KEY, tool) ? PATH_KEY[tool] : undefined) ?? 'file_path'] ?? input['command'];`,
+  },
+  {
+    file: NORMALIZE,
+    name: `notebook edits unseen`,
+    from: `  NotebookEdit: 'edit',
+`,
+    to: ``,
+  },
+  {
+    file: NORMALIZE,
+    name: `glob pattern counted as a path`,
+    from: `Glob: 'path'`,
+    to: `Glob: 'pattern'`,
+  },
+  {
+    file: NORMALIZE,
+    name: `outside path loses a segment`,
+    from: `path.split('/').slice(-2).join('/')`,
+    to: `path.split('/').slice(-1).join('/')`,
+  },
+  {
+    file: NORMALIZE,
+    name: `any decision is an answer`,
+    from: `ANSWERED_BY.includes(said['source']) ? { answered: true } : {}`,
+    to: `Object.keys(said).length > 0 ? { answered: true } : {}`,
+  },
+  {
+    file: NORMALIZE,
+    name: `any user source is an answer`,
+    from: `ANSWERED_BY.includes(said['source']) ? { answered: true } : {}`,
+    to: `String(said['source'] ?? '').startsWith('user') ? { answered: true } : {}`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a denial is no answer`,
+    from: `['user_temporary', 'user_reject']`,
+    to: `['user_temporary']`,
+  },
+  {
+    file: NORMALIZE,
+    name: `wake shares an id`,
+    from: `\`start:\${uuid}\${`,
+    to: `\`start:\${agent}\${`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a late name keeps the first id`,
+    from: `record.joined?.late === true ? ':named' : ''`,
+    to: `''`,
+  },
+  {
+    file: NORMALIZE,
+    name: `token_delta names its request`,
+    from: `data: { ...gain, accuracy }`,
+    to: `data: { request_id: id, ...gain, accuracy }`,
+  },
+  {
+    file: NORMALIZE,
+    name: `file_touched names its call`,
+    from: `data: { path: relative(path, cwd), op }`,
+    to: `data: { path: relative(path, cwd), op, call_id: call }`,
+  },
+  {
+    file: NORMALIZE,
+    name: `blocked gives a reason`,
+    from: `{ block_id: block, subject: clean(`,
+    to: `{ block_id: block, reason: 'permission', subject: clean(`,
+  },
+  {
+    file: NORMALIZE,
+    name: `events name an adapter`,
+    from: `{ source: { inferred } }`,
+    to: `{ source: { inferred, adapter: 'x' } }`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a context reading comes back`,
+    from: `return { state: next, made: [{ type: 'token_delta',`,
+    to: `return { state: next, made: [{ type: 'context_usage', agent, key: \`ctx:\${String(line['uuid'])}\`, data: {}, t }, { type: 'token_delta',`,
+  },
+  {
+    file: NORMALIZE,
+    name: `session end says nothing`,
+    from: `if (record.event === 'SessionEnd') {`,
+    to: `if (false) {`,
+  },
+  {
+    file: NORMALIZE,
+    name: `api error line unmapped`,
+    from: `if (flagged !== true || typeof error !== 'string' || error === '') return [];`,
+    to: `return [];`,
+  },
+  {
+    file: NORMALIZE,
+    name: `identity not joined`,
+    from: `const { agent, task_summary: summary } = record.joined ?? {};`,
+    to: `const { agent, task_summary: summary } = {} as { agent?: unknown; task_summary?: unknown };`,
+  },
+  {
+    file: NORMALIZE,
+    name: `version enters the event`,
+    from: `const { version: _version, ...label } = (agent ?? {}) as Doc;`,
+    to: `const label = (agent ?? {}) as Doc;`,
+  },
+  {
+    file: NORMALIZE,
+    name: `name overruns its cap`,
+    from: `name: clean(name, 128)`,
+    to: `name`,
+  },
+  {
+    file: NORMALIZE,
+    name: `inference unmarked`,
+    from: `      ...(inferred === true ? { source: { inferred } } : {}),
+`,
+    to: ``,
+  },
+  {
+    file: NORMALIZE,
+    name: `deltas sum every line`,
+    from: `const seen = high ?? { input: 0, cache_creation: 0, cache_read: 0, output: 0, thinking: 0 };`,
+    to: `const seen = { input: 0, cache_creation: 0, cache_read: 0, output: 0, thinking: 0 };`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a lower line takes tokens back`,
+    from: `new Map(state.usage).set(id, {
+            input: Math.max(now.input, seen.input),
+            cache_creation: Math.max(now.cache_creation, seen.cache_creation),
+            cache_read: Math.max(now.cache_read, seen.cache_read),
+            output: Math.max(now.output, seen.output),
+            thinking: Math.max(now.thinking, seen.thinking),
+          })`,
+    to: `new Map(state.usage).set(id, now)`,
+  },
+  {
+    file: NORMALIZE,
+    name: `canary never reaches the event`,
+    from: `const accuracy = looksCumulative(run) ? 'estimated' : 'exact';`,
+    to: `const accuracy = 'exact';`,
+  },
+  {
+    file: NORMALIZE,
+    name: `canary always quiet`,
+    from: `return run.count >= CANARY_RUN && run.rising;`,
+    to: `return false;`,
+  },
+  {
+    file: NORMALIZE,
+    name: `events skip the string contract`,
+    from: `return cleanAll(event);`,
+    to: `return event;`,
+  },
+  {
+    file: NORMALIZE,
+    name: `ids use a counter`,
+    from: `event_id: \`\${session.slice(0, 8)}:\${agent}:\${key}\`,`,
+    to: `event_id: \`\${session.slice(0, 8)}:\${carry.size}:\${key}\`,`,
+  },
+  {
+    file: NORMALIZE,
+    name: `adapter leaks the input`,
+    from: `data: { call_id: call, tool, phase: 'start' }`,
+    to: `data: { call_id: call, tool, phase: 'start', command: String(block['input']) }`,
+  },
+  {
+    file: NORMALIZE,
+    name: `reason overruns its cap`,
+    from: `clean(said(payload['reason'], 'unknown'), 60)`,
+    to: `said(payload['reason'], 'unknown')`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a first line is no start`,
+    from: `return [{ type: 'agent_spawned', agent, key, data: spawned(record), t }];`,
+    to: `return [];`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a tool result is a start`,
+    from: `  if (results.length > 0) return made;
+`,
+    to: ``,
+  },
+  {
+    file: NORMALIZE,
+    name: `handback result ends nothing`,
+    from: `if (state.handbacks.has(call)) made.push(`,
+    to: `if (false) made.push(`,
+  },
+  {
+    file: NORMALIZE,
+    name: `any result ends the agent`,
+    from: `if (state.handbacks.has(call)) made.push(`,
+    to: `if (true) made.push(`,
+  },
+  {
+    file: NORMALIZE,
+    name: `handback call not remembered`,
+    from: `next = { ...next, handbacks: new Set(next.handbacks).add(block['id'] as string) };`,
+    to: ``,
+  },
+  {
+    file: NORMALIZE,
+    name: `interruption unseen`,
+    from: `if (interrupted(blocks)) {`,
+    to: `if (false) {`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a long prompt is an interruption`,
+    from: `return Array.from(text).length <= 80 && !text.slice(0, -1).includes(']');`,
+    to: `return !text.slice(0, -1).includes(']');`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a mention is an interruption`,
+    from: `return Array.from(text).length <= 80 && !text.slice(0, -1).includes(']');`,
+    to: `return Array.from(text).length <= 80;`,
+  },
+  {
+    file: NORMALIZE,
+    name: `start hook comes back`,
+    from: `  if (record.event === 'SessionEnd') {`,
+    to: `  if (record.event === 'SubagentStart' && agent !== '') {
+    return [{ type: 'agent_spawned', agent, key: \`start:\${t}\`, data: { agent: { name: 'unknown' } }, t }];
+  }
+  if (record.event === 'SessionEnd') {`,
+  },
+  {
+    file: NORMALIZE,
+    name: `stop hook comes back`,
+    from: `  if (record.event === 'SessionEnd') {`,
+    to: `  if (record.event === 'SubagentStop' && agent !== '') {
+    return [{ type: 'agent_done', agent, key: \`stop:\${t}\`, data: {}, t }];
+  }
+  if (record.event === 'SessionEnd') {`,
+  },
+  {
+    file: NORMALIZE,
+    name: `other line types are read`,
+    from: `  if (type !== 'user' && type !== 'assistant') return { carry, made: [] };
+`,
+    to: ``,
+  },
+  {
+    file: NORMALIZE,
+    name: `type filter lets system through`,
+    from: `if (type !== 'user' && type !== 'assistant') return`,
+    to: `if (type !== 'user' && type !== 'assistant' && type !== 'system') return`,
+  },
+  {
+    file: NORMALIZE,
+    name: `flag unseen`,
+    from: `if (record.event === 'Finished' && agent !== '') {`,
+    to: `if (false) {`,
+  },
+  {
+    file: NORMALIZE,
+    name: `flag reads as observed`,
+    from: `data: {}, t, inferred: true }`,
+    to: `data: {}, t }`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a whole-string line is an interrupt`,
+    from: `if (interrupted(blocks)) {`,
+    to: `if (interrupted(blocks) || isMarker(isDoc(line['message']) ? line['message']['content'] : undefined)) {`,
+  },
+  {
+    file: NORMALIZE,
+    name: `one agent shares another's carry`,
+    from: `const state = carry.get(agent) ?? FRESH;`,
+    to: `const state = [...carry.values()][0] ?? FRESH;`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a repeat line makes a delta`,
+    from: `  if (!moved) return { state: next, made: [] };
+`,
+    to: ``,
+  },
+  {
+    file: NORMALIZE,
+    name: `the canary reads every line of a message`,
+    from: `    high === undefined
+      ? {
+          count:`,
+    to: `    true
+      ? {
+          count:`,
+  },
+  {
+    file: NORMALIZE,
+    name: `the canary keeps no last`,
+    from: `last: now.output,`,
+    to: `last: 0,`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a falling run still rises`,
+    from: `outputs.rising && (outputs.count === 0 || outputs.last <= now.output)`,
+    to: `outputs.rising`,
+  },
+  {
+    file: NORMALIZE,
+    name: `the canary trips a run early`,
+    from: `const CANARY_RUN = 5;`,
+    to: `const CANARY_RUN = 4;`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a fall counts as a gain`,
+    from: `output: Math.max(0, now.output - seen.output),`,
+    to: `output: now.output - seen.output,`,
+  },
+  {
+    file: NORMALIZE,
+    name: `thinking is not read`,
+    from: `thinking: count(details['thinking_tokens']),`,
+    to: `thinking: 0,`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a tool name reaches the prototype chain`,
+    from: `const op = Object.hasOwn(FILE_TOOLS, tool) ? FILE_TOOLS[tool] : undefined;`,
+    to: `const op = FILE_TOOLS[tool];`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a path under cwd keeps its prefix`,
+    from: `if (cwd !== '' && path.startsWith(\`\${cwd}/\`)) return path.slice(cwd.length + 1);
+`,
+    to: ``,
+  },
+  {
+    file: NORMALIZE,
+    name: `a sibling folder passes for cwd`,
+    from: `path.startsWith(\`\${cwd}/\`)`,
+    to: `path.startsWith(cwd)`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a file call with no path is touched`,
+    from: `if (op !== undefined && typeof path === 'string' && path !== '') {`,
+    to: `if (op !== undefined) {`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a task summary overruns its cap`,
+    from: `clean(summary, 200)`,
+    to: `summary`,
+  },
+  {
+    file: NORMALIZE,
+    name: `an error kind overruns its cap`,
+    from: `clean(error, 64)`,
+    to: `error`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a subject overruns its cap`,
+    from: `clean(said(payload['tool_name'], ''), 120)`,
+    to: `said(payload['tool_name'], '')`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a tool_result is_error is an error`,
+    from: `if (flagged !== true ||`,
+    to: `if ((flagged !== true && !blocksOf(line).some((b) => b['is_error'] === true)) ||`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a flag with no agent makes an event`,
+    from: `if (record.event === 'Finished' && agent !== '') {`,
+    to: `if (record.event === 'Finished') {`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a prompt with no agent makes a block`,
+    from: `if (record.event === 'PermissionRequest' && agent !== '') {`,
+    to: `if (record.event === 'PermissionRequest') {`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a hook time stays in seconds`,
+    from: `const t = Math.round(record.t_recv * 1000);`,
+    to: `const t = record.t_recv;`,
+  },
+  {
+    file: NORMALIZE,
+    name: `normalize changes the carry it was given`,
+    from: `const next = side.state === state ? carry : new Map(carry).set(agent, side.state);`,
+    to: `const next = (carry as Map<string, AgentCarry>).set(agent, side.state);`,
+  },
+  {
+    file: FOLD,
+    name: `fold takes duplicates`,
+    from: `    if (seen.has(event.event_id)) continue;
+`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `a failed event counts each time`,
+    from: `    seen.add(event.event_id); // First, so a failed event that comes again counts once.
+    const { t_ms: t, agent_instance_id: id } = event;`,
+    to: `    const { t_ms: t, agent_instance_id: id } = event;`,
+  },
+  {
+    file: FOLD,
+    name: `fold mutates in place`,
+    from: `const instances = new Map(facts.instances);`,
+    to: `const instances = facts.instances as Map<string, AgentFacts>;`,
+  },
+  {
+    file: FOLD,
+    name: `fold changes the seen it was given`,
+    from: `const seen = new Set(facts.seen);`,
+    to: `const seen = facts.seen as Set<string>;`,
+  },
+  {
+    file: FOLD,
+    name: `fold changes the skips it was given`,
+    from: `const skipped = new Map(facts.skipped);`,
+    to: `const skipped = facts.skipped as Map<string, number>;`,
+  },
+  {
+    file: FOLD,
+    name: `fold keeps module memory`,
+    from: `export function foldAll(`,
+    to: `let calls = 0;
+
+export function foldAll(`,
+  },
+  {
+    file: FOLD,
+    name: `any event reopens done`,
+    from: `act_t: acts ? high(life.act_t, t) : life.act_t,`,
+    to: `act_t: high(life.act_t, t),`,
+  },
+  {
+    file: FOLD,
+    name: `activity cannot reopen`,
+    from: `act_t: acts ? high(life.act_t, t) : life.act_t,`,
+    to: `act_t: life.act_t,`,
+  },
+  {
+    file: FOLD,
+    name: `a late block reopens`,
+    from: `const started = type === 'agent_spawned' || (type === 'tool_call'`,
+    to: `const started = type === 'blocked' || type === 'agent_spawned' || (type === 'tool_call'`,
+  },
+  {
+    file: FOLD,
+    name: `a tool end is activity`,
+    from: `(type === 'tool_call' && data['phase'] === 'start')`,
+    to: `type === 'tool_call'`,
+  },
+  {
+    file: FOLD,
+    name: `a start is not activity`,
+    from: `const started = type === 'agent_spawned' || (`,
+    to: `const started = (`,
+  },
+  {
+    file: FOLD,
+    name: `handback reopens`,
+    from: `const acts = started && data['tool'] !== HANDBACK;`,
+    to: `const acts = started;`,
+  },
+  {
+    file: FOLD,
+    name: `arrival decides the stop`,
+    from: `done_t: direct ? high(life.done_t, t) : life.done_t,`,
+    to: `done_t: direct ? t : started ? null : life.done_t,`,
+  },
+  {
+    file: FOLD,
+    name: `last event wins the time`,
+    from: `last_t: high(life.last_t, t),`,
+    to: `last_t: t,`,
+  },
+  {
+    file: FOLD,
+    name: `the first time is the latest arrival`,
+    from: `born_t: life.born_t === null ? t : Math.min(life.born_t, t),`,
+    to: `born_t: t,`,
+  },
+  {
+    file: FOLD,
+    name: `first seen rises`,
+    from: `Math.min(life.born_t, t)`,
+    to: `Math.max(life.born_t, t)`,
+  },
+  {
+    file: FOLD,
+    name: `replaced findings pile up`,
+    from: `findings: items.map((item) => ({ severity: item['severity'], title: item['title'] as string })),`,
+    to: `findings: [...agent.findings, ...items.map((item) => ({ severity: item['severity'], title: item['title'] as string }))],`,
+  },
+  {
+    file: FOLD,
+    name: `bash not counted`,
+    from: `bash: tools.bash + (bash ? 1 : 0),`,
+    to: `bash: tools.bash,`,
+  },
+  {
+    file: FOLD,
+    name: `bash counted by exact case`,
+    from: `tool.toLowerCase() === 'bash'`,
+    to: `tool === 'Bash'`,
+  },
+  {
+    file: FOLD,
+    name: `mcp not counted`,
+    from: `mcp: tools.mcp + (mcp ? 1 : 0),`,
+    to: `mcp: tools.mcp,`,
+  },
+  {
+    file: FOLD,
+    name: `mcp matched anywhere in a name`,
+    from: `tool.startsWith('mcp__')`,
+    to: `tool.includes('mcp')`,
+  },
+  {
+    file: FOLD,
+    name: `unlisted tools not counted`,
+    from: `const other = !bash && !mcp && !QUIET.has(tool);`,
+    to: `const other = false;`,
+  },
+  {
+    file: FOLD,
+    name: `quiet tools counted as other`,
+    from: `const other = !bash && !mcp && !QUIET.has(tool);`,
+    to: `const other = !bash && !mcp;`,
+  },
+  {
+    file: FOLD,
+    name: `the quiet list is a name list of the uncounted`,
+    from: `const other = !bash && !mcp && !QUIET.has(tool);`,
+    to: `const other = tool === 'Monitor';`,
+  },
+  {
+    file: FOLD,
+    name: `calls not counted`,
+    from: `count: tools.count + 1,`,
+    to: `count: tools.count,`,
+  },
+  {
+    file: FOLD,
+    name: `other not added`,
+    from: `other: tools.other + (other ? 1 : 0),`,
+    to: `other: tools.other,`,
+  },
+  {
+    file: FOLD,
+    name: `a call never opens`,
+    from: `open: open.set(call, { tool, t }),`,
+    to: `open,`,
+  },
+  {
+    file: FOLD,
+    name: `a call never closes`,
+    from: `    open.delete(call);
+`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `any end closes every call`,
+    from: `    open.delete(call);
+`,
+    to: `    open.clear();
+`,
+  },
+  {
+    file: FOLD,
+    name: `latest forgets the tool`,
+    from: `    latest: tool,
+`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `a file forgets the tool`,
+    from: `const tool = (agent.latest ?? '').split(' ')[0] || op;`,
+    to: `const tool = op;`,
+  },
+  {
+    file: FOLD,
+    name: `latest forgets the file`,
+    from: `    latest: \`\${tool} \${path}\`,
+`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `a file keeps one op`,
+    from: `ops: [...(old?.ops ?? []), op]`,
+    to: `ops: [op]`,
+  },
+  {
+    file: FOLD,
+    name: `files go oldest first`,
+    from: `files: [{ path, ops: [...(old?.ops ?? []), op] }, ...rows],`,
+    to: `files: [...rows, { path, ops: [...(old?.ops ?? []), op] }],`,
+  },
+  {
+    file: FOLD,
+    name: `a path repeats in the ledger`,
+    from: `const rows = agent.files.filter((file) => file.path !== path);`,
+    to: `const rows = agent.files;`,
+  },
+  {
+    file: FOLD,
+    name: `tool end ends a block`,
+    from: `const moved = type === 'token_delta' || type === 'agent_done' || type === 'agent_error';`,
+    to: `const moved = type === 'tool_call' || type === 'token_delta' || type === 'agent_done' || type === 'agent_error';`,
+  },
+  {
+    file: FOLD,
+    name: `tool start ends a block`,
+    from: `const moved = type === 'token_delta' || type === 'agent_done' || type === 'agent_error';`,
+    to: `const moved = (type === 'tool_call' && data['phase'] === 'start') || type === 'token_delta' || type === 'agent_done' || type === 'agent_error';`,
+  },
+  {
+    file: FOLD,
+    name: `a request does not end a block`,
+    from: `const moved = type === 'token_delta' || type === 'agent_done' || type === 'agent_error';`,
+    to: `const moved = type === 'agent_done' || type === 'agent_error';`,
+  },
+  {
+    file: FOLD,
+    name: `a stop does not end a block`,
+    from: `const moved = type === 'token_delta' || type === 'agent_done' || type === 'agent_error';`,
+    to: `const moved = type === 'token_delta' || type === 'agent_error';`,
+  },
+  {
+    file: FOLD,
+    name: `an error does not end a block`,
+    from: `const moved = type === 'token_delta' || type === 'agent_done' || type === 'agent_error';`,
+    to: `const moved = type === 'token_delta' || type === 'agent_done';`,
+  },
+  {
+    file: FOLD,
+    name: `answer never recorded`,
+    from: `answers: answered ? inOrder(life.answers, t) : life.answers,`,
+    to: `answers: life.answers,`,
+  },
+  {
+    file: FOLD,
+    name: `any tool end is an answer`,
+    from: `const answered = type === 'tool_call' && data['answered'] === true;`,
+    to: `const answered = type === 'tool_call' && data['phase'] === 'end';`,
+  },
+  {
+    file: FOLD,
+    name: `a truthy mark is an answer`,
+    from: `data['answered'] === true`,
+    to: `Boolean(data['answered'])`,
+  },
+  {
+    file: FOLD,
+    name: `ticks keep arrival order`,
+    from: `ticks: moved ? inOrder(life.ticks, t) : life.ticks,`,
+    to: `ticks: moved ? [...life.ticks, t] : life.ticks,`,
+  },
+  {
+    file: FOLD,
+    name: `answers keep arrival order`,
+    from: `answers: answered ? inOrder(life.answers, t) : life.answers,`,
+    to: `answers: answered ? [...life.answers, t] : life.answers,`,
+  },
+  {
+    file: FOLD,
+    name: `a report title comes back`,
+    from: `      ref: data['report_id'] as string,
+`,
+    to: `      ref: data['report_id'] as string,
+      title: data['title'],
+`,
+  },
+  {
+    file: FOLD,
+    name: `a touched map returns to the facts`,
+    from: `    blocks: new Map(),
+    life: {`,
+    to: `    blocks: new Map(),
+    touched: {},
+    life: {`,
+  },
+  {
+    file: FOLD,
+    name: `event times are kept`,
+    from: `instances.set(id, { ...applied(agent, event), life: lived(agent.life, event) });`,
+    to: `instances.set(id, { ...applied(agent, event), life: lived(agent.life, event), last_by_type: t } as AgentFacts);`,
+  },
+  {
+    file: FOLD,
+    name: `the canary latches`,
+    from: `accuracy: data['accuracy'] as string`,
+    to: `accuracy: agent.tokens.accuracy === 'estimated' ? 'estimated' : (data['accuracy'] as string)`,
+  },
+  {
+    file: FOLD,
+    name: `accuracy is never read`,
+    from: `accuracy: data['accuracy'] as string`,
+    to: `accuracy: agent.tokens.accuracy`,
+  },
+  {
+    file: FOLD,
+    name: `last start not kept`,
+    from: `start_t: type === 'agent_spawned' ? high(life.start_t, t) : life.start_t,`,
+    to: `start_t: life.start_t,`,
+  },
+  {
+    file: FOLD,
+    name: `any start of work is a start`,
+    from: `start_t: type === 'agent_spawned' ? high(life.start_t, t) : life.start_t,`,
+    to: `start_t: started ? high(life.start_t, t) : life.start_t,`,
+  },
+  {
+    file: FOLD,
+    name: `flag is a direct stop`,
+    from: `const direct = type === 'agent_done' && !flag;`,
+    to: `const direct = type === 'agent_done';`,
+  },
+  {
+    file: FOLD,
+    name: `a direct stop is a flag`,
+    from: `const flag = type === 'agent_done' && event.source?.inferred === true;`,
+    to: `const flag = type === 'agent_done';`,
+  },
+  {
+    file: FOLD,
+    name: `an error keeps no time`,
+    from: `error_t: type === 'agent_error' ? high(life.error_t, t) : life.error_t,`,
+    to: `error_t: life.error_t,`,
+  },
+  {
+    file: FOLD,
+    name: `a tick sets the error time`,
+    from: `error_t: type === 'agent_error' ? high(life.error_t, t) : life.error_t,`,
+    to: `error_t: moved ? high(life.error_t, t) : life.error_t,`,
+  },
+  {
+    file: FOLD,
+    name: `a wake erases the identity`,
+    from: `identity: { ...agent.identity, ...rest,`,
+    to: `identity: { ...rest,`,
+  },
+  {
+    file: FOLD,
+    name: `a placeholder name sticks`,
+    from: `...(name === 'unknown' && known ? {} : { name })`,
+    to: `...((name === 'unknown' && known) || agent.identity['name'] === 'unknown' ? {} : { name })`,
+  },
+  {
+    file: FOLD,
+    name: `first label wins`,
+    from: `identity: { ...agent.identity, ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task },`,
+    to: `identity: { ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task, ...agent.identity },`,
+  },
+  {
+    file: FOLD,
+    name: `unknown erases a name`,
+    from: `...(name === 'unknown' && known ? {} : { name })`,
+    to: `...{ name }`,
+  },
+  {
+    file: FOLD,
+    name: `no start keeps the placeholder`,
+    from: `const known = agent.identity['name'] !== '?';`,
+    to: `const known = true;`,
+  },
+  {
+    file: FOLD,
+    name: `a wake erases the task`,
+    from: `const task = Object.hasOwn(data, 'task_summary') ? { task_summary: data['task_summary'] } : {};`,
+    to: `const task = { task_summary: data['task_summary'] };`,
+  },
+  {
+    file: FOLD,
+    name: `tokens forget the sum`,
+    from: `agent.tokens[key] + count(data[key])`,
+    to: `count(data[key])`,
+  },
+  {
+    file: FOLD,
+    name: `cached input is not summed`,
+    from: `'input', 'cached_input', 'cache_creation'`,
+    to: `'input', 'cache_creation'`,
+  },
+  {
+    file: FOLD,
+    name: `thinking is not summed`,
+    from: `'cache_read', 'output', 'thinking'`,
+    to: `'cache_read', 'output'`,
+  },
+  {
+    file: FOLD,
+    name: `a block is not kept`,
+    from: `blocks: new Map(agent.blocks).set(data['block_id'] as string, { subject: data['subject'], t }),`,
+    to: `blocks: agent.blocks,`,
+  },
+  {
+    file: FOLD,
+    name: `a second block replaces the first`,
+    from: `new Map(agent.blocks).set(`,
+    to: `new Map().set(`,
+  },
+  {
+    file: FOLD,
+    name: `an error kind is not kept`,
+    from: `return { ...agent, error_kind: data['kind'] as string };`,
+    to: `return agent;`,
+  },
+  {
+    file: FOLD,
+    name: `the first error kind stands`,
+    from: `error_kind: data['kind'] as string`,
+    to: `error_kind: agent.error_kind ?? (data['kind'] as string)`,
+  },
+  {
+    file: FOLD,
+    name: `a report needs its items`,
+    from: `data['items'] ?? []`,
+    to: `data['items']`,
+  },
+  {
+    file: FOLD,
+    name: `the whole digest is kept`,
+    from: `.slice(0, 8)`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `the report count is recounted`,
+    from: `      findings: data['findings'],
+`,
+    to: `      findings: items.length,
+`,
+  },
+  {
+    file: FOLD,
+    name: `facts lose their life`,
+    from: `life: lived(agent.life, event) });`,
+    to: `life: agent.life });`,
+  },
+  {
+    file: FOLD,
+    name: `facts lose their event`,
+    from: `{ ...applied(agent, event), life`,
+    to: `{ ...agent, life`,
+  },
+  {
+    file: FOLD,
+    name: `the last end stands by arrival`,
+    from: `if (ended === null || t >= ended.t) ended =`,
+    to: `ended =`,
+  },
+  {
+    file: FOLD,
+    name: `the earliest end stands`,
+    from: `t >= ended.t`,
+    to: `t < ended.t`,
+  },
+  {
+    file: FOLD,
+    name: `a session end makes an instance`,
+    from: `      if (ended === null || t >= ended.t) ended = { t, reason: event.data['reason'] as string };
+      continue;
+`,
+    to: `      if (ended === null || t >= ended.t) ended = { t, reason: event.data['reason'] as string };
+`,
+  },
+  {
+    file: FOLD,
+    name: `a failed event is fatal`,
+    from: `    } catch {
+      skipped.set(id, (skipped.get(id) ?? 0) + 1); // Never fatal, so one bad event can't stop a restart.
+    }`,
+    to: `    } catch (error) {
+      throw error;
+    }`,
+  },
+  {
+    file: FOLD,
+    name: `a failed event is not counted`,
+    from: `      skipped.set(id, (skipped.get(id) ?? 0) + 1); // Never fatal, so one bad event can't stop a restart.
+`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `an equal time lands first`,
+    from: `(times[at - 1] as number) > t`,
+    to: `(times[at - 1] as number) >= t`,
+    equivalent: `Equal numbers: which of two equal times comes first changes no array.`,
+  },
+  {
+    file: FOLD,
+    name: `time order turns around`,
+    from: `(times[at - 1] as number) > t`,
+    to: `(times[at - 1] as number) < t`,
+  },
+  {
+    file: FOLD,
+    name: `a running max takes the latest`,
+    from: `return held === null ? t : Math.max(held, t);`,
+    to: `return t;`,
+  },
+  {
+    file: DERIVE,
+    name: `silence stalls at 30 s`,
+    from: `const STALLED_MS = 600000;`,
+    to: `const STALLED_MS = 30000;`,
+  },
+  {
+    file: DERIVE,
+    name: `long tool at the wrong time`,
+    from: `const LONG_TOOL_MS = 20000;`,
+    to: `const LONG_TOOL_MS = 21000;`,
+  },
+  {
+    file: DERIVE,
+    name: `age shows at the wrong time`,
+    from: `const AGE_SHOWN_MS = 10000;`,
+    to: `const AGE_SHOWN_MS = 11000;`,
+  },
+  {
+    file: DERIVE,
+    name: `idle comes back`,
+    from: `working: !stopped && !blocked && !stalled,`,
+    to: `working: !stopped && !blocked && !stalled && quiet < 30000,`,
+  },
+  {
+    file: DERIVE,
+    name: `open tool holds off stalled`,
+    from: `const stalled = !stopped && !blocked && quiet >= STALLED_MS;`,
+    to: `const stalled = !stopped && !blocked && openTools.length === 0 && quiet >= STALLED_MS;`,
+  },
+  {
+    file: DERIVE,
+    name: `long_tool outranks stalled`,
+    from: `const PRECEDENCE: readonly Signal[] = ['error', 'blocked', 'done', 'stalled', 'long_tool', 'working'];`,
+    to: `const PRECEDENCE: readonly Signal[] = ['error', 'blocked', 'done', 'long_tool', 'stalled', 'working'];`,
+  },
+  {
+    file: DERIVE,
+    name: `blocked outranks error`,
+    from: `const PRECEDENCE: readonly Signal[] = ['error', 'blocked', 'done', 'stalled', 'long_tool', 'working'];`,
+    to: `const PRECEDENCE: readonly Signal[] = ['blocked', 'error', 'done', 'stalled', 'long_tool', 'working'];`,
+  },
+  {
+    file: DERIVE,
+    name: `done outranks blocked`,
+    from: `const PRECEDENCE: readonly Signal[] = ['error', 'blocked', 'done', 'stalled', 'long_tool', 'working'];`,
+    to: `const PRECEDENCE: readonly Signal[] = ['error', 'done', 'blocked', 'stalled', 'long_tool', 'working'];`,
+  },
+  {
+    file: DERIVE,
+    name: `stalled outranks done`,
+    from: `const PRECEDENCE: readonly Signal[] = ['error', 'blocked', 'done', 'stalled', 'long_tool', 'working'];`,
+    to: `const PRECEDENCE: readonly Signal[] = ['error', 'blocked', 'stalled', 'done', 'long_tool', 'working'];`,
+    equivalent: `\`done\` and \`stalled\` exclude each other, so their order is never read.`,
+  },
+  {
+    file: DERIVE,
+    name: `a block times out`,
+    from: `const blocked = openBlocks.length > 0;`,
+    to: `const blocked = openBlocks.length > 0 && now - Math.min(...openBlocks) < STALLED_MS;`,
+  },
+  {
+    file: DERIVE,
+    name: `block age lost`,
+    from: `block_s: blocked ? Math.floor((now - Math.min(...openBlocks)) / 1000) : null,`,
+    to: `block_s: null,`,
+  },
+  {
+    file: DERIVE,
+    name: `block age from the newest`,
+    from: `Math.floor((now - Math.min(...openBlocks)) / 1000)`,
+    to: `Math.floor((now - Math.max(...openBlocks)) / 1000)`,
+  },
+  {
+    file: DERIVE,
+    name: `error never clears`,
+    from: `return life.error_t !== null && (life.act_t === null || life.error_t >= life.act_t);`,
+    to: `return life.error_t !== null;`,
+  },
+  {
+    file: DERIVE,
+    name: `an error at the same moment clears`,
+    from: `life.error_t >= life.act_t`,
+    to: `life.error_t > life.act_t`,
+  },
+  {
+    file: DERIVE,
+    name: `done waits again`,
+    from: `done: stopped,`,
+    to: `done: stopped && quiet >= 10000,`,
+  },
+  {
+    file: DERIVE,
+    name: `derive reads outside its slice`,
+    from: `const { life, tools } = agent;
+  const quiet = now - (life.last_t as number);`,
+    to: `const { life, tools } = agent;
+  const quiet = now - (life.last_t as number) + agent.files.length * 0;`,
+  },
+  {
+    file: DERIVE,
+    name: `a change tick returns to derive`,
+    from: `    block_s: blocked ? Math.floor`,
+    to: `    tick: 0,
+    block_s: blocked ? Math.floor`,
+  },
+  {
+    file: DERIVE,
+    name: `inferred reads as fact`,
+    from: `return { open, waited_ms: waited, inferred: ended };`,
+    to: `return { open, waited_ms: waited, inferred: false };`,
+  },
+  {
+    file: DERIVE,
+    name: `one answer closes every block`,
+    from: `(answers.splice(at, 1)[0] as number)`,
+    to: `(answers[at] as number)`,
+  },
+  {
+    file: DERIVE,
+    name: `answer before the block ends it`,
+    from: `const at = answers.findIndex((t) => t > block.t);`,
+    to: `const at = answers.length > 0 ? 0 : -1;`,
+  },
+  {
+    file: DERIVE,
+    name: `an answer at the same moment ends it`,
+    from: `answers.findIndex((t) => t > block.t)`,
+    to: `answers.findIndex((t) => t >= block.t)`,
+  },
+  {
+    file: DERIVE,
+    name: `answer reads as exact`,
+    from: `      waited += (answers.splice(at, 1)[0] as number) - block.t;
+      ended = true;
+`,
+    to: `      waited += (answers.splice(at, 1)[0] as number) - block.t;
+`,
+  },
+  {
+    file: DERIVE,
+    name: `tick outranks the answer`,
+    from: `if (at !== -1) {`,
+    to: `if (at !== -1 && next === undefined) {`,
+  },
+  {
+    file: DERIVE,
+    name: `block ends on an earlier line`,
+    from: `const next = life.ticks.find((t) => t > block.t);`,
+    to: `const next = life.ticks[0];`,
+  },
+  {
+    file: DERIVE,
+    name: `a tick at the same moment ends it`,
+    from: `life.ticks.find((t) => t > block.t)`,
+    to: `life.ticks.find((t) => t >= block.t)`,
+  },
+  {
+    file: DERIVE,
+    name: `block end takes the last line`,
+    from: `const next = life.ticks.find((t) => t > block.t);`,
+    to: `const next = [...life.ticks].reverse().find((t) => t > block.t);`,
+  },
+  {
+    file: DERIVE,
+    name: `a tick ends a block for no time`,
+    from: `      waited += next - block.t;
+`,
+    to: ``,
+  },
+  {
+    file: DERIVE,
+    name: `a tick reads as exact`,
+    from: `      waited += next - block.t;
+      ended = true;
+`,
+    to: `      waited += next - block.t;
+`,
+  },
+  {
+    file: DERIVE,
+    name: `a stopped agent stays blocked`,
+    from: `const over = finished(life) && tools.open.size === 0;`,
+    to: `const over = false;`,
+  },
+  {
+    file: DERIVE,
+    name: `an open call does not hold a block`,
+    from: `const over = finished(life) && tools.open.size === 0;`,
+    to: `const over = finished(life);`,
+  },
+  {
+    file: DERIVE,
+    name: `a running agent's block ends with no call open`,
+    from: `const over = finished(life) && tools.open.size === 0;`,
+    to: `const over = tools.open.size === 0;`,
+  },
+  {
+    file: DERIVE,
+    name: `a late block reads as exact`,
+    from: `    } else if (over) {
+      ended = true;
+`,
+    to: `    } else if (over) {
+`,
+  },
+  {
+    file: DERIVE,
+    name: `blocks in arrival order`,
+    from: `[...blocks.values()].sort((a, b) => a.t - b.t)`,
+    to: `[...blocks.values()]`,
+  },
+  {
+    file: DERIVE,
+    name: `newest block first`,
+    from: `sort((a, b) => a.t - b.t)`,
+    to: `sort((a, b) => b.t - a.t)`,
+  },
+  {
+    file: DERIVE,
+    name: `blockState changes the answers`,
+    from: `const answers = [...life.answers];`,
+    to: `const answers = life.answers as number[];`,
+  },
+  {
+    file: DERIVE,
+    name: `flag never counts`,
+    from: `return direct || (flag !== null && !covered && (acted === null || flag >= acted));`,
+    to: `return direct;`,
+  },
+  {
+    file: DERIVE,
+    name: `flag outranks a direct stop`,
+    from: `flag !== null && !covered &&`,
+    to: `flag !== null &&`,
+  },
+  {
+    file: DERIVE,
+    name: `flag ignores the wake`,
+    from: `(acted === null || flag >= acted)`,
+    to: `true`,
+  },
+  {
+    file: DERIVE,
+    name: `a flag at the same moment ignored`,
+    from: `flag >= acted`,
+    to: `flag > acted`,
+  },
+  {
+    file: DERIVE,
+    name: `any stop finishes`,
+    from: `const direct = done !== null && (acted === null || done >= acted);`,
+    to: `const direct = done !== null;`,
+  },
+  {
+    file: DERIVE,
+    name: `a stop at the same moment ignored`,
+    from: `done >= acted`,
+    to: `done > acted`,
+  },
+  {
+    file: DERIVE,
+    name: `any stop covers`,
+    from: `const covered = done !== null && (started === null || done >= started);`,
+    to: `const covered = done !== null;`,
+  },
+  {
+    file: DERIVE,
+    name: `a stop at the start does not cover`,
+    from: `done >= started`,
+    to: `done > started`,
+  },
+  {
+    file: DERIVE,
+    name: `flag stop has no time`,
+    from: `const times = [life.done_t, life.flag_t].filter((t) => t !== null);`,
+    to: `const times = [life.done_t].filter((t) => t !== null);`,
+  },
+  {
+    file: DERIVE,
+    name: `earlier stop outranks the later`,
+    from: `return times.length > 0 ? Math.max(...times) : null;`,
+    to: `return times.length > 0 ? Math.min(...times) : null;`,
+  },
+  {
+    file: DERIVE,
+    name: `session end not applied`,
+    from: `  return { ...agent, life: { ...life, done_t: ended.t, ticks: inOrder(life.ticks, ended.t) } };
+`,
+    to: `  return agent;
+`,
+  },
+  {
+    file: DERIVE,
+    name: `session end leaves blocks open`,
+    from: `done_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
+    to: `done_t: ended.t`,
+  },
+  {
+    file: DERIVE,
+    name: `session end stops nothing`,
+    from: `done_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
+    to: `ticks: inOrder(life.ticks, ended.t)`,
+  },
+  {
+    file: DERIVE,
+    name: `session end moves an earlier stop`,
+    from: `if (ended === null || finished(life)) return agent;`,
+    to: `if (ended === null) return agent;`,
+  },
+  {
+    file: DERIVE,
+    name: `end notice survives a resume`,
+    from: `return resumed ? null : ended;`,
+    to: `return ended;`,
+  },
+  {
+    file: DERIVE,
+    name: `end notice yields to any event`,
+    from: `life.act_t !== null && life.act_t > ended.t`,
+    to: `life.last_t !== null && life.last_t >= ended.t`,
+  },
+  {
+    file: DERIVE,
+    name: `activity at the end clears the notice`,
+    from: `life.act_t > ended.t`,
+    to: `life.act_t >= ended.t`,
+  },
+  {
+    file: DERIVE,
+    name: `a stopped agent stalls`,
+    from: `const stalled = !stopped && !blocked && quiet >= STALLED_MS;`,
+    to: `const stalled = !blocked && quiet >= STALLED_MS;`,
+  },
+  {
+    file: DERIVE,
+    name: `a blocked agent stalls`,
+    from: `const stalled = !stopped && !blocked && quiet >= STALLED_MS;`,
+    to: `const stalled = !stopped && quiet >= STALLED_MS;`,
+  },
+  {
+    file: DERIVE,
+    name: `a stopped tool is long`,
+    from: `openTools.length > 0 && !stopped &&`,
+    to: `openTools.length > 0 &&`,
+  },
+  {
+    file: DERIVE,
+    name: `long_tool from the newest call`,
+    from: `now - Math.min(...openTools) >= LONG_TOOL_MS`,
+    to: `now - Math.max(...openTools) >= LONG_TOOL_MS`,
+  },
+  {
+    file: DERIVE,
+    name: `long_tool a moment late`,
+    from: `now - Math.min(...openTools) >= LONG_TOOL_MS`,
+    to: `now - Math.min(...openTools) > LONG_TOOL_MS`,
+  },
+  {
+    file: DERIVE,
+    name: `stalled a moment late`,
+    from: `quiet >= STALLED_MS`,
+    to: `quiet > STALLED_MS`,
+  },
+  {
+    file: DERIVE,
+    name: `a stalled agent is working`,
+    from: `working: !stopped && !blocked && !stalled,`,
+    to: `working: !stopped && !blocked,`,
+  },
+  {
+    file: DERIVE,
+    name: `a blocked agent is working`,
+    from: `working: !stopped && !blocked && !stalled,`,
+    to: `working: !stopped && !stalled,`,
+  },
+  {
+    file: DERIVE,
+    name: `a stopped agent is working`,
+    from: `working: !stopped && !blocked && !stalled,`,
+    to: `working: !blocked && !stalled,`,
+  },
+  {
+    file: DERIVE,
+    name: `age shows on a stopped agent`,
+    from: `quiet >= AGE_SHOWN_MS && !stopped`,
+    to: `quiet >= AGE_SHOWN_MS`,
+  },
+  {
+    file: DERIVE,
+    name: `age a moment late`,
+    from: `quiet >= AGE_SHOWN_MS && !stopped`,
+    to: `quiet > AGE_SHOWN_MS && !stopped`,
+  },
+  {
+    file: DERIVE,
+    name: `age rounds up`,
+    from: `Math.floor(quiet / 1000)`,
+    to: `Math.ceil(quiet / 1000)`,
+  },
+  {
+    file: DERIVE,
+    name: `reads a clock`,
+    from: `const quiet = now - (life.last_t as number);`,
+    to: `const quiet = Date.now() - (life.last_t as number);`,
+  },
+  {
+    file: SANITIZE,
+    name: `clean misses Default_Ignorable`,
+    from: `  [0x034f, 0x034f],
+`,
+    to: ``,
+  },
+  {
+    file: SANITIZE,
+    name: `clean misses Cf`,
+    from: `  [0x06dd, 0x06dd],
+  [0x070f, 0x070f],
+`,
+    to: ``,
+  },
+  {
+    file: SANITIZE,
+    name: `clean misses Cs`,
+    from: `  [0xd800, 0xdfff],
+`,
+    to: ``,
+  },
+  {
+    file: SANITIZE,
+    name: `clean misses the tag block`,
+    from: `[0xe0000, 0xe0fff]`,
+    to: `[0xe0000, 0xe00ff]`,
+  },
+  {
+    file: SANITIZE,
+    name: `clean misses invisibles`,
+    from: `[0x200b, 0x200f]`,
+    to: `[0x200e, 0x200f]`,
+  },
+  {
+    file: SANITIZE,
+    name: `clean misses C1`,
+    from: `[0x007f, 0x009f]`,
+    to: `[0x007f, 0x007f]`,
+  },
+  {
+    file: SANITIZE,
+    name: `clean misses C0`,
+    from: `  [0x0000, 0x001f],
+`,
+    to: ``,
+  },
+  {
+    file: SANITIZE,
+    name: `clean cuts by UTF-16 unit`,
+    from: `Array.from(text).slice(0, limit).join('')`,
+    to: `text.slice(0, limit)`,
+  },
+  {
+    file: SANITIZE,
+    name: `clean skips the cap`,
+    from: `const cut = text.length > limit ? Array.from(text).slice(0, limit).join('') : text;`,
+    to: `const cut = text;`,
+  },
+  {
+    file: SANITIZE,
+    name: `cleanAll skips arrays`,
+    from: `if (Array.isArray(value)) return value.map((item) => cleanAll(item));
+`,
+    to: `if (Array.isArray(value)) return value;
+`,
+  },
+  {
+    file: SANITIZE,
+    name: `cleanAll skips nested objects`,
+    from: `Object.entries(value).map(([key, item]) => [key, cleanAll(item)])`,
+    to: `Object.entries(value)`,
+  },
+  {
+    file: SANITIZE,
+    name: `cleanAll skips keys it should reach`,
+    from: `if (typeof value === 'string') return clean(value);
+`,
+    to: ``,
+  },
+];

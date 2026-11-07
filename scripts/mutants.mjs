@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+// Hand mutants (spec D96): each breaks one named guarantee, and the suite must fail. Run on a temp copy,
+// so a mutant can't be left in the checkout, however this dies; the checkout's hash is compared at the
+// end to prove it. The list is `test/mutants.ts`.
+//
+// Each mutant edits the TypeScript and transpiles that one file, with no type check, so a type error
+// can't pass for a kill. An anchor must occur exactly once, so a refactor reports ANCHOR, not a false
+// kill. `node --test` exits 0 on no files, so a run counts only if tests passed: the baseline, a
+// must-die control and a no-op control all run before any result is believed.
+//
+// Not in CI: about two minutes a run, and Actions minutes run out (2026-10-10). It runs at the review
+// points (spec D116) and whenever a stage changes.
+//
+//   npm run test:mutants            every mutant
+//   npm run test:mutants -- <text>  those whose name contains <text>
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const here = process.cwd();
+const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json'];
+const RUN_MS = 60_000;
+
+function checkoutHash() {
+  const hash = createHash('sha256');
+  for (const dir of ['src', 'test']) {
+    for (const name of readdirSync(dir, { recursive: true }).sort()) {
+      const path = join(dir, String(name));
+      try {
+        hash.update(path).update(readFileSync(path));
+      } catch {
+        // A folder.
+      }
+    }
+  }
+  return hash.digest('hex');
+}
+
+const before = checkoutHash();
+const work = mkdtempSync(join(realpathSync(tmpdir()), 'agent-pane-mutants-'));
+let failed = false;
+try {
+  for (const entry of COPIED) cpSync(entry, join(work, entry), { recursive: true });
+  symlinkSync(join(here, 'node_modules'), join(work, 'node_modules'));
+  for (const config of ['tsconfig.json', 'tsconfig.test.json']) { // `dist` too: the CLI's tests run it.
+    const built = spawnSync(join(here, 'node_modules/.bin/tsc'), ['-p', config], { cwd: work, encoding: 'utf8' });
+    if (built.status !== 0) throw new Error(`the copy doesn't build:\n${built.stdout}`);
+  }
+
+  const { MUTANTS } = await import(pathToFileURL(join(work, 'dist-test/test/mutants.js')).href);
+  const options = ts.readConfigFile(join(work, 'tsconfig.json'), ts.sys.readFile).config.compilerOptions;
+  const { options: compilerOptions } = ts.convertCompilerOptionsFromJson(options, work);
+  const tests = readdirSync(join(work, 'dist-test/test'))
+    .filter((name) => name.endsWith('.test.js'))
+    .map((name) => join('dist-test/test', name));
+
+  function suite() {
+    const run = spawnSync(process.execPath, ['--test', ...tests], { cwd: work, encoding: 'utf8', timeout: RUN_MS });
+    const passed = Number(/^(?:#|ℹ) pass (\d+)/m.exec(run.stdout)?.[1] ?? 0);
+    return { green: run.status === 0 && passed > 0, timedOut: run.status === null, passed };
+  }
+
+  function place(file, text) {
+    writeFileSync(join(work, file), text);
+    const out = ts.transpileModule(text, {
+      fileName: join(work, file),
+      compilerOptions: { ...compilerOptions, module: ts.ModuleKind.ESNext, sourceMap: false, declaration: false },
+    });
+    writeFileSync(join(work, 'dist-test', file.replace(/\.ts$/, '.js')), out.outputText);
+  }
+
+  const baseline = suite();
+  if (!baseline.green) throw new Error('the baseline is red: no result here would mean anything');
+  const files = [...new Set(MUTANTS.map((m) => m.file))];
+  const sources = new Map(files.map((file) => [file, readFileSync(join(work, file), 'utf8')]));
+
+  for (const [file, source] of sources) {
+    place(file, source);
+    if (!suite().green) throw new Error(`no-op control died on ${file}: transpiling alone changed behaviour`);
+    place(file, `${source}\nthrow new Error('must die');\n`);
+    if (suite().green) throw new Error(`must-die control survived on ${file}: the suite isn't reading it`);
+    place(file, source);
+  }
+
+  const wanted = process.argv.slice(2);
+  const chosen = MUTANTS.filter((m) => wanted.length === 0 || wanted.some((text) => m.name.includes(text)));
+  if (chosen.length === 0) throw new Error('no mutant matches');
+  const names = new Set();
+  const tally = { killed: 0, equivalent: 0, timedOut: 0 };
+  const bad = [];
+  for (const mutant of chosen) {
+    const { name, file, from, to, equivalent } = mutant;
+    const source = sources.get(file);
+    if (names.has(name)) bad.push(`DUPLICATE ${name}`);
+    names.add(name);
+    if (source.split(from).length !== 2) {
+      bad.push(`ANCHOR    ${name}: found ${source.split(from).length - 1} times in ${file}`);
+      continue;
+    }
+    place(file, source.replace(from, () => to));
+    const result = suite();
+    place(file, source);
+    if (result.timedOut) tally.timedOut += 1;
+    if (result.green && equivalent !== undefined) tally.equivalent += 1;
+    else if (result.green) bad.push(`SURVIVED  ${name} (${file})`);
+    else if (equivalent !== undefined) bad.push(`STALE     ${name}: said to be equivalent, and it died`);
+    else tally.killed += 1;
+  }
+  if (!suite().green) throw new Error('the copy is red after the run: a mutant was left applied');
+  console.log(`${baseline.passed} tests · ${chosen.length} mutants: ${tally.killed} killed (${tally.timedOut} by timeout), ${tally.equivalent} equivalent, ${bad.length} bad`);
+  for (const line of bad) console.log(`  ${line}`);
+  failed = bad.length > 0;
+} catch (error) {
+  console.error(String(error instanceof Error ? error.message : error));
+  failed = true;
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+if (checkoutHash() !== before) {
+  console.error('the checkout changed during the run');
+  failed = true;
+}
+process.exit(failed ? 1 : 0);
