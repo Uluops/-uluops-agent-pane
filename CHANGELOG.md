@@ -51,8 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   measured in cells. Status is placed first, so no title clips it. Width alone decides what gives way,
   so rows in a strip show the same facts (D129): a row drops its cache share under 72 columns and its
   findings under 60. A total, a cache share and `n reported` each print whole or not at all, so a tile
-  of 24 cells keeps `reported` and loses the cache share. The tally prints only from 34 columns and
-  only if it fits, and the ordinal survives a clipped title. Expanded forms are U13's, and until then a
+  of 24 cells keeps `reported` and loses the cache share. With a row to spare, the latest action takes a
+  line of its own under the tally; sharing one, it keeps 12 cells or the tally waits (D130). `paint`
+  takes the pane's rows inside its border for that. The ordinal survives a clipped title. Expanded forms are U13's, and until then a
   `full` region prints its line form. Library only, until `follow` wires it in.
 - `applyLayout` (spec unit U10), the seventh stage: a pane's view, a layout, a theme and a tier in, the
   tree a painter reads out. It writes the state cell a theme can't reach: glyph, tone and the words

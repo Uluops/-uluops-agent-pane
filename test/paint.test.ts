@@ -46,6 +46,7 @@ test('a tile is three lines, with status in capitals', () => {
     '51.0k  cache 93%  2 reported',
     '5 read · 1 written · +41 bash  › Read src/auth/session.ts',
   ]);
+  assert.equal(tile(named('scout'), 42)[2], '› Read src/auth/session.ts', 'the action keeps the line');
 });
 
 test('a row gives up its cache share, then its findings, by width alone (D121, D83)', () => {
@@ -158,32 +159,37 @@ test('uncounted calls print beside the counts, and a zero prints nothing', () =>
   assert.ok(line(0, 2, 0)?.startsWith('5 read · 1 written · +2 mcp  › '));
 });
 
-test('a tally prints whole or not at all, and a narrow tile leaves the line to the action (D83, D105)', () => {
+test('a tally prints whole or not at all, and shares a line only if the action keeps 12 cells (D83, D130)', () => {
   const at = (width: number, more: object = {}) => tile(tweak({ activity: { latest: 'Read a.ts', ...more } }), width)[2] as string;
-  assert.equal(at(33), '› Read a.ts');
-  assert.ok(at(34).startsWith('5 read · 1 written · +41 bash  › '), at(34));
-  // Short enough to fit, but a narrower tile keeps it for the action.
-  assert.equal(at(33, { bash: 0 }), '› Read a.ts');
-  // Measured, not assumed: this one is wider than 34, so it falls whole.
+  const tally = '5 read · 1 written · +41 bash';
+  assert.equal(cells(tally), 29);
+  assert.equal(at(42), '› Read a.ts', '29 + 2 + 12 is 43');
+  assert.equal(at(43), `${tally}  › Read a.ts`);
+  // Measured, not stepped: a short tally shares the line sooner, a long one later.
+  assert.equal(at(31, { bash: 0 }), '› Read a.ts', '18 + 2 + 12 is 32');
+  assert.equal(at(32, { bash: 0 }), '5 read · 1 written  › Read a.ts');
   const long = { reads: 120, writes: 88, bash: 41, mcp: 12, other: 3 };
-  assert.equal(at(34, long), '› Read a.ts');
-  assert.equal(at(45, long), '› Read a.ts');
-  assert.ok(at(60, long).startsWith('120 read · 88 written · +41 bash · +12 mcp · +3 other  › '), at(60, long));
-  for (let width = 24; width <= 80; width += 1) {
+  assert.equal(at(60, long), '› Read a.ts');
+  assert.ok(at(70, long).startsWith('120 read · 88 written · +41 bash · +12 mcp · +3 other  › '), at(70, long));
+  for (let width = 24; width <= 90; width += 1) {
     const text = at(width, long);
-    const printed = text.includes('read');
-    assert.equal(text.includes('+3 other'), printed, `${width}: ${text}`);
+    const shared = text.includes('read');
+    assert.equal(text.includes('+3 other'), shared, `${width}: ${text}`);
+    if (shared) assert.ok(width - cells(text.slice(0, text.lastIndexOf('  '))) - 2 >= 12, `${width}: the action got less than 12`);
   }
 });
 
-test('the tally keeps room for the action to show', () => {
-  const tally = '5 read · 1 written · +41 bash';
-  const v = tweak({ activity: { latest: 'Read a.ts' } });
-  assert.equal(cells(tally), 29);
-  assert.ok(tile(v, 34)[2]?.startsWith(tally), 'fits with 3 cells to spare');
-  const wider = tweak({ activity: { latest: 'Read a.ts', bash: 412 } });
-  assert.equal(tile(wider, 34)[2], '› Read a.ts', '30 cells and a gap leave the action 2');
-  assert.ok(tile(wider, 35)[2]?.startsWith('5 read · 1 written · +412 bash'));
+test('with a row to spare the action goes under the tally, at full width (D130)', () => {
+  const v = tweak({ activity: { latest: 'Read src/auth/session.ts', age_s: 42 } });
+  const at = (tier: string, width: number, rows: number) => paint(applyLayout(layout, v, plain, { tier }), { width, rows });
+  assert.deepEqual(at('tile', 34, 4).slice(2), ['5 read · 1 written · +41 bash', '› Read src/auth/session.ts 42s']);
+  // At its minimum a tile has three lines inside its border, and keeps to them.
+  assert.deepEqual(at('tile', 34, 3).slice(2), ['› Read src/auth/session.ts 42s']);
+  // A tally too wide for a line of its own still falls whole, and the action keeps its line.
+  assert.deepEqual(at('tile', 24, 6).slice(2), ['› Read src/auth/session…']);
+  // A card has rows to spare at its minimum.
+  assert.deepEqual(at('card', 34, 11).slice(-2), ['5 read · 1 written · +41 bash', '› Read src/auth/session.ts 42s']);
+  for (let rows = 1; rows <= 8; rows += 1) assert.equal(at('tile', 60, rows).length, rows >= 4 ? 4 : 3, `${rows}`);
 });
 
 test('the latest action says how long, and a block says what and how long', () => {

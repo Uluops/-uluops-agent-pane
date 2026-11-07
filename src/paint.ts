@@ -2,8 +2,10 @@
 // placed first and the title gets what is left, so a long title can never hide state. A number or a
 // word that carries a floor prints whole or not at all: `5…` isn't a total, and `2 rep…` has lost the
 // mark that says who claims it. What gives way is decided by width, never by a title's length (D83), so
-// rows in one strip show the same facts. U13 adds the expanded forms; until then a `full` region prints
-// its line form, and a region with no line form, the ledger and the report, prints nothing.
+// rows in one strip show the same facts. Height decides the one other thing: with a row to spare, the
+// latest action takes a line of its own under the tally (D130). U13 adds the expanded forms; until then
+// a `full` region prints its line form, and a region with no line form, the ledger and the report,
+// prints nothing.
 import type {
   CountersNode,
   FindingsNode,
@@ -21,12 +23,14 @@ const TITLE_FLOOR = 8;
  *  has at least 29 from 60 up, over the p99 of 28, and with findings gone too, 38 at 59. */
 const ROW_CACHE_FROM = 72;
 const ROW_FINDINGS_FROM = 60;
-/** A narrower tile leaves the whole line to the action (D105). The action keeps its mark and a cut. */
-const TALLY_FROM = 34;
-const ACTION_FLOOR = 3;
+/** Sharing a line, the action keeps this many cells or the tally waits: the action outranks it (D105),
+ *  and `› …` answers nothing (D130). A p90 tally of 29 shares a line from 43 columns. */
+const ACTION_FLOOR = 12;
 
 export interface Surface {
   readonly width: number;
+  /** Lines inside the border. Absent, nothing is spare, so the counters keep to one line. */
+  readonly rows?: number;
 }
 
 function state({ status }: HeaderNode, upper: boolean): string {
@@ -84,13 +88,15 @@ function doing({ open_block: open, block_age: blockAge, latest, age }: CountersN
   return parts.filter((part) => part !== null).join(' ');
 }
 
-function countersLine(counters: CountersNode, width: number): string {
+/** The tally whole or not at all (D128), and the action always, on a line of its own when one is spare. */
+function countersLines(counters: CountersNode, width: number, spare: boolean): string[] {
   const tally = tallyText(counters.tally);
-  const fits = width >= TALLY_FROM && cells(tally) + GAP.length + ACTION_FLOOR <= width;
-  return fits ? `${tally}${GAP}${doing(counters)}` : doing(counters);
+  const action = doing(counters);
+  if (spare) return cells(tally) <= width ? [tally, action] : [action];
+  return [cells(tally) + GAP.length + ACTION_FLOOR <= width ? `${tally}${GAP}${action}` : action];
 }
 
-export function paint(tree: PaneTree, { width }: Surface): string[] {
+export function paint(tree: PaneTree, { width, rows }: Surface): string[] {
   const find = <T extends RegionNode>(kind: T['region']) => tree.regions.find((r) => r.region === kind) as T | undefined;
   const header = tree.regions[0] as HeaderNode;
   const meter = find<TokenNode>('token_meter');
@@ -101,6 +107,6 @@ export function paint(tree: PaneTree, { width }: Surface): string[] {
   const lines = [headerLine(header, width)];
   if (meter !== undefined) lines.push(facts(meter.total.text, cacheText(meter), inline?.text, width));
   if (found !== undefined && inline === undefined) lines.push(findingsLine(found));
-  if (counters !== undefined) lines.push(countersLine(counters, width));
+  if (counters !== undefined) lines.push(...countersLines(counters, width, rows !== undefined && lines.length + 2 <= rows));
   return lines.map((line) => fit(line, width));
 }
