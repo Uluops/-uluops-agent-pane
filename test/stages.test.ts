@@ -1,7 +1,7 @@
 // What holds across the stages, and no one stage's tests can say: nothing impure gets in, and nothing
 // grows a key. Stages are data in, data out (pipeline §1); the shell does the reading and the timing.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { derive } from '../src/derive.js';
@@ -133,4 +133,22 @@ test('derive reads only the timing slice of the facts', () => {
     },
   });
   assert.deepEqual(derive(slice, 1e13), derive(agent, 1e13));
+});
+
+/** Characters that change how source reads without changing how it runs ("Trojan Source"), or that no
+ *  editor shows: bidi controls, every format character, separators, controls but the newline, private
+ *  use. A test that needs one writes its escape. */
+function hidden(source: string): string[] {
+  return [...source.matchAll(/[\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}\u0000-\u0009\u000b-\u001f\u007f-\u009f]/gu)].map((m) => `U+${(m[0].codePointAt(0) as number).toString(16).padStart(4, '0')}`);
+}
+
+test('no source or test file holds a raw bidi, invisible or control character', () => {
+  const files = ['src', 'test'].flatMap((dir) =>
+    readdirSync(new URL(`${dir}/`, root)).filter((name) => name.endsWith('.ts')).map((name) => `${dir}/${name}`),
+  );
+  assert.ok(files.length > 40, `walked ${files.length} files`);
+  for (const file of files) assert.deepEqual(hidden(readFileSync(new URL(file, root), 'utf8')), [], file);
+  // The check can fail: each kind is caught, and its escape is not.
+  assert.deepEqual(hidden('a\u202eb \u200b \u2028 \ue000 \u0007 \u009b'), ['U+202e', 'U+200b', 'U+2028', 'U+e000', 'U+0007', 'U+009b']);
+  assert.deepEqual(hidden("'\\u202e'"), []);
 });

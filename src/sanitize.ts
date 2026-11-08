@@ -1,5 +1,6 @@
 // The one string contract (spec §7.4): controls, escapes, bidi overrides and invisibles never pass.
-// `normalize` puts every event through here, so nothing past it needs to ask. U16 adds the suite.
+// `normalize` puts every event through here, so nothing past it needs to ask. `test/sanitize.test.ts`
+// is the suite: every sequence §7.4 names, run first through a stub that passes them, which must fail.
 
 /** Every format character (Cf), surrogate (Cs) and Default_Ignorable_Code_Point, as of Unicode 16.0. */
 const HIDDEN: readonly (readonly [number, number])[] = [
@@ -36,10 +37,15 @@ const HIDDEN: readonly (readonly [number, number])[] = [
 const hex = (code: number) => `\\u{${code.toString(16)}}`;
 const UNSAFE = new RegExp(`[${HIDDEN.map(([a, b]) => `${hex(a)}-${hex(b)}`).join('')}]`, 'gu');
 
-/** Cuts to `limit` code points, not UTF-16 units, so a cut can't split a pair. */
+/** D125: a run of combining marks past four after its base. Not stripped, since scripts need them;
+ *  four covers the stacks real scripts use, and is a judgment, not a measurement. */
+const STACKED = /([\p{Mn}\p{Me}]{4})[\p{Mn}\p{Me}]+/gu;
+
+/** Cuts to `limit` code points, not UTF-16 units, so a cut can't split a pair. Hidden characters go
+ *  first, so a mark that is also hidden (a variation selector) can't hold a stack together. */
 export function clean(text: string, limit = 512): string {
   const cut = text.length > limit ? Array.from(text).slice(0, limit).join('') : text;
-  return cut.replace(UNSAFE, '�');
+  return cut.replace(UNSAFE, '�').replace(STACKED, '$1');
 }
 
 /** For plain JSON. Keys pass as they are, and a Map or class instance would come back flattened. */
@@ -54,15 +60,19 @@ export function cleanAll(value: unknown): unknown {
 /** A report body's display cap (§7.4): past it, a visible line says so. */
 export const BODY_CAP = 1024 * 1024;
 const TAB = '  ';
+/** What a body keeps (§7.4, an allowlist): letters, marks, numbers, punctuation, symbols and spaces.
+ *  Anything else is replaced: a control, a format, private-use or unassigned code point, a line or
+ *  paragraph separator. `clean` then takes what an allowlist can't see, such as a hidden letter. */
+const UNPRINTABLE = /[^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/gu;
 
 /**
  * A report body as lines for the screen (§7.4). Newlines split it and tabs become spaces, the two
- * layout characters it keeps; every other control, escape, bidi or invisible character is replaced,
- * line by line, as `clean` does. Past `cap` bytes the body is cut, and a last line says how much was.
+ * layout characters it keeps; every other character passes only if it is printable, and then `clean`.
+ * Past `cap` bytes the body is cut, and a last line says how much was.
  */
 export function cleanBody(text: string, cap = BODY_CAP): string[] {
   const encoded = new TextEncoder().encode(text);
   const shown = encoded.length > cap ? new TextDecoder().decode(encoded.subarray(0, cap)) : text;
-  const lines = shown.split(/\r?\n/).map((line) => clean(line.replaceAll('\t', TAB), Number.MAX_SAFE_INTEGER));
+  const lines = shown.split(/\r?\n/).map((line) => clean(line.replaceAll('\t', TAB).replace(UNPRINTABLE, '�'), Number.MAX_SAFE_INTEGER));
   return encoded.length > cap ? [...lines, `— truncated: ${cap} of ${encoded.length} B shown —`] : lines;
 }

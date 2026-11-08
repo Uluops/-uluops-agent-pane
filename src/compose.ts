@@ -121,7 +121,8 @@ export function composeCanvas(placed: readonly PaintedPane[], line: string, view
     }
     const line = pane.id === cursor ? '━' : '─';
     const edge = line.repeat(Math.max(0, w - 2));
-    const from = Math.min(pane.scroll ?? 0, Math.max(0, pane.lines.length - 1));
+    // A scroll left past the end, by a resize or a shorter pane, shows the last full page (D143).
+    const from = Math.min(pane.scroll ?? 0, Math.max(0, pane.lines.length - (h - 2)));
     put(canvas, marks, x, y, `┌${edge}┐`);
     put(canvas, marks, x, y + h - 1, `└${below(pane.lines.length - from - (h - 2), w - 2, line)}┘`);
     const shown = pane.lines.slice(from);

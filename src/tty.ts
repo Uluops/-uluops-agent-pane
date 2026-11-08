@@ -206,9 +206,10 @@ export class Follower {
     // Only the open pane, or a lone agent, scrolls: `arrange` gives that placement a scroll.
     const open = last.plan.placements.find((p) => p.scroll !== undefined);
     const lines = open === undefined ? 0 : (last.painted.get(open.id) ?? 0);
-    const view = open === undefined ? {} : { lines, page: Math.max(1, open.h - 2) };
-    // Lines can shrink under a scroll between frames: start from what is drawn.
-    const scroll = Math.min(this.ui.scroll ?? 0, Math.max(0, lines - 1));
+    const page = open === undefined ? 1 : Math.max(1, open.h - 2);
+    const view = open === undefined ? {} : { lines, page };
+    // Lines can shrink under a scroll between frames: start from what is drawn (D143).
+    const scroll = Math.min(this.ui.scroll ?? 0, Math.max(0, lines - page));
     // The frame's cursor stands in only for one it didn't draw: keys in one chunk come between draws,
     // and each must start from where the one before it left the cursor.
     const cursor = this.ui.cursor !== undefined && this.ui.cursor !== null && drawn.includes(this.ui.cursor) ? this.ui.cursor : last.cursor;

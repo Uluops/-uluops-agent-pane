@@ -35,12 +35,15 @@ test('the cursor shows on a strip as a mark and on a box as a heavy edge', () =>
   assert.equal(compose([pane()], '', { cols: 20, rows: 4 }, 'b')[1], '┌' + '─'.repeat(18) + '┐');
 });
 
-test('scroll moves the content, and stops at the last line', () => {
+test('scroll moves the content, and stops with the last line at the bottom (D143)', () => {
   const lines = ['one', 'two', 'three', 'four'];
   const at = (scroll: number) => compose([pane({ h: 4, lines, scroll })], '', { cols: 20, rows: 5 }).slice(2, 4).map((r) => r.slice(1, 6));
   assert.deepEqual(at(0), ['one  ', 'two  ']);
   assert.deepEqual(at(1), ['two  ', 'three']);
-  assert.deepEqual(at(9), ['four ', '     ']);
+  assert.deepEqual(at(2), ['three', 'four ']);
+  assert.deepEqual(at(9), ['three', 'four '], 'a scroll past the end shows the last full page');
+  const short = (scroll: number) => compose([pane({ h: 4, lines: ['only'], scroll })], '', { cols: 20, rows: 5 })[2]?.slice(1, 5);
+  assert.equal(short(5), 'only', 'a pane that fits never scrolls');
 });
 
 test('nothing a pane carries can run over its border or another pane', () => {
@@ -89,7 +92,7 @@ test('a combining mark stays with its letter', () => {
 });
 
 test('a control byte never reaches the frame, whichever path it took', () => {
-  const evil = 'a\u001b[31mred\u0007‮bidi\u0000';
+  const evil = 'a\u001b[31mred\u0007\u202ebidi\u0000';
   const frame = compose([pane({ w: 40, lines: [evil] })], evil, { cols: 40, rows: 4 });
   for (const row of frame) for (const char of row) {
     const code = char.codePointAt(0) as number;

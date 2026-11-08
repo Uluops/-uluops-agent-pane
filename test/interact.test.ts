@@ -40,15 +40,18 @@ test('scroll is clamped by the painted line count, a page at a time', () => {
   const cases: [string, number, Action, object | undefined, number][] = [
     ['up at the top', 0, 'up', shape, 0],
     ['down', 2, 'down', shape, 3],
-    ['down at the last line', 9, 'down', shape, 9],
-    ['down past it (a resize)', 40, 'down', shape, 9],
+    // D143: ten lines in a page of four stop at 6, the last line on the bottom row. The prototype stopped at 9.
+    ['down at the last page', 6, 'down', shape, 6],
+    ['down past it (a resize)', 40, 'down', shape, 6],
     ['down with no count', 0, 'down', undefined, 0],
     ['down in a one-line pane', 0, 'down', { lines: 1, page: 4 }, 0],
     ['a page down', 0, 'page_down', shape, 4],
-    ['a page down near the end', 8, 'page_down', shape, 9],
+    ['a page down near the end', 5, 'page_down', shape, 6],
+    ['a pane that fits never scrolls', 0, 'page_down', { lines: 3, page: 4 }, 0],
     ['a page up', 6, 'page_up', shape, 2],
     ['a page up near the top', 2, 'page_up', shape, 0],
     ['a page of no lines is one', 0, 'page_down', { lines: 10, page: 0 }, 1],
+    ['no page given is one line', 9, 'down', { lines: 10 }, 9],
   ];
   for (const [name, scroll, key, view, want] of cases) assert.equal(interact({ scroll }, key, ids, view as never).scroll, want, name);
 });

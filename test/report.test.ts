@@ -84,9 +84,9 @@ test('measure: bytes and sha256 of the body as read', () => {
 
 test('cleanBody: lines kept, tabs spaced, every control and escape replaced', () => {
   assert.deepEqual(cleanBody('one\r\ntwo\n\tthree'), ['one', 'two', '  three']);
-  const hostile = cleanBody('a\u001b]8;;http://x\u0007link\u001b]8;;\u0007 \u001b[2J\u009b31m‮evil​');
+  const hostile = cleanBody('a\u001b]8;;http://x\u0007link\u001b]8;;\u0007 \u001b[2J\u009b31m\u202eevil\u200b');
   assert.equal(hostile.length, 1);
-  assert.ok(!/[\u0000-\u001f\u007f-\u009f‮​]/u.test(hostile[0] as string), JSON.stringify(hostile));
+  assert.ok(!/[\u0000-\u001f\u007f-\u009f\u202e\u200b]/u.test(hostile[0] as string), JSON.stringify(hostile));
 });
 
 test('cleanBody: past the cap the body is cut, and a last line says so', () => {
@@ -108,5 +108,10 @@ test('wrap: lines of at most the width, broken at spaces, indent kept, long word
   assert.deepEqual(wrap('検証検証検証', 5), ['検証', '検証', '検証'], 'cells, not characters');
   assert.deepEqual(wrap('      deep', 8), ['deep'], 'an indent over half the width is dropped');
   assert.deepEqual(wrap('x', 0), []);
+  // A word longer than any line starts where it stands, not on a line of its own, so a list item keeps its mark.
+  assert.deepEqual(wrap('- /a/very/long/path/name.ts', 10), ['- /a/very/', 'long/path/', 'name.ts']);
+  assert.deepEqual(wrap('see abcdefghijkl', 8), ['see abcd', 'efghijkl']);
+  assert.deepEqual(wrap('ab abcdefghij', 4), ['ab a', 'bcde', 'fghi', 'j'], 'one cell left on the line still takes a piece');
+  assert.deepEqual(wrap('ab 検証検証検', 4), ['ab', '検証', '検証', '検'], 'a wide character never lands in one free cell, and none is lost');
   for (const width of [1, 3, 7, 20]) for (const line of wrap('a bb ccc dddd 検証 eeeee', width)) assert.ok(cells(line) <= width, `${width}: ${line}`);
 });

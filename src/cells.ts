@@ -116,11 +116,25 @@ export function wrap(text: string, width: number): string[] {
   if (words.length === 0) return [''];
   const out: string[] = [];
   let line = '';
-  for (const word of words.flatMap((w) => (cells(w) > room ? pieces(w, room) : [w]))) {
-    if (line !== '' && cells(line) + 1 + cells(word) > room) {
+  for (const word of words) {
+    if (cells(word) > room) {
+      // Too long for any line: it starts where it stands, in what this line has left, so a list
+      // item's mark doesn't sit alone above its path.
+      const left = line === '' ? room : room - cells(line) - 1;
+      // Whole characters only: one too wide for what is left moves down with the rest.
+      const chars = Array.from(word);
+      let taken = 0;
+      while (taken < chars.length && cells(chars.slice(0, taken + 1).join('')) <= left) taken += 1;
+      const first = chars.slice(0, taken).join('');
+      const head = first === '' ? line : line === '' ? first : `${line} ${first}`;
+      const tail = pieces(chars.slice(taken).join(''), room);
+      if (head !== '') out.push(indent + head);
+      out.push(...tail.slice(0, -1).map((piece) => indent + piece));
+      line = tail.at(-1) ?? '';
+    } else if (line !== '' && cells(line) + 1 + cells(word) > room) {
       out.push(indent + line);
       line = word;
     } else line = line === '' ? word : `${line} ${word}`;
   }
-  return [...out, indent + line];
+  return line === '' && out.length > 0 ? out : [...out, indent + line];
 }

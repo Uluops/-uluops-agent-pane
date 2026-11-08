@@ -386,9 +386,9 @@ test('an event names its session, instance and time, and its id its source', () 
 });
 
 test('nothing an agent wrote reaches an event uncleaned, ids included', () => {
-  const record: LineRecord = { ...lineOf('u\u001b', 1, [tool('t\u001b', 'Read', { file_path: '/w/x\u001b[2Jy‮.ts' })]), agent: 'a\u001b]0;x' };
+  const record: LineRecord = { ...lineOf('u\u001b', 1, [tool('t\u001b', 'Read', { file_path: '/w/x\u001b[2Jy\u202e.ts' })]), agent: 'a\u001b]0;x' };
   const text = JSON.stringify(eventsOf(record));
-  assert.equal(/\\u001b|\u001b|‮/.test(text), false);
+  assert.equal(/\\u001b|\u001b|\u202e/.test(text), false);
 });
 
 const snapshot = (carry: Carry) =>

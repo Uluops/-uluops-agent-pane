@@ -513,7 +513,13 @@ test('an open pane scrolls no further than paint drew, and says what is below', 
   assert.ok(end > 0 && end < 50, `stopped at ${end}`);
   f.press('down');
   assert.equal(f.selection.scroll, end, 'no further');
-  assert.ok(!f.draw(size, WALL).some((row) => /↓/.test(row)), 'nothing below at the end');
+  const atEnd = f.draw(size, WALL);
+  assert.ok(!atEnd.some((row) => /↓/.test(row)), 'nothing below at the end');
+  // D143: the last page is a full one, so no row inside the box is blank.
+  const top = atEnd.findIndex((row) => row.startsWith('┌') || row.startsWith('┏'));
+  const bottom = atEnd.findIndex((row, k) => k > top && (row.startsWith('└') || row.startsWith('┗')));
+  const inside = atEnd.slice(top + 1, bottom).map((row) => row.slice(1, -1).trim());
+  assert.ok(inside.length > 0 && inside.every((row) => row !== ''), JSON.stringify(inside));
   f.press('page_up');
   assert.ok((f.selection.scroll as number) < end);
 });

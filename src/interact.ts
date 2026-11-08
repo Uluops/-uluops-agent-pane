@@ -22,8 +22,10 @@ export interface PaneShape {
 }
 
 export function interact(ui: Ui, key: Action, ids: readonly string[], view: PaneShape = {}): Ui {
-  const last = Math.max(0, (view.lines ?? 0) - 1);
   const page = Math.max(1, view.page ?? 1);
+  // The furthest scroll puts the last line on the bottom row, so the last page is a full one and
+  // the keys stop when the more-below mark goes (D143).
+  const last = Math.max(0, (view.lines ?? 0) - page);
   const scroll = ui.scroll ?? 0;
   const opened = ui.selected !== undefined && ui.selected !== null;
   // With no panes there is nothing to move to or open; scrolling and closing still mean what they say.

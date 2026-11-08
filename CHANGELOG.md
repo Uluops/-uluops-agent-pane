@@ -45,6 +45,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`.
+- The sanitizer suite (spec unit U16, §7.4): OSC 8, OSC 52, title-set, CSI cursor and erase, SGR,
+  8-bit CSI and OSC, DCS, bidi overrides and isolates, invisible and control characters, each run through
+  every path a string takes to the screen, after a pass-through stub is shown failing every one.
+- `clean` cuts a run of combining marks to four after its base (D125), so a stack can't bleed across
+  rows; real scripts keep theirs. A report body is now an allowlist (§7.4): only letters, marks,
+  numbers, punctuation, symbols and spaces pass, where it took `clean`'s denylist, so private-use and
+  unassigned code points no longer reach the screen from a report.
+- No file in `src/` or `test/` holds a raw bidi, invisible or control character, and a test keeps it
+  so ("Trojan Source"). Five test files had raw bidi overrides, separators and zero-width characters in
+  string literals; they are written as escapes now, with the same meaning.
+- An open pane's last page is a full one (D143): scrolling stops with the last line on the bottom row,
+  where it went on until only the last line was left at the top, over a blank page. The keys now stop
+  when `↓ n more` goes. A scroll left past the end by a resize shows the last full page.
 - Reports (spec unit U15, D141, D142). Once an agent stops and the poll has caught up, its transcript
   is read for its report: the last `SubagentHandback` message, else its final text, else its tail.
   The report's last fenced JSON block is read for findings in three shapes, and `2 reported` and the
@@ -52,7 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report is read again when the file grows. Opening a pane shows its report as prose at 72 cells. A
   tail says `no report: transcript tail`; a stalled agent with no stop shows its final text or tail,
   labelled `read with no stop`, and makes no report; a transcript that can't be read says `report
-  unavailable: transcript gone` or `changed shape`. A running agent's text is never read.
+  unavailable: transcript gone` or `changed shape`. A running agent's text is never read. A word too
+  long for a line starts where it stands, so a list item's `-` stays beside its path.
 - `report_ready` gains `items_cut` (event 0.3, D142): findings are capped at 500 per report (D79),
   and a cut list prints `500+ reported`. `items` now has `maxItems: 500`, and `items_cut` without
   `items` is refused. A consumer that validates against the old schema rejects an event carrying

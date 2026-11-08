@@ -58,8 +58,8 @@ test('safeOpen takes a regular file and refuses everything else, without hanging
 
 test('a line ends only at a newline byte: U+2028, U+2029 and a bare CR stay inside it', () => {
   const path = join(dir(), 'f');
-  writeFileSync(path, 'one two three\rfour\nnext\n');
-  assert.deepEqual(new Tail(path).read().lines, ['one two three\rfour', 'next']);
+  writeFileSync(path, 'one\u2028two\u2029three\rfour\nnext\n');
+  assert.deepEqual(new Tail(path).read().lines, ['one\u2028two\u2029three\rfour', 'next']);
 });
 
 test('a half-written line waits for its newline and arrives once, even split inside a character', () => {
