@@ -4,7 +4,7 @@ A pane per subagent of a Claude Code session, in the terminal: who it is, its st
 it has read and written, and what it is doing now.
 
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
-rows and tiles. Not yet: opening a pane, scrolling, the report view, themes, colour, the hooks
+rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent. Not yet: opening a pane, scrolling, the report view, themes, colour, the hooks
 that add `BLOCKED` and the session's end, `--host-surface`, and the `init`, `validate`, `preview` and
 `hooks` commands. Not published: it will go out restricted and unlicensed until it is polished
 (spec D85). Claude Code on macOS and Linux only.

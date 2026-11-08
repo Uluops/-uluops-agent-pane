@@ -2534,20 +2534,24 @@ const cacheText`,
   {
     file: PAINT,
     name: `a row prints status in capitals`,
-    from: `const status = state(header, false);`,
-    to: `const status = state(header, true);`,
+    from: `string {
+  const status = state(header, false, width);`,
+    to: `string {
+  const status = state(header, true, width);`,
   },
   {
     file: PAINT,
     name: `a tile prints status as worded`,
-    from: `const status = state(header, true);`,
-    to: `const status = state(header, false);`,
+    from: `function headerLine(header: HeaderNode, width: number): string {
+  const status = state(header, true, width);`,
+    to: `function headerLine(header: HeaderNode, width: number): string {
+  const status = state(header, false, width);`,
   },
   {
     file: PAINT,
     name: `the status loses its age`,
-    from: `return [status.glyph, word, status.age].filter((part) => part !== null).join(' ');`,
-    to: `return [status.glyph, word].join(' ');`,
+    from: `const full = [status.glyph, word, status.age].filter((part) => part !== null).join(' ');`,
+    to: `const full = [status.glyph, word].join(' ');`,
   },
   {
     file: PAINT,
@@ -2570,14 +2574,14 @@ const cacheText`,
   {
     file: PAINT,
     name: `the action hides its age`,
-    from: `const parts = open === null ? ['›', latest ?? '—', age] :`,
-    to: `const parts = open === null ? ['›', latest ?? '—', null] :`,
+    from: `const [mark, what, when] = open === null ? ['›', latest ?? '—', age] :`,
+    to: `const [mark, what, when] = open === null ? ['›', latest ?? '—', null] :`,
   },
   {
     file: PAINT,
     name: `the open block is ignored`,
-    from: `const parts = open === null ?`,
-    to: `const parts = true ?`,
+    from: `const [mark, what, when] = open === null ?`,
+    to: `const [mark, what, when] = true ?`,
   },
   {
     file: PAINT,
@@ -2588,31 +2592,33 @@ const cacheText`,
   {
     file: PAINT,
     name: `a row's line can overrun`,
-    from: `return [fit(row(header, meter, found, width), width)];`,
-    to: `return [row(header, meter, found, width)];`,
+    from: `return [fit(row(header, find<TokenNode>('token_meter'), found, width), width)];`,
+    to: `return [row(header, find<TokenNode>('token_meter'), found, width)];`,
   },
   {
     file: PAINT,
     name: `a tile drops its findings`,
-    from: `if (meter !== undefined) lines.push(facts(meter.total.text, cacheText(meter), inline?.text, width));`,
-    to: `if (meter !== undefined) lines.push(facts(meter.total.text, cacheText(meter), undefined, width));`,
+    from: `facts(region.total.text, cacheText(region), inline?.text, width)`,
+    to: `facts(region.total.text, cacheText(region), undefined, width)`,
   },
   {
     file: PAINT,
     name: `a card loses its findings line`,
-    from: `if (found !== undefined && inline === undefined) lines.push(findingsLine(found));`,
+    from: `        else if (region.mode === 'line') lines.push(findingsLine(region, width));
+`,
     to: ``,
   },
   {
     file: PAINT,
     name: `a card's findings drop the top row`,
-    from: `return top === undefined ? text : \`\${text}\${GAP}\${top.glyph} \${top.title}\`;`,
-    to: `return text;`,
+    from: `return top === undefined || room < 3 ? text :`,
+    to: `return true ? text :`,
   },
   {
     file: PAINT,
     name: `a tile drops its counters`,
-    from: `if (counters !== undefined) lines.push(...countersLines(counters, width, rows !== undefined && lines.length + 2 <= rows));`,
+    from: `        lines.push(...(region.mode === 'full' ? countersFull(region, cap, width) : countersLines(region, width, rows !== undefined && lines.length + 2 <= rows)));
+`,
     to: ``,
   },
   {
@@ -2630,8 +2636,8 @@ const cacheText`,
   {
     file: PAINT,
     name: `the tally is not measured`,
-    from: `return [cells(tally) + GAP.length + ACTION_FLOOR <= width ? \`\${tally}\${GAP}\${action}\` : action];`,
-    to: `return [\`\${tally}\${GAP}\${action}\`];`,
+    from: `const shared = cells(tally) + GAP.length + ACTION_FLOOR <= width;`,
+    to: `const shared = true;`,
   },
   {
     file: PAINT,
@@ -3032,6 +3038,209 @@ const cacheText`,
     name: `the poll is slow`,
     from: `export const POLL_MS = 250;`,
     to: `export const POLL_MS = 1000;`,
+  },
+  {
+    file: PAINT,
+    name: `the report line prints a title`,
+    from: `\`\${INDENT}\${whole([\`\${report.bytes ?? 0} B\`, report.store ?? '—', report.sha256_prefix ?? '—'], width - INDENT.length, ' · ')}\`,`,
+    to: `\`\${INDENT}\${String((report as unknown as { title?: unknown }).title)} · \${report.bytes ?? 0} B · \${report.store ?? '—'} · \${report.sha256_prefix ?? '—'}\`,`,
+  },
+  {
+    file: PAINT,
+    name: `closing line ignores voice`,
+    from: `...(look.closing !== null && voiced ?`,
+    to: `...(look.closing !== null ?`,
+  },
+  {
+    file: PAINT,
+    name: `report body lost`,
+    from: `    ...(body ?? []),
+`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `bar drifts from its width`,
+    from: `  for (const n of order.slice(0, width - got.reduce((sum, g) => sum + g, 0))) got[n] = (got[n] as number) + 1;
+`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `expanded tally unmarked`,
+    from: `  const mark = counters.tally.estimated ? '~' : '';
+  const calls`,
+    to: `  const mark = '';
+  const calls`,
+  },
+  {
+    file: PAINT,
+    name: `expanded pane loses the action`,
+    from: `...(cells(tally) + INDENT.length <= width ? [\`\${INDENT}\${tally}\`] : []), \`\${INDENT}\${doing(counters, width - INDENT.length)}\`];`,
+    to: `...(cells(tally) + INDENT.length <= width ? [\`\${INDENT}\${tally}\`] : [])];`,
+  },
+  {
+    file: PAINT,
+    name: `voice leaks to small tiers`,
+    from: `return (tree.voice ? look.labels[region.region] : undefined) ?? region.label;`,
+    to: `return look.labels[region.region] ?? region.label;`,
+  },
+  {
+    file: PAINT,
+    name: `the expanded tally is cut`,
+    from: `...(cells(tally) + INDENT.length <= width ? [\`\${INDENT}\${tally}\`] : [])`,
+    to: `\`\${INDENT}\${tally}\``,
+  },
+  {
+    file: PAINT,
+    name: `the expanded tally rides the calls line`,
+    from: `  const head = whole([cap, calls, \`\${counters.waited_text} waited\`], width)`,
+    to: `  const head = whole([cap, calls, tallyText(counters.tally), \`\${counters.waited_text} waited\`], width)`,
+  },
+  {
+    file: PAINT,
+    name: `a part is cut, not dropped`,
+    from: `    if (cells(text) <= width) return text;
+  }
+  return '';`,
+    to: `    if (cells(text) <= width) return text;
+  }
+  return parts.join(gap);`,
+  },
+  {
+    file: PAINT,
+    name: `the full header drops the version`,
+    from: `const version = header.version === null ? '' : \` \${header.version}\`;`,
+    to: `const version = '';`,
+  },
+  {
+    file: PAINT,
+    name: `the full header drops the lead`,
+    from: `const lead = header.lead === null ? [] : [\`"\${header.lead}"\`];`,
+    to: `const lead: string[] = [];`,
+  },
+  {
+    file: PAINT,
+    name: `the name repeats the title`,
+    from: `const name = header.name === header.title ? [] : [header.name];`,
+    to: `const name = [header.name];`,
+  },
+  {
+    file: PAINT,
+    name: `the full header drops the task`,
+    from: `...(header.task === null ? [] : [header.task])`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `status leaves the right edge`,
+    from: `\`\${left}\${' '.repeat(Math.max(GAP.length, width - cells(left) - cells(status)))}\${status}\``,
+    to: `\`\${left}\${GAP}\${status}\``,
+  },
+  {
+    file: PAINT,
+    name: `the bar has no floor`,
+    from: `Math.max(10, Math.min(40, width - 12))`,
+    to: `Math.min(40, width - 12)`,
+  },
+  {
+    file: PAINT,
+    name: `the bar has no ceiling`,
+    from: `Math.max(10, Math.min(40, width - 12))`,
+    to: `Math.max(10, width - 12)`,
+  },
+  {
+    file: PAINT,
+    name: `remainders go to the last`,
+    from: `|| a - b);`,
+    to: `|| b - a);`,
+  },
+  {
+    file: PAINT,
+    name: `a stopped meter draws a bar`,
+    from: `  if (!meter.available) return [head];
+`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `the legend shows empty parts`,
+    from: `meter.segments.filter((s) => s.value > 0)`,
+    to: `meter.segments`,
+  },
+  {
+    file: PAINT,
+    name: `a path keeps its start`,
+    from: `\`\${INDENT}\${fitTail(path, room)}\${GAP}\${marks}\``,
+    to: `\`\${INDENT}\${fit(path, room)}\${GAP}\${marks}\``,
+  },
+  {
+    file: PAINT,
+    name: `thrashing goes unmarked`,
+    from: `const marks = \`\${tape}\${thrashing ? ' ⚠' : ''}\`;`,
+    to: `const marks = tape;`,
+  },
+  {
+    file: PAINT,
+    name: `the ledger hides what it left out`,
+    from: `const more = ledger.more > 0 ? [\`\${INDENT}+\${ledger.more} more\`] : [];`,
+    to: `const more: string[] = [];`,
+  },
+  {
+    file: PAINT,
+    name: `a card cuts its count`,
+    from: `  if (cells(text) > width) return '';
+`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `a report shows no verdict`,
+    from: `...(typeof report.verdict_summary === 'string' && report.verdict_summary !== '' ? [\`\${INDENT}\${report.verdict_summary}\`] : []),`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `a waiting report shows its id`,
+    from: `  if (!report.ready) return [head];
+`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `the full header is the line header`,
+    from: `lines.push(...(region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));`,
+    to: `lines.push(headerLine(region, width));`,
+  },
+  {
+    file: PAINT,
+    name: `the action age is cut`,
+    from: `if (room >= 1) return \`\${mark} \${fit(what, room)}\${tail}\`;`,
+    to: `if (room >= 1) return fit(\`\${mark} \${what}\${tail}\`, width);`,
+  },
+  {
+    file: PAINT,
+    name: `no room drops the age`,
+    from: `return cells(\`\${mark}\${tail}\`) <= width ? \`\${mark}\${tail}\` : mark;`,
+    to: `return mark;`,
+  },
+  {
+    file: PAINT,
+    name: `a state is cut, not its age dropped`,
+    from: `return cells(full) <= width ? full : \`\${status.glyph} \${word}\`;`,
+    to: `return full;`,
+  },
+  {
+    file: PAINT,
+    name: `a lone status is padded`,
+    from: `const top = left === '' ? status :`,
+    to: `const top = false ? status :`,
+  },
+  {
+    file: PAINT,
+    name: `a shared action loses its room`,
+    from: `\`\${tally}\${GAP}\${doing(counters, width - cells(tally) - GAP.length)}\``,
+    to: `\`\${tally}\${GAP}\${doing(counters, width)}\``,
   },
   {
     file: VIEW_LINE,

@@ -238,7 +238,8 @@ const caughtUp = (advance: (ms: number) => unknown, queue: readonly { ms: number
 
 test('live, a line that arrives is drawn at the next poll', () => {
   const home = session();
-  const { io, screen, advance, queue } = fakeIo();
+  // A lone agent takes `focus`; the terminal is tall enough to show its action without scrolling (U14).
+  const { io, screen, advance, queue } = fakeIo(80, 30);
   const view = run(io, follower(home));
   caughtUp(advance, queue);
   const before = frames(screen.written).length;

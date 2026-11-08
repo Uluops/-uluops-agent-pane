@@ -3,18 +3,19 @@
 // word that carries a floor prints whole or not at all: `5…` isn't a total, and `2 rep…` has lost the
 // mark that says who claims it. What gives way is decided by width, never by a title's length (D83), so
 // rows in one strip show the same facts. Height decides the one other thing: with a row to spare, the
-// latest action takes a line of its own under the tally (D130). U13 adds the expanded forms; until then
-// a `full` region prints its line form, and a region with no line form, the ledger and the report,
-// prints nothing.
+// latest action takes a line of its own under the tally (D130). The expanded forms, for `card`,
+// `standard` and `focus`, are text until colour and sprites arrive (U13b, D138, D139).
 import type {
   CountersNode,
+  FilesNode,
   FindingsNode,
   HeaderNode,
   PaneTree,
   RegionNode,
+  ReportNode,
   TokenNode,
 } from './apply_layout.js';
-import { cells, fit } from './cells.js';
+import { cells, fit, fitTail } from './cells.js';
 
 const GAP = '  ';
 const TITLE_FLOOR = 8;
@@ -31,11 +32,35 @@ export interface Surface {
   readonly width: number;
   /** Lines inside the border. Absent, nothing is spare, so the counters keep to one line. */
   readonly rows?: number;
+  /** A report's body, read and sanitized by the shell for the selected pane only (spec §7.1). */
+  readonly report?: readonly string[];
 }
 
-function state({ status }: HeaderNode, upper: boolean): string {
+/** The theme's words for a view: captions over data regions, and the report's closing line. Only
+ *  `paint` reads them, so the tree stays profile-blind (D18). Plain until themes load (U18). */
+export interface Look {
+  readonly labels: Readonly<Partial<Record<RegionNode['region'], string>>>;
+  readonly closing: string | null;
+}
+
+export const PLAIN_LOOK: Look = { labels: {}, closing: null };
+
+const METER_INDENT = 9;
+const INDENT = '  ';
+/** Spec layout §4.5: a block per token kind, so the bar reads without colour. */
+const BLOCKS: Readonly<Record<string, string>> = {
+  uncached_input: '█',
+  cache_creation: '▓',
+  output: '▒',
+  thinking: '▚',
+  cache_read: '░',
+};
+
+/** The state cell: glyph, word and age. Too narrow for the age, it goes whole and the state stays. */
+function state({ status }: HeaderNode, upper: boolean, width = Number.POSITIVE_INFINITY): string {
   const word = upper ? status.word.toUpperCase() : status.word;
-  return [status.glyph, word, status.age].filter((part) => part !== null).join(' ');
+  const full = [status.glyph, word, status.age].filter((part) => part !== null).join(' ');
+  return cells(full) <= width ? full : `${status.glyph} ${word}`;
 }
 
 /** The ordinal is what tells two of a definition apart, so the title clips before it does. With no
@@ -56,7 +81,7 @@ function facts(total: string | undefined, cache: string | undefined, found: stri
 const cacheText = (meter: TokenNode | undefined) => (meter === undefined ? undefined : `cache ${meter.cache.text}`);
 
 function row(header: HeaderNode, meter: TokenNode | undefined, found: FindingsNode | undefined, width: number): string {
-  const status = state(header, false);
+  const status = state(header, false, width);
   const room = width - cells(status) - TITLE_FLOOR - 2 * GAP.length;
   const shown = facts(
     meter?.total.text,
@@ -69,13 +94,16 @@ function row(header: HeaderNode, meter: TokenNode | undefined, found: FindingsNo
 }
 
 function headerLine(header: HeaderNode, width: number): string {
-  const status = state(header, true);
+  const status = state(header, true, width);
   return [who(header, width - cells(status) - GAP.length), status].filter((part) => part !== '').join(GAP);
 }
 
-function findingsLine({ text, rows }: FindingsNode): string {
+/** The count whole or not at all; the top finding gets what is left, its title clipping. */
+function findingsLine({ text, rows }: FindingsNode, width: number): string {
+  if (cells(text) > width) return '';
   const [top] = rows;
-  return top === undefined ? text : `${text}${GAP}${top.glyph} ${top.title}`;
+  const room = width - cells(text) - GAP.length;
+  return top === undefined || room < 3 ? text : `${text}${GAP}${fit(`${top.glyph} ${top.title}`, room)}`;
 }
 
 /** Calls that may touch files and aren't in the counts, so a bare zero can't read as clean. */
@@ -85,31 +113,140 @@ function tallyText({ reads, writes, bash, mcp, other, estimated }: CountersNode[
   return [`${mark}${reads} read`, `${mark}${writes} written`, ...uncounted.map(([kind, calls]) => `+${mark}${calls} ${kind}`)].join(' · ');
 }
 
-/** What the agent is at, and for how long. A fact beside the status, never a state. */
-function doing({ open_block: open, block_age: blockAge, latest, age }: CountersNode): string {
-  const parts = open === null ? ['›', latest ?? '—', age] : ['⏸', String(open), blockAge];
-  return parts.filter((part) => part !== null).join(' ');
+/** What the agent is at, and for how long. A fact beside the status, never a state. The action clips;
+ *  its age prints whole or not at all (§3.1). */
+function doing({ open_block: open, block_age: blockAge, latest, age }: CountersNode, width: number): string {
+  const [mark, what, when] = open === null ? ['›', latest ?? '—', age] : ['⏸', String(open), blockAge];
+  const tail = when === null ? '' : ` ${when}`;
+  const room = width - cells(mark) - 1 - cells(tail);
+  if (room >= 1) return `${mark} ${fit(what, room)}${tail}`;
+  return cells(`${mark}${tail}`) <= width ? `${mark}${tail}` : mark;
 }
 
 /** The tally whole or not at all (D128), and the action always, on a line of its own when one is spare. */
 function countersLines(counters: CountersNode, width: number, spare: boolean): string[] {
   const tally = tallyText(counters.tally);
-  const action = doing(counters);
+  const action = doing(counters, width);
   if (spare) return cells(tally) <= width ? [tally, action] : [action];
-  return [cells(tally) + GAP.length + ACTION_FLOOR <= width ? `${tally}${GAP}${action}` : action];
+  const shared = cells(tally) + GAP.length + ACTION_FLOOR <= width;
+  return [shared ? `${tally}${GAP}${doing(counters, width - cells(tally) - GAP.length)}` : action];
 }
 
-export function paint(tree: PaneTree, { width, rows }: Surface): string[] {
+/** A theme's caption where the tier carries voice, else the layout's label. */
+function caption(tree: PaneTree, look: Look, region: RegionNode & { readonly label: string }): string {
+  return (tree.voice ? look.labels[region.region] : undefined) ?? region.label;
+}
+
+/** The parts that fit, in order, each whole: the first is kept if anything is, the rest drop from the end. */
+function whole(parts: readonly string[], width: number, gap = GAP): string {
+  for (let n = parts.length; n > 0; n -= 1) {
+    const text = parts.slice(0, n).join(gap);
+    if (cells(text) <= width) return text;
+  }
+  return '';
+}
+
+/** The full header, as text until sprites draw (D139): title and version, the state cell at the right,
+ *  the lead, the name and the task. The stop's cause is in the state word (D137). */
+function headLines(header: HeaderNode, width: number): string[] {
+  const status = state(header, true, width);
+  const version = header.version === null ? '' : ` ${header.version}`;
+  const room = width - cells(status) - GAP.length;
+  const left = room - cells(version) > TITLE_FLOOR ? who(header, room - cells(version)) + version : who(header, room);
+  // With no room for a title, status stands alone: padding it would cut it for nothing.
+  const top = left === '' ? status : `${left}${' '.repeat(Math.max(GAP.length, width - cells(left) - cells(status)))}${status}`;
+  const lead = header.lead === null ? [] : [`"${header.lead}"`];
+  // With no theme the title is the harness's name (D121), and a second line saying it again says nothing.
+  const name = header.name === header.title ? [] : [header.name];
+  return [top, ...lead, ...name, ...(header.task === null ? [] : [header.task])];
+}
+
+/** Largest remainder, so the bar is exactly its width and each part is as near its share as cells allow. */
+function bar(segments: TokenNode['segments'], width: number): string {
+  const want = segments.map((s) => s.share * width);
+  const got = want.map((w) => Math.trunc(w));
+  const order = want.map((_, n) => n).sort((a, b) => (got[a] as number) - (want[a] as number) - ((got[b] as number) - (want[b] as number)) || a - b);
+  for (const n of order.slice(0, width - got.reduce((sum, g) => sum + g, 0))) got[n] = (got[n] as number) + 1;
+  return segments.map((s, n) => (BLOCKS[s.component] ?? '?').repeat(got[n] as number)).join('');
+}
+
+function meterLines(meter: TokenNode, cap: string, width: number): string[] {
+  const indent = ' '.repeat(METER_INDENT);
+  const head = `${cap.padEnd(METER_INDENT)}${meter.available ? whole([meter.total.text, `cache ${meter.cache.text}`], width - Math.max(METER_INDENT, cap.length)) : meter.total.text}`;
+  if (!meter.available) return [head];
+  const legend = meter.segments.filter((s) => s.value > 0).map((s) => `${BLOCKS[s.component] ?? '?'} ${s.text}`);
+  return [head, indent + bar(meter.segments, Math.max(10, Math.min(40, width - 12))), indent + whole(legend, width - METER_INDENT)];
+}
+
+function findingsLines(found: FindingsNode, cap: string, width: number): string[] {
+  return [whole([cap, found.text], width) || whole([found.text], width), ...found.rows.map((row) => `${INDENT}${row.glyph} ${row.title}`)];
+}
+
+/** Each path keeps its end, which names the file; its tape of operations prints whole or not at all. */
+function ledgerLines(ledger: FilesNode, cap: string, width: number): string[] {
+  const rows = ledger.rows.map(({ path, tape, thrashing }) => {
+    const marks = `${tape}${thrashing ? ' ⚠' : ''}`;
+    const room = width - INDENT.length - GAP.length - cells(marks);
+    return room >= 8 ? `${INDENT}${fitTail(path, room)}${GAP}${marks}` : `${INDENT}${fitTail(path, width - INDENT.length)}`;
+  });
+  const more = ledger.more > 0 ? [`${INDENT}+${ledger.more} more`] : [];
+  return [whole([cap, String(ledger.count)], width) || whole([String(ledger.count)], width), ...rows, ...more];
+}
+
+/** Calls and wait, then the tally on a line of its own, whole or not at all (D128), then the action. */
+function countersFull(counters: CountersNode, cap: string, width: number): string[] {
+  const mark = counters.tally.estimated ? '~' : '';
+  const calls = `${mark}${counters.tally.tool_calls} tools`;
+  const head = whole([cap, calls, `${counters.waited_text} waited`], width) || whole([calls, `${counters.waited_text} waited`], width);
+  const tally = tallyText(counters.tally);
+  return [head, ...(cells(tally) + INDENT.length <= width ? [`${INDENT}${tally}`] : []), `${INDENT}${doing(counters, width - INDENT.length)}`];
+}
+
+function reportLines(report: ReportNode, cap: string, voiced: boolean, look: Look, body: readonly string[] | undefined, width: number): string[] {
+  const head = `${cap}${GAP}${report.ready ? 'ready' : '—'}`;
+  if (!report.ready) return [head];
+  return [
+    head,
+    ...(look.closing !== null && voiced ? [`${INDENT}— ${look.closing}`] : []),
+    // Size, store and id each whole: a cut id reads as another report's.
+    `${INDENT}${whole([`${report.bytes ?? 0} B`, report.store ?? '—', report.sha256_prefix ?? '—'], width - INDENT.length, ' · ')}`,
+    ...(typeof report.verdict_summary === 'string' && report.verdict_summary !== '' ? [`${INDENT}${report.verdict_summary}`] : []),
+    // The body stays out of the tree. The shell fetches it for the selected pane only.
+    ...(body ?? []),
+  ];
+}
+
+export function paint(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK): string[] {
+  const { width, rows } = surface;
   const find = <T extends RegionNode>(kind: T['region']) => tree.regions.find((r) => r.region === kind) as T | undefined;
   const header = tree.regions[0] as HeaderNode;
-  const meter = find<TokenNode>('token_meter');
   const found = find<FindingsNode>('findings');
-  const counters = find<CountersNode>('counters');
-  if (header.mode === 'inline') return [fit(row(header, meter, found, width), width)];
+  if (header.mode === 'inline') return [fit(row(header, find<TokenNode>('token_meter'), found, width), width)];
   const inline = found?.mode === 'inline' ? found : undefined;
-  const lines = [headerLine(header, width)];
-  if (meter !== undefined) lines.push(facts(meter.total.text, cacheText(meter), inline?.text, width));
-  if (found !== undefined && inline === undefined) lines.push(findingsLine(found));
-  if (counters !== undefined) lines.push(...countersLines(counters, width, rows !== undefined && lines.length + 2 <= rows));
+  const lines: string[] = [];
+  for (const region of tree.regions) {
+    const cap = region.region === 'header' ? '' : caption(tree, look, region);
+    switch (region.region) {
+      case 'header':
+        lines.push(...(region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));
+        break;
+      case 'token_meter':
+        lines.push(...(region.mode === 'full' ? meterLines(region, cap, width) : [facts(region.total.text, cacheText(region), inline?.text, width)]));
+        break;
+      case 'findings':
+        if (region.mode === 'full') lines.push(...findingsLines(region, cap, width));
+        else if (region.mode === 'line') lines.push(findingsLine(region, width));
+        break;
+      case 'file_ledger':
+        lines.push(...ledgerLines(region, cap, width));
+        break;
+      case 'counters':
+        lines.push(...(region.mode === 'full' ? countersFull(region, cap, width) : countersLines(region, width, rows !== undefined && lines.length + 2 <= rows)));
+        break;
+      case 'report':
+        lines.push(...reportLines(region, cap, tree.voice, look, surface.report, width));
+        break;
+    }
+  }
   return lines.map((line) => fit(line, width));
 }

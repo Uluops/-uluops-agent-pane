@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { applyLayout, type Layout } from '../src/apply_layout.js';
 import { cells } from '../src/cells.js';
 import type { Signal } from '../src/derive.js';
-import { paint } from '../src/paint.js';
+import { paint, type Look } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';
 import type { Theme } from '../src/resolve.js';
 
@@ -186,7 +186,7 @@ test('with a row to spare the action goes under the tally, at full width (D130)'
   // At its minimum a tile has three lines inside its border, and keeps to them.
   assert.deepEqual(at('tile', 34, 3).slice(2), ['› Read src/auth/session.ts 42s']);
   // A tally too wide for a line of its own still falls whole, and the action keeps its line.
-  assert.deepEqual(at('tile', 24, 6).slice(2), ['› Read src/auth/session…']);
+  assert.deepEqual(at('tile', 24, 6).slice(2), ['› Read src/auth/ses… 42s'], 'the action clips, its age stays whole');
   // A card has rows to spare at its minimum.
   assert.deepEqual(at('card', 34, 11).slice(-2), ['5 read · 1 written · +41 bash', '› Read src/auth/session.ts 42s']);
   for (let rows = 1; rows <= 8; rows += 1) assert.equal(at('tile', 60, rows).length, rows >= 4 ? 4 : 3, `${rows}`);
@@ -203,9 +203,9 @@ test('the latest action says how long, and a block says what and how long', () =
 
 test('a card prints its top finding on a line of its own', () => {
   const card = lines(named('scout'), 'card', 60);
-  assert.deepEqual(card.slice(1, 3), ['51.0k  cache 93%', '2 reported  ▲ token expiry depends on the server clock']);
+  assert.deepEqual(card.slice(2, 4), ['51.0k  cache 93%', '2 reported  ▲ token expiry depends on the server clock']);
   const none = lines(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 'card', 60);
-  assert.equal(none[2], '— reported');
+  assert.equal(none[3], '— reported');
 });
 
 test('a layout may leave a region out', () => {
@@ -247,4 +247,231 @@ test('an interrupted agent says so on a row and a tile (D137)', () => {
   const v = tweak({ status: { signal: 'done', stop: 'interrupt' } });
   assert.ok(row(v, 80).includes('■ interrupted'), row(v, 80));
   assert.ok(tile(v, 40)[0]?.includes('■ INTERRUPTED'), tile(v, 40)[0]);
+});
+
+/** Tokens that must print whole or not at all (\u00a73.1), and any line that ends in a cut piece of one. */
+function cutTokens(tree: ReturnType<typeof applyLayout>, lines: readonly string[]): string[] {
+  const tokens: string[] = [];
+  for (const r of tree.regions) {
+    if (r.region === 'header' && r.status.age !== null) tokens.push(r.status.age);
+    if (r.region === 'token_meter') tokens.push(r.total.text, r.cache.text, ...r.segments.map((g) => g.text));
+    if (r.region === 'findings') tokens.push(r.text);
+    if (r.region === 'file_ledger') tokens.push(String(r.count));
+    if (r.region === 'counters') tokens.push(`${r.tally.tool_calls}`, r.waited_text, ...[r.age, r.block_age].filter((a): a is string => a !== null));
+    if (r.region === 'report' && r.sha256_prefix !== null) tokens.push(r.sha256_prefix, String(r.bytes));
+  }
+  // Free text may clip: a clipped line whose text starts a known free-text value isn't a number line.
+  const free: string[] = [];
+  for (const r of tree.regions) {
+    if (r.region === 'header') free.push(r.title, r.name, r.task ?? '', r.lead === null ? '' : `"${r.lead}`);
+    if (r.region === 'findings') free.push(...r.rows.map((x) => `${x.glyph} ${x.title}`));
+    if (r.region === 'counters') free.push(`\u203a ${r.latest ?? '\u2014'}`, `\u23f8 ${String(r.open_block)}`);
+  }
+  const isFree = (line: string) => {
+    const text = line.slice(0, -1).trimStart();
+    const tail = text.slice(Math.max(text.lastIndexOf('\u203a '), text.lastIndexOf('\u23f8 '), 0));
+    return free.some((f) => f !== '' && (f.startsWith(text) || f.startsWith(tail)));
+  };
+  const cut: string[] = [];
+  for (const line of lines) {
+    if (!line.endsWith('\u2026') || isFree(line)) continue;
+    const before = line.slice(0, -1);
+    for (const token of tokens) {
+      // From two characters: a lone `2…` can't be told from free text ending in a digit, so a number cut
+      // to its first character goes unseen here; the paint tests above pin the rules that prevent it.
+      for (let k = 2; k < token.length; k += 1) {
+        const piece = token.slice(0, k);
+        if (before.endsWith(piece) && /(^|\s|~)$/.test(before.slice(0, -piece.length))) cut.push(`${token} as ${piece}\u2026 in ${line}`);
+      }
+    }
+  }
+  return cut;
+}
+
+test('the cut check can fail', () => {
+  const tree = applyLayout(layout, view, plain, { tier: 'focus' });
+  assert.deepEqual(cutTokens(tree, ['TOKENS   51.0k  cache 93\u2026']), ['93% as 93\u2026 in TOKENS   51.0k  cache 93\u2026']);
+  const busy = applyLayout(layout, tweak({ activity: { latest: 'Read OpenAI Playground 2024.md', age_s: null } }), plain, { tier: 'focus' });
+  assert.deepEqual(cutTokens(busy, ['  \u203a Read OpenAI Playground 20\u2026']), [], 'a clipped action is free text, whatever it ends in');
+});
+
+test('a lone status is not padded into a cut, and drops its age before it would be cut', () => {
+  const blocked = tweak({ status: { signal: 'blocked', block_s: 86_000 } });
+  for (const width of [13, 14, 15, 16, 17]) {
+    const top = at(blocked, 'focus', width)[0] as string;
+    assert.ok(top.includes('\u23f8 BLOCKED 23h'), `${width}: ${top}`);
+  }
+  assert.equal(at(blocked, 'focus', 13)[0], '\u23f8 BLOCKED 23h', 'exactly its width, with no padding before it');
+  for (const tier of ['focus', 'tile', 'row']) {
+    const top = at(blocked, tier, 12)[0] as string;
+    assert.ok(top.endsWith('\u23f8 BLOCKED') && !top.includes('23'), `${tier}: too narrow for the age, it goes whole and the state stays: ${top}`);
+  }
+});
+
+const at = (v: PaneView, tier: string, width: number, profile: Theme = plain, look?: Look, surface: object = {}) =>
+  paint(applyLayout(layout, v, profile, { tier }), { width, ...surface }, look);
+
+test('a standard pane is its header, then each region under its caption (U13a)', () => {
+  assert.deepEqual(at(named('scout'), 'standard', 36), [
+    'o scout 1.3.5              ● WORKING',
+    'Examine the auth design',
+    'TOKENS   51.0k  cache 93%',
+    '         ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒▒▚▚',
+    '         █ 12  ▓ 41.2k  ▒ 5.1k',
+    'FINDINGS  2 reported',
+    '  ▲ token expiry depends on the ser…',
+    '  ● refresh is assumed to always ex…',
+    'FILES  6',
+    '  src/auth/session.ts  ··▪',
+    '  docs/auth-design.md  ·',
+    '  src/auth/index.ts  ·∘',
+    '  src/auth/refresh.ts  ·',
+    '  src/auth/claims.ts  ·',
+    '  +1 more',
+    'ACTIVITY  11 tools  4.2s waited',
+    '  5 read · 1 written · +41 bash',
+    '  › Read src/auth/session.ts',
+  ]);
+});
+
+test('the full header shows a themed title, the lead, the name, and status at the right edge', () => {
+  const [top, lead, name, task] = at(view, 'focus', 54, socrates);
+  assert.equal(top, '? Socrates 1.3.5                         ● QUESTIONING');
+  assert.equal(cells(top as string), 54);
+  assert.deepEqual([lead, name, task], ['"An unexamined life is not worth living."', 'socrates-analyst', 'Examine the auth design']);
+  const failed = at(tweak({ status: { signal: 'error', error_kind: 'server_error' } }), 'focus', 54, socrates);
+  assert.equal(failed[1], '"server_error"', 'on error the lead is what went wrong (D107)');
+  const stopped = at(tweak({ status: { signal: 'done', stop: 'interrupt' } }), 'focus', 54, socrates);
+  assert.ok(stopped[0]?.endsWith('■ INTERRUPTED'), stopped[0]);
+  assert.ok(!stopped.includes('interrupted'), 'no separate stop line: the state says it (D137)');
+});
+
+test('the expanded tally prints whole or not at all, where the prototype cut it (D128)', () => {
+  const tally = '5 read · 1 written · +41 bash';
+  for (const [tier, width] of [['standard', 36], ['focus', 54]] as const) {
+    const shown = at(named('scout'), tier, width);
+    assert.ok(shown.includes(`  ${tally}`), `${tier} ${width}: ${shown.join(' | ')}`);
+  }
+  const long = tweak({ activity: { reads: 120, writes: 88, bash: 41, mcp: 12, other: 3 } });
+  for (let width = 20; width <= 80; width += 1) {
+    const text = at(long, 'standard', width).join('\n');
+    assert.equal(text.includes('+3 other'), text.includes('120 read'), `${width}`);
+    assert.ok(!/\+\d*…|\+\d+ \w*…/.test(text), `${width}: a +n was cut`);
+  }
+});
+
+test('no number and no reported count is cut mid-token at any width or expanded tier (\u00a73.1)', () => {
+  const heavy = tweak({
+    status: { signal: 'blocked', block_s: 86_000 },
+    tokens: { accuracy: 'estimated', total_effective: 999_949_000 },
+    activity: { reads: 999, writes: 999, bash: 999, mcp: 999, other: 999, tally_estimated: true, waited_ms: 123_456, waited_estimated: true, latest: 'Read a.ts', age_s: 7_200 },
+    findings: { count: 123, items: [{ severity: 'high', title: 'x'.repeat(80) }] },
+  });
+  for (const tier of ['card', 'standard', 'focus']) {
+    const tree = applyLayout(layout, heavy, socrates, { tier });
+    for (let width = 8; width <= 120; width += 1) {
+      const lines = paint(tree, { width });
+      for (const line of lines) assert.ok(cells(line) <= width, `${tier} ${width}: ${line}`);
+      const cut = cutTokens(tree, lines);
+      assert.deepEqual(cut, [], `${tier} ${width}: ${cut.join(', ')}`);
+    }
+  }
+});
+
+test('the meter bar is exactly its width, shared by largest remainder', () => {
+  const barOf = (shown: string[]) => (shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 1] ?? '').trimStart();
+  for (const width of [19, 30, 52, 80]) {
+    const bar = barOf(at(view, 'focus', width));
+    assert.equal(cells(bar), Math.max(10, Math.min(40, width - 12)), `${width}`);
+  }
+  const even = tweak({ tokens: { uncached_input: 1, cache_creation: 1, output: 2, thinking: 1, total_effective: 3 } });
+  assert.equal(barOf(at(even, 'focus', 22)), '███▓▓▓▒▒▚▚', 'four equal shares of 10 cells: the remainder goes to the first two');
+  const off = at(tweak({ tokens: { available: false } }), 'focus', 60);
+  const from = off.findIndex((line) => line.startsWith('TOKENS'));
+  assert.equal(off[from], 'TOKENS   —', 'a stopped meter has no bar and no legend');
+  assert.ok(off[from + 1]?.startsWith('FINDINGS'));
+});
+
+test('the legend drops whole segments, never a cut number', () => {
+  const legend = (width: number) => {
+    const shown = at(view, 'focus', width);
+    return (shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 2] ?? '').trimStart();
+  };
+  assert.equal(legend(80), '█ 12  ▓ 41.2k  ▒ 5.1k  ▚ 4.7k');
+  assert.equal(legend(36), '█ 12  ▓ 41.2k  ▒ 5.1k');
+  assert.equal(legend(22), '█ 12  ▓ 41.2k');
+  assert.equal(legend(21), '█ 12', 'one cell short of the next segment');
+});
+
+test('a file keeps its name when its path is long, its tape whole, and thrashing marked', () => {
+  const files = [
+    { path: 'packages/agent-pane/src/a/very/deep/folder/session.ts', tape: '··▪▪▪▪▪▪▪▪', thrashing: true },
+    { path: 'b.ts', tape: '·', thrashing: false },
+  ];
+  const shown = at({ ...view, files }, 'focus', 40);
+  const row = shown.find((line) => line.includes('session.ts')) as string;
+  assert.ok(row.startsWith('  …') && row.includes('session.ts  ··▪▪▪▪▪▪▪▪ ⚠'), row);
+  assert.ok(shown.includes('  b.ts  ·'));
+  assert.ok(at({ ...view, files }, 'focus', 14).some((line) => line.trim().endsWith('session.ts') || line.includes('…')), 'too narrow for the tape: the path alone');
+});
+
+test('the report says ready, its size and id, its verdict, and then the body the shell read', () => {
+  const look: Look = { labels: { report: 'THE DIALOGUE' }, closing: 'I know that I know nothing.' };
+  const shown = at(view, 'focus', 60, socrates, look, { report: ['BODY LINE'] });
+  const from = shown.indexOf('THE DIALOGUE  ready');
+  assert.ok(from > 0, shown.join(' | '));
+  assert.deepEqual(shown.slice(from), ['THE DIALOGUE  ready', '  — I know that I know nothing.', '  4120 B · transcript · 3f9a5d1c', '  UNEXAMINED: two commitments rest on nothing.', 'BODY LINE']);
+  const quiet = paint(applyLayout({ ...layout, voice: false }, view, socrates, { tier: 'focus' }), { width: 60 }, look);
+  assert.ok(quiet.includes('REPORT  ready') && !quiet.some((line) => line.includes('I know that')), 'voice off: plain caption, no closing line');
+  const none = at({ ...view, report: null }, 'focus', 60);
+  assert.equal(none.at(-1), 'REPORT  —');
+});
+
+test('captions come from the theme only where the tier carries voice', () => {
+  const look: Look = { labels: { token_meter: 'WORDS SPENT' }, closing: null };
+  assert.ok(at(view, 'focus', 60, socrates, look).some((line) => line.startsWith('WORDS SPENT')), 'focus carries voice');
+  assert.ok(!at(view, 'card', 60, socrates, look).some((line) => line.includes('WORDS SPENT')), 'card does not');
+});
+
+test('an estimated tally marks its calls and its counts', () => {
+  const shown = at(tweak({ activity: { tally_estimated: true } }), 'focus', 60);
+  assert.ok(shown.includes('ACTIVITY  ~11 tools  4.2s waited'), shown.join(' | '));
+  assert.ok(shown.includes('  ~5 read · ~1 written · +~41 bash'));
+});
+
+test('the findings line on a card keeps its count whole and gives the top finding what is left', () => {
+  const card = (width: number) => at(tweak({ findings: { count: 123 } }), 'card', width).find((line) => /reported/.test(line) || line === '') ;
+  assert.equal(card(60), '123 reported  ▲ token expiry depends on the server clock');
+  assert.equal(card(30), '123 reported  ▲ token expiry …');
+  assert.equal(card(14), '123 reported', 'no room for a finding');
+  assert.ok(!at(tweak({ findings: { count: 123 } }), 'card', 8).some((line) => line.includes('rep')), 'too narrow for the count: none of it');
+});
+
+test('the report id prints whole or not at all', () => {
+  const meta = (width: number) => (at(view, 'focus', width).find((line) => line.includes(' B')) ?? '').trim();
+  assert.equal(meta(60), '4120 B · transcript · 3f9a5d1c');
+  assert.equal(meta(26), '4120 B · transcript');
+  assert.equal(meta(12), '4120 B');
+});
+
+test('the legend leaves out a part with nothing in it', () => {
+  const shown = at(tweak({ tokens: { thinking: 0, output: 9800 } }), 'focus', 80);
+  const legend = shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 2] ?? '';
+  assert.ok(legend.includes('▒ 9.8k') && !legend.includes('▚'), legend);
+});
+
+test('an action clips and keeps its age whole', () => {
+  const v = tweak({ activity: { latest: 'Read src/auth/session.ts', age_s: 42 } });
+  const line = (width: number) => paint(applyLayout(layout, v, plain, { tier: 'focus' }), { width }).find((l) => l.includes('\u203a')) as string;
+  assert.equal(line(40).trim(), '\u203a Read src/auth/session.ts 42s');
+  assert.equal(line(20).trim(), '\u203a Read src/au\u2026 42s');
+  assert.equal(line(8).trim(), '\u203a 42s', 'no room for the action: its mark and age');
+});
+
+test('an action sharing the tally line clips to the room left, keeping its age', () => {
+  const v = tweak({ activity: { latest: 'Read src/auth/session.ts', age_s: 42 } });
+  for (const width of [43, 50, 60]) {
+    const line = tile(v, width)[2] as string;
+    assert.ok(line.startsWith('5 read · 1 written · +41 bash  › ') && line.endsWith(' 42s') && cells(line) <= width, `${width}: ${line}`);
+  }
 });

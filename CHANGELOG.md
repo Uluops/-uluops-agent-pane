@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`.
+- `card`, `standard` and `focus` drawn as text (spec unit U13a, D138-D140), one plain design for every
+  pane while the look is designed apart: the full header with the state cell at the right edge, the
+  token meter with its bar and legend, findings, files (each path keeps its end; the tape whole,
+  `⚠` on thrashing, `+n more`), activity with the tally on a line of its own, and the report. Every
+  number and `n reported` prints whole or not at all on these tiers too, and an action keeps its age:
+  the text before it clips. A state too narrow for its age drops the age.
 - The view line's warning means a fault (D135): only faults take turns in its notice slot, and
   `no hooks` shows only when nothing is wrong, without `⚠`. Before, `bound by guess` shared the slot
   with `no hooks` and was on screen half the time. It offers only `q quit` until opening a pane exists.
