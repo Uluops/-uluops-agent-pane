@@ -97,7 +97,7 @@ test('information never takes a fault\'s turn, and alone it shows without a warn
 
 test('the worst fault leads, in the spec\'s order, and an unknown or missing kind is a fault ranked last', () => {
   // Faults only: information never outranks one (D135), and is tested on its own above.
-  const faults = ['source', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'mystery'];
+  const faults = ['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'mystery'];
   const said = (kind: string) => ({ kind, text: `note-${kind}` });
   faults.slice(0, -1).forEach((worse, n) => {
     const line = viewLine({ ...view, notices: [said(faults[n + 1] as string), said(worse)] }, 200);

@@ -1,0 +1,372 @@
+// `agent-pane hooks install` / `uninstall`, and the state the follower reads back (spec §5.2, §5.3,
+// D80, D99, D112). The harness runs a hook entry outside any sandbox, so what the entry points at is
+// the whole question. Install takes provenance as one predicate, anchored on the `node` actually
+// running: the package must be that node's own global install, by real path. That alone refuses a
+// linked checkout, a project-local copy, an `npx` cache and a `node` outside the install, and no
+// `npm`, `PATH` or `npm_config_prefix` is ever consulted (TB6-03). Then a fence: nothing under the
+// work tree that holds `cwd` (2026-11-08, Alex; D112 named "a project root below `cwd`", which refuses
+// nvm's own git clone from `~`). The predicate proves a path, not that path's bytes, so the signature
+// carries digests and the follower reports drift (D112). None of this stops a file tool under `auto`,
+// which can write the settings or the install directly (MS-1, MS-8); a deny rule does (MS-11).
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+  type Stats,
+} from 'node:fs';
+import { basename, dirname, join, sep } from 'node:path';
+
+export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
+const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
+/** The ownership signature: in the command, after `exit 0`, so the shell reads it as a comment. */
+const MARK = ' # agent-pane-hook/1 ';
+const SIGNATURE = / # agent-pane-hook\/1 pkg=([0-9a-f]{64}) node=([0-9a-f]{64}) uid=(\d+) smode=([0-7]+) nmode=([0-7]+)$/;
+/** Inside double quotes these are literal. Anything else, `$`, a backtick, `"`, `\`, `!`, a newline, is refused. */
+const SAFE_PATH = /^[A-Za-z0-9 _./@+,:=~-]+$/;
+
+export type ProvenanceRefusal =
+  | 'node_unresolved' // the running node's real path can't be read
+  | 'node_layout' // node isn't `<prefix>/bin/node`
+  | 'not_global' // the package isn't that node's own global install, by real path
+  | 'in_work_tree' // node or package sits under the work tree holding cwd
+  | 'unsafe_path'; // a path holds a shell metacharacter
+
+export interface Target {
+  readonly node: string;
+  readonly script: string;
+  readonly packageDir: string;
+}
+
+export type Provenance = { readonly ok: true; readonly target: Target } | { readonly ok: false; readonly refusal: ProvenanceRefusal };
+
+function real(path: string): string | undefined {
+  try {
+    return realpathSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+function isUnder(path: string, root: string): boolean {
+  return path === root || path.startsWith(root + sep);
+}
+
+/** The nearest folder at or above `cwd` holding `.git` (a file in a worktree, a folder in a clone). */
+export function workTreeOf(cwd: string): string | undefined {
+  for (let dir = real(cwd) ?? cwd; ; dir = dirname(dir)) {
+    try {
+      if (lstatSync(join(dir, '.git'), { throwIfNoEntry: false }) !== undefined) return dir;
+    } catch {
+      // Unreadable: not evidence of a work tree.
+    }
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+/**
+ * D80/D99/D112. `execPath` is `process.execPath`; `packageDir` is where the running code lives. Both
+ * are taken by real path, and the package must be exactly `<prefix>/lib/node_modules/@uluops/agent-pane`
+ * where node is `<prefix>/bin/node`.
+ */
+export function provenance(execPath: string, packageDir: string, cwd: string): Provenance {
+  const refuse = (refusal: ProvenanceRefusal): Provenance => ({ ok: false, refusal });
+  const node = real(execPath);
+  if (node === undefined) return refuse('node_unresolved');
+  if (basename(dirname(node)) !== 'bin') return refuse('node_layout');
+  const expected = join(dirname(dirname(node)), PACKAGE);
+  const pkg = real(packageDir);
+  if (pkg === undefined || pkg !== expected) return refuse('not_global');
+  const script = join(pkg, 'dist', 'cli.js');
+  if (real(script) !== script) return refuse('not_global'); // A linked cli.js is not the package's own.
+  const tree = workTreeOf(cwd);
+  if (tree !== undefined && (isUnder(node, tree) || isUnder(pkg, tree))) return refuse('in_work_tree');
+  if (!SAFE_PATH.test(node) || !SAFE_PATH.test(script)) return refuse('unsafe_path');
+  return { ok: true, target: { node, script, packageDir: pkg } };
+}
+
+function hashFile(hash: ReturnType<typeof createHash>, path: string): void {
+  hash.update(readFileSync(path));
+}
+
+/** Every `.js` under the package's `dist`, by sorted relative name: the code a hook can load. A link is
+ *  hashed as its name only, so a planted link changes the digest without being followed. */
+export function packageDigest(packageDir: string): string {
+  const hash = createHash('sha256');
+  const walk = (rel: string): void => {
+    const names = readdirSync(join(packageDir, rel)).sort();
+    for (const name of names) {
+      const path = join(packageDir, rel, name);
+      const stat = lstatSync(path);
+      if (stat.isDirectory()) walk(join(rel, name));
+      else if (name.endsWith('.js')) {
+        hash.update(`${join(rel, name)}\0${stat.isSymbolicLink() ? 'link' : 'file'}\0`);
+        if (stat.isFile()) hashFile(hash, path);
+      }
+    }
+  };
+  walk('dist');
+  return hash.digest('hex');
+}
+
+export function fileDigest(path: string): string {
+  const hash = createHash('sha256');
+  hashFile(hash, path);
+  return hash.digest('hex');
+}
+
+export interface Signature {
+  readonly pkg: string;
+  readonly node: string;
+  readonly uid: number;
+  readonly smode: number;
+  readonly nmode: number;
+}
+
+const mode = (stat: Stats) => stat.mode & 0o7777;
+
+export function signatureOf(target: Target): Signature {
+  const script = statSync(target.script);
+  return {
+    pkg: packageDigest(target.packageDir),
+    node: fileDigest(target.node),
+    uid: script.uid,
+    smode: mode(script),
+    nmode: mode(statSync(target.node)),
+  };
+}
+
+/** The spec's guarded entry (§5.2): absolute paths, a removed package exits 0, then the signature. */
+export function commandOf(target: Target, sig: Signature): string {
+  const { node, script } = target;
+  const tail = `pkg=${sig.pkg} node=${sig.node} uid=${sig.uid} smode=${sig.smode.toString(8)} nmode=${sig.nmode.toString(8)}`;
+  return `[ -f "${script}" ] && "${node}" "${script}" hook; exit 0${MARK}${tail}`;
+}
+
+export interface Parsed {
+  readonly node: string;
+  readonly script: string;
+  readonly signature: Signature;
+}
+
+const ENTRY = /^\[ -f "([^"]+)" \] && "([^"]+)" "([^"]+)" hook; exit 0 # /;
+
+/** Reads one of our commands back. Undefined for anyone else's, or one of ours edited out of shape. */
+export function parseCommand(command: string): Parsed | undefined {
+  const entry = ENTRY.exec(command);
+  const sig = SIGNATURE.exec(command);
+  if (entry === null || sig === null || entry[1] !== entry[3]) return undefined;
+  const [, pkg, node, uid, smode, nmode] = sig as unknown as [string, string, string, string, string, string];
+  return {
+    node: entry[2] as string,
+    script: entry[1] as string,
+    signature: { pkg, node, uid: Number(uid), smode: parseInt(smode, 8), nmode: parseInt(nmode, 8) },
+  };
+}
+
+type Json = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A matcher group is ours when any command in it carries the mark: ours are never shared with others'. */
+export function isOurs(group: unknown): boolean {
+  if (!isObject(group) || !Array.isArray(group['hooks'])) return false;
+  return group['hooks'].some((h) => isObject(h) && typeof h['command'] === 'string' && h['command'].includes(MARK));
+}
+
+/** Our groups out, every other entry left as it was, in its place. Empty containers we emptied go. */
+export function withoutOurs(settings: Json): Json {
+  const hooks = settings['hooks'];
+  if (!isObject(hooks)) return settings;
+  const next: Json = {};
+  let changed = false;
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups) || !groups.some(isOurs)) {
+      next[event] = groups;
+      continue;
+    }
+    changed = true;
+    const kept = groups.filter((g) => !isOurs(g));
+    if (kept.length > 0) next[event] = kept;
+  }
+  if (!changed) return settings;
+  const out = { ...settings };
+  if (Object.keys(next).length > 0) out['hooks'] = next;
+  else delete out['hooks'];
+  return out;
+}
+
+/** One group per event, ours, after whatever was there (D72: agent-metrics and autosave keep theirs). */
+export function withOurs(settings: Json, command: string): Json {
+  const base = withoutOurs(settings);
+  const hooks: Json = isObject(base['hooks']) ? { ...base['hooks'] } : {};
+  const group = { hooks: [{ type: 'command', command, async: true }] };
+  for (const event of EVENTS) {
+    const existing = hooks[event];
+    hooks[event] = [...(Array.isArray(existing) ? existing : []), group];
+  }
+  return { ...base, hooks };
+}
+
+export type SettingsRead =
+  | { readonly ok: true; readonly path: string; readonly value: Json; readonly text: string | undefined; readonly mode: number | undefined }
+  | { readonly ok: false; readonly reason: 'unparseable' | 'not_object' | 'unreadable' };
+
+export function settingsPath(env: NodeJS.ProcessEnv, home: string): string {
+  return join(env['CLAUDE_CONFIG_DIR'] || join(home, '.claude'), 'settings.json');
+}
+
+/** Read through its link (D98's one exception). `path` is the file the link points at, so a write keeps the link. */
+export function readSettings(path: string): SettingsRead {
+  const target = real(path) ?? path;
+  let text: string;
+  try {
+    text = readFileSync(target, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { ok: true, path: target, value: {}, text: undefined, mode: undefined };
+    return { ok: false, reason: 'unreadable' };
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: 'unparseable' };
+  }
+  if (!isObject(value)) return { ok: false, reason: 'not_object' };
+  return { ok: true, path: target, value, text, mode: mode(statSync(target)) };
+}
+
+/** Claude Code's own layout: two spaces, a closing newline. */
+export function serialize(value: Json): string {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+/** A temp file beside the target, then a rename over it: a reader sees the old file or the new, never half. */
+export function writeAtomic(path: string, text: string, fileMode: number): void {
+  const temp = join(dirname(path), `.${basename(path)}.agent-pane-${process.pid}-${Date.now()}`);
+  const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  try {
+    const bytes = Buffer.from(text, 'utf8');
+    writeSync(fd, bytes);
+    fsyncSync(fd);
+  } catch (error) {
+    closeSync(fd);
+    unlinkSync(temp);
+    throw error;
+  }
+  closeSync(fd);
+  chmodSync(temp, fileMode);
+  renameSync(temp, path);
+}
+
+export type Change = 'written' | 'unchanged';
+
+/** Writes `next` unless it serializes to what is there; an absent file is created `0600`. */
+export function writeSettings(read: Extract<SettingsRead, { ok: true }>, next: Json): Change {
+  const text = serialize(next);
+  if (read.value === next || read.text === text) return 'unchanged';
+  writeAtomic(read.path, text, read.mode ?? 0o600);
+  return 'written';
+}
+
+/** What a view knows of the install (§5.3): nothing, a live entry, a dead one, or one whose bytes moved. */
+export type HookState = 'none' | 'ok' | 'dead' | 'drift';
+
+function statKey(path: string): string | undefined {
+  try {
+    const s = statSync(path);
+    return `${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}:${s.mode}:${s.uid}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Cached digests, recomputed only when a stat moves: hashing `node` every poll would cost a read of ~100 MB. */
+export class HookWatch {
+  private settingsKey: string | undefined | null = null;
+  private entries: Parsed[] = [];
+  private checked: { key: string; state: HookState } | undefined;
+
+  constructor(private readonly path: string) {}
+
+  state(): HookState {
+    const key = statKey(real(this.path) ?? this.path);
+    if (key !== this.settingsKey) {
+      this.settingsKey = key;
+      this.checked = undefined;
+      const read = key === undefined ? undefined : readSettings(this.path);
+      this.entries = read?.ok === true ? oursIn(read.value) : [];
+    }
+    if (this.entries.length < EVENTS.length) return 'none';
+    const [first] = this.entries as [Parsed, ...Parsed[]];
+    if (this.entries.some((e) => e.node === '')) return 'drift'; // Ours, but not as install wrote it.
+    // Both events' entries must name the same target: an edit to one is drift on its own.
+    if (this.entries.some((e) => e.node !== first.node || e.script !== first.script || !sameSignature(e.signature, first.signature))) return 'drift';
+    const packageDir = dirname(dirname(first.script));
+    const keys = [statKey(first.node), statKey(first.script), packageKey(packageDir)];
+    if (keys.some((k) => k === undefined)) return 'dead';
+    const joined = keys.join('|');
+    if (this.checked?.key !== joined) this.checked = { key: joined, state: verify(first, packageDir) };
+    return this.checked.state;
+  }
+}
+
+function sameSignature(a: Signature, b: Signature): boolean {
+  return a.pkg === b.pkg && a.node === b.node && a.uid === b.uid && a.smode === b.smode && a.nmode === b.nmode;
+}
+
+/** Every `.js` stat under `dist`, so a changed file anywhere in it re-hashes. */
+function packageKey(packageDir: string): string | undefined {
+  try {
+    const parts: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir).sort()) {
+        const path = join(dir, name);
+        const s = lstatSync(path);
+        if (s.isDirectory()) walk(path);
+        else if (name.endsWith('.js')) parts.push(`${name}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`);
+      }
+    };
+    walk(join(packageDir, 'dist'));
+    return parts.join(',');
+  } catch {
+    return undefined;
+  }
+}
+
+function verify(entry: Parsed, packageDir: string): HookState {
+  try {
+    const now = signatureOf({ node: entry.node, script: entry.script, packageDir });
+    return sameSignature(now, entry.signature) ? 'ok' : 'drift';
+  } catch {
+    return 'dead';
+  }
+}
+
+/** Our parsed entries, one per event that has one. An entry of ours that won't parse reads as drift. */
+function oursIn(settings: Json): Parsed[] {
+  const hooks = settings['hooks'];
+  if (!isObject(hooks)) return [];
+  const found: Parsed[] = [];
+  for (const event of EVENTS) {
+    const groups = hooks[event];
+    if (!Array.isArray(groups)) continue;
+    const ours = groups.filter(isOurs);
+    if (ours.length === 0) continue;
+    const commands = ours.flatMap((g) => ((g as Json)['hooks'] as unknown[]).filter(isObject).map((h) => h['command']));
+    const parsed = commands.length === 1 && typeof commands[0] === 'string' ? parseCommand(commands[0]) : undefined;
+    // Two groups, or a command edited out of shape: not what install wrote.
+    found.push(parsed ?? { node: '', script: '', signature: { pkg: '', node: '', uid: -1, smode: -1, nmode: -1 } });
+  }
+  return found;
+}

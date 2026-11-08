@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -676,4 +676,87 @@ test('an off-screen agent’s report is reached by keys alone (D84)', () => {
     if (!reached) f.press('page_down');
   }
   assert.ok(reached, 'paging the open pane reached its report');
+});
+
+// --- U17: the spool, and what the install looks like -------------------------------------------
+
+const spoolOf = (home: string, ...lines: (object | string)[]) => {
+  const path = join(home, 'spool.jsonl');
+  appendFileSync(path, lines.map((l) => `${typeof l === 'string' ? l : JSON.stringify(l)}\n`).join(''));
+  return path;
+};
+const sec = (s: number) => Date.UTC(2026, 10, 7, 0, 0, s) / 1000;
+const hooksAre = (state: 'none' | 'ok' | 'dead' | 'drift') => ({ state: () => state });
+const settle = (f: Follower) => {
+  for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
+};
+
+test('a PermissionRequest from the spool blocks its agent, and a SessionEnd ends the session', () => {
+  const home = session();
+  const spool = spoolOf(home, { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: SID, agent_id: AGENT, tool_name: 'Bash' } });
+  const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  const rows = f.draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 9));
+  assert.ok(rows.some((r) => /blocked/i.test(r)), rows.join('\n'));
+  assert.equal(f.health().hooks, true);
+  assert.deepEqual(f.notices(0).filter((n) => n.kind === 'hooks'), [], 'a live install says nothing');
+  appendFileSync(spool, `${JSON.stringify({ event: 'SessionEnd', t_recv: sec(10), payload: { session_id: SID, reason: 'prompt_input_exit' } })}\n`);
+  f.step();
+  const after = f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 11))[0] ?? '';
+  assert.ok(after.includes('session ended: prompt_input_exit'), after);
+});
+
+test('a spool line that is not what the hook writes is skipped and counted, never read', () => {
+  const home = session();
+  const OTHER_SID = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const spool = spoolOf(
+    home,
+    'not json',
+    { event: 'PreToolUse', t_recv: sec(3), payload: { session_id: SID, agent_id: AGENT } },
+    { event: 'PermissionRequest', t_recv: 'soon', payload: { session_id: SID, agent_id: AGENT } },
+    { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: OTHER_SID, agent_id: AGENT } },
+    { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: SID, agent_id: '../x' } },
+  );
+  const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  const rows = f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 9));
+  assert.ok(!rows.some((r) => /blocked/i.test(r)), rows.join('\n'));
+  assert.ok(f.notices(0).some((n) => n.text === '5 records skipped'), JSON.stringify(f.notices(0)));
+});
+
+test('the hook state speaks: none and dead say no hooks; drift is a fault that outranks the guess', () => {
+  for (const [state, hooks, notice] of [
+    ['none', false, 'no hooks'],
+    ['dead', false, 'no hooks'],
+    ['ok', true, undefined],
+    ['drift', true, 'hooks changed since install'],
+  ] as const) {
+    const f = follower(session(), { hooks: hooksAre(state) });
+    f.step();
+    const said = f.notices(0).filter((n) => n.kind === 'hooks' || n.kind === 'drift').map((n) => n.text);
+    assert.deepEqual(said, notice === undefined ? [] : [notice], state);
+    assert.equal(f.health().hooks, hooks, state);
+  }
+  const f = follower(session(), { hooks: hooksAre('drift') });
+  settle(f);
+  const line = f.draw({ cols: 120, rows: 3 }, 0)[0] ?? '';
+  assert.ok(line.includes('⚠ hooks changed since install'), line);
+});
+
+test('while replaying, a spool line moves now, but never past the spool file own time (D111)', () => {
+  const home = session();
+  const future = { event: 'PermissionRequest', t_recv: sec(3) + 365 * 86_400, payload: { session_id: SID, agent_id: AGENT } };
+  const padding = { event: 'SessionEnd', t_recv: sec(4), payload: { session_id: SID, reason: 'x'.repeat(2 * 1024 * 1024) } }; // Past one 1 MiB read.
+  const spool = spoolOf(home, future, padding);
+  // The agent file is old, so only the spool's own mtime can lift now past its lines.
+  utimesSync(agentFile(home), sec(2), sec(2));
+  const f = follower(home, { spool });
+  const ingest = (f as unknown as { ingest: { poll: (b: number) => { more: boolean }; now: (w: number) => number } }).ingest;
+  const main = join(home, 'projects', '-w', `${SID}.jsonl`);
+  // One byte left for the spool takes one 1 MiB read: the future line, not all of the padding.
+  const budget = statSync(main).size + statSync(agentFile(home)).size + 1;
+  assert.equal(ingest.poll(budget).more, true);
+  const now = ingest.now(0);
+  assert.ok(now > Date.UTC(2026, 10, 7, 0, 0, 2) + 1000, 'the spool line counts as a source time');
+  assert.ok(now <= statSync(spool).mtimeMs, 'the file caps it: a year-on line moves now no further');
 });

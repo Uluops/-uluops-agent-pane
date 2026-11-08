@@ -31,6 +31,10 @@ const SPRITE = 'src/sprite.ts';
 const INTERACT = 'src/interact.ts';
 const FINDINGS = 'src/findings.ts';
 const REPORT = 'src/report.ts';
+const SPOOL = 'src/spool.ts';
+const INSTALL = 'src/install.ts';
+const INGEST = 'src/ingest.ts';
+const BINDING = 'src/binding.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -2940,13 +2944,13 @@ const cacheText`,
   {
     file: TTY,
     name: `no hooks before any agent`,
-    from: `...(this.facts.instances.size > 0 ? [NO_HOOKS] : []),`,
-    to: `NO_HOOKS,`,
+    from: `...(this.facts.instances.size > 0 && (this.hookState === 'none' || this.hookState === 'dead') ? [NO_HOOKS] : []),`,
+    to: `...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),`,
   },
   {
     file: TTY,
     name: `no hooks never said`,
-    from: `...(this.facts.instances.size > 0 ? [NO_HOOKS] : []),`,
+    from: `...(this.facts.instances.size > 0 && (this.hookState === 'none' || this.hookState === 'dead') ? [NO_HOOKS] : []),`,
     to: ``,
   },
   {
@@ -3453,14 +3457,14 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `skipped ranks last`,
-    from: `['source', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks']`,
-    to: `['source', 'bind', 'ended', 'session', 'file', 'report', 'hooks', 'skipped']`,
+    from: `['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks']`,
+    to: `['source', 'drift', 'bind', 'ended', 'session', 'file', 'report', 'hooks', 'skipped']`,
   },
   {
     file: VIEW_LINE,
     name: `hooks ranks second`,
-    from: `['source', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks']`,
-    to: `['source', 'hooks', 'bind', 'skipped', 'ended', 'session', 'file', 'report']`,
+    from: `['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks']`,
+    to: `['source', 'hooks', 'drift', 'bind', 'skipped', 'ended', 'session', 'file', 'report']`,
     equivalent: `D135: information never competes with a fault, and \`hooks\` is the only information, so where it ranks decides nothing on screen`,
   },
   {
@@ -4640,5 +4644,339 @@ const cacheText`,
     name: `a body keeps private use`,
     from: `const UNPRINTABLE = /[^\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}\\p{Zs}]/gu;`,
     to: `const UNPRINTABLE = /[^\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}\\p{Zs}\\p{Co}]/gu;`,
+  },
+  {
+    file: SPOOL,
+    name: `the spool keeps the whole payload`,
+    from: `const kept: Record<string, string> = { session_id: session };`,
+    to: `const kept: Record<string, string> = { ...(p as Record<string, string>), session_id: session };`,
+  },
+  {
+    file: SPOOL,
+    name: `any hook event is spooled`,
+    from: `if (typeof event !== 'string' || !HOOK_EVENTS.includes(event)) return undefined;`,
+    to: `if (typeof event !== 'string') return undefined;`,
+  },
+  {
+    file: SPOOL,
+    name: `a spool record takes any session id`,
+    from: `if (typeof session !== 'string' || !SESSION_ID.test(session)) return undefined;`,
+    to: `if (typeof session !== 'string') return undefined;`,
+  },
+  {
+    file: SPOOL,
+    name: `a spool path takes any session id`,
+    from: `return SESSION_ID.test(sessionId) ? join(dataRoot(panes), sessionId, SPOOL_FILE) : undefined;`,
+    to: `return join(dataRoot(panes), sessionId, SPOOL_FILE);`,
+  },
+  {
+    file: SPOOL,
+    name: `a bad agent id is kept`,
+    from: `if (typeof p['agent_id'] === 'string' && SESSION_ID.test(p['agent_id'])) kept['agent_id'] = p['agent_id'];`,
+    to: `if (typeof p['agent_id'] === 'string') kept['agent_id'] = p['agent_id'];`,
+  },
+  {
+    file: SPOOL,
+    name: `names go uncut`,
+    from: `return typeof value === 'string' ? cut(value, NAME_CELLS) : undefined;`,
+    to: `return typeof value === 'string' ? value : undefined;`,
+  },
+  {
+    file: SPOOL,
+    name: `a reason rides on every event`,
+    from: `...(event === 'SessionEnd' ? ['reason'] : [])`,
+    to: `'reason'`,
+  },
+  {
+    file: SPOOL,
+    name: `the spool open follows a link`,
+    from: `constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK;`,
+    to: `constants.O_CREAT | constants.O_NONBLOCK;`,
+  },
+  {
+    file: SPOOL,
+    name: `a FIFO spool blocks the open`,
+    from: `constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK;`,
+    to: `constants.O_CREAT | constants.O_NOFOLLOW;`,
+  },
+  {
+    file: SPOOL,
+    name: `a linked spool folder is used`,
+    from: `    return lstatSync(path).isDirectory();`,
+    to: `    return lstatSync(path).isDirectory() || lstatSync(path).isSymbolicLink();`,
+  },
+  {
+    file: SPOOL,
+    name: `retention ignores age`,
+    from: `if (olderThanMs !== 'all' && nowMs - touched(dir) < olderThanMs) continue;`,
+    to: `if (olderThanMs !== 'all' && false) continue;`,
+  },
+  {
+    file: SPOOL,
+    name: `retention takes any name`,
+    from: `if (!entry.isDirectory() || !SESSION_ID.test(entry.name)) continue;`,
+    to: `if (!entry.isDirectory()) continue;`,
+  },
+  {
+    file: SPOOL,
+    name: `retention follows a link`,
+    from: `if (!entry.isDirectory() || !SESSION_ID.test(entry.name)) continue;`,
+    to: `if (!(entry.isDirectory() || entry.isSymbolicLink()) || !SESSION_ID.test(entry.name)) continue;`,
+  },
+  {
+    file: SPOOL,
+    name: `retention takes what isn't ours`,
+    from: `    rmdirSync(dir); // Fails on anything left inside: that is not ours.`,
+    to: `    for (const name of readdirSync(dir)) unlinkSync(join(dir, name));
+    rmdirSync(dir);`,
+  },
+  {
+    file: SPOOL,
+    name: `retention counts only the spool file's age`,
+    from: `  const times = [lstatSync(dir).mtimeMs];`,
+    to: `  const times: number[] = [];`,
+  },
+  {
+    file: INSTALL,
+    name: `any package passes for the global one`,
+    from: `if (pkg === undefined || pkg !== expected) return refuse('not_global');`,
+    to: `if (pkg === undefined) return refuse('not_global');`,
+  },
+  {
+    file: INSTALL,
+    name: `a linked cli.js passes`,
+    from: `if (real(script) !== script) return refuse('not_global'); // A linked cli.js is not the package's own.`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `no work-tree fence`,
+    from: `if (tree !== undefined && (isUnder(node, tree) || isUnder(pkg, tree))) return refuse('in_work_tree');`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `the fence checks node only`,
+    from: `(isUnder(node, tree) || isUnder(pkg, tree))`,
+    to: `isUnder(node, tree)`,
+  },
+  {
+    file: INSTALL,
+    name: `the work tree is cwd only`,
+    from: `    if (dirname(dir) === dir) return undefined;`,
+    to: `    return undefined;`,
+  },
+  {
+    file: INSTALL,
+    name: `a worktree's .git file is no work tree`,
+    from: `if (lstatSync(join(dir, '.git'), { throwIfNoEntry: false }) !== undefined) return dir;`,
+    to: `if (lstatSync(join(dir, '.git'), { throwIfNoEntry: false })?.isDirectory() === true) return dir;`,
+  },
+  {
+    file: INSTALL,
+    name: `shell metacharacters pass`,
+    from: `if (!SAFE_PATH.test(node) || !SAFE_PATH.test(script)) return refuse('unsafe_path');`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `any node layout passes`,
+    from: `if (basename(dirname(node)) !== 'bin') return refuse('node_layout');`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `the digest covers cli.js only`,
+    from: `else if (name.endsWith('.js')) {
+        hash.update`,
+    to: `else if (name === 'cli.js') {
+        hash.update`,
+  },
+  {
+    file: INSTALL,
+    name: `a mode change is no drift`,
+    from: `&& a.smode === b.smode &&`,
+    to: `&&`,
+  },
+  {
+    file: INSTALL,
+    name: `a node change is no drift`,
+    from: `return a.pkg === b.pkg && a.node === b.node`,
+    to: `return a.pkg === b.pkg`,
+  },
+  {
+    file: INSTALL,
+    name: `the entry has no guard`,
+    from: `return \`[ -f "\${script}" ] && "\${node}" "\${script}" hook; exit 0\${MARK}\${tail}\`;`,
+    to: `return \`"\${node}" "\${script}" hook; exit 0\${MARK}\${tail}\`;`,
+  },
+  {
+    file: INSTALL,
+    name: `install drops others' groups`,
+    from: `const kept = groups.filter((g) => !isOurs(g));`,
+    to: `const kept: unknown[] = [];`,
+  },
+  {
+    file: INSTALL,
+    name: `ours goes before theirs`,
+    from: `hooks[event] = [...(Array.isArray(existing) ? existing : []), group];`,
+    to: `hooks[event] = [group, ...(Array.isArray(existing) ? existing : [])];`,
+  },
+  {
+    file: INSTALL,
+    name: `install twice adds twice`,
+    from: `  const base = withoutOurs(settings);`,
+    to: `  const base = settings;`,
+  },
+  {
+    file: INSTALL,
+    name: `settings replace the link`,
+    from: `const target = real(path) ?? path;
+  let text: string;`,
+    to: `const target = path;
+  let text: string;`,
+  },
+  {
+    file: INSTALL,
+    name: `settings lose their mode`,
+    from: `  chmodSync(temp, fileMode);
+`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `a no-op uninstall writes a file`,
+    from: `if (read.value === next || read.text === text) return 'unchanged';`,
+    to: `if (read.text === text) return 'unchanged';`,
+  },
+  {
+    file: INSTALL,
+    name: `one event is a whole install`,
+    from: `if (this.entries.length < EVENTS.length) return 'none';`,
+    to: `if (this.entries.length < 1) return 'none';`,
+  },
+  {
+    file: INSTALL,
+    name: `a missing file is drift, not dead`,
+    from: `if (keys.some((k) => k === undefined)) return 'dead';`,
+    to: `if (keys.some((k) => k === undefined)) return 'drift';`,
+  },
+  {
+    file: INSTALL,
+    name: `an edited entry of ours is trusted`,
+    from: `if (this.entries.some((e) => e.node === '')) return 'drift'; // Ours, but not as install wrote it.`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `the digest is never rechecked`,
+    from: `if (this.checked?.key !== joined) this.checked`,
+    to: `if (this.checked === undefined) this.checked`,
+  },
+  {
+    file: INGEST,
+    name: `the spool takes any session`,
+    from: `      payload['session_id'] === this.binding.sessionId &&
+`,
+    to: ``,
+  },
+  {
+    file: INGEST,
+    name: `the spool takes any agent id`,
+    from: `(payload['agent_id'] === undefined || (typeof payload['agent_id'] === 'string' && SESSION_ID.test(payload['agent_id'])))`,
+    to: `true`,
+  },
+  {
+    file: INGEST,
+    name: `the spool takes any event`,
+    from: `      HOOK_EVENTS.includes(event) &&
+`,
+    to: ``,
+  },
+  {
+    file: INGEST,
+    name: `the spool's mtime caps nothing`,
+    from: `      this.seeFile(read.mtimeMs); // The spool from U17 (D111): no hook line is later than its file.
+`,
+    to: ``,
+  },
+  {
+    file: INGEST,
+    name: `a hook line is no source time`,
+    from: `    this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
+    records.push({ event, t_recv: t, payload });`,
+    to: `    records.push({ event, t_recv: t, payload });`,
+  },
+  {
+    file: INGEST,
+    name: `a bad spool line is not counted`,
+    from: `    if (!valid) {
+      this.skippedLines.set(SPOOL_SKIPS, (this.skippedLines.get(SPOOL_SKIPS) ?? 0) + 1);
+      return;`,
+    to: `    if (!valid) {
+      return;`,
+  },
+  {
+    file: TTY,
+    name: `drift is silent`,
+    from: `...(this.hookState === 'drift' ? [HOOK_DRIFT] : []),`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `a dead hook reads as live`,
+    from: `(this.hookState === 'none' || this.hookState === 'dead')`,
+    to: `this.hookState === 'none'`,
+  },
+  {
+    file: TTY,
+    name: `waits never show`,
+    from: `const hooks = this.hookState === 'ok' || this.hookState === 'drift';`,
+    to: `const hooks = false;`,
+  },
+  {
+    file: TTY,
+    name: `the install is never looked at`,
+    from: `    if (this.hookWatch !== undefined) this.hookState = this.hookWatch.state();
+`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `the spool is never read`,
+    from: `this.ingest = new Ingest(binding, options.spool);`,
+    to: `this.ingest = new Ingest(binding);`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `drift ranks last`,
+    from: `['source', 'drift', 'bind',`,
+    to: `['source', 'bind',`,
+  },
+  {
+    file: BINDING,
+    name: `the engine id binds by prefix`,
+    from: `const [match] = listSessions(roots).filter((s) => s.id === id);`,
+    to: `const [match] = listSessions(roots).filter((s) => s.id.startsWith(id));`,
+  },
+  {
+    file: BINDING,
+    name: `the engine id beats --session`,
+    from: `  if (session !== undefined) return bindFlag(roots, session);
+  if (engineSession !== undefined && engineSession !== '') return bindEngineId(roots, engineSession);`,
+    to: `  if (engineSession !== undefined && engineSession !== '') return bindEngineId(roots, engineSession);
+  if (session !== undefined) return bindFlag(roots, session);`,
+  },
+  {
+    file: BINDING,
+    name: `the engine id takes any text`,
+    from: `if (!SESSION_ID.test(id)) return refuse('engine_invalid');`,
+    to: ``,
+  },
+  {
+    file: BINDING,
+    name: `an empty engine id binds nothing`,
+    from: `if (engineSession !== undefined && engineSession !== '') return`,
+    to: `if (engineSession !== undefined) return`,
   },
 ];

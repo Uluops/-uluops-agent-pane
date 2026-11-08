@@ -4,15 +4,16 @@ A pane per subagent of a Claude Code session, in the terminal: who it is, its st
 it has read and written, and what it is doing now.
 
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
-rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only the state coloured. Not yet: themes, the hooks
-that add `BLOCKED` and the session's end, `--host-surface`, and the `init`, `validate`, `preview` and
-`hooks` commands. Not published: it will go out restricted and unlicensed until it is polished
+rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only
+the state coloured. `agent-pane hooks install` adds `BLOCKED` and the session's end. Not yet: themes,
+`--host-surface`, and the `init`, `validate` and `preview` commands. Not published: it will go out restricted and unlicensed until it is polished
 (spec D85). Claude Code on macOS and Linux only.
 
 ## Use
 
 ```bash
-agent-pane follow                      # the session this folder launched, newest; says it guessed
+agent-pane follow                      # started from inside a session: that session
+                                       # anywhere else: the newest launched from this folder; says it guessed
 agent-pane follow --session 56a1c0de   # one session, by id or a unique prefix
 agent-pane follow --label auth-work    # the view line's name for it
 agent-pane follow --plain              # plain words everywhere
@@ -45,10 +46,57 @@ no hooks a long build and an agent waiting on a prompt look alike. `■ done` is
 `■ interrupted` and `■ session ended` say how one wasn't. Stdin and stdout must both be a
 terminal. `⚠` on the view line is something to look at; with more than one,
 the slot turns every four seconds and says which it shows, `(2/3)`. `no hooks`, without `⚠`, is
-information: `BLOCKED` and the session's end can't show until `agent-pane hooks install` (not built
-yet). It exits 0, 2 on a refusal or a usage error, 1 on an internal failure, which it prints, and
-128+n on signal n. With no `--session`, it binds to the newest session launched from this folder, which is
-wrong under worktrees and with two sessions in one folder, so the view line says it guessed.
+information: `BLOCKED` and the session's end can't show until `agent-pane hooks install` (below).
+`⚠ hooks changed since install` means the code the hooks run is not what install checked: after an
+upgrade, run `agent-pane hooks install` again; otherwise find out what changed it. It exits 0, 2 on a refusal or a usage error, 1 on an internal failure, which it prints, and
+128+n on signal n. With no `--session`, a follower started from inside a session (a tmux split
+opened from it, say) binds to that session, by the `CLAUDE_CODE_SESSION_ID` Claude Code sets in
+every process it starts. That variable is undocumented, so a test checks it. Started anywhere else,
+it binds to the newest session launched from this folder, which is wrong under worktrees and with
+two sessions in one folder, so the view line says it guessed.
+
+### Hooks
+
+```bash
+agent-pane hooks install     # PermissionRequest and SessionEnd, in ~/.claude/settings.json
+agent-pane hooks uninstall   # removes them, and every spool
+```
+
+Two hooks, both optional: everything else comes from transcripts. They show `BLOCKED` and the
+session's end, and they make `waited` mean something. Each is `async`, prints nothing, exits 0, and
+appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
+name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool input, no path. Install
+leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
+through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
+account or API key is needed. Spools untouched for seven days go when a follower starts.
+
+Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
+entry runs. It names the `node` that ran install and this package's `dist/cli.js` by absolute path,
+so nothing on `PATH` is consulted, and a removed package exits 0. It refuses unless the package is
+that `node`'s own global install, by real path. So run it from a global install
+(`npm install -g @uluops/agent-pane`, then `agent-pane hooks install`), not from `npx`, a linked
+checkout or a project's `node_modules`. It also refuses when `node` or the package sits inside the
+git work tree you run it from. And it records a digest of the package and of `node`, which the view
+checks.
+
+**What this does not stop.** Under `auto`, Claude Code's file tools can write `settings.json` and the
+global install directly, with no prompt, so an agent never needs `hooks install` to add a hook of its
+own. That is the harness's permission model, and only a deny rule closes it. A measurement on Claude
+Code 2.1.316 (spec PROBE-RESULTS MS-11) found that a deny rule held under `auto`: over an allow, for
+a sub-agent, and through a respelled path. A rule for `Edit` also stopped the `Write` tool. For
+example, in `~/.claude/settings.json`:
+
+```json
+{ "permissions": { "deny": [
+  "Edit(~/.claude/settings.json)",
+  "Edit(**/.claude/settings*.json)",
+  "Edit(//Users/me/.nvm/versions/node/**)"
+] } }
+```
+
+with the last path being your `npm root -g`. Two things in this example weren't measured: the
+`**` form, and a rule kept in the user file. The measurement named each folder outright and passed
+its rules by flag. An `Edit` rule doesn't cover Bash: keep the sandbox on.
 
 ```bash
 agent-pane sessions

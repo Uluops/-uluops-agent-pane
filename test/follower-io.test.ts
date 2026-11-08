@@ -182,7 +182,7 @@ const result = (uuid: string) => ({
   message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] },
 });
 const named = { agentType: 'socrates-analyst', description: 'read the spec' };
-const joinedOf = (records: SourceRecord[]) => records.map((r) => (r.event === 'line' ? r.joined : undefined));
+const joinedOf = (records: SourceRecord[]) => records.map((r) => ('joined' in r ? r.joined : undefined));
 
 test('agents and their lines reach ingest, and the main transcript makes no record', () => {
   const s = session();

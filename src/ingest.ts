@@ -8,8 +8,10 @@ import { basename, dirname, join } from 'node:path';
 import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
 import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, type Doc, type Source } from './gate.js';
+import type { HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
-import { AGENT_FILE, realpathOrSelf } from './sessions.js';
+import { AGENT_FILE, realpathOrSelf, SESSION_ID } from './sessions.js';
+import { HOOK_EVENTS } from './spool.js';
 import { LINE_CAP, READ_BUDGET, Tail } from './tail.js';
 
 export interface Joined {
@@ -34,7 +36,10 @@ export interface FinishedRecord {
   readonly payload: { readonly session_id: string; readonly agent_id: string };
 }
 
-export type SourceRecord = LineRecord | FinishedRecord;
+export type SourceRecord = LineRecord | FinishedRecord | HookRecord;
+
+/** Where a spool skip is counted: no agent's totals are short for it, but the view line says so. */
+export const SPOOL_SKIPS = 'spool';
 
 export interface IngestRead {
   readonly records: SourceRecord[];
@@ -108,11 +113,18 @@ export class Ingest {
   private readonly skippedLines = new Map<string, number>();
   private readonly blocksLost = new Map<string, Map<string, number>>();
 
-  constructor(private readonly binding: Binding) {
+  /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
+  private readonly spool: Tail | undefined;
+
+  constructor(
+    private readonly binding: Binding,
+    spoolPath?: string,
+  ) {
     const { transcript } = binding;
     this.folder = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
     this.mainSeen = binding.present;
     this.main = new Tail(transcript);
+    this.spool = spoolPath === undefined ? undefined : new Tail(spoolPath);
   }
 
   /** Until every file has been read to its end once: the view line says `catching up` (§5.3). */
@@ -216,6 +228,16 @@ export class Ingest {
       this.count(agent, read.skipped);
       for (const text of read.lines) this.takeLine(agent, text, records);
       this.sendLateStart(agent, records);
+    }
+    if (this.spool !== undefined) {
+      const read = this.spool.read(left);
+      more ||= read.more;
+      // A missing spool is a healthy install with no prompt yet; only a link or a FIFO is refused.
+      this.noteRefusal(this.spool.path, read.refusal);
+      this.seeFile(read.mtimeMs); // The spool from U17 (D111): no hook line is later than its file.
+      if (read.restarted) this.skippedLines.delete(SPOOL_SKIPS);
+      if (read.skipped > 0) this.skippedLines.set(SPOOL_SKIPS, (this.skippedLines.get(SPOOL_SKIPS) ?? 0) + read.skipped);
+      for (const text of read.lines) this.takeSpoolLine(text, records);
     }
     this.caughtUp ||= !more;
     return { records, more };
@@ -389,6 +411,34 @@ export class Ingest {
       agent.unnamedStart = { type, timestamp, uuid, message: { content: [] } };
     }
     records.push(this.record(agent, line, start ? agent.joined : undefined));
+  }
+
+  /**
+   * A hook's line, held to what the hook writes (§5.3): one of the two events, a time, and the bound
+   * session's id. Ids are checked here, not only at the spool (§5.3). Anything else is skipped and
+   * counted: a `BLOCKED` may be lost with it.
+   */
+  private takeSpoolLine(text: string, records: SourceRecord[]): void {
+    const line = parse(text);
+    const payload = line?.['payload'];
+    const event = line?.['event'];
+    const t = line?.['t_recv'];
+    const valid =
+      line !== undefined &&
+      typeof event === 'string' &&
+      HOOK_EVENTS.includes(event) &&
+      typeof t === 'number' &&
+      Number.isFinite(t) &&
+      t > 0 &&
+      isDoc(payload) &&
+      payload['session_id'] === this.binding.sessionId &&
+      (payload['agent_id'] === undefined || (typeof payload['agent_id'] === 'string' && SESSION_ID.test(payload['agent_id'])));
+    if (!valid) {
+      this.skippedLines.set(SPOOL_SKIPS, (this.skippedLines.get(SPOOL_SKIPS) ?? 0) + 1);
+      return;
+    }
+    this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
+    records.push({ event, t_recv: t, payload });
   }
 
   private sendLateStart(agent: Agent, records: SourceRecord[]): void {

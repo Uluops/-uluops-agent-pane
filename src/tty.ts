@@ -11,6 +11,7 @@ import { blockOf, reportEvents } from './findings.js';
 import { foldAll, NO_FACTS, type Facts } from './fold.js';
 import { frame, type Frame, type Looks } from './frame.js';
 import { Ingest } from './ingest.js';
+import type { HookState } from './install.js';
 import { interact, keys, type Action, type Ui } from './interact.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
 import type { ReportView } from './paint.js';
@@ -34,6 +35,8 @@ const LABEL_CAP = 128;
 const ARCHETYPES: ReadonlyMap<unknown, Theme> = new Map([['default', { theme_id: 'archetype/default', sprite: { glyph: 'o' } }]]);
 /** Short, so the counts and `+n off screen` still fit beside it at 80 columns (D132). */
 const NO_HOOKS: ViewNotice = { kind: 'hooks', text: 'no hooks' };
+/** D112: the bytes a hook runs are not the ones install checked. A fault: it runs outside the sandbox. */
+const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed since install' };
 /** How long the notice slot holds one notice before it turns to the next (D131). */
 export const TURN_MS = 4000;
 
@@ -44,6 +47,10 @@ export interface FollowOptions {
   readonly plain?: boolean;
   /** How many colours to draw with, from `depthOf`. Absent, none. */
   readonly depth?: Depth;
+  /** The session's spool (U17). Absent, no hook record is read. */
+  readonly spool?: string;
+  /** What the install looks like now: read from the signature in settings, never from an empty spool (§5.3). */
+  readonly hooks?: { state(): HookState };
 }
 
 function add(into: Map<string, number>, from: ReadonlyMap<string, number>): void {
@@ -79,13 +86,16 @@ export class Follower {
   private shown: { readonly id: string; readonly key: string; readonly view: ReportView } | null = null;
   /** The frame last drawn, which a key is read against: what it drew is what the person saw. */
   private last: Frame | null = null;
+  private readonly hookWatch: { state(): HookState } | undefined;
+  private hookState: HookState = 'none';
 
   constructor(
     private readonly binding: Binding,
     private readonly bindNotices: readonly Notice[],
     options: FollowOptions = {},
   ) {
-    this.ingest = new Ingest(binding);
+    this.ingest = new Ingest(binding, options.spool);
+    this.hookWatch = options.hooks;
     this.label = options.label === undefined ? binding.label : clean(options.label, LABEL_CAP);
     this.depth = options.depth ?? 'none';
     this.folder = binding.transcript.slice(0, -'.jsonl'.length);
@@ -98,6 +108,7 @@ export class Follower {
 
   /** One poll. `more` says to poll again at once; `changed`, that something arrived. */
   step(): { readonly more: boolean; readonly changed: boolean } {
+    if (this.hookWatch !== undefined) this.hookState = this.hookWatch.state();
     const { records, more } = this.ingest.poll();
     const events: PaneEvent[] = [];
     for (const record of records) {
@@ -107,7 +118,7 @@ export class Follower {
         events.push(...next.events);
       } catch {
         // The record is what failed, so nothing in it can be trusted to name its agent.
-        const named: unknown = record.event === 'line' ? record.agent : (record.payload as { agent_id?: unknown } | null)?.agent_id;
+        const named: unknown = 'agent' in record ? record.agent : (record.payload as { agent_id?: unknown } | null)?.agent_id;
         const agent = typeof named === 'string' ? named : 'unknown';
         this.failed.set(agent, (this.failed.get(agent) ?? 0) + 1);
       }
@@ -172,7 +183,9 @@ export class Follower {
     const { tokens, skipped, lostBlocks } = this.ingest.health;
     const all = new Map<string, number>();
     for (const part of [skipped, this.facts.skipped, this.failed]) add(all, part);
-    return { tokens, hooks: false, skipped: all, lostBlocks, versions: new Map() };
+    // A drifted hook still runs, so its records still say waits. A dead one is the same as none.
+    const hooks = this.hookState === 'ok' || this.hookState === 'drift';
+    return { tokens, hooks, skipped: all, lostBlocks, versions: new Map() };
   }
 
   notices(now: number): ViewNotice[] {
@@ -182,7 +195,8 @@ export class Follower {
       ...this.ingest.notices(now),
       ...(failed > 0 ? [{ kind: 'skipped', text: `${failed} records failed to read` }] : []),
       // Information, not a fault, and only once there is an agent it would have spoken for (§7.5).
-      ...(this.facts.instances.size > 0 ? [NO_HOOKS] : []),
+      ...(this.hookState === 'drift' ? [HOOK_DRIFT] : []),
+      ...(this.facts.instances.size > 0 && (this.hookState === 'none' || this.hookState === 'dead') ? [NO_HOOKS] : []),
     ];
   }
 

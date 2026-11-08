@@ -1,20 +1,21 @@
 #!/usr/bin/env node
-// The `agent-pane` binary. `hooks`, `init`, `validate` and `preview` arrive with their units (spec
-// §11). No argument parser dependency: spec §3's package graph keeps this binary to
-// `.` and `./validate`.
+// The `agent-pane` binary. `init`, `validate` and `preview` arrive with their units (spec §11). No
+// argument parser dependency: spec §3's package graph keeps this binary to `.` and `./validate`.
+// Every command loads its modules when it runs, so `hook`, which the harness starts on every
+// permission prompt, loads the spool and nothing else.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { bind, bindingNotices, type Refusal } from './binding.js';
-import { isDoc } from './gate.js';
-import { clean } from './sanitize.js';
-import { formatSessions, listSessions, resolveRoots } from './sessions.js';
-import { depthOf } from './style.js';
-import { Follower, run, type FollowOptions } from './tty.js';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Refusal } from './binding.js';
+import type { ProvenanceRefusal } from './install.js';
 
 const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain]
                               a pane per subagent of one session; q quits
                               exits 0, 2 on a refusal, 1 on an internal failure, 128+n on signal n
        agent-pane sessions    list sessions, newest first: id, age, agents, folder
+       agent-pane hooks install|uninstall
+                              add or remove the two hooks that show BLOCKED and the session's end
        agent-pane -V, --version
        agent-pane -h, --help
 `;
@@ -24,7 +25,9 @@ function version(): string {
   const url = new URL('../package.json', import.meta.url);
   try {
     const manifest: unknown = JSON.parse(readFileSync(url, 'utf8'));
-    if (isDoc(manifest) && typeof manifest['version'] === 'string') return manifest['version'];
+    if (typeof manifest === 'object' && manifest !== null && typeof (manifest as Record<string, unknown>)['version'] === 'string') {
+      return (manifest as Record<string, string>)['version'] as string;
+    }
   } catch {
     // A deleted manifest. An unparseable one stops Node before this runs, so it never gets here.
   }
@@ -43,7 +46,62 @@ const REFUSED: Readonly<Record<Refusal, string>> = {
   not_found: 'no session matches that id; `agent-pane sessions` lists them',
   ambiguous: 'more than one session matches that prefix; give more of it',
   no_session: 'no session found under this folder; pass --session <id>',
+  engine_invalid: 'CLAUDE_CODE_SESSION_ID is not a session id; pass --session <id>',
+  engine_not_found: 'the session this was started from has no transcript yet; pass --session <id>',
 };
+
+/** Fixed text. Paths aren't echoed for a refusal: the one that failed may hold anything. */
+const NOT_INSTALLED: Readonly<Record<ProvenanceRefusal, string>> = {
+  node_unresolved: 'the running node cannot be resolved',
+  node_layout: 'the running node is not <prefix>/bin/node',
+  not_global: "this copy is not the running node's own global install (npm install -g @uluops/agent-pane, then run that one)",
+  in_work_tree: 'node or the package sits inside the work tree that holds this folder; run from outside it',
+  unsafe_path: 'the install path holds a shell metacharacter',
+};
+
+const SETTINGS_REFUSED = {
+  unparseable: 'settings.json is not valid JSON; nothing was changed',
+  not_object: 'settings.json is not a JSON object; nothing was changed',
+  unreadable: 'settings.json cannot be read; nothing was changed',
+} as const;
+
+/** The package this code runs from: `dist/cli.js`'s parent folder. */
+const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
+
+async function hooksCommand(args: readonly string[]): Promise<number> {
+  const [what] = args;
+  if (args.length !== 1 || (what !== 'install' && what !== 'uninstall')) {
+    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    return 2;
+  }
+  const install = await import('./install.js');
+  const path = install.settingsPath(process.env, homedir());
+  const read = install.readSettings(path);
+  if (!read.ok) {
+    process.stderr.write(`agent-pane: ${SETTINGS_REFUSED[read.reason]}\n`);
+    return 2;
+  }
+  if (what === 'uninstall') {
+    const change = install.writeSettings(read, install.withoutOurs(read.value));
+    const { panesRoot, sweepSpools } = await import('./spool.js');
+    const removed = sweepSpools(panesRoot(homedir()), Date.now(), 'all');
+    process.stdout.write(`${change === 'written' ? 'hooks removed' : 'no agent-pane hooks were installed'}; ${removed} spool folders removed\n`);
+    return 0;
+  }
+  const checked = install.provenance(process.execPath, PACKAGE_DIR, process.cwd());
+  if (!checked.ok) {
+    process.stderr.write(`agent-pane: not installed: ${NOT_INSTALLED[checked.refusal]}\n`);
+    return 2;
+  }
+  const command = install.commandOf(checked.target, install.signatureOf(checked.target));
+  const change = install.writeSettings(read, install.withOurs(read.value, command));
+  // Both paths passed SAFE_PATH, so they print as they are.
+  process.stdout.write(
+    `${change === 'written' ? 'hooks installed' : 'hooks already installed'}: ${install.EVENTS.join(', ')} -> ${checked.target.script}\n` +
+      'a file tool under auto can still rewrite settings or the install; the README names the deny rule that stops it\n',
+  );
+  return 0;
+}
 
 /** `--flag value` pairs, each at most once. Undefined for anything else, so a typo isn't ignored. */
 function flags(args: readonly string[], known: readonly string[], bare: readonly string[]): Map<string, string> | undefined {
@@ -73,16 +131,36 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const result = bind({ roots: resolveRoots(process.env, homedir()), cwd: process.cwd(), session: given.get('--session') });
+  const [{ bind, bindingNotices }, { clean }, { resolveRoots }, { depthOf }, { Follower, run }, { HookWatch, settingsPath }, spool] =
+    await Promise.all([
+      import('./binding.js'),
+      import('./sanitize.js'),
+      import('./sessions.js'),
+      import('./style.js'),
+      import('./tty.js'),
+      import('./install.js'),
+      import('./spool.js'),
+    ]);
+  const result = bind({
+    roots: resolveRoots(process.env, homedir()),
+    cwd: process.cwd(),
+    session: given.get('--session'),
+    engineSession: process.env['CLAUDE_CODE_SESSION_ID'],
+  });
   if (!result.ok) {
     process.stderr.write(`agent-pane: ${REFUSED[result.refusal]}\n`);
     return 2;
   }
   const label = given.get('--label');
-  const options: FollowOptions = {
+  const panes = spool.panesRoot(homedir());
+  spool.sweepSpools(panes, Date.now()); // Retention runs at follower start (§5.3).
+  const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
+  const options: import('./tty.js').FollowOptions = {
     ...(label === undefined ? {} : { label }),
     ...(given.has('--plain') ? { plain: true } : {}),
     depth: depthOf(process.env),
+    ...(spoolPath === undefined ? {} : { spool: spoolPath }),
+    hooks: new HookWatch(settingsPath(process.env, homedir())),
   };
   const view = run(
     {
@@ -117,11 +195,14 @@ function main(args: readonly string[]): number | Promise<number> {
     process.stdout.write(USAGE);
     return 0;
   }
+  if (first === 'hook' && args.length === 1) return import('./hook.js').then(({ hook }) => hook(process.stdin));
   if (first === 'follow') return follow(args.slice(1));
+  if (first === 'hooks') return hooksCommand(args.slice(1));
   if (args.length === 1 && first === 'sessions') {
-    const roots = resolveRoots(process.env, homedir());
-    process.stdout.write(formatSessions(listSessions(roots), Date.now()));
-    return 0;
+    return import('./sessions.js').then(({ formatSessions, listSessions, resolveRoots }) => {
+      process.stdout.write(formatSessions(listSessions(resolveRoots(process.env, homedir())), Date.now()));
+      return 0;
+    });
   }
   // The argument is not echoed: anything printed from outside passes `clean` (§7.4), and the CLI
   // doesn't call it until U19.

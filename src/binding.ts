@@ -1,5 +1,8 @@
-// Which session a view watches (D101). In order: `--session`, the engine's `transcript_path`, then
-// the `cwd` + newest guess, which MS-2 showed is wrong under worktrees and concurrent siblings and
+// Which session a view watches (D101). In order: `--session`, the engine's id, then the `cwd` + newest
+// guess. The engine's id reaches a follower started from inside the session, as `CLAUDE_CODE_SESSION_ID`
+// (2026-11-08, Alex: the two hooks fire too rarely to bind, and the spool is filed by the id it would
+// need). The variable is undocumented [VERIFY], so a canary in `binding.test.ts` checks it against a live
+// session. `transcript_path` stays for the mod (phase 5) and fixtures. The guess which MS-2 showed is wrong under worktrees and concurrent siblings and
 // so always says it is one. Nothing here opens a transcript; `present` is a stat.
 import { lstatSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
@@ -32,6 +35,8 @@ export type Refusal =
   | 'not_a_file' // the transcript is a symlink or other non-file, or can't be examined
   | 'not_found' // `--session` matched nothing
   | 'ambiguous' // `--session` matched more than one
+  | 'engine_invalid' // CLAUDE_CODE_SESSION_ID fails the id pattern
+  | 'engine_not_found' // CLAUDE_CODE_SESSION_ID names no transcript yet
   | 'no_session'; // nothing under `cwd`
 
 export type BindResult =
@@ -42,6 +47,8 @@ export interface BindInput {
   readonly roots: Roots;
   readonly cwd: string;
   readonly session?: string | undefined;
+  /** CLAUDE_CODE_SESSION_ID, set in every process the session starts. */
+  readonly engineSession?: string | undefined;
   readonly transcriptPath?: string | undefined;
 }
 
@@ -66,6 +73,13 @@ function bindFlag(roots: Roots, wanted: string): BindResult {
   const [first] = matches;
   if (first === undefined) return refuse('not_found');
   return matches.length > 1 ? refuse('ambiguous') : bound('flag', first);
+}
+
+/** An exact id only: the engine gives the whole one, and a prefix match would be a guess. */
+function bindEngineId(roots: Roots, id: string): BindResult {
+  if (!SESSION_ID.test(id)) return refuse('engine_invalid');
+  const [match] = listSessions(roots).filter((s) => s.id === id);
+  return match === undefined ? refuse('engine_not_found') : bound('engine', match);
 }
 
 function isUnderRoot(roots: Roots, folder: string): boolean {
@@ -106,9 +120,10 @@ function bindGuess(roots: Roots, cwd: string): BindResult {
   return newest === undefined ? refuse('no_session') : bound('guess', newest);
 }
 
-/** Takes the first route given: `--session`, then the engine's path, then the `cwd` guess. Refuses, never throws. */
-export function bind({ roots, cwd, session, transcriptPath }: BindInput): BindResult {
+/** Takes the first route given: `--session`, the engine's id, the engine's path, then the `cwd` guess. Refuses, never throws. */
+export function bind({ roots, cwd, session, engineSession, transcriptPath }: BindInput): BindResult {
   if (session !== undefined) return bindFlag(roots, session);
+  if (engineSession !== undefined && engineSession !== '') return bindEngineId(roots, engineSession);
   if (transcriptPath !== undefined) return bindEngine(roots, transcriptPath);
   return bindGuess(roots, cwd);
 }

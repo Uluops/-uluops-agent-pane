@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Session binding (spec unit U2): `--session` (a full id or a unique prefix), then the engine's
   `transcript_path`, then the `cwd` + newest guess, which always raises a notice. A path is refused
   unless it resolves to `<slug>/<id>.jsonl` under the projects root. Nothing produces a
-  `transcript_path` until the hooks land.
+  `transcript_path` before the mod (phase 5); the hooks don't (U17).
 - `agent-pane sessions`: every session under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`), newest
   first, with id prefix, age, agent count and folder.
 - Follower I/O (spec unit U3a). `safe_open` refuses a symlinked leaf and anything but a regular
@@ -164,6 +164,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `npm run test:mutants` (spec unit U7): the hand list of mutants in `test/mutants.ts`, run on a temp
   copy behind a green baseline, a must-die control and a no-op control. Stage purity and closed
   event and fact shapes are checked in `test/stages.test.ts`.
+- Hooks and the spool (spec unit U17). `agent-pane hooks install` adds a `PermissionRequest` and a
+  `SessionEnd` entry to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`). Other entries keep their
+  place and bytes, a symlinked file stays a link with its mode, and a second install changes nothing.
+  `agent-pane hooks uninstall` takes ours out and removes every spool folder. The entry is
+  `[ -f "<script>" ] && "<node>" "<script>" hook; exit 0`, followed by an ownership signature that
+  carries a SHA-256 of every `.js` file in the package's `dist`, of `node`, and the script's owner and
+  mode. Install refuses unless the package is the running `node`'s own global install, by real path,
+  and refuses inside the git work tree that holds `cwd`. It never consults `npm`, `PATH` or
+  `npm_config_prefix`. The work-tree fence replaces the spec's "a project root below `cwd`", which
+  would refuse nvm, a git clone, run from `~` (Alex, 2026-11-08). `agent-pane hook` reads all of stdin
+  and appends the allow-listed fields to `~/.uluops/panes/data/<session>/spool.jsonl`, with names cut
+  to 128 cells, folders `0700`, the file `0600` and no link followed. It always exits 0 and prints
+  nothing. A follower prunes spool folders untouched for seven days when it starts.
+- The follower tails the spool, so `BLOCKED`, `waited` and `session ended` show. A spool line that
+  isn't what the hook writes (another event, another session, a bad id or time) is skipped and
+  counted. The spool's mtime joins the cap on replay's `now` (D111). The view reads the install from
+  the signature in `settings.json`, never from an empty spool. A dead entry says `no hooks`. One whose
+  digest, owner or mode has moved raises `⚠ hooks changed since install`, a fault ranked after a
+  stopped source and before the binding guess. An upgrade raises it too, until install is run again.
+- `follow` binds to the session it was started from, by `CLAUDE_CODE_SESSION_ID`, before the `cwd`
+  guess and after `--session`. The two hooks fire too rarely to bind anything, and the spool is filed
+  under the id it would need (Alex, 2026-11-08). The variable is undocumented. A test run inside
+  Claude Code checks that it still names a transcript.
 
 ### Changed
 

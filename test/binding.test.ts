@@ -187,3 +187,29 @@ test('an engine path through a file or a closed folder is refused, not thrown', 
   const through = join(roots.projects, '-plain', `${A}.jsonl`);
   assert.equal(refusal(bind({ roots, cwd: PARENT, transcriptPath: through })), 'not_a_file');
 });
+
+test('the engine id binds by exact match, after --session and before the guess (U17)', () => {
+  const { roots, touch } = store();
+  touch(SLUG, A, 100);
+  touch('-Users-me-other', B, 200); // Newer, and under another folder: a guess from PARENT would miss it.
+  const byEngine = bound(bind({ roots, cwd: PARENT, engineSession: B }));
+  assert.equal(byEngine.source, 'engine');
+  assert.equal(byEngine.sessionId, B);
+  assert.equal(byEngine.label, '-Users-me-other');
+  assert.deepEqual(bindingNotices({ ok: true, binding: byEngine }), []);
+  // --session wins over the variable a shell inherited.
+  assert.equal(bound(bind({ roots, cwd: PARENT, session: A, engineSession: B })).sessionId, A);
+  // A prefix is a guess: the engine gives the whole id.
+  assert.equal(refusal(bind({ roots, cwd: PARENT, engineSession: B.slice(0, 8) })), 'engine_not_found');
+  assert.equal(refusal(bind({ roots, cwd: PARENT, engineSession: '../../x' })), 'engine_invalid');
+  // Empty is unset: the guess runs, and says so.
+  assert.equal(bound(bind({ roots, cwd: PARENT, engineSession: '' })).source, 'guess');
+});
+
+// [VERIFY] CLAUDE_CODE_SESSION_ID is undocumented. Run inside a Claude Code session, this checks it still
+// names that session's transcript; anywhere else it has nothing to check.
+test('canary: inside Claude Code, CLAUDE_CODE_SESSION_ID names a transcript', { skip: process.env['CLAUDE_CODE_SESSION_ID'] === undefined }, () => {
+  const roots = resolveRoots(process.env, process.env['HOME'] ?? '');
+  const result = bind({ roots, cwd: process.cwd(), engineSession: process.env['CLAUDE_CODE_SESSION_ID'] });
+  assert.equal(bound(result).source, 'engine');
+});

@@ -1,0 +1,548 @@
+// U17: the hook, the spool, install and uninstall, and what a view reads back (spec §5.2, §5.3, D80,
+// D98, D99, D112). The install tests build a real global layout in a temp folder — a hard link to the
+// running node at `<prefix>/bin/node`, the built package at `<prefix>/lib/node_modules/@uluops/agent-pane`
+// — and run the real binary from it, because the predicate is about real paths and nothing less tests it.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  appendFileSync,
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { test } from 'node:test';
+import { readAll, takePayload } from '../src/hook.js';
+import { commandOf, signatureOf, HookWatch, isOurs, parseCommand, provenance, readSettings, serialize, withOurs, withoutOurs, workTreeOf, writeSettings } from '../src/install.js';
+import { appendSpool, dataRoot, NAME_CELLS, panesRoot, RETENTION_MS, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
+import { cells } from '../src/cells.js';
+
+const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
+const AGENT = 'a16c5fbf1e4addb06';
+const BUILT = new URL('../../', import.meta.url).pathname;
+
+const tmp = (tag: string) => realpathSync(mkdtempSync(join(tmpdir(), `agent-pane-${tag}-`)));
+
+const permission = (extra: Record<string, unknown> = {}) => ({
+  hook_event_name: 'PermissionRequest',
+  session_id: SID,
+  agent_id: AGENT,
+  tool_name: 'Bash',
+  transcript_path: '/Users/me/.claude/projects/-x/s.jsonl',
+  cwd: '/Users/me/repo',
+  ...extra,
+});
+
+function spoolLines(home: string, sid = SID): unknown[] {
+  const path = spoolPath(panesRoot(home), sid) as string;
+  if (!existsSync(path)) return [];
+  return readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+}
+
+// --- the hook and the spool ---------------------------------------------------------------------
+
+test('a payload with a prompt and tool_input leaves neither in the spool: the allow-list only', () => {
+  const home = tmp('hook');
+  const payload = permission({ prompt: 'SECRET-PROMPT', tool_input: { command: 'SECRET-INPUT' }, permission_suggestions: ['x'] });
+  assert.equal(takePayload(JSON.stringify(payload), 1_700_000_000_123, home), true);
+  const text = readFileSync(spoolPath(panesRoot(home), SID) as string, 'utf8');
+  assert.ok(!text.includes('SECRET'));
+  assert.ok(!text.includes('/Users/me'), 'no paths: transcript_path and cwd are dropped');
+  assert.deepEqual(spoolLines(home), [
+    { event: 'PermissionRequest', t_recv: 1_700_000_000.123, payload: { session_id: SID, agent_id: AGENT, tool_name: 'Bash' } },
+  ]);
+});
+
+test('SessionEnd keeps its reason; PermissionRequest never carries one', () => {
+  const end = JSON.parse(spoolRecord({ hook_event_name: 'SessionEnd', session_id: SID, reason: 'prompt_input_exit' }, 5) as string);
+  assert.deepEqual(end.payload, { session_id: SID, reason: 'prompt_input_exit' });
+  const perm = JSON.parse(spoolRecord(permission({ reason: 'planted' }), 5) as string);
+  assert.equal(perm.payload.reason, undefined);
+});
+
+test('only the two hooks, and only a valid session id, write anything', () => {
+  for (const event of ['PreToolUse', 'SubagentStop', 'Stop', '', undefined]) {
+    assert.equal(spoolRecord(permission({ hook_event_name: event }), 1), undefined, String(event));
+  }
+  for (const session of ['../../x', 'short', 'a'.repeat(65), 7, undefined]) {
+    assert.equal(spoolRecord(permission({ session_id: session }), 1), undefined, String(session));
+  }
+  // A bad agent id names no agent file: dropped, not cut, and the record still stands.
+  assert.equal(JSON.parse(spoolRecord(permission({ agent_id: '../x' }), 1) as string).payload.agent_id, undefined);
+});
+
+test('a session_id of ../../x writes nothing anywhere', () => {
+  const home = tmp('hook');
+  assert.equal(takePayload(JSON.stringify(permission({ session_id: '../../x' })), 1, home), false);
+  assert.equal(existsSync(join(home, '.uluops')), false);
+});
+
+test('appendSpool refuses a bad id itself, not only through spoolRecord', () => {
+  const home = tmp('hook');
+  const panes = panesRoot(home);
+  assert.equal(spoolPath(panes, '../../x'), undefined);
+  assert.equal(appendSpool(panes, '../../x', spoolRecord(permission(), 1) as string), false);
+  assert.equal(existsSync(join(home, '.uluops')), false);
+  assert.equal(existsSync(join(home, 'x')), false);
+});
+
+test('names are cut to 128 cells, whole characters, so a spool line stays short', () => {
+  const wide = '界'.repeat(300);
+  const line = spoolRecord(permission({ tool_name: wide, agent_type: 'x'.repeat(4000) }), 1) as string;
+  const { payload } = JSON.parse(line);
+  assert.equal(cells(payload.tool_name), NAME_CELLS);
+  assert.equal(payload.agent_type.length, NAME_CELLS);
+  assert.ok(Buffer.byteLength(line) < 1024);
+});
+
+test('a 2 MiB PermissionRequest payload is read whole and still writes its record', async () => {
+  const home = tmp('hook');
+  const text = JSON.stringify(permission({ tool_input: { content: 'x'.repeat(2 * 1024 * 1024) } }));
+  // In small chunks, as a pipe delivers it: a cut payload wouldn't parse.
+  const chunks = [];
+  for (let n = 0; n < text.length; n += 65_536) chunks.push(Buffer.from(text.slice(n, n + 65_536)));
+  const read = await readAll(Readable.from(chunks));
+  assert.equal(read.length, text.length);
+  assert.equal(takePayload(read, 1, home), true);
+  assert.equal(spoolLines(home).length, 1);
+});
+
+test('the spool is 0700 / 0600, and appends', () => {
+  const home = tmp('hook');
+  takePayload(JSON.stringify(permission()), 1000, home);
+  takePayload(JSON.stringify({ hook_event_name: 'SessionEnd', session_id: SID, reason: 'exit' }), 2000, home);
+  const panes = panesRoot(home);
+  assert.equal(statSync(dataRoot(panes)).mode & 0o777, 0o700);
+  assert.equal(statSync(join(dataRoot(panes), SID)).mode & 0o777, 0o700);
+  assert.equal(statSync(spoolPath(panes, SID) as string).mode & 0o777, 0o600);
+  assert.equal(spoolLines(home).length, 2);
+});
+
+test('a symlink at the data root, the session folder or the spool is refused; a FIFO hangs nothing', () => {
+  const line = spoolRecord(permission(), 1) as string;
+  // Data root.
+  const a = tmp('hook');
+  const elsewhere = tmp('elsewhere');
+  mkdirSync(panesRoot(a), { recursive: true });
+  symlinkSync(elsewhere, dataRoot(panesRoot(a)));
+  assert.equal(appendSpool(panesRoot(a), SID, line), false);
+  assert.equal(existsSync(join(elsewhere, SID)), false);
+  // Session folder.
+  const b = tmp('hook');
+  mkdirSync(dataRoot(panesRoot(b)), { recursive: true });
+  symlinkSync(elsewhere, join(dataRoot(panesRoot(b)), SID));
+  assert.equal(appendSpool(panesRoot(b), SID, line), false);
+  assert.equal(existsSync(join(elsewhere, 'spool.jsonl')), false);
+  // The spool file.
+  const c = tmp('hook');
+  mkdirSync(join(dataRoot(panesRoot(c)), SID), { recursive: true });
+  const target = join(elsewhere, 'target');
+  writeFileSync(target, '');
+  symlinkSync(target, spoolPath(panesRoot(c), SID) as string);
+  assert.equal(appendSpool(panesRoot(c), SID, line), false);
+  assert.equal(readFileSync(target, 'utf8'), '');
+  // A FIFO with no reader: O_NONBLOCK makes the open fail at once rather than wait for one.
+  const d = tmp('hook');
+  mkdirSync(join(dataRoot(panesRoot(d)), SID), { recursive: true });
+  execFileSync('mkfifo', [spoolPath(panesRoot(d), SID) as string]);
+  assert.equal(appendSpool(panesRoot(d), SID, line), false);
+});
+
+test('a dotfile-managed ~/.uluops/panes is followed once, at the root', () => {
+  const home = tmp('hook');
+  const real = tmp('dotfiles');
+  mkdirSync(join(home, '.uluops'));
+  symlinkSync(real, join(home, '.uluops', 'panes'));
+  assert.equal(panesRoot(home), real);
+  assert.equal(takePayload(JSON.stringify(permission()), 1, home), true);
+  assert.ok(existsSync(join(real, 'data', SID, 'spool.jsonl')));
+});
+
+test('retention: matching folders untouched for 7 days go; fresh ones, odd names and links stay', () => {
+  const home = tmp('ret');
+  const panes = panesRoot(home);
+  const now = Date.now();
+  const old = (now - RETENTION_MS - 60_000) / 1000;
+  const OLD = 'bbbbbbbb-0000-4000-8000-000000000002';
+  for (const sid of [SID, OLD]) appendSpool(panes, sid, spoolRecord(permission({ session_id: sid }), 1) as string);
+  for (const p of [spoolPath(panes, OLD) as string, join(dataRoot(panes), OLD)]) utimesSync(p, old, old);
+  const EMPTY = 'dddddddd-0000-4000-8000-000000000004';
+  mkdirSync(join(dataRoot(panes), EMPTY)); // A hook that made its folder and failed at the open.
+  const odd = join(dataRoot(panes), 'not.an.id');
+  mkdirSync(odd);
+  utimesSync(odd, old, old);
+  const target = tmp('elsewhere');
+  const LINKED = 'cccccccc-0000-4000-8000-000000000003';
+  writeFileSync(join(target, 'spool.jsonl'), 'theirs\n');
+  utimesSync(target, old, old);
+  symlinkSync(target, join(dataRoot(panes), LINKED));
+  assert.equal(sweepSpools(panes, now), 1);
+  assert.equal(existsSync(join(dataRoot(panes), OLD)), false);
+  assert.ok(existsSync(join(dataRoot(panes), SID)));
+  assert.ok(existsSync(odd), 'a name that fails the pattern is not ours');
+  assert.ok(existsSync(join(dataRoot(panes), EMPTY)), 'a fresh folder with no spool yet is not old');
+  assert.ok(lstatSync(join(dataRoot(panes), LINKED)).isSymbolicLink(), 'nothing is followed');
+  assert.equal(readFileSync(join(target, 'spool.jsonl'), 'utf8'), 'theirs\n');
+  // Uninstall takes every matching folder, whatever its age.
+  assert.equal(sweepSpools(panes, now, 'all'), 2);
+  assert.equal(existsSync(join(dataRoot(panes), SID)), false);
+  assert.equal(readFileSync(join(target, 'spool.jsonl'), 'utf8'), 'theirs\n', 'not even for uninstall');
+});
+
+test('retention leaves a folder holding something that is not ours', () => {
+  const home = tmp('ret');
+  const panes = panesRoot(home);
+  appendSpool(panes, SID, spoolRecord(permission(), 1) as string);
+  writeFileSync(join(dataRoot(panes), SID, 'theirs'), 'x');
+  assert.equal(sweepSpools(panes, Date.now(), 'all'), 0);
+  assert.ok(existsSync(join(dataRoot(panes), SID, 'theirs')));
+});
+
+// --- install --------------------------------------------------------------------------------------
+
+/** A real global layout: `<prefix>/bin/node` and `<prefix>/lib/node_modules/@uluops/agent-pane`. */
+function globalInstall(root: string) {
+  const prefix = join(root, 'prefix');
+  const node = join(prefix, 'bin', 'node');
+  const pkg = join(prefix, 'lib', 'node_modules', '@uluops', 'agent-pane');
+  mkdirSync(join(prefix, 'bin'), { recursive: true });
+  mkdirSync(pkg, { recursive: true });
+  try {
+    linkSync(realpathSync(process.execPath), node); // A hard link has its own real path.
+  } catch {
+    copyFileSync(realpathSync(process.execPath), node);
+    chmodSync(node, 0o755);
+  }
+  cpSync(join(BUILT, 'dist'), join(pkg, 'dist'), { recursive: true });
+  copyFileSync(join(BUILT, 'package.json'), join(pkg, 'package.json'));
+  return { prefix, node, pkg, cli: join(pkg, 'dist', 'cli.js') };
+}
+
+const THEIRS = {
+  permissions: { allow: ['Bash(ls)'] },
+  hooks: {
+    SubagentStop: [{ matcher: '', hooks: [{ type: 'command', command: 'node /x/agent-metrics/dist/hook.js', timeout: 30 }] }],
+    PermissionRequest: [{ hooks: [{ type: 'command', command: '/x/autosave-hook/hook.sh', timeout: 30 }] }],
+    SessionEnd: [{ hooks: [{ type: 'command', command: 'node /x/agent-metrics/dist/hook.js' }] }],
+  },
+  model: 'opus',
+};
+
+function world() {
+  const root = tmp('install');
+  const home = join(root, 'home');
+  const config = join(home, '.claude');
+  mkdirSync(config, { recursive: true });
+  const g = globalInstall(join(home, '.nvm', 'versions'));
+  const env = { HOME: home, CLAUDE_CONFIG_DIR: config, PATH: '/usr/bin:/bin' }; // No API key, no npm.
+  const run = (args: string[], cwd = home, extra: Record<string, string> = {}) =>
+    spawnSync(g.node, [g.cli, ...args], { cwd, env: { ...env, ...extra }, encoding: 'utf8' });
+  return { root, home, config, settings: join(config, 'settings.json'), env, run, ...g };
+}
+
+const settingsOf = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
+const ourCommand = (path: string, event = 'PermissionRequest'): string =>
+  settingsOf(path).hooks[event].find(isOurs).hooks[0].command;
+
+test('install twice over agent-metrics and autosave: one group per event, theirs byte-identical; uninstall restores', () => {
+  const w = world();
+  const original = serialize(THEIRS);
+  writeFileSync(w.settings, original, { mode: 0o644 });
+  // Inside a git clone, as nvm is (~/.nvm/.git): run from ~, which is not a work tree.
+  mkdirSync(join(w.home, '.nvm', '.git'));
+  const first = w.run(['hooks', 'install']);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /^hooks installed: PermissionRequest, SessionEnd -> /);
+  const second = w.run(['hooks', 'install']);
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /^hooks already installed/);
+  const after = settingsOf(w.settings);
+  for (const event of ['PermissionRequest', 'SessionEnd']) {
+    const groups = after.hooks[event];
+    assert.equal(groups.filter(isOurs).length, 1, event);
+    const theirs = THEIRS.hooks[event as 'PermissionRequest' | 'SessionEnd'];
+    assert.deepEqual(groups.slice(0, theirs.length).map((g: unknown) => JSON.stringify(g)), theirs.map((g) => JSON.stringify(g)));
+    assert.equal(groups[groups.length - 1].hooks[0].async, true);
+  }
+  assert.equal(JSON.stringify(after.hooks.SubagentStop), JSON.stringify(THEIRS.hooks.SubagentStop));
+  assert.deepEqual(Object.keys(after), Object.keys(THEIRS), 'key order kept');
+  assert.equal(statSync(w.settings).mode & 0o777, 0o644, 'mode kept');
+  const removed = w.run(['hooks', 'uninstall']);
+  assert.equal(removed.status, 0, removed.stderr);
+  assert.equal(readFileSync(w.settings, 'utf8'), original);
+});
+
+test('install into no settings file creates one 0600; uninstall then leaves {}', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  assert.equal(statSync(w.settings).mode & 0o777, 0o600);
+  assert.equal(w.run(['hooks', 'uninstall']).status, 0);
+  assert.deepEqual(settingsOf(w.settings), {});
+});
+
+test('settings.json behind a symlink stays a symlink, its target written, mode kept (D98)', () => {
+  const w = world();
+  const dotfiles = join(w.root, 'dotfiles');
+  mkdirSync(dotfiles);
+  const target = join(dotfiles, 'claude-settings.json');
+  writeFileSync(target, serialize(THEIRS), { mode: 0o640 });
+  symlinkSync(target, w.settings);
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  assert.ok(lstatSync(w.settings).isSymbolicLink());
+  assert.equal(statSync(target).mode & 0o777, 0o640);
+  assert.equal(settingsOf(target).hooks.SessionEnd.filter(isOurs).length, 1);
+});
+
+test('an unparseable settings file is refused and left as it was', () => {
+  const w = world();
+  writeFileSync(w.settings, '{ "hooks": ');
+  const r = w.run(['hooks', 'install']);
+  assert.equal(r.status, 2);
+  assert.equal(readFileSync(w.settings, 'utf8'), '{ "hooks": ');
+});
+
+test('the installed entry runs the absolute node and script: planted node, agent-pane and npm on PATH never run', () => {
+  const w = world();
+  // npm_config_prefix pointing at a repo folder doesn't move the anchor: nothing reads npm.
+  const repo = join(w.root, 'repo');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  assert.equal(w.run(['hooks', 'install'], w.home, { npm_config_prefix: repo }).status, 0);
+  const command = ourCommand(w.settings);
+  assert.equal(parseCommand(command)?.node, w.node);
+  assert.equal(parseCommand(command)?.script, w.cli);
+  const planted = join(w.root, 'planted');
+  mkdirSync(planted);
+  const marker = join(w.root, 'planted-ran');
+  for (const name of ['node', 'agent-pane', 'npm', 'sh']) {
+    writeFileSync(join(planted, name), `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
+  }
+  const r = spawnSync('/bin/sh', ['-c', command], {
+    input: JSON.stringify(permission()),
+    env: { HOME: w.home, PATH: `${planted}:/usr/bin:/bin` },
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout + r.stderr, '', 'a hook prints nothing');
+  assert.equal(existsSync(marker), false);
+  assert.equal(spoolLines(w.home).length, 1);
+});
+
+test('with the script removed, the hook still exits 0 and writes nothing', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const command = ourCommand(w.settings, 'SessionEnd');
+  renameSync(w.cli, `${w.cli}.gone`);
+  const r = spawnSync('/bin/sh', ['-c', command], {
+    input: JSON.stringify({ hook_event_name: 'SessionEnd', session_id: SID, reason: 'exit' }),
+    env: { HOME: w.home, PATH: '/usr/bin:/bin' },
+  });
+  assert.equal(r.status, 0);
+  assert.deepEqual(spoolLines(w.home), []);
+});
+
+test('install refuses from inside the work tree that holds the install (D112, as ruled 2026-11-08)', () => {
+  const w = world();
+  mkdirSync(join(w.home, '.nvm', '.git'));
+  const inside = join(w.home, '.nvm', 'versions', 'sub');
+  mkdirSync(inside);
+  const r = w.run(['hooks', 'install'], inside);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /inside the work tree/);
+  assert.equal(existsSync(w.settings), false);
+});
+
+test('provenance: the package must be the running node own global install, by real path', () => {
+  const root = tmp('prov');
+  const g = globalInstall(root);
+  const away = tmp('cwd');
+  assert.ok(provenance(g.node, g.pkg, away).ok);
+  const refusal = (node: string, pkg: string, cwd = away) => {
+    const p = provenance(node, pkg, cwd);
+    return p.ok ? 'ok' : p.refusal;
+  };
+  // A project-local copy: the right shape, the wrong prefix.
+  const project = join(root, 'project');
+  cpSync(g.pkg, join(project, 'node_modules', '@uluops', 'agent-pane'), { recursive: true });
+  assert.equal(refusal(g.node, join(project, 'node_modules', '@uluops', 'agent-pane')), 'not_global');
+  // A linked checkout: `npm link` puts a link where the package goes; its real path is the checkout.
+  const linked = globalInstall(join(root, 'linked'));
+  const checkout = join(root, 'checkout');
+  renameSync(linked.pkg, checkout);
+  symlinkSync(checkout, linked.pkg);
+  assert.equal(refusal(linked.node, linked.pkg), 'not_global');
+  // An npx cache.
+  const npx = join(root, '.npm', '_npx', 'abc123', 'node_modules', '@uluops', 'agent-pane');
+  cpSync(g.pkg, npx, { recursive: true });
+  assert.equal(refusal(g.node, npx), 'not_global');
+  // A node outside the global install: another prefix's node, this package.
+  const other = globalInstall(join(root, 'other'));
+  assert.equal(refusal(other.node, g.pkg), 'not_global');
+  // A node not at <prefix>/bin/node.
+  const loose = join(root, 'loose-node');
+  copyFileSync(g.node, loose);
+  assert.equal(refusal(loose, g.pkg), 'node_layout');
+  // A linked cli.js inside the real package.
+  const relinked = globalInstall(join(root, 'relinked'));
+  renameSync(join(relinked.pkg, 'dist', 'cli.js'), join(root, 'cli.js'));
+  symlinkSync(join(root, 'cli.js'), join(relinked.pkg, 'dist', 'cli.js'));
+  assert.equal(refusal(relinked.node, relinked.pkg), 'not_global');
+  // `$(` in a path.
+  const shell = globalInstall(join(root, 'a$(touch x)b'));
+  assert.equal(refusal(shell.node, shell.pkg), 'unsafe_path');
+  // A real path with a space is fine: the entry quotes it.
+  assert.ok(provenance(globalInstall(join(root, 'Application Support')).node, join(root, 'Application Support', 'prefix', 'lib', 'node_modules', '@uluops', 'agent-pane'), away).ok);
+});
+
+test('the fence is the work tree holding cwd: not every git root below it (2026-11-08)', () => {
+  const root = tmp('fence');
+  const home = join(root, 'home');
+  const g = globalInstall(join(home, '.nvm')); // nvm is itself a git clone.
+  mkdirSync(join(home, '.nvm', '.git'));
+  const refusal = (cwd: string) => {
+    const p = provenance(g.node, g.pkg, cwd);
+    return p.ok ? 'ok' : p.refusal;
+  };
+  assert.equal(refusal(home), 'ok', 'from ~, the nvm clone below is not the work tree');
+  assert.equal(refusal(join(home, '.nvm')), 'in_work_tree');
+  mkdirSync(join(home, '.nvm', 'deep', 'er'), { recursive: true });
+  assert.equal(refusal(join(home, '.nvm', 'deep', 'er')), 'in_work_tree', 'the work tree is found above cwd');
+  // A worktree's .git is a file.
+  const wt = join(root, 'wt');
+  const gw = globalInstall(wt);
+  writeFileSync(join(wt, '.git'), 'gitdir: /elsewhere\n');
+  assert.equal(provenance(gw.node, gw.pkg, join(wt, 'prefix')).ok, false);
+  assert.equal(workTreeOf(join(wt, 'prefix')), wt);
+  // The package alone inside the work tree is enough: node outside it, the package in.
+  const split = join(root, 'split');
+  const gs = globalInstall(split);
+  mkdirSync(join(gs.prefix, 'lib', '.git'));
+  assert.equal(provenance(gs.node, gs.pkg, join(gs.prefix, 'lib')).ok, false);
+  // A repo elsewhere, not holding cwd, doesn't fence.
+  const repo = join(root, 'repo');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  assert.equal(refusal(repo), 'ok');
+});
+
+// --- what a view reads back (D112) ----------------------------------------------------------------
+
+test('the watch: none, ok, then drift on a changed package byte, a changed mode, or an edited entry; dead when gone', () => {
+  const w = world();
+  const watch = new HookWatch(w.settings);
+  assert.equal(watch.state(), 'none');
+  writeFileSync(w.settings, serialize(THEIRS));
+  assert.equal(watch.state(), 'none', "others' hooks are not ours");
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  assert.equal(watch.state(), 'ok');
+  // Write-after-validate: any file the hook can load, not only cli.js.
+  const spoolJs = join(w.pkg, 'dist', 'spool.js');
+  const before = readFileSync(spoolJs);
+  appendFileSync(spoolJs, '\n// planted\n');
+  assert.equal(watch.state(), 'drift');
+  writeFileSync(spoolJs, before);
+  assert.equal(watch.state(), 'ok', 'restored bytes read as installed');
+  const cliMode = statSync(w.cli).mode & 0o7777;
+  chmodSync(w.cli, cliMode ^ 0o002);
+  assert.equal(watch.state(), 'drift', 'a mode change is drift');
+  chmodSync(w.cli, cliMode);
+  assert.equal(watch.state(), 'ok');
+  // An entry of ours edited by hand: the command no longer what install wrote.
+  const text = readFileSync(w.settings, 'utf8');
+  writeFileSync(w.settings, text.replaceAll(' hook; exit 0', ' hook --x; exit 0')); // Both entries, alike.
+  assert.equal(new HookWatch(w.settings).state(), 'drift');
+  writeFileSync(w.settings, text);
+  renameSync(w.cli, `${w.cli}.gone`);
+  assert.equal(new HookWatch(w.settings).state(), 'dead');
+  renameSync(`${w.cli}.gone`, w.cli);
+  assert.equal(w.run(['hooks', 'uninstall']).status, 0);
+  assert.equal(new HookWatch(w.settings).state(), 'none');
+});
+
+test('one event installed alone reads as none: both hooks or the view says no hooks', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const s = settingsOf(w.settings);
+  s.hooks.SessionEnd = s.hooks.SessionEnd.filter((g: unknown) => !isOurs(g));
+  writeFileSync(w.settings, serialize(s));
+  assert.equal(new HookWatch(w.settings).state(), 'none');
+});
+
+// --- the same, in process: the CLI tests spawn the built binary, which a mutant never reaches --------
+
+const target = { node: '/n/bin/node', script: '/n/lib/node_modules/@uluops/agent-pane/dist/cli.js', packageDir: '/n/lib/node_modules/@uluops/agent-pane' };
+const sig = { pkg: 'a'.repeat(64), node: 'b'.repeat(64), uid: 501, smode: 0o755, nmode: 0o755 };
+
+test('withOurs twice: one group per event, after theirs, theirs untouched; withoutOurs gives the original back', () => {
+  const command = commandOf(target, sig);
+  const once = withOurs(THEIRS, command);
+  const twice = withOurs(once, command);
+  assert.equal(serialize(twice), serialize(once));
+  for (const event of ['PermissionRequest', 'SessionEnd'] as const) {
+    const groups = (twice['hooks'] as Record<string, unknown[]>)[event] as unknown[];
+    assert.deepEqual(groups.slice(0, -1), THEIRS.hooks[event]);
+    assert.ok(isOurs(groups[groups.length - 1]));
+    assert.equal(groups.filter(isOurs).length, 1);
+  }
+  assert.equal(serialize(withoutOurs(twice)), serialize(THEIRS));
+  assert.deepEqual(withoutOurs({}), {});
+  assert.deepEqual(withoutOurs(withOurs({}, command)), {}, 'what we emptied goes');
+});
+
+test('the command reads back, and its guard exits 0 with the script gone', () => {
+  const command = commandOf(target, sig);
+  assert.deepEqual(parseCommand(command), { node: target.node, script: target.script, signature: sig });
+  assert.equal(parseCommand(command.replace(' hook;', ' hook --x;')), undefined);
+  assert.equal(parseCommand('node /x/agent-metrics/dist/hook.js'), undefined);
+  const r = spawnSync('/bin/sh', ['-c', command], { input: '{}' });
+  assert.equal(r.status, 0);
+});
+
+test('readSettings and writeSettings go through a link, keep its mode, and write nothing for no change', () => {
+  const root = tmp('settings');
+  const real = join(root, 'real.json');
+  writeFileSync(real, serialize(THEIRS), { mode: 0o640 });
+  const link = join(root, 'settings.json');
+  symlinkSync(real, link);
+  const read = readSettings(link);
+  assert.ok(read.ok);
+  assert.equal(writeSettings(read, withoutOurs(read.value)), 'unchanged');
+  assert.equal(writeSettings(read, withOurs(read.value, commandOf(target, sig))), 'written');
+  assert.ok(lstatSync(link).isSymbolicLink());
+  assert.equal(statSync(real).mode & 0o777, 0o640);
+  assert.equal(readSettings(link).ok && (readSettings(link) as unknown as { value: { hooks: { SessionEnd: unknown[] } } }).value.hooks.SessionEnd.filter(isOurs).length, 1);
+  const absent = readSettings(join(root, 'none.json'));
+  assert.ok(absent.ok);
+  assert.equal(writeSettings(absent, withoutOurs(absent.value)), 'unchanged');
+  assert.equal(existsSync(join(root, 'none.json')), false);
+  writeFileSync(join(root, 'bad.json'), '[1]');
+  assert.deepEqual(readSettings(join(root, 'bad.json')), { ok: false, reason: 'not_object' });
+  writeFileSync(join(root, 'worse.json'), '{');
+  assert.deepEqual(readSettings(join(root, 'worse.json')), { ok: false, reason: 'unparseable' });
+});
+
+test('a node whose digest is not the one recorded is drift', () => {
+  const root = tmp('nodesig');
+  const g = globalInstall(root);
+  const t = { node: g.node, script: g.cli, packageDir: g.pkg };
+  const real = signatureOf(t);
+  const settings = join(root, 'settings.json');
+  writeFileSync(settings, serialize(withOurs({}, commandOf(t, real))));
+  assert.equal(new HookWatch(settings).state(), 'ok');
+  writeFileSync(settings, serialize(withOurs({}, commandOf(t, { ...real, node: 'c'.repeat(64) }))));
+  assert.equal(new HookWatch(settings).state(), 'drift');
+  writeFileSync(settings, serialize(withOurs({}, commandOf(t, { ...real, nmode: real.nmode ^ 0o002 }))));
+  assert.equal(new HookWatch(settings).state(), 'drift', "node's mode too");
+});
