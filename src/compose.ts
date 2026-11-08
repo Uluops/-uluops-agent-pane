@@ -96,6 +96,15 @@ export function compose(placed: readonly PaintedPane[], line: string, viewport: 
   return textOf(composeCanvas(placed, line, viewport, cursor));
 }
 
+/** The bottom edge, carrying how many lines are below the box when any are (D82): `↓ 12 more`, or `↓`
+ *  alone where the count won't fit, always with an edge cell either side so it reads as part of it. */
+function below(more: number, width: number, line: string): string {
+  if (more <= 0) return line.repeat(Math.max(0, width));
+  const mark = [` ↓ ${more} more `, ' ↓ '].find((text) => cells(text) + 2 <= width);
+  if (mark === undefined) return line.repeat(Math.max(0, width));
+  return `${line.repeat(width - cells(mark) - 1)}${mark}${line}`;
+}
+
 export function composeCanvas(placed: readonly PaintedPane[], line: string, viewport: Viewport, cursor?: string | null): Canvas {
   const { cols, rows } = viewport;
   const canvas: Row[] = Array.from({ length: rows }, () => Array.from({ length: cols }, () => ' '));
@@ -110,10 +119,11 @@ export function composeCanvas(placed: readonly PaintedPane[], line: string, view
       put(canvas, marks, x, y, `${pane.id === cursor ? '▸ ' : '  '}${text}`, spans, 2);
       continue;
     }
-    const edge = (pane.id === cursor ? '━' : '─').repeat(Math.max(0, w - 2));
-    put(canvas, marks, x, y, `┌${edge}┐`);
-    put(canvas, marks, x, y + h - 1, `└${edge}┘`);
+    const line = pane.id === cursor ? '━' : '─';
+    const edge = line.repeat(Math.max(0, w - 2));
     const from = Math.min(pane.scroll ?? 0, Math.max(0, pane.lines.length - 1));
+    put(canvas, marks, x, y, `┌${edge}┐`);
+    put(canvas, marks, x, y + h - 1, `└${below(pane.lines.length - from - (h - 2), w - 2, line)}┘`);
     const shown = pane.lines.slice(from);
     for (let k = 1; k < h - 1; k += 1) {
       // Content first and clipped to the inside, then the sides, so no line can run over the border.

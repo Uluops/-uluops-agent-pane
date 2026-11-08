@@ -24,7 +24,7 @@ export interface Viewport {
 }
 
 export interface Selection {
-  readonly selected?: string;
+  readonly selected?: string | null;
   readonly scroll?: number;
 }
 

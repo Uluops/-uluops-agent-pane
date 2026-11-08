@@ -4,7 +4,7 @@ A pane per subagent of a Claude Code session, in the terminal: who it is, its st
 it has read and written, and what it is doing now.
 
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
-rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only the state coloured. Not yet: opening a pane, scrolling, the report view, themes, the hooks
+rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only the state coloured. Not yet: the report view, themes, the hooks
 that add `BLOCKED` and the session's end, `--host-surface`, and the `init`, `validate`, `preview` and
 `hooks` commands. Not published: it will go out restricted and unlicensed until it is polished
 (spec D85). Claude Code on macOS and Linux only.
@@ -18,6 +18,14 @@ agent-pane follow --label auth-work    # the view line's name for it
 agent-pane follow --plain              # plain words everywhere
 NO_COLOR=1 agent-pane follow           # no colour at all
 ```
+
+| Key | Does |
+|---|---|
+| `→` `←` | move the cursor over the panes drawn; in an open pane, go to the next agent, off-screen ones too |
+| `⏎` | open the cursor's pane at the full width, the others as rows below it |
+| `esc` | back to the grid |
+| `↑` `↓`, `PgUp` `PgDn` or space | scroll an open pane; `↓ 12 more` on its bottom edge says what is below |
+| `q`, ctrl-c | quit |
 
 ```text
 dd2dec1b -Users-me-project · no hooks · 0 running · 17 finished   q quit

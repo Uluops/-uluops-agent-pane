@@ -1,13 +1,15 @@
 // The shell for a terminal (pipeline §1.1): the one module that reads the clock, the keyboard and the
-// screen. `Follower` holds what a view knows and touches no terminal; `run` drives one. Keys beyond
-// quitting are `interact`'s (U14). Colour is drawn at the depth the CLI read from the environment, and
+// screen. `Follower` holds what a view knows and touches no terminal; `run` drives one. Each key is
+// read whole and folded by `interact` against the frame last drawn (U14, D82). Colour is drawn at the depth the CLI read from the environment, and
 // only the state cell is coloured (D140); `none` draws plain text.
 import type { Binding, Notice } from './binding.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
 import { foldAll, NO_FACTS, type Facts } from './fold.js';
-import { frame, type Looks } from './frame.js';
+import { spawnOrder } from './arrange.js';
+import { frame, type Frame, type Looks } from './frame.js';
 import { Ingest } from './ingest.js';
+import { interact, keys, type Action, type Ui } from './interact.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
 import type { ViewHealth } from './project.js';
 import type { Theme } from './resolve.js';
@@ -52,6 +54,9 @@ export class Follower {
   private readonly looks: Looks;
   private readonly label: string;
   private readonly depth: Depth;
+  private ui: Ui = {};
+  /** The frame last drawn, which a key is read against: what it drew is what the person saw. */
+  private last: Frame | null = null;
 
   constructor(
     private readonly binding: Binding,
@@ -109,7 +114,35 @@ export class Follower {
   draw(viewport: Viewport, wallMs: number): readonly string[] {
     const now = this.ingest.now(wallMs);
     const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now), turn: Math.floor(wallMs / TURN_MS) };
-    return screenRows(frame(this.facts, this.health(), now, viewport, {}, status, this.looks).canvas, this.depth);
+    this.last = frame(this.facts, this.health(), now, viewport, this.ui, status, this.looks);
+    return screenRows(this.last.canvas, this.depth);
+  }
+
+  /** A key against the last frame. The grid's cursor walks the panes drawn; an open pane walks every
+   *  agent, off-screen ones too, and scrolls no further than `paint` drew (D82). Before any frame, a
+   *  key has nothing to act on. */
+  press(action: Action): void {
+    const last = this.last;
+    if (last === null) return;
+    const selected = this.ui.selected;
+    const opened = selected !== undefined && selected !== null && this.facts.instances.has(selected);
+    const drawn = last.plan.placements.map((p) => p.id);
+    const ids = opened ? spawnOrder(this.facts.instances) : drawn;
+    // Only the open pane, or a lone agent, scrolls: `arrange` gives that placement a scroll.
+    const open = last.plan.placements.find((p) => p.scroll !== undefined);
+    const lines = open === undefined ? 0 : (last.painted.get(open.id) ?? 0);
+    const view = open === undefined ? {} : { lines, page: Math.max(1, open.h - 2) };
+    // Lines can shrink under a scroll between frames: start from what is drawn.
+    const scroll = Math.min(this.ui.scroll ?? 0, Math.max(0, lines - 1));
+    // The frame's cursor stands in only for one it didn't draw: keys in one chunk come between draws,
+    // and each must start from where the one before it left the cursor.
+    const cursor = this.ui.cursor !== undefined && this.ui.cursor !== null && drawn.includes(this.ui.cursor) ? this.ui.cursor : last.cursor;
+    this.ui = interact({ ...this.ui, cursor, scroll }, action, ids, view);
+  }
+
+  /** What the view has selected and where its cursor is, for tests and the shell. */
+  get selection(): Ui {
+    return this.ui;
   }
 }
 
@@ -140,7 +173,6 @@ export interface Io {
 
 const ENTER = '\u001b[?1049h\u001b[?25l';
 const LEAVE = '\u001b[?25h\u001b[?1049l';
-const QUIT_KEYS: readonly string[] = ['q', 'Q', '\u0003'];
 
 /** Draws a frame over the last: home, each row cleared to its end, and everything below cleared. */
 export function paintScreen(rows: readonly string[]): string {
@@ -181,18 +213,28 @@ export function run(io: Io, follower: Follower): Running {
     }
   };
   /** Every event that can draw runs here, so a throw ends the view with the terminal given back. */
-  const guarded = (step: () => void) => () => {
+  const guarded = <A extends unknown[]>(step: (...args: A) => void) => (...args: A) => {
     if (over) return;
     try {
-      step();
+      step(...args);
     } catch (error) {
       failure = error;
       stop(1);
     }
   };
-  const onKey = (chunk: Buffer | string) => {
-    if (QUIT_KEYS.some((key) => String(chunk).includes(key))) stop(0);
-  };
+  // Key by key, in order: keys before a quit still act, and nothing after it does.
+  const onKey = guarded((chunk: Buffer | string) => {
+    let moved = false;
+    for (const press of keys(String(chunk))) {
+      if (press === 'quit') {
+        stop(0);
+        return;
+      }
+      follower.press(press);
+      moved = true;
+    }
+    if (moved) draw();
+  });
   const onResize = guarded(draw);
 
   function stop(code: number): void {

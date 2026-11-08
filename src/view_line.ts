@@ -7,8 +7,9 @@ const NOTICE_RANK: readonly string[] = ['source', 'bind', 'skipped', 'ended', 's
 /** Information, not a fault: it takes the slot only when nothing is wrong, and carries no ⚠, so ⚠
  *  always means look (D135). */
 const INFO: readonly string[] = ['hooks'];
-/** The keys that work. `interact` (U14) adds pane, open and back; until then they aren't offered. */
-const KEYS = '   q quit';
+/** The keys that work, when there is room (spec §7.5); quitting alone when there isn't, since that is
+ *  the one a person must find. */
+const KEYS = ['   ←→ pane  ⏎ open  esc back  q quit', '   q quit'];
 const LABEL_CELLS = 24;
 
 export interface ViewNotice {
@@ -52,5 +53,6 @@ export function viewLine(view: ViewState, cols: number): string {
   parts.push(`${view.running} running · ${view.finished} finished`);
   if (view.hidden > 0) parts.push(`+${view.hidden} off screen`);
   const text = parts.join(' · ');
-  return fit(cells(text + KEYS) <= cols ? text + KEYS : text, cols);
+  const keys = KEYS.find((offer) => cells(text + offer) <= cols) ?? '';
+  return fit(text + keys, cols);
 }

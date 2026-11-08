@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { bind, bindingNotices } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
+import type { Action } from '../src/interact.js';
 import { DRAW_MS, Follower, paintScreen, POLL_MS, run, type Io } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
@@ -163,14 +164,34 @@ test('ctrl-c quits, and stop gives the terminal back once however often it is ca
   assert.equal(screen.written.filter((w) => w.includes('\u001b[?1049l')).length, 1);
 });
 
-test('other keys do nothing yet: interact is U14', () => {
+test('a key that acts draws at once; one that means nothing draws nothing (U14)', () => {
   const { io, screen, keyboard } = fakeIo();
   const view = run(io, follower(session()));
   const before = screen.written.length;
-  for (const key of ['x', '\u001b[C', '\r', '\u001b']) keyboard.emit('data', key);
-  assert.equal(screen.written.length, before, 'no draw, no leave');
+  for (const key of ['x', '\u001b[1;5q', '\u001bx']) keyboard.emit('data', key);
+  assert.equal(screen.written.length, before, 'nothing known: no draw, no leave');
+  keyboard.emit('data', '\u001b[C');
+  assert.equal(screen.written.length, before + 1, 'an arrow draws once');
+  keyboard.emit('data', '\r\u001b[B\u001b[B');
+  assert.equal(screen.written.length, before + 2, 'three keys in a chunk draw once');
   assert.equal(keyboard.raw, true);
   view.stop(0);
+});
+
+test('keys reach the follower through the view, and a quit ends it', async () => {
+  const { io, screen, keyboard } = fakeIo();
+  const f = follower(session());
+  const view = run(io, f);
+  keyboard.emit('data', '\r');
+  assert.equal(f.selection.selected, AGENT, 'enter opened the pane');
+  keyboard.emit('data', '\u001b');
+  assert.equal(f.selection.selected, null, 'esc closed it');
+  const before = screen.written.length;
+  keyboard.emit('data', '\rq\u001b[C');
+  assert.equal(f.selection.selected, AGENT, 'a key before the quit acted');
+  assert.equal(await view.done, 0);
+  assert.ok(screen.written.slice(before).at(-1)?.endsWith(LEAVE), 'the terminal is given back');
+  assert.equal(keyboard.raw, false);
 });
 
 test('a resize draws at once, at the new size', () => {
@@ -417,4 +438,142 @@ test('no escape reaches the screen but the painter’s, whatever an agent names 
     escapes(`a\u001b[2Jb`).filter((code) => !SCREEN_CODES.has(code)),
     ['\u001b[2J'],
   );
+});
+
+// U14 (D82): reach and scroll, through the follower, against the frame it last drew.
+function fleet(n: number): { home: string; ids: string[] } {
+  const home = session();
+  const dir = join(home, 'projects', '-w', SID, 'subagents');
+  const ids = [AGENT];
+  for (let k = 1; k < n; k += 1) {
+    const id = `a16c5fbf1e4add${String(k).padStart(3, '0')}`;
+    ids.push(id);
+    writeFileSync(join(dir, `agent-${id}.meta.json`), JSON.stringify({ agentType: `scout-${k}` }));
+    const body = [
+      { type: 'user', uuid: `u${k}`, timestamp: at(1), message: { content: 'look around' } },
+      { type: 'assistant', uuid: `a${k}`, timestamp: at(2), message: { id: `m${k}`, usage, content: [{ type: 'tool_use', id: `t${k}`, name: 'Read', input: { file_path: '/w/a.ts' } }] } },
+    ];
+    writeFileSync(join(dir, `agent-${id}.jsonl`), body.map((l) => `${JSON.stringify(l)}\n`).join(''));
+  }
+  return { home, ids };
+}
+const WALL = Date.UTC(2026, 10, 7, 0, 0, 3);
+
+test('a key before any frame has nothing to act on', () => {
+  const f = replayed(session());
+  f.press('next');
+  f.press('open');
+  assert.deepEqual(f.selection, {});
+});
+
+test('the grid cursor starts on the first drawn pane and walks only drawn panes', () => {
+  const { home, ids } = fleet(30);
+  const f = replayed(home);
+  const rows = f.draw({ cols: 80, rows: 10 }, WALL);
+  assert.ok(rows[0]?.includes('off screen'), rows[0]);
+  assert.ok(rows.some((row) => row.startsWith('▸ ')), 'the cursor is drawn before any key');
+  const drawn = new Set<string>();
+  for (let k = 0; k < 40; k += 1) {
+    f.press('next');
+    f.draw({ cols: 80, rows: 10 }, WALL);
+    drawn.add(f.selection.cursor as string);
+  }
+  assert.ok(drawn.size > 1 && drawn.size < ids.length, `walked ${drawn.size} of ${ids.length}`);
+});
+
+test('in an open pane, next reaches every agent, the off-screen ones too', () => {
+  const { home, ids } = fleet(30);
+  const f = replayed(home);
+  f.draw({ cols: 80, rows: 10 }, WALL);
+  f.press('open');
+  const reached = new Set<string>();
+  for (let k = 0; k < ids.length; k += 1) {
+    f.draw({ cols: 80, rows: 10 }, WALL);
+    reached.add(f.selection.selected as string);
+    f.press('next');
+  }
+  assert.deepEqual([...reached].sort(), [...ids].sort());
+  f.press('close');
+  assert.equal(f.selection.selected, null);
+});
+
+test('an open pane scrolls no further than paint drew, and says what is below', () => {
+  const { home } = fleet(3);
+  const f = replayed(home);
+  const size = { cols: 80, rows: 8 };
+  f.draw(size, WALL);
+  f.press('open');
+  const first = f.draw(size, WALL);
+  assert.ok(first.some((row) => /↓ \d+ more/.test(row)), first.join('\n'));
+  for (let k = 0; k < 50; k += 1) {
+    f.press('page_down');
+    f.draw(size, WALL);
+  }
+  const end = f.selection.scroll as number;
+  assert.ok(end > 0 && end < 50, `stopped at ${end}`);
+  f.press('down');
+  assert.equal(f.selection.scroll, end, 'no further');
+  assert.ok(!f.draw(size, WALL).some((row) => /↓/.test(row)), 'nothing below at the end');
+  f.press('page_up');
+  assert.ok((f.selection.scroll as number) < end);
+});
+
+test('a page is the open pane’s inside, and a scroll left past a shrunken pane starts from its end', () => {
+  const { home } = fleet(3);
+  const f = replayed(home);
+  const wide = { cols: 80, rows: 8 };
+  f.draw(wide, WALL);
+  f.press('open');
+  f.draw(wide, WALL);
+  f.press('page_down');
+  // 7 rows below the view line; the other two agents take a strip of 2; the box keeps 5, so 3 inside.
+  assert.equal(f.selection.scroll, 3);
+  const endAt = (size: { cols: number; rows: number }) => {
+    for (let k = 0; k < 50; k += 1) {
+      f.press('page_down');
+      f.draw(size, WALL);
+    }
+    return f.selection.scroll as number;
+  };
+  // At 14 columns the tally can't print whole, so it drops (D128) and the pane draws fewer lines.
+  const narrow = { cols: 14, rows: 8 };
+  f.draw(narrow, WALL);
+  const short = endAt(narrow);
+  const long = endAt(wide);
+  assert.ok(long > short, `the precondition: a wide pane draws more lines (${long} > ${short})`);
+  f.draw(narrow, WALL);
+  f.press('up');
+  assert.equal(f.selection.scroll, short - 1, 'one up from the narrow pane’s end, not from the wide one’s');
+});
+
+test('a cursor left on a pane the grid no longer draws falls back to the first', () => {
+  const { home } = fleet(30);
+  const f = replayed(home);
+  const size = { cols: 80, rows: 10 };
+  f.draw(size, WALL);
+  f.press('open');
+  f.draw(size, WALL);
+  f.press('prev');
+  f.draw(size, WALL);
+  f.press('close');
+  const rows = f.draw(size, WALL);
+  assert.equal(rows.filter((row) => row.startsWith('▸ ') || row.includes('━')).length, 1, rows.join('\n'));
+});
+
+test('keys in one chunk land where the same keys drawn one by one land', () => {
+  const { home } = fleet(30);
+  const size = { cols: 80, rows: 10 };
+  const keysFor: Action[] = ['next', 'next', 'open', 'next', 'page_down', 'close', 'prev'];
+  const stepped = replayed(home);
+  stepped.draw(size, WALL);
+  const together = replayed(home);
+  together.draw(size, WALL);
+  for (const key of keysFor) {
+    stepped.press(key);
+    stepped.draw(size, WALL);
+    together.press(key);
+  }
+  together.draw(size, WALL);
+  assert.deepEqual(together.selection, stepped.selection);
+  assert.notEqual(stepped.selection.cursor, undefined);
 });

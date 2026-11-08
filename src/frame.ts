@@ -2,10 +2,11 @@
 // reading, timing and writing. A pane that fails to draw shows its title and `pane failed`, alone; it
 // is past `fold`, so it isn't counted as skipped (spec §5.3).
 import { applyLayout, type Layout } from './apply_layout.js';
-import { arrange, ordinals, spawnOrder, type Plan, type Selection } from './arrange.js';
+import { arrange, ordinals, spawnOrder, type Plan } from './arrange.js';
 import { composeCanvas, inner, textOf, type Canvas, type PaintedPane, type Viewport } from './compose.js';
 import { atEnd, derive, finished, standingEnd, stoppedAt, type Signals } from './derive.js';
 import type { AgentFacts, Facts } from './fold.js';
+import type { Ui } from './interact.js';
 import { paintStyled } from './paint.js';
 import { project, type PaneView, type ViewHealth } from './project.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
@@ -40,6 +41,8 @@ export interface Frame {
   readonly canvas: Canvas;
   /** Each placed pane's line count, which `interact` clamps scroll by (D82). */
   readonly painted: ReadonlyMap<string, number>;
+  /** The cursor as drawn: the asked-for pane if it is drawn, else the first, else none (D82). */
+  readonly cursor: string | null;
 }
 
 export function frame(
@@ -47,7 +50,7 @@ export function frame(
   health: ViewHealth,
   now: number,
   viewport: Viewport,
-  ui: Selection & { readonly cursor?: string | null },
+  ui: Ui,
   status: Status,
   looks: Looks,
 ): Frame {
@@ -90,11 +93,14 @@ export function frame(
     },
     viewport.cols,
   );
-  const canvas = composeCanvas(placed, line, viewport, ui.cursor ?? null);
+  const drawn = plan.placements.map((p) => p.id);
+  const cursor = ui.cursor !== undefined && ui.cursor !== null && drawn.includes(ui.cursor) ? ui.cursor : (drawn[0] ?? null);
+  const canvas = composeCanvas(placed, line, viewport, cursor);
   return {
     plan,
     rows: textOf(canvas),
     canvas,
     painted: new Map(placed.map(({ id, lines }) => [id, lines.length])),
+    cursor,
   };
 }

@@ -51,12 +51,14 @@ test('the line carries the session, the counts and what is off screen', () => {
   assert.ok(!viewLine({ ...view, hidden: 0 }, 120).includes('off screen'));
 });
 
-test('keys show only when there is room, and only the keys that work', () => {
+test('the keys that work show when there is room, quitting alone when they won’t fit (§7.5, U14)', () => {
   const text = 'abcdef01 · 3 running · 40 finished · +37 off screen';
-  assert.equal(viewLine(view, 120), `${text}   q quit`);
-  assert.equal(viewLine(view, cells(text) + 9), `${text}   q quit`, 'exactly enough');
-  assert.equal(viewLine(view, cells(text) + 8), text, 'one cell short');
-  for (const cols of [40, 60, 80, 120, 200]) assert.ok(!viewLine(view, cols).includes('⏎'), 'opening a pane is U14');
+  const all = '   ←→ pane  ⏎ open  esc back  q quit';
+  assert.equal(viewLine(view, 120), `${text}${all}`);
+  assert.equal(viewLine(view, cells(text) + cells(all)), `${text}${all}`, 'exactly enough');
+  assert.equal(viewLine(view, cells(text) + cells(all) - 1), `${text}   q quit`, 'one cell short of them all');
+  assert.equal(viewLine(view, cells(text) + 9), `${text}   q quit`, 'exactly enough to quit');
+  assert.equal(viewLine(view, cells(text) + 8), text, 'one cell short of that');
 });
 
 test('the session and the worst notice survive a narrow terminal, and further notices are counted', () => {

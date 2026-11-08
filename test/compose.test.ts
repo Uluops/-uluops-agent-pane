@@ -155,3 +155,15 @@ test('a combining mark on the first letter of a write stays with it', () => {
   const box = compose([pane({ x: 3, w: 10, lines: ['e\u0301x'] })], '', { cols: 20, rows: 4 });
   assert.equal(box[2], '   │e\u0301x      │');
 });
+
+test('a box with lines below it says how many on its bottom edge (D82)', () => {
+  const lines = ['1', '2', '3', '4', '5'];
+  const at = (more: Partial<PaintedPane>) => compose([pane({ h: 4, lines, ...more })], '', { cols: 20, rows: 5 })[4];
+  assert.equal(at({ w: 20 }), `└${'─'.repeat(7)} ↓ 3 more ─┘`);
+  assert.equal(at({ scroll: 2 }), `└${'─'.repeat(7)} ↓ 1 more ─┘`);
+  assert.equal(at({ scroll: 3 }), `└${'─'.repeat(18)}┘`, 'nothing below, no mark');
+  assert.equal(at({ lines: ['1', '2'] }), `└${'─'.repeat(18)}┘`, 'all shown, no mark');
+  assert.equal(compose([pane({ h: 4, w: 7, lines })], '', { cols: 20, rows: 5 })[4], '└─ ↓ ─┘', 'too narrow for the count');
+  assert.equal(compose([pane({ h: 4, w: 6, lines })], '', { cols: 20, rows: 5 })[4], '└────┘', 'too narrow for the mark');
+  assert.equal(compose([pane({ h: 4, lines })], '', { cols: 20, rows: 5 }, 'a')[4], `└${'━'.repeat(7)} ↓ 3 more ━┘`, 'in the cursor’s edge');
+});

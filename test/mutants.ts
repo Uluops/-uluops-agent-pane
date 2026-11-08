@@ -28,6 +28,7 @@ const FRAME = 'src/frame.ts';
 const TTY = 'src/tty.ts';
 const STYLE = 'src/style.ts';
 const SPRITE = 'src/sprite.ts';
+const INTERACT = 'src/interact.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -2810,7 +2811,7 @@ const cacheText`,
   {
     file: COMPOSE,
     name: `the bottom border is missed`,
-    from: `put(canvas, marks, x, y + h - 1, \`└\${edge}┘\`);`,
+    from: `put(canvas, marks, x, y + h - 1, \`└\${below(pane.lines.length - from - (h - 2), w - 2, line)}┘\`);`,
     to: ``,
   },
   {
@@ -2982,16 +2983,17 @@ const cacheText`,
     to: `    over = true;`,
   },
   {
-    file: TTY,
+    file: INTERACT,
     name: `ctrl-c doesn't quit`,
-    from: `const QUIT_KEYS: readonly string[] = ['q', 'Q', '\\u0003'];`,
-    to: `const QUIT_KEYS: readonly string[] = ['q', 'Q'];`,
+    from: `  '\\u0003': 'quit',
+`,
+    to: ``,
   },
   {
-    file: TTY,
+    file: INTERACT,
     name: `any key quits`,
-    from: `if (QUIT_KEYS.some((key) => String(chunk).includes(key))) stop(0);`,
-    to: `stop(0);`,
+    from: `const press = Object.hasOwn(SINGLE, char) ? SINGLE[char] : undefined;`,
+    to: `const press = 'quit';`,
   },
   {
     file: TTY,
@@ -3278,9 +3280,9 @@ const cacheText`,
   },
   {
     file: VIEW_LINE,
-    name: `keys that don't work are offered`,
-    from: `const KEYS = '   q quit';`,
-    to: `const KEYS = '   ←→ pane  ⏎ open  esc back  q quit';`,
+    name: `quitting alone is never offered`,
+    from: `const KEYS = ['   ←→ pane  ⏎ open  esc back  q quit', '   q quit'];`,
+    to: `const KEYS = ['   ←→ pane  ⏎ open  esc back  q quit'];`,
   },
   {
     file: LAYOUT,
@@ -3353,9 +3355,9 @@ const cacheText`,
   {
     file: TTY,
     name: `a tick after stop runs`,
-    from: `  const guarded = (step: () => void) => () => {
+    from: `  const guarded = <A extends unknown[]>(step: (...args: A) => void) => (...args: A) => {
     if (over) return;`,
-    to: `  const guarded = (step: () => void) => () => {`,
+    to: `  const guarded = <A extends unknown[]>(step: (...args: A) => void) => (...args: A) => {`,
   },
   {
     file: TTY,
@@ -3479,20 +3481,20 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `view line overruns`,
-    from: `return fit(cells(text + KEYS) <= cols ? text + KEYS : text, cols);`,
-    to: `return text + KEYS;`,
+    from: `return fit(text + keys, cols);`,
+    to: `return text + keys;`,
   },
   {
     file: VIEW_LINE,
     name: `keys always print`,
-    from: `return fit(cells(text + KEYS) <= cols ? text + KEYS : text, cols);`,
-    to: `return fit(text + KEYS, cols);`,
+    from: `const keys = KEYS.find((offer) => cells(text + offer) <= cols) ?? '';`,
+    to: `const keys = KEYS[0];`,
   },
   {
     file: VIEW_LINE,
     name: `keys never print`,
-    from: `return fit(cells(text + KEYS) <= cols ? text + KEYS : text, cols);`,
-    to: `return fit(text, cols);`,
+    from: `const keys = KEYS.find((offer) => cells(text + offer) <= cols) ?? '';`,
+    to: `const keys = '';`,
   },
   {
     file: VIEW_LINE,
@@ -3840,8 +3842,8 @@ const cacheText`,
   {
     file: TTY,
     name: `the follower never colours`,
-    from: `this.looks).canvas, this.depth);`,
-    to: `this.looks).canvas, 'none');`,
+    from: `screenRows(this.last.canvas, this.depth)`,
+    to: `screenRows(this.last.canvas, 'none')`,
   },
   {
     file: STYLE,
@@ -3997,5 +3999,211 @@ const cacheText`,
     name: `half-blocks flip`,
     from: `'10': '▀', '01': '▄'`,
     to: `'10': '▄', '01': '▀'`,
+  },
+  {
+    file: INTERACT,
+    name: `interact wraps wrong`,
+    from: `ids[(at + (key === 'next' ? 1 : -1) + ids.length) % ids.length]`,
+    to: `ids[Math.min(Math.max(at + (key === 'next' ? 1 : -1), 0), ids.length - 1)]`,
+  },
+  {
+    file: INTERACT,
+    name: `a key scrolls past the last line`,
+    from: `Math.min(scroll + (key === 'page_down' ? page : 1), last)`,
+    to: `scroll + (key === 'page_down' ? page : 1)`,
+  },
+  {
+    file: INTERACT,
+    name: `scroll ignores the line count`,
+    from: `const last = Math.max(0, (view.lines ?? 0) - 1);`,
+    to: `const last = 10 ** 9;`,
+  },
+  {
+    file: INTERACT,
+    name: `no count lets scroll go anywhere`,
+    from: `(view.lines ?? 0)`,
+    to: `(view.lines ?? 10 ** 9)`,
+  },
+  {
+    file: INTERACT,
+    name: `a page is one line`,
+    from: `(key === 'page_down' ? page : 1)`,
+    to: `1`,
+  },
+  {
+    file: INTERACT,
+    name: `page up is a line`,
+    from: `(key === 'page_up' ? page : 1)`,
+    to: `1`,
+  },
+  {
+    file: INTERACT,
+    name: `next leaves the open pane`,
+    from: `return opened ? { ...ui, cursor: to, selected: to, scroll: 0 } : { ...ui, cursor: to };`,
+    to: `return { ...ui, cursor: to };`,
+  },
+  {
+    file: INTERACT,
+    name: `next opens a pane`,
+    from: `return opened ? { ...ui, cursor: to, selected: to, scroll: 0 } : { ...ui, cursor: to };`,
+    to: `return { ...ui, cursor: to, selected: to, scroll: 0 };`,
+  },
+  {
+    file: INTERACT,
+    name: `a new open pane keeps the scroll`,
+    from: `opened ? { ...ui, cursor: to, selected: to, scroll: 0 } :`,
+    to: `opened ? { ...ui, cursor: to, selected: to } :`,
+  },
+  {
+    file: INTERACT,
+    name: `next walks from the cursor, not the open pane`,
+    from: `const here = opened ? ui.selected : ui.cursor;`,
+    to: `const here = ui.cursor;`,
+  },
+  {
+    file: INTERACT,
+    name: `no panes reach the modulo`,
+    from: `  if (ids.length === 0 && (key === 'next' || key === 'prev' || key === 'open')) return ui;
+`,
+    to: ``,
+  },
+  {
+    file: INTERACT,
+    name: `open keeps the scroll`,
+    from: `return { ...ui, cursor: ids[at] as string, selected: ids[at] as string, scroll: 0 };`,
+    to: `return { ...ui, cursor: ids[at] as string, selected: ids[at] as string };`,
+  },
+  {
+    file: INTERACT,
+    name: `close leaves the pane open`,
+    from: `return { ...ui, selected: null, scroll: 0 };`,
+    to: `return { ...ui, scroll: 0 };`,
+  },
+  {
+    file: INTERACT,
+    name: `a page of no lines scrolls none`,
+    from: `const page = Math.max(1, view.page ?? 1);`,
+    to: `const page = view.page ?? 1;`,
+  },
+  {
+    file: INTERACT,
+    name: `scroll goes above the top`,
+    from: `Math.max(0, scroll - (key === 'page_up' ? page : 1))`,
+    to: `scroll - (key === 'page_up' ? page : 1)`,
+  },
+  {
+    file: INTERACT,
+    name: `application-mode arrows are unknown`,
+    from: `  '\\u001bOC': 'next',
+`,
+    to: ``,
+  },
+  {
+    file: INTERACT,
+    name: `enter does not open`,
+    from: `  '\\r': 'open',
+`,
+    to: ``,
+  },
+  {
+    file: INTERACT,
+    name: `space is not a page`,
+    from: `  ' ': 'page_down',
+`,
+    to: ``,
+  },
+  {
+    file: INTERACT,
+    name: `a double esc is an alt chord`,
+    from: `if (next === undefined || next === '\\u001b') {`,
+    to: `if (next === undefined) {`,
+  },
+  {
+    file: INTERACT,
+    name: `a CSI ends at a digit`,
+    from: `if (code >= 0x40 && code <= 0x7e) return n + 1;`,
+    to: `if (code >= 0x30 && code <= 0x7e) return n + 1;`,
+  },
+  {
+    file: INTERACT,
+    name: `an alt chord is read as its key`,
+    from: `: next === 'O' ? Math.min(chunk.length, n + 3) : n + 2;`,
+    to: `: next === 'O' ? Math.min(chunk.length, n + 3) : n + 1;`,
+  },
+  {
+    file: TTY,
+    name: `an open pane walks only drawn panes`,
+    from: `const ids = opened ? spawnOrder(this.facts.instances) : drawn;`,
+    to: `const ids = drawn;`,
+  },
+  {
+    file: TTY,
+    name: `scroll ignores what paint drew`,
+    from: `const view = open === undefined ? {} : { lines, page: Math.max(1, open.h - 2) };`,
+    to: `const view = {};`,
+  },
+  {
+    file: TTY,
+    name: `a page is the whole box`,
+    from: `page: Math.max(1, open.h - 2)`,
+    to: `page: open.h`,
+  },
+  {
+    file: TTY,
+    name: `a stale scroll is not clamped`,
+    from: `const scroll = Math.min(this.ui.scroll ?? 0, Math.max(0, lines - 1));`,
+    to: `const scroll = this.ui.scroll ?? 0;`,
+  },
+  {
+    file: TTY,
+    name: `a key before a quit is lost`,
+    from: `      follower.press(press);
+      moved = true;`,
+    to: `      moved = true;`,
+  },
+  {
+    file: TTY,
+    name: `keys do not redraw`,
+    from: `    if (moved) draw();
+`,
+    to: ``,
+  },
+  {
+    file: FRAME,
+    name: `the cursor never falls back`,
+    from: `: (drawn[0] ?? null);`,
+    to: `: null;`,
+  },
+  {
+    file: FRAME,
+    name: `an off-screen cursor stays`,
+    from: `&& drawn.includes(ui.cursor) ?`,
+    to: `?`,
+  },
+  {
+    file: COMPOSE,
+    name: `the mark counts lines above the box`,
+    from: `pane.lines.length - from - (h - 2)`,
+    to: `pane.lines.length - (h - 2)`,
+  },
+  {
+    file: COMPOSE,
+    name: `the mark never shows`,
+    from: `  if (more <= 0) return line.repeat(Math.max(0, width));
+  const mark`,
+    to: `  if (true) return line.repeat(Math.max(0, width));
+  const mark`,
+  },
+  {
+    file: COMPOSE,
+    name: `the mark overruns a narrow edge`,
+    from: `cells(text) + 2 <= width`,
+    to: `cells(text) <= width`,
+  },
+  {
+    file: TTY,
+    name: `a chunk's keys each start from the frame`,
+    from: `drawn.includes(this.ui.cursor) ? this.ui.cursor : last.cursor;`,
+    to: `drawn.includes(this.ui.cursor) ? last.cursor : last.cursor;`,
   },
 ];

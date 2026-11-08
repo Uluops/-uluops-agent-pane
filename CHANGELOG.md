@@ -45,6 +45,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`.
+- Selection and scroll (spec unit U14, D82): `→` `←` move the cursor over the panes drawn, `⏎` opens
+  one at the full width with the rest as rows below it, `esc` goes back, and `↑` `↓`, `PgUp` `PgDn`
+  and space scroll an open pane, no further than `paint` drew. In an open pane `→` walks every agent,
+  the ones the grid had no room for too. A box with lines below it says how many on its bottom edge,
+  `↓ 12 more`, or `↓` alone where the count won't fit. The cursor starts on the first pane, and falls
+  back to it when its pane is no longer drawn. The view line offers `←→ pane  ⏎ open  esc back  q
+  quit` when there is room, and `q quit` alone when there isn't.
+- Keys are read one at a time (U14). Before, any chunk of input containing `q` quit, so an unknown
+  escape sequence ending in `q` (ctrl-something on some terminals) could end the view. Each sequence
+  is now read whole, and a key it doesn't know is skipped as one key. An `esc` before another
+  character is an alt chord and is skipped with it, so alt-q doesn't quit. A pasted `q` still does.
 - Colour for the state cell (spec unit U13b, D134, D140): the state is drawn ink on ground from the
   fixed table in spec §8.8, the same on every pane, at truecolor, 256 or 16 colours. The depth comes
   from the environment: `NO_COLOR` set to anything but the empty string, or `TERM=dumb`, draws plain
