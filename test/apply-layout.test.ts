@@ -189,13 +189,13 @@ test('a theme cannot rename, recolour or remove a state, nor supply a word for o
 test('the states a theme can word still keep the spec glyph and tone', () => {
   const at = (signal: Signal, profile: Theme) => head(tweak({ status: { signal } }), 'tile', profile).status;
   assert.deepEqual([at('working', socrates).word, at('working', socrates).glyph, at('working', socrates).tone], ['questioning', '●', 'neutral']);
-  assert.deepEqual([at('long_tool', socrates).word, at('long_tool', socrates).glyph], ['questioning', '◷']);
+  assert.deepEqual([at('long_tool', socrates).word, at('long_tool', socrates).glyph], ['in tool', '◷'], 'a long call says what is known, whatever the theme (D136)');
   assert.deepEqual([at('done', socrates).word, at('done', socrates).glyph], ['aporia reached', '■']);
   assert.equal(at('working', nameless).word, 'working');
-  assert.equal(at('long_tool', nameless).word, 'working', 'the signal name never prints');
+  assert.equal(at('long_tool', nameless).word, 'in tool', 'the signal name never prints');
   assert.deepEqual([at('long_tool', nameless).glyph, at('long_tool', nameless).signal], ['◷', 'long_tool']);
   const quiet = head(tweak({ status: { signal: 'long_tool' } }), 'tile', socrates, { ...layout, voice: false }).status;
-  assert.equal(quiet.word, 'working', 'voice off speaks plainly, not in identifiers');
+  assert.equal(quiet.word, 'in tool', 'voice off speaks plainly, not in identifiers');
   assert.equal(at('done', nameless).word, 'done');
 });
 
@@ -278,7 +278,11 @@ test('an empty meter has shares of nothing, not of zero', () => {
 
 test('counts step at a thousand and a million, and ties round up', () => {
   const total = (total_effective: number) => meter(tweak({ tokens: { total_effective } })).total.text;
-  assert.deepEqual([0, 999, 1000, 1250, 999_949, 1_000_000, 1_250_000].map(total), ['0', '999', '1.0k', '1.3k', '999.9k', '1.0M', '1.3M']);
+  assert.deepEqual(
+    [0, 999, 1000, 1250, 999_949, 999_950, 999_999, 1_000_000, 1_250_000].map(total),
+    ['0', '999', '1.0k', '1.3k', '999.9k', '1.0M', '1.0M', '1.0M', '1.3M'],
+    'never 1000.0k',
+  );
   const share = (cache_share: number) => meter(tweak({ tokens: { cache_share } })).cache.text;
   assert.deepEqual([0, 0.125, 0.5, 1].map(share), ['0%', '13%', '50%', '100%']);
 });
@@ -365,4 +369,27 @@ test('labels come from the layout, and a theme has no say', () => {
 test('the surface follows the layout', () => {
   assert.equal(tree(view, 'row', socrates, { ...layout, surface: 'host' }).surface, 'host');
   assert.equal(tree().surface, 'theme');
+});
+
+test('a long call says in tool and how long, whatever the theme (D136)', () => {
+  for (const tier of TIERS) {
+    const long = head(tweak({ status: { signal: 'long_tool', quiet_s: 95 } }), tier, smuggler).status;
+    assert.deepEqual([long.glyph, long.word, long.age, long.tone], ['◷', 'in tool', '1m', 'neutral'], tier);
+  }
+  assert.equal(head(tweak({ status: { signal: 'long_tool', quiet_s: null } })).status.age, null);
+  assert.equal(head(tweak({ status: { signal: 'working', quiet_s: 95 } })).status.age, null, 'only a long call shows how long it has been quiet');
+});
+
+test('a stop says how it came about at every tier, and no theme can word it (D137)', () => {
+  const stop = (cause: string | null, profile: Theme = socrates, tier = 'row') =>
+    head(tweak({ status: { signal: 'done', stop: cause as never } }), tier, profile).status;
+  for (const tier of TIERS) {
+    assert.equal(stop('interrupt', smuggler, tier).word, 'interrupted', tier);
+    assert.equal(stop('session', smuggler, tier).word, 'session ended', tier);
+    assert.equal(stop('handback', socrates, tier).word, 'aporia reached', 'a clean stop keeps the theme word');
+    assert.equal(stop('flag', nameless, tier).word, 'done');
+    assert.equal(stop(null, nameless, tier).word, 'done');
+  }
+  assert.deepEqual([stop('interrupt').glyph, stop('interrupt').tone], ['■', 'neutral'], 'still only stopped, never failed or succeeded');
+  assert.equal(head(tweak({ status: { signal: 'working', stop: 'interrupt' } })).status.word, 'questioning', 'a woken agent is working');
 });

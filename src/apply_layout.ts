@@ -159,12 +159,20 @@ const UNRATED = '○';
  *  an agent succeeded, because no source can (D57). */
 const STATE: Readonly<Record<Signal, { readonly glyph: string; readonly tone: Tone; readonly word: string | null }>> = {
   working: { glyph: '●', tone: 'neutral', word: null },
-  long_tool: { glyph: '◷', tone: 'neutral', word: null },
+  // What is known, not a guess: a tool call has been open this long. A build and a waiting prompt
+  // look alike with no hooks, so the word claims neither (D136).
+  long_tool: { glyph: '◷', tone: 'neutral', word: 'in tool' },
   done: { glyph: '■', tone: 'neutral', word: null },
   blocked: { glyph: '⏸', tone: 'attention', word: 'BLOCKED' },
   stalled: { glyph: '◌', tone: 'warn', word: 'STALLED' },
   error: { glyph: '✖', tone: 'alert', word: 'ERROR' },
 };
+
+/** How a stop came about, when it wasn't the agent handing back: said at every tier (D137). */
+const STOPPED: ReadonlyMap<unknown, string> = new Map([
+  ['interrupt', 'interrupted'],
+  ['session', 'session ended'],
+]);
 
 const DEFAULT_LABELS: Readonly<Record<Labelled, string>> = {
   token_meter: 'TOKENS',
@@ -179,7 +187,8 @@ const NAMELESS: readonly string[] = ['?', 'unknown'];
 
 function count(value: number): string {
   if (value < 1000) return String(value);
-  if (value < 1_000_000) return `${(value / 1000).toFixed(1)}k`;
+  // 999,950 and up would round to `1000.0k`: it is `1.0M` from there.
+  if (value < 999_950) return `${(value / 1000).toFixed(1)}k`;
   return `${(value / 1_000_000).toFixed(1)}M`;
 }
 
@@ -205,9 +214,8 @@ function header(
   const state = STATE[signal];
   // With voice off the pane speaks plainly everywhere, status included.
   const words = plain ? {} : (profile.status_words ?? {});
-  // A long tool call is still work: it takes the working word, a theme's or the plain one, and `◷` says the rest.
-  const spoken = signal === 'long_tool' ? 'working' : signal;
-  const themed = words[spoken];
+  const themed = words[signal];
+  const stopped = signal === 'done' ? (STOPPED.get(status.stop) ?? null) : null;
   const display = profile.display ?? {};
   const name = identity['name'] as string;
   // Every key is always present. A profile changes values here, never the shape.
@@ -226,10 +234,10 @@ function header(
       signal,
       glyph: state.glyph,
       tone: state.tone,
-      word: state.word || themed || spoken,
+      word: state.word || stopped || themed || signal,
       error_kind: status.error_kind,
       stop: status.stop,
-      age: signal === 'blocked' ? age(status.block_s) : null,
+      age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' ? age(status.quiet_s) : null,
     },
     sprite: { level: entry.sprite ?? 'small', mood: status.mood },
     body: (identity['agent_type'] as string | undefined) ?? null,

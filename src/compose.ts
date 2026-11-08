@@ -3,7 +3,7 @@
 // frame is a grid of terminal cells, not of characters: a wide character takes two, and whatever
 // overwrites half of one blanks the other half, so text can't shift a neighbour. Every character on
 // screen passes `clean` here, whichever path it took.
-import type { Placement } from './arrange.js';
+import type { Placement, Viewport } from './arrange.js';
 import { cells, fit } from './cells.js';
 import { clean } from './sanitize.js';
 
@@ -11,10 +11,7 @@ export interface PaintedPane extends Placement {
   readonly lines: readonly string[];
 }
 
-export interface Viewport {
-  readonly cols: number;
-  readonly rows: number;
-}
+export type { Viewport };
 
 /** What a pane has inside its border, for `paint`. A strip gives two cells to the cursor mark. */
 export function inner({ w, h }: Placement): { readonly width: number; readonly rows: number } {

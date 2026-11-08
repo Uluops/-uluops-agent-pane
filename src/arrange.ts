@@ -63,7 +63,7 @@ function grid(
   tiers: readonly Tier[],
 ): { tier: string; placements: Placement[] } | null {
   const n = panes.length;
-  for (const tier of [...tiers.slice(1)].reverse()) {
+  for (const tier of tiers.slice(1).reverse()) {
     const across = Math.floor(cols / tier.min.cols);
     const down = Math.floor(rows / tier.min.rows);
     if (n === 0 || across === 0 || down === 0 || across * down < n) continue;

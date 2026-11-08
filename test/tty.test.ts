@@ -1,21 +1,30 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { bind, bindingNotices } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
 import { DRAW_MS, Follower, paintScreen, POLL_MS, run, type Io } from '../src/tty.js';
+
+const LEAVE = '\u001b[?25h\u001b[?1049l';
 
 const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const AGENT = 'a16c5fbf1e4addb06';
 const at = (s: number) => new Date(Date.UTC(2026, 10, 7, 0, 0, s)).toISOString();
 const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
+const homes: string[] = [];
+after(() => {
+  for (const home of homes) rmSync(home, { recursive: true, force: true });
+});
+const agentFile = (home: string) => join(home, 'projects', '-w', SID, 'subagents', `agent-${AGENT}.jsonl`);
+
 /** A projects root holding one session with one agent, as Claude Code lays it out. */
 function session(lines: object[] = []): string {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-pane-tty-')));
+  homes.push(home);
   const folder = join(home, 'projects', '-w');
   mkdirSync(join(folder, SID, 'subagents'), { recursive: true });
   writeFileSync(join(folder, `${SID}.jsonl`), `${JSON.stringify({ type: 'user', uuid: 'm0', timestamp: at(0), message: { content: 'go' } })}\n`);
@@ -59,16 +68,21 @@ test('the notice slot on the view line turns with the wall clock, every four sec
   const f = follower(session());
   for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
   const real = (f as unknown as { ingest: { notices: () => unknown[] } }).ingest;
-  real.notices = () => [{ kind: 'file', text: '1 files refused' }, { kind: 'skipped', text: '3 records skipped' }];
+  real.notices = () => [
+    { kind: 'file', text: '1 files refused' },
+    { kind: 'skipped', text: '3 records skipped' },
+    { kind: 'session', text: 'no session found' },
+  ];
   const line = (wall: number) => f.draw({ cols: 120, rows: 3 }, wall)[0] ?? '';
   assert.ok(line(0).includes('⚠ 3 records skipped (1/3)'), line(0));
   assert.ok(line(2000).includes('(1/3)') && line(3999).includes('(1/3)'), 'one notice holds the whole four seconds');
-  assert.ok(line(4000).includes('⚠ 1 files refused (2/3)'), line(4000));
-  assert.ok(line(8000).includes('⚠ no hooks (3/3)'), line(8000));
+  assert.ok(line(4000).includes('⚠ no session found (2/3)'), line(4000));
+  assert.ok(line(8000).includes('⚠ 1 files refused (3/3)'), line(8000));
   assert.ok(line(12000).includes('(1/3)'));
+  for (const wall of [0, 4000, 8000]) assert.ok(!line(wall).includes('no hooks'), 'information takes no turn from a fault (D135)');
 });
 
-test('a label replaces the slug, cleaned; plain turns voice off', () => {
+test('a label replaces the slug, cleaned (plain is observable from U13)', () => {
   const f = follower(session(), { label: 'my\u001bview', plain: true });
   f.step();
   const line = f.draw({ cols: 80, rows: 4 }, 0)[0] ?? '';
@@ -98,10 +112,13 @@ test('a record normalize throws on is skipped and counted, never fatal, even one
 });
 
 /** A terminal, a keyboard and a clock that a test moves by hand. */
-function fakeIo(cols = 80, rows = 8) {
+/** The session's own time, three seconds after its first line, so a live frame's ages are real ones. */
+const T0 = Date.UTC(2026, 10, 7, 0, 0, 3);
+
+function fakeIo(cols = 80, rows = 8, start = T0) {
   const screen = Object.assign(new EventEmitter(), { isTTY: true, columns: cols, rows, written: [] as string[], write(text: string) { this.written.push(text); return true; } });
   const keyboard = Object.assign(new EventEmitter(), { isTTY: true, raw: false, paused: true, setRawMode(raw: boolean) { this.raw = raw; }, resume() { this.paused = false; }, pause() { this.paused = true; } });
-  let clock = 0;
+  let clock = start;
   const queue: { run: () => void; ms: number; live: boolean }[] = [];
   const io: Io = {
     screen,
@@ -212,4 +229,150 @@ test('a failure in a tick gives the terminal back and ends with 1, keeping what 
 
 test('a frame overwrites the last: home, each row cleared to its end, the rest cleared', () => {
   assert.equal(paintScreen(['a', 'b']), '\u001b[Ha\u001b[K\r\nb\u001b[K\u001b[J');
+});
+
+const frames = (written: readonly string[]) => written.filter((w) => w.startsWith('\u001b[H'));
+const caughtUp = (advance: (ms: number) => unknown, queue: readonly { ms: number }[]) => {
+  for (let n = 0; n < 10 && queue[0]?.ms === 0; n += 1) advance(0);
+};
+
+test('live, a line that arrives is drawn at the next poll', () => {
+  const home = session();
+  const { io, screen, advance, queue } = fakeIo();
+  const view = run(io, follower(home));
+  caughtUp(advance, queue);
+  const before = frames(screen.written).length;
+  const line = { type: 'assistant', uuid: 'a2', timestamp: at(3), message: { id: 'm2', usage, content: [{ type: 'tool_use', id: 't2', name: 'Grep', input: { pattern: 'x' } }] } };
+  appendFileSync(agentFile(home), `${JSON.stringify(line)}\n`);
+  advance(POLL_MS);
+  assert.equal(frames(screen.written).length, before + 1, 'drawn on arrival, not a second later');
+  assert.ok(frames(screen.written).at(-1)?.includes('Grep'), 'and the frame shows it');
+  view.stop(0);
+});
+
+test('a live frame shows time passing: an open call reads in tool, with its age (D136)', () => {
+  const { io, screen, advance, queue } = fakeIo(80, 8);
+  const view = run(io, follower(session()));
+  caughtUp(advance, queue);
+  advance(30_000); // the Read opened at 2 s; now 33 s
+  assert.ok(frames(screen.written).at(-1)?.includes('◷ IN TOOL 31s'), frames(screen.written).at(-1));
+  advance(30_000);
+  assert.ok(frames(screen.written).at(-1)?.includes('◷ IN TOOL 1m'), frames(screen.written).at(-1));
+  view.stop(0);
+});
+
+test('nothing runs after stop: the next poll is cancelled', () => {
+  const { io, screen, advance, queue } = fakeIo();
+  const view = run(io, follower(session()));
+  assert.ok(queue.some((item) => item.live), 'a poll is waiting, or this proves nothing');
+  view.stop(0);
+  assert.equal(queue.filter((item) => item.live).length, 0, 'stop cancels it');
+  const written = screen.written.length;
+  for (let n = 0; n < 5; n += 1) advance(POLL_MS);
+  assert.equal(screen.written.length, written);
+});
+
+test('nothing runs after stop even when a timer cannot be cancelled', () => {
+  const { io, screen, advance } = fakeIo();
+  const stubborn: Io = { ...io, later: (next, ms) => io.later(next, ms) && { cancel: () => undefined } };
+  const view = run(stubborn, follower(session()));
+  view.stop(0);
+  const written = screen.written.length;
+  for (let n = 0; n < 5; n += 1) advance(POLL_MS);
+  assert.equal(screen.written.length, written, 'a tick after stop draws nothing');
+});
+
+test('a terminal that refuses writes still ends the view, once, with 1, keyboard released', async () => {
+  const { io, screen, keyboard } = fakeIo();
+  let calls = 0;
+  screen.write = (text: string) => {
+    calls += 1;
+    if (calls > 1) throw new Error('EIO');
+    screen.written.push(text);
+    return true;
+  };
+  const view = run(io, follower(session()));
+  assert.equal(await view.done, 1);
+  assert.match(String(view.failure()), /EIO/);
+  assert.equal(keyboard.raw, false);
+  assert.equal(keyboard.paused, true);
+  assert.equal(keyboard.listenerCount('data'), 0);
+  assert.equal(screen.listenerCount('resize'), 0);
+});
+
+test('a keyboard that refuses to leave raw mode still gets the screen back', async () => {
+  const { io, screen, keyboard } = fakeIo();
+  const view = run(io, follower(session()));
+  keyboard.setRawMode = (raw: boolean) => {
+    if (!raw) throw new Error('gone');
+    keyboard.raw = raw;
+  };
+  keyboard.emit('data', 'q');
+  assert.equal(await view.done, 0);
+  assert.equal(screen.written.at(-1), LEAVE);
+});
+
+test('a resize that fails to draw ends the view with 1 and gives the terminal back', async () => {
+  const { io, screen } = fakeIo();
+  const f = follower(session());
+  const view = run(io, f);
+  f.draw = () => {
+    throw new Error('bad frame');
+  };
+  screen.emit('resize');
+  assert.equal(await view.done, 1);
+  assert.match(String(view.failure()), /bad frame/);
+  assert.equal(screen.written.at(-1), LEAVE);
+});
+
+test('a keyboard that is not a terminal is never put in raw mode', async () => {
+  const { io, keyboard } = fakeIo();
+  Object.assign(keyboard, { isTTY: false, setRawMode: undefined });
+  const view = run(io, follower(session()));
+  keyboard.emit('data', 'q');
+  assert.equal(await view.done, 0, 'no throw from a missing setRawMode');
+});
+
+test('Q quits like q', async () => {
+  const { io, keyboard } = fakeIo();
+  const view = run(io, follower(session()));
+  keyboard.emit('data', 'Q');
+  assert.equal(await view.done, 0);
+});
+
+test('with nothing wrong the view line says no hooks, in those words and without a warning (D132, D135)', () => {
+  const f = follower(session());
+  for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
+  const line = f.draw({ cols: 120, rows: 3 }, T0)[0] ?? '';
+  assert.ok(line.includes(' · no hooks · '), line);
+  assert.ok(!line.includes('⚠'), line);
+});
+
+test('live, a backlog that needs more polls draws once it is read, not every poll', () => {
+  const { io, screen, advance, queue } = fakeIo();
+  const f = follower(session());
+  const view = run(io, f);
+  caughtUp(advance, queue);
+  const settled = frames(screen.written).length;
+  f.step = () => ({ more: true, changed: true });
+  for (let n = 0; n < 5; n += 1) advance(0);
+  assert.equal(frames(screen.written).length, settled, 'mid-backlog, under a second: no frame per poll');
+  f.step = () => ({ more: false, changed: true });
+  advance(0);
+  assert.equal(frames(screen.written).length, settled + 1, 'the backlog read: one frame');
+  view.stop(0);
+});
+
+test('a terminal that refuses the first write ends the view with 1 instead of throwing', async () => {
+  const { io, screen, keyboard } = fakeIo();
+  screen.write = () => {
+    throw new Error('EBADF');
+  };
+  let view: ReturnType<typeof run> | undefined;
+  assert.doesNotThrow(() => {
+    view = run(io, follower(session()));
+  });
+  assert.equal(await view?.done, 1);
+  assert.match(String(view?.failure()), /EBADF/);
+  assert.equal(keyboard.listenerCount('data'), 0);
 });

@@ -18,6 +18,9 @@ export const POLL_MS = 250;
 /** The screen draws at most this often while replaying, and at least this often live (§5.3). */
 export const DRAW_MS = 1000;
 
+/** A label is cleaned and capped like an agent's name (§8.4.6, D114). */
+const LABEL_CAP = 128;
+
 /** The archetype every unthemed agent binds to until the shipped set lands (U20). */
 const ARCHETYPES: ReadonlyMap<unknown, Theme> = new Map([['default', { theme_id: 'archetype/default', sprite: { glyph: 'o' } }]]);
 /** Short, so the counts and `+n off screen` still fit beside it at 80 columns (D132). */
@@ -51,7 +54,7 @@ export class Follower {
     options: FollowOptions = {},
   ) {
     this.ingest = new Ingest(binding);
-    this.label = options.label === undefined ? binding.label : clean(options.label, 128);
+    this.label = options.label === undefined ? binding.label : clean(options.label, LABEL_CAP);
     this.looks = { layout: options.plain === true ? { ...DEFAULT_LAYOUT, voice: false } : DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES };
   }
 
@@ -75,7 +78,7 @@ export class Follower {
         this.failed.set(agent, (this.failed.get(agent) ?? 0) + 1);
       }
     }
-    this.facts = foldAll(this.facts, events);
+    if (events.length > 0) this.facts = foldAll(this.facts, events);
     return { more, changed: records.length > 0 };
   }
 
@@ -163,44 +166,59 @@ export function run(io: Io, follower: Follower): Running {
     lastDraw = io.now();
     screen.write(paintScreen(follower.draw({ cols: screen.columns, rows: screen.rows }, lastDraw)));
   };
-  const onKey = (chunk: Buffer | string) => {
-    if (QUIT_KEYS.some((key) => String(chunk).includes(key))) stop(0);
+  /** Giving the terminal back must finish whatever throws: each step is tried on its own. */
+  const attempt = (step: () => unknown) => {
+    try {
+      step();
+    } catch {
+      // A dead terminal can refuse any of these; the rest still run, and `done` still settles.
+    }
   };
-  const onResize = () => draw();
-
-  function stop(code: number): void {
-    if (over) return;
-    over = true;
-    pending?.cancel();
-    keyboard.off('data', onKey);
-    screen.off('resize', onResize);
-    if (keyboard.isTTY) keyboard.setRawMode(false);
-    keyboard.pause();
-    screen.write(LEAVE);
-    finish(code);
-  }
-
-  function tick(): void {
+  /** Every event that can draw runs here, so a throw ends the view with the terminal given back. */
+  const guarded = (step: () => void) => () => {
     if (over) return;
     try {
-      const { more, changed } = follower.step();
-      const replaying = follower.replaying;
-      const due = io.now() - lastDraw >= DRAW_MS;
-      // Replay draws throughout, at most once a second; live, on each arrival and once a second.
-      if ((replaying && due) || (!replaying && (changed || due || wasReplaying))) draw();
-      wasReplaying = replaying;
-      pending = io.later(tick, more ? 0 : POLL_MS);
+      step();
     } catch (error) {
       failure = error;
       stop(1);
     }
+  };
+  const onKey = (chunk: Buffer | string) => {
+    if (QUIT_KEYS.some((key) => String(chunk).includes(key))) stop(0);
+  };
+  const onResize = guarded(draw);
+
+  function stop(code: number): void {
+    if (over) return;
+    over = true;
+    attempt(() => pending?.cancel());
+    attempt(() => keyboard.off('data', onKey));
+    attempt(() => screen.off('resize', onResize));
+    if (keyboard.isTTY) attempt(() => keyboard.setRawMode(false));
+    attempt(() => keyboard.pause());
+    attempt(() => screen.write(LEAVE));
+    finish(code);
   }
 
-  screen.write(ENTER);
-  if (keyboard.isTTY) keyboard.setRawMode(true);
-  keyboard.on('data', onKey);
-  keyboard.resume();
-  screen.on('resize', onResize);
+  const tick = guarded(() => {
+    const { more, changed } = follower.step();
+    const replaying = follower.replaying;
+    const due = io.now() - lastDraw >= DRAW_MS;
+    // Replay draws throughout, at most once a second. Live, on an arrival once the backlog is read, and
+    // once a second so ages move: a live backlog can't draw a frame per poll.
+    if ((replaying && due) || (!replaying && ((changed && !more) || due || wasReplaying))) draw();
+    wasReplaying = replaying;
+    pending = io.later(tick, more ? 0 : POLL_MS);
+  });
+
+  guarded(() => {
+    screen.write(ENTER);
+    if (keyboard.isTTY) keyboard.setRawMode(true);
+    keyboard.on('data', onKey);
+    keyboard.resume();
+    screen.on('resize', onResize);
+  })();
   tick();
   return { done, stop, failure: () => failure };
 }

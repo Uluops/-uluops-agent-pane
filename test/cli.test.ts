@@ -59,3 +59,19 @@ test('a damaged manifest prints unknown, not a stack or undefined', () => {
   const r = spawnSync(process.execPath, [join(root, 'dist', 'cli.js'), '--version'], { encoding: 'utf8' });
   assert.deepEqual([r.status, r.stdout], [0, 'unknown\n']);
 });
+
+test('follow --help and -h print usage and exit 0', () => {
+  for (const flag of ['--help', '-h']) {
+    const r = run('follow', flag);
+    assert.equal(r.status, 0, flag);
+    assert.match(r.stdout, /^Usage: agent-pane follow/);
+  }
+});
+
+test('a flag where a value belongs is a usage error, not a value', () => {
+  for (const args of [['--label', '--plain'], ['--session', '--plain']]) {
+    const r = run('follow', ...args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /unknown arguments/);
+  }
+});

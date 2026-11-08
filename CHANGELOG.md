@@ -13,16 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tests, CI, and a check that packs, installs and runs the real tarball.
 - Session binding (spec unit U2): `--session` (a full id or a unique prefix), then the engine's
   `transcript_path`, then the `cwd` + newest guess, which always raises a notice. A path is refused
-  unless it resolves to `<slug>/<id>.jsonl` under the projects root. Library only: `follow` wires
-  it in later, and nothing produces a `transcript_path` until the hooks land.
+  unless it resolves to `<slug>/<id>.jsonl` under the projects root. Nothing produces a
+  `transcript_path` until the hooks land.
 - `agent-pane sessions`: every session under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`), newest
   first, with id prefix, age, agent count and folder.
 - Follower I/O (spec unit U3a). `safe_open` refuses a symlinked leaf and anything but a regular
   file, without hanging on a FIFO. `Tail` splits on the newline byte, so U+2028, U+2029 and a bare
   CR stay inside a line, a half-written line waits, and a line over 4 MiB is skipped and counted.
   `Ingest` polls `<session>/subagents/`, joins `meta.json` onto a start, sends a start again once a
-  late `meta.json` names it, and makes a record from each `finished` flip. Library only, until
-  `follow` wires it in.
+  late `meta.json` names it, and makes a record from each `finished` flip.
 - The shape gate and lost-source checks (spec unit U3b). A line missing what the stages need stops
   that source for the session and raises a notice. So does a session whose lines all go
   unrecognised, and one with a successful `Agent` call and no agent file. `Ingest` carries `health` and the notices, and bounds replay's `now` by the
@@ -32,8 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tools name, tokens as each message's running maximum, handback and interrupt stops, the `finished`
   flag as an inferred stop, API errors, and the hook records U17 will supply. An interrupt on a plain
   user line is a stop; one inside a `tool_result` only ends its call (D110). The carry is per agent,
-  where the prototype's was per session, so its copies stay small. Library only, until `follow` wires
-  it in.
+  where the prototype's was per session, so its copies stay small.
 - `clean`, the string contract every event passes through (§7.4). It lands here because `normalize`
   needs it; U16 adds the suite.
 - The event 0.3, theme 0.3 and layout 0.1 schemas, byte-identical to the reviewed drafts at spec
@@ -41,12 +39,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change to a contract lands here first.
 - `fold`, the second stage (spec unit U5): facts from events, with no clock and no lifecycle state.
   `foldAll` takes a batch, so a run pays for its seen-ids set once per batch and not per event; the
-  prototype's fold grew faster than the run. Library only, until `follow` wires it in. An event
+  prototype's fold grew faster than the run. An event
   that throws is skipped and counted per agent on the facts.
 - `normalize` no longer takes a whole-string line as an interrupt: only a
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
-  `failing`, `atEnd` and `standingEnd`. Library only, until `follow` wires it in.
+  `failing`, `atEnd` and `standingEnd`.
+- The view line's warning means a fault (D135): only faults take turns in its notice slot, and
+  `no hooks` shows only when nothing is wrong, without `⚠`. Before, `bound by guess` shared the slot
+  with `no hooks` and was on screen half the time. It offers only `q quit` until opening a pane exists.
+- A long open tool call reads `◷ in tool 3m` (D136), whatever the theme: with no hooks a build and an
+  agent waiting on a prompt look alike, and `working` read as progress. This replaces the same day's
+  fallback to the working word.
+- An interrupted or session-ended stop says so at every tier, `■ interrupted`, `■ session ended`
+  (D137), where it read `■ done` below `card`.
+- `follow --help`. The usage now states the exit codes: 0, 2 on a refusal or a usage error, 1 on an
+  internal failure, 128+n on signal n.
 - `agent-pane follow` (spec unit U12), the walking skeleton: one session's subagents drawn in the
   terminal's alternate screen, from bind through every stage, with `--session`, `--label` and
   `--plain`. `q` and ctrl-c quit; SIGINT, SIGTERM and SIGHUP give the terminal back too, and so does
@@ -66,7 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are drawn, so no line runs over a border. `inner(placement)` says what `paint` gets: a strip keeps
   two cells for the cursor mark, and a box loses its border, which also gives `paint` its spare rows
   (D130). The prototype painted a strip at its full width and then cut it by two, losing its last
-  fact. Library only, until `follow` wires it in.
+  fact.
 - `paint` (spec unit U11a), the eighth stage, for `row` and `tile`: a tree and a width in, lines out,
   measured in cells. Status is placed first, so no title clips it. Width alone decides what gives way,
   so rows in a strip show the same facts (D129): a row drops its cache share under 72 columns and its
@@ -74,25 +82,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of 24 cells keeps `reported` and loses the cache share. With a row to spare, the latest action takes a
   line of its own under the tally; sharing one, it keeps 12 cells or the tally waits (D130). `paint`
   takes the pane's rows inside its border for that. The ordinal survives a clipped title. Expanded forms are U13's, and until then a
-  `full` region prints its line form. Library only, until `follow` wires it in.
+  `full` region prints its line form.
 - `applyLayout` (spec unit U10), the seventh stage: a pane's view, a layout, a theme and a tier in, the
   tree a painter reads out. It writes the state cell a theme can't reach: glyph, tone and the words
   `BLOCKED`, `STALLED`, `ERROR`. The title falls back to the harness's name, then `Agent` (D121). Two
   things differ from the prototype's tree (D128). `lead` replaces `epigraph`, so the rule that an
   `error` shows its kind in place of the theme's line lives here and not in each painter. `tally`
   nests the counts in `counters`, so the group that must print whole or not at all (D83) is a node.
-  Ties round up, where the prototype's printf rounds to even: `1250` is `1.3k`, not `1.2k`. Library
-  only, until `follow` wires it in.
+  Ties round up, where the prototype's printf rounds to even: `1250` is `1.3k`, not `1.2k`.
 - `resolve`, `arrange` and `viewLine` (spec unit U9), with `cells`, which measures terminal cells rather
   than code points. The view line carries the session's label, keeping its end and at most a quarter of
-  the width, so it can't cost the notice beside it, and `catching up` while replaying. Library only
-  until `follow`.
+  the width, so it can't cost the notice beside it, and `catching up` while replaying.
 - `project`, the fifth stage (spec unit U8): the view the layout reads, with totals worked out once, the
   mood off the signal, and what `Ingest` and `fold` lost marking that agent's numbers. A wait prints no
-  number with no hooks (D124), and the stop cause reaches the header (D127). Library only until `follow`.
+  number with no hooks (D124), and the stop cause reaches the header (D127).
 - `agent_done` carries `interrupted` when the harness's marker ended the turn, in the event schema too.
   `fold` keeps its time, and `stopCause` says what ended a finished agent: `interrupt`, `session`,
-  `handback` or `flag` (D127). Library only until U8 shows it.
+  `handback` or `flag` (D127).
 - A later request clears an error, as a tool start does, because a retry that answers in text starts
   no tool. A `tool_use` with an empty name is now a fault: the event schema has no empty tool.
 - A `blocked` is no longer activity, and a stopped agent with no call open has no open block (D123).
@@ -133,6 +139,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `lost` is judged per agent, so one that resumes on a changed format can't hide behind the others.
 
 ### Fixed
+
+- The terminal is given back on every way out: a throw while redrawing on resize, a write or a
+  raw-mode change the terminal refuses, a failure during setup, and a process exit that skipped the
+  rest. Each restore step runs on its own, so one refusal can't stop the others.
+- A live backlog drew a frame per poll; it now draws once the backlog is read, and once a second.
+- On a row under about 14 columns the ordinal could push status off; the ordinal now goes first.
+- Totals from 999,950 to 999,999 printed `1000.0k`; they print `1.0M`.
+- A report's findings word that is none of `pending`, `known`, `unavailable` read as itself; it reads
+  `unavailable`.
+- `--label --plain` labelled the view `--plain`; a flag where a value belongs is a usage error.
 
 - A finished agent's latest action read `› SubagentHandback`, the harness's own hand-back call: the
   agent stopping, not work it did. The hand-back no longer becomes the latest action (D133).

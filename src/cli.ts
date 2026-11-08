@@ -11,6 +11,7 @@ import { Follower, run, type FollowOptions } from './tty.js';
 
 const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain]
                               a pane per subagent of one session; q quits
+                              exits 0, 2 on a refusal, 1 on an internal failure, 128+n on signal n
        agent-pane sessions    list sessions, newest first: id, age, agents, folder
        agent-pane -V, --version
        agent-pane -h, --help
@@ -27,6 +28,9 @@ function version(): string {
   }
   return 'unknown';
 }
+
+/** How much of an internal failure is printed. */
+const FAILURE_CAP = 400;
 
 /** Fixed text: nothing from outside is echoed (§7.4). */
 const REFUSED: Readonly<Record<Refusal, string>> = {
@@ -45,13 +49,19 @@ function flags(args: readonly string[], known: readonly string[], bare: readonly
   for (let n = 0; n < args.length; n += 1) {
     const name = args[n] as string;
     if (bare.includes(name) && !out.has(name)) out.set(name, '');
-    else if (known.includes(name) && !out.has(name) && n + 1 < args.length) out.set(name, args[(n += 1)] as string);
+    // A value that looks like a flag is a flag someone forgot the value for: `--label --plain` is a usage error.
+    else if (known.includes(name) && !out.has(name) && n + 1 < args.length && !(args[n + 1] as string).startsWith('--'))
+      out.set(name, args[(n += 1)] as string);
     else return undefined;
   }
   return out;
 }
 
 async function follow(args: readonly string[]): Promise<number> {
+  if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+    process.stdout.write(USAGE);
+    return 0;
+  }
   const given = flags(args, ['--session', '--label'], ['--plain']);
   if (given === undefined) {
     process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
@@ -83,8 +93,11 @@ async function follow(args: readonly string[]): Promise<number> {
   // The terminal is restored before the process goes, whichever way it goes.
   const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]];
   for (const [signal, code] of signals) process.once(signal, () => view.stop(code));
+  // A backstop for any way out that skipped the rest: the terminal is given back once, whatever ran first.
+  process.once('exit', () => view.stop(1));
   const code = await view.done;
-  if (code === 1) process.stderr.write(`agent-pane: follow stopped: ${clean(String(view.failure()), 400)}\n`);
+  // Not fixed text: an internal error can carry a path. It passes `clean` and is capped all the same.
+  if (code === 1) process.stderr.write(`agent-pane: follow stopped: ${clean(String(view.failure()), FAILURE_CAP)}\n`);
   return code;
 }
 

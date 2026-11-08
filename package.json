@@ -2,7 +2,7 @@
   "name": "@uluops/agent-pane",
   "version": "0.0.0",
   "type": "module",
-  "description": "Early build: lists Claude Code sessions, on the way to a pane per subagent in the terminal",
+  "description": "Early build: a pane per subagent of a Claude Code session, in the terminal",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Uluops/-uluops-agent-pane.git"

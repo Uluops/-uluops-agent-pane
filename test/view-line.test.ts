@@ -51,10 +51,12 @@ test('the line carries the session, the counts and what is off screen', () => {
   assert.ok(!viewLine({ ...view, hidden: 0 }, 120).includes('off screen'));
 });
 
-test('keys show only when there is room', () => {
-  assert.ok(viewLine(view, 120).endsWith('q quit'));
-  assert.ok(!viewLine(view, 60).includes('q quit'));
-  assert.ok(!viewLine(view, 60).includes('←'), 'all of them or none');
+test('keys show only when there is room, and only the keys that work', () => {
+  const text = 'abcdef01 · 3 running · 40 finished · +37 off screen';
+  assert.equal(viewLine(view, 120), `${text}   q quit`);
+  assert.equal(viewLine(view, cells(text) + 9), `${text}   q quit`, 'exactly enough');
+  assert.equal(viewLine(view, cells(text) + 8), text, 'one cell short');
+  for (const cols of [40, 60, 80, 120, 200]) assert.ok(!viewLine(view, cols).includes('⏎'), 'opening a pane is U14');
 });
 
 test('the session and the worst notice survive a narrow terminal, and further notices are counted', () => {
@@ -64,31 +66,43 @@ test('the session and the worst notice survive a narrow terminal, and further no
   assert.ok(!viewLine({ ...view, notices: [note] }, 120).includes('/1)'), 'a lone notice has no marker');
 });
 
-test('the slot turns through every notice, worst first, and wraps (D118, D131)', () => {
+test('the slot turns through every fault, worst first, and wraps (D118, D131)', () => {
   const said = (kind: string) => ({ kind, text: `note-${kind}` });
-  const notices = [said('hooks'), said('source'), said('file')];
+  const notices = [said('session'), said('source'), said('file')];
   const at = (turn: number) => viewLine({ ...view, notices, turn }, 200);
   assert.ok(at(0).includes('⚠ note-source (1/3)'), at(0));
-  assert.ok(at(1).includes('⚠ note-file (2/3)'), at(1));
-  assert.ok(at(2).includes('⚠ note-hooks (3/3)'), at(2));
+  assert.ok(at(1).includes('⚠ note-session (2/3)'), at(1));
+  assert.ok(at(2).includes('⚠ note-file (3/3)'), at(2));
   assert.ok(at(3).includes('⚠ note-source (1/3)'), 'wraps to the worst');
-  assert.ok(at(1000).includes('⚠ note-file (2/3)'), 'any turn, taken modulo the count: 1000 is 1 mod 3');
+  assert.ok(at(1000).includes('⚠ note-session (2/3)'), 'any turn, taken modulo the count: 1000 is 1 mod 3');
   assert.equal(viewLine({ ...view, notices: [], turn: 5 }, 200), viewLine({ ...view, notices: [] }, 200), 'no notices, nothing to turn');
   assert.equal(viewLine({ ...view, notices: [said('file')], turn: 7 }, 200), viewLine({ ...view, notices: [said('file')] }, 200));
-  // Narrow, the notice shown is still what survives the clamp.
-  assert.ok(viewLine({ ...view, notices, turn: 1 }, 40).includes('note-file'), viewLine({ ...view, notices, turn: 1 }, 40));
+  assert.ok(viewLine({ ...view, notices, turn: 1 }, 40).includes('note-session'), viewLine({ ...view, notices, turn: 1 }, 40));
 });
 
-test('the worst notice leads, in the spec\'s order, and an unknown or missing kind is last and never raises', () => {
-  const order = ['source', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks', 'mystery'];
+test('information never takes a fault\'s turn, and alone it shows without a warning (D135)', () => {
+  const hooks = { kind: 'hooks', text: 'no hooks' };
+  const bind = { kind: 'bind', text: 'bound by guess: proj' };
+  for (const turn of [0, 1, 2, 3, 7]) {
+    const line = viewLine({ ...view, notices: [hooks, bind], turn }, 200);
+    assert.ok(line.includes('⚠ bound by guess: proj ·'), `turn ${turn}: ${line}`);
+    assert.ok(!line.includes('no hooks') && !line.includes('/'), `turn ${turn}: one fault holds the slot alone`);
+  }
+  const quiet = viewLine({ ...view, notices: [hooks] }, 200);
+  assert.ok(quiet.startsWith('abcdef01 · no hooks · 3 running'), quiet);
+  assert.ok(!quiet.includes('⚠'), 'nothing is wrong, so nothing warns');
+});
+
+test('the worst fault leads, in the spec\'s order, and an unknown or missing kind is a fault ranked last', () => {
+  // Faults only: information never outranks one (D135), and is tested on its own above.
+  const faults = ['source', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'mystery'];
   const said = (kind: string) => ({ kind, text: `note-${kind}` });
-  order.slice(0, -1).forEach((worse, n) => {
-    const better = order[n + 1] as string;
-    const line = viewLine({ ...view, notices: [said(better), said(worse)] }, 200);
+  faults.slice(0, -1).forEach((worse, n) => {
+    const line = viewLine({ ...view, notices: [said(faults[n + 1] as string), said(worse)] }, 200);
     assert.ok(line.includes(`⚠ note-${worse} (1/2)`), line);
   });
   const both = viewLine({ ...view, notices: [said('mystery'), { text: 'no kind' }, said('hooks')] }, 200);
-  assert.ok(both.includes('note-hooks (1/3)'), both);
+  assert.ok(both.includes('⚠ note-mystery (1/2)'), 'an unknown kind is a fault, and information takes no turn');
 });
 
 test('no line is wider than the terminal, in cells', () => {

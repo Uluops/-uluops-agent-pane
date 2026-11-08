@@ -4,8 +4,9 @@ A pane per subagent of a Claude Code session, in the terminal: who it is, its st
 it has read and written, and what it is doing now.
 
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
-rows and tiles. Not yet: opening a pane, scrolling, the report view, themes, colour, and the hooks
-that add `BLOCKED` and the session's end. Not published: it will go out restricted and unlicensed until it is polished
+rows and tiles. Not yet: opening a pane, scrolling, the report view, themes, colour, the hooks
+that add `BLOCKED` and the session's end, `--host-surface`, and the `init`, `validate`, `preview` and
+`hooks` commands. Not published: it will go out restricted and unlicensed until it is polished
 (spec D85). Claude Code on macOS and Linux only.
 
 ## Use
@@ -18,7 +19,7 @@ agent-pane follow --plain              # plain words everywhere
 ```
 
 ```text
-dd2dec1b -Users-me-project · ⚠ no hooks · 0 running · 17 finished   ←→ pane  ⏎ open  esc back
+dd2dec1b -Users-me-project · no hooks · 0 running · 17 finished   q quit
   o workflow-synthesis #2  ■ done  148.9k  cache 94%  — reported
   o circumvention-forecaster  ■ done  165.9k  cache 95%  — reported
   o docs-validator  ■ done  ~79.5k  cache 79%  — reported
@@ -26,11 +27,16 @@ dd2dec1b -Users-me-project · ⚠ no hooks · 0 running · 17 finished   ←→ 
 
 It reads the session's transcripts and draws in the terminal's alternate screen; `q` or ctrl-c
 gives the terminal back. Panes are rows or tiles by how many fit. A pane's size follows its width
-and height, never what it says. `~` marks a total known to be short, `—` a value nothing could
-have recorded, and `reported` that a count is the agent's own claim. Stdin and stdout must both be a
-terminal. With more than one notice, the view line's notice slot turns every four seconds and says
-which it shows, `(2/3)`. `no hooks` means `BLOCKED` and the session's end can't show until
-`agent-pane hooks install` (not built yet). With no `--session`, it binds to the newest session launched from this folder, which is
+and height, never what it says. `~` marks a total known to be short, `—` a value that isn't known: not
+read yet (`— reported` until the agent's report is) or nothing could record it (a wait, with no hooks).
+`reported` says a count is the agent's own claim. `◷ in tool 3m` is a tool call open that long: with
+no hooks a long build and an agent waiting on a prompt look alike. `■ done` is a clean stop;
+`■ interrupted` and `■ session ended` say how one wasn't. Stdin and stdout must both be a
+terminal. `⚠` on the view line is something to look at; with more than one,
+the slot turns every four seconds and says which it shows, `(2/3)`. `no hooks`, without `⚠`, is
+information: `BLOCKED` and the session's end can't show until `agent-pane hooks install` (not built
+yet). It exits 0, 2 on a refusal or a usage error, 1 on an internal failure, which it prints, and
+128+n on signal n. With no `--session`, it binds to the newest session launched from this folder, which is
 wrong under worktrees and with two sessions in one folder, so the view line says it guessed.
 
 ```bash

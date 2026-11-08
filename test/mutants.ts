@@ -23,6 +23,8 @@ const LAYOUT = 'src/apply_layout.ts';
 const PAINT = 'src/paint.ts';
 const COMPOSE = 'src/compose.ts';
 const FRAME = 'src/frame.ts';
+// No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
+// must-die control refuses them. Spawned tests in `test/cli.test.ts` hold the CLI.
 const TTY = 'src/tty.ts';
 
 export const MUTANTS: readonly Mutant[] = [
@@ -1487,14 +1489,14 @@ export function foldAll(`,
   {
     file: PROJECT,
     name: `findings shown while running`,
-    from: `const state = report !== null && finished(life) ? (report.findings as FindingsState) : 'pending';`,
-    to: `const state = report !== null ? (report.findings as FindingsState) : 'pending';`,
+    from: `report === null || !finished(life) ? 'pending'`,
+    to: `report === null ? 'pending'`,
   },
   {
     file: PROJECT,
     name: `pending lost before the report`,
-    from: `(report.findings as FindingsState) : 'pending';`,
-    to: `(report.findings as FindingsState) : finished(life) ? 'unavailable' : 'pending';`,
+    from: `report === null || !finished(life) ? 'pending'`,
+    to: `report === null || !finished(life) ? (finished(life) ? 'unavailable' : 'pending')`,
   },
   {
     file: PROJECT,
@@ -1909,7 +1911,7 @@ export function project(`,
   {
     file: ARRANGE,
     name: `smallest tier first`,
-    from: `for (const tier of [...tiers.slice(1)].reverse()) {`,
+    from: `for (const tier of tiers.slice(1).reverse()) {`,
     to: `for (const tier of tiers.slice(1)) {`,
   },
   {
@@ -2073,8 +2075,8 @@ function count(value: number): string {
   {
     file: LAYOUT,
     name: `layout: theme renames blocked`,
-    from: `word: state.word || themed || spoken,`,
-    to: `word: themed || state.word || spoken,`,
+    from: `word: state.word || stopped || themed || signal,`,
+    to: `word: themed || state.word || stopped || signal,`,
   },
   {
     file: LAYOUT,
@@ -2097,8 +2099,8 @@ function count(value: number): string {
   {
     file: LAYOUT,
     name: `layout: block age dropped`,
-    from: `age: signal === 'blocked' ? age(status.block_s) : null,`,
-    to: `age: null,`,
+    from: `age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' ? age(status.quiet_s) : null,`,
+    to: `age: signal === 'long_tool' ? age(status.quiet_s) : null,`,
   },
   {
     file: LAYOUT,
@@ -2234,14 +2236,8 @@ function count(value: number): string {
   },
   {
     file: LAYOUT,
-    name: `a long tool loses the working word`,
-    from: `const spoken = signal === 'long_tool' ? 'working' : signal;`,
-    to: `const spoken = signal;`,
-  },
-  {
-    file: LAYOUT,
     name: `every block age shows`,
-    from: `age: signal === 'blocked' ? age(status.block_s) : null,`,
+    from: `age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' ? age(status.quiet_s) : null,`,
     to: `age: age(status.block_s),`,
   },
   {
@@ -2283,8 +2279,8 @@ function count(value: number): string {
   {
     file: LAYOUT,
     name: `a million prints in thousands`,
-    from: `if (value < 1_000_000) return`,
-    to: `if (value <= 1_000_000) return`,
+    from: `if (value < 999_950) return`,
+    to: `if (value < 1_000_000) return`,
   },
   {
     file: LAYOUT,
@@ -2496,8 +2492,8 @@ function count(value: number): string {
   {
     file: PAINT,
     name: `the title clips the ordinal`,
-    from: `return fit(glyph === null ? title : \`\${glyph} \${title}\`, limit - cells(number)) + number;`,
-    to: `return fit((glyph === null ? title : \`\${glyph} \${title}\`) + number, limit);`,
+    from: `return fit(name, limit - cells(number)) + number;`,
+    to: `return fit(name + number, limit);`,
   },
   {
     file: PAINT,
@@ -2817,8 +2813,8 @@ const cacheText`,
   {
     file: LAYOUT,
     name: `an unthemed long tool prints its signal name`,
-    from: `word: state.word || themed || spoken,`,
-    to: `word: state.word || themed || signal,`,
+    from: `long_tool: { glyph: '◷', tone: 'neutral', word: 'in tool' },`,
+    to: `long_tool: { glyph: '◷', tone: 'neutral', word: null },`,
   },
   {
     file: FRAME,
@@ -2937,7 +2933,7 @@ const cacheText`,
   {
     file: TTY,
     name: `the label passes unclean`,
-    from: `options.label === undefined ? binding.label : clean(options.label, 128)`,
+    from: `options.label === undefined ? binding.label : clean(options.label, LABEL_CAP)`,
     to: `options.label === undefined ? binding.label : options.label`,
     equivalent: `\`compose\` cleans every character and \`viewLine\` caps the label at 24 cells, so the screen can't differ; kept because §8.4.6 says a label is cleaned like a name`,
   },
@@ -2951,14 +2947,14 @@ const cacheText`,
   {
     file: TTY,
     name: `the terminal is never given back`,
-    from: `    screen.write(LEAVE);
-    finish(code);`,
-    to: `    finish(code);`,
+    from: `    attempt(() => screen.write(LEAVE));
+`,
+    to: ``,
   },
   {
     file: TTY,
     name: `raw mode stays on`,
-    from: `    if (keyboard.isTTY) keyboard.setRawMode(false);
+    from: `    if (keyboard.isTTY) attempt(() => keyboard.setRawMode(false));
 `,
     to: ``,
   },
@@ -2984,20 +2980,20 @@ const cacheText`,
   {
     file: TTY,
     name: `a resize waits for the tick`,
-    from: `  const onResize = () => draw();`,
-    to: `  const onResize = () => undefined;`,
+    from: `  const onResize = guarded(draw);`,
+    to: `  const onResize = guarded(() => undefined);`,
   },
   {
     file: TTY,
     name: `replay draws every poll`,
-    from: `if ((replaying && due) || (!replaying && (changed || due || wasReplaying))) draw();`,
+    from: `if ((replaying && due) || (!replaying && ((changed && !more) || due || wasReplaying))) draw();`,
     to: `if (replaying || changed || due || wasReplaying) draw();`,
   },
   {
     file: TTY,
     name: `live never redraws to age`,
-    from: `if ((replaying && due) || (!replaying && (changed || due || wasReplaying))) draw();`,
-    to: `if ((replaying && due) || (!replaying && (changed || wasReplaying))) draw();`,
+    from: `if ((replaying && due) || (!replaying && ((changed && !more) || due || wasReplaying))) draw();`,
+    to: `if ((replaying && due) || (!replaying && ((changed && !more) || wasReplaying))) draw();`,
   },
   {
     file: TTY,
@@ -3039,21 +3035,146 @@ const cacheText`,
   },
   {
     file: VIEW_LINE,
+    name: `information takes a fault's turn`,
+    from: `const turning = faults.length > 0 ? faults : notes;`,
+    to: `const turning = notes;`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `information warns`,
+    from: `const mark = faults.length > 0 ? '⚠ ' : '';`,
+    to: `const mark = '⚠ ';`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `faults never warn`,
+    from: `const mark = faults.length > 0 ? '⚠ ' : '';`,
+    to: `const mark = '';`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `hooks counts as a fault`,
+    from: `const INFO: readonly string[] = ['hooks'];`,
+    to: `const INFO: readonly string[] = [];`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `keys that don't work are offered`,
+    from: `const KEYS = '   q quit';`,
+    to: `const KEYS = '   ←→ pane  ⏎ open  esc back  q quit';`,
+  },
+  {
+    file: LAYOUT,
+    name: `an interrupt reads done`,
+    from: `  ['interrupt', 'interrupted'],
+`,
+    to: ``,
+  },
+  {
+    file: LAYOUT,
+    name: `a session end reads done`,
+    from: `  ['session', 'session ended'],
+`,
+    to: ``,
+  },
+  {
+    file: LAYOUT,
+    name: `a theme words the stop`,
+    from: `word: state.word || stopped || themed || signal,`,
+    to: `word: state.word || themed || stopped || signal,`,
+  },
+  {
+    file: LAYOUT,
+    name: `a woken agent keeps its stop word`,
+    from: `const stopped = signal === 'done' ? (STOPPED.get(status.stop) ?? null) : null;`,
+    to: `const stopped = STOPPED.get(status.stop) ?? null;`,
+  },
+  {
+    file: LAYOUT,
+    name: `a long call shows no age`,
+    from: `: signal === 'long_tool' ? age(status.quiet_s) : null,`,
+    to: `: null,`,
+  },
+  {
+    file: PROJECT,
+    name: `the quiet age is lost`,
+    from: `quiet_s: signals.age_s,`,
+    to: `quiet_s: null,`,
+  },
+  {
+    file: PROJECT,
+    name: `an unknown findings word passes through`,
+    from: `FINDINGS.includes(said as FindingsState) ? (said as FindingsState) : 'unavailable'`,
+    to: `(said as FindingsState)`,
+  },
+  {
+    file: PAINT,
+    name: `the ordinal outlives the status`,
+    from: `if (number === '' || limit - cells(number) < 1) return fit(name, limit);`,
+    to: `if (number === '') return fit(name, limit);`,
+  },
+  {
+    file: TTY,
+    name: `a refused restore step stops the rest`,
+    from: `    } catch {
+      // A dead terminal can refuse any of these; the rest still run, and \`done\` still settles.
+    }`,
+    to: `    } finally {
+      // mutant
+    }`,
+  },
+  {
+    file: TTY,
+    name: `a setup failure escapes`,
+    from: `  guarded(() => {
+    screen.write(ENTER);`,
+    to: `  (() => {
+    screen.write(ENTER);`,
+  },
+  {
+    file: TTY,
+    name: `a tick after stop runs`,
+    from: `  const guarded = (step: () => void) => () => {
+    if (over) return;`,
+    to: `  const guarded = (step: () => void) => () => {`,
+  },
+  {
+    file: TTY,
+    name: `the next poll is never cancelled`,
+    from: `    attempt(() => pending?.cancel());
+`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `a live backlog draws every poll`,
+    from: `(!replaying && ((changed && !more) || due || wasReplaying))`,
+    to: `(!replaying && (changed || due || wasReplaying))`,
+  },
+  {
+    file: TTY,
+    name: `an empty poll folds anyway`,
+    from: `    if (events.length > 0) this.facts = foldAll(this.facts, events);`,
+    to: `    this.facts = foldAll(this.facts, events);`,
+    equivalent: `\`foldAll\` over no events returns facts equal in content to its input; only object identity differs, and nothing reads it`,
+  },
+  {
+    file: VIEW_LINE,
     name: `the slot never turns`,
-    from: `const at = notes.length === 0 ? 0 : (view.turn ?? 0) % notes.length;`,
+    from: `const at = turning.length === 0 ? 0 : (view.turn ?? 0) % turning.length;`,
     to: `const at = 0;`,
   },
   {
     file: VIEW_LINE,
     name: `the turn runs past the last notice`,
-    from: `const at = notes.length === 0 ? 0 : (view.turn ?? 0) % notes.length;`,
+    from: `const at = turning.length === 0 ? 0 : (view.turn ?? 0) % turning.length;`,
     to: `const at = view.turn ?? 0;`,
   },
   {
     file: VIEW_LINE,
     name: `the slot counts from one`,
-    from: `(\${at + 1}/\${notes.length})`,
-    to: `(\${at}/\${notes.length})`,
+    from: `(\${at + 1}/\${turning.length})`,
+    to: `(\${at}/\${turning.length})`,
   },
   {
     file: FRAME,
@@ -3115,6 +3236,7 @@ const cacheText`,
     name: `hooks ranks second`,
     from: `['source', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks']`,
     to: `['source', 'hooks', 'bind', 'skipped', 'ended', 'session', 'file', 'report']`,
+    equivalent: `D135: information never competes with a fault, and \`hooks\` is the only information, so where it ranks decides nothing on screen`,
   },
   {
     file: VIEW_LINE,
@@ -3156,20 +3278,20 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `further notices are not counted`,
-    from: `\${notes.length > 1 ? \` (\${at + 1}/\${notes.length})\` : ''}`,
+    from: `\${turning.length > 1 ? \` (\${at + 1}/\${turning.length})\` : ''}`,
     to: ``,
   },
   {
     file: VIEW_LINE,
     name: `the count includes the one shown`,
-    from: `(\${at + 1}/\${notes.length})`,
-    to: `(\${at + 1}/\${notes.length - 1})`,
+    from: `(\${at + 1}/\${turning.length})`,
+    to: `(\${at + 1}/\${turning.length - 1})`,
   },
   {
     file: VIEW_LINE,
     name: `a lone notice says (+0)`,
-    from: `notes.length > 1 ?`,
-    to: `notes.length > 0 ?`,
+    from: `turning.length > 1 ?`,
+    to: `turning.length > 0 ?`,
   },
   {
     file: VIEW_LINE,

@@ -38,6 +38,7 @@ export interface ViewHealth {
 }
 
 export type FindingsState = 'pending' | 'known' | 'unavailable';
+const FINDINGS: readonly FindingsState[] = ['pending', 'known', 'unavailable'];
 
 export interface PaneView {
   readonly identity: Doc & { readonly version: string | null };
@@ -47,6 +48,8 @@ export interface PaneView {
     readonly block_s: number | null;
     readonly error_kind: string | null;
     readonly stop: StopCause | null;
+    /** Seconds since the agent's last event; with a call open, how long it has been open (D136). */
+    readonly quiet_s: number | null;
   };
   readonly tokens: {
     readonly available: boolean;
@@ -111,7 +114,10 @@ export function project(agent: AgentFacts, signals: Signals, health: ViewHealth)
   const version = health.versions.get(id);
   const { version: _transcriptVersion, ...identity } = agent.identity;
   // Pending until the report is read, which is after the stop, and again if the agent wakes.
-  const state = report !== null && finished(life) ? (report.findings as FindingsState) : 'pending';
+  const said = report?.findings;
+  // A report's own word for its findings, if it is one of ours; anything else reads unavailable, never pending.
+  const state: FindingsState =
+    report === null || !finished(life) ? 'pending' : FINDINGS.includes(said as FindingsState) ? (said as FindingsState) : 'unavailable';
   const shown = state === 'known' ? agent.findings : [];
   return {
     identity: { ...identity, version: typeof version === 'string' ? version : null },
@@ -121,6 +127,7 @@ export function project(agent: AgentFacts, signals: Signals, health: ViewHealth)
       block_s: signals.block_s,
       error_kind: agent.error_kind,
       stop: stopCause(life),
+      quiet_s: signals.age_s,
     },
     tokens: {
       available: health.tokens,

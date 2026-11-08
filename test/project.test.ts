@@ -190,7 +190,7 @@ test('project keeps its shape, and leaves the facts unchanged', () => {
   const view = viewOf([start(1), stop(3)]);
   const keys = (doc: object) => Object.keys(doc).sort();
   assert.deepEqual(keys(view), ['activity', 'files', 'findings', 'identity', 'report', 'status', 'tokens']);
-  assert.deepEqual(keys(view.status), ['block_s', 'error_kind', 'mood', 'signal', 'stop']);
+  assert.deepEqual(keys(view.status), ['block_s', 'error_kind', 'mood', 'quiet_s', 'signal', 'stop']);
   assert.deepEqual(keys(view.findings), ['count', 'items', 'state', 'trust']);
   assert.deepEqual(keys(view.tokens), [
     'accuracy', 'available', 'cache_creation', 'cache_read', 'cache_share', 'output', 'thinking', 'total_effective', 'uncached_input',
@@ -207,4 +207,14 @@ test('project keeps its shape, and leaves the facts unchanged', () => {
 test('project is the stage\'s one export: a mood stage doesn\'t come back', async () => {
   const stage = await import('../src/project.js');
   assert.deepEqual(Object.keys(stage), ['project']);
+});
+
+test('a findings word that is none of ours reads unavailable, never pending or known', () => {
+  const odd = { ...report('maybe'), event_id: 'odd' };
+  const seen = agentOf([start(0), tokens(1), stop(2), odd as PaneEvent]);
+  const view = project(seen, derive(seen, 10), HEALTHY);
+  assert.equal(view.findings.state, 'unavailable');
+  assert.equal(view.findings.count, 0);
+  const known = agentOf([start(0), stop(2), report('known', [{ severity: 'high', title: 't' }])]);
+  assert.equal(project(known, derive(known, 10), HEALTHY).findings.state, 'known', 'and ours passes');
 });

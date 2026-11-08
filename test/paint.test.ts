@@ -72,7 +72,7 @@ test('a title never clips status, at any width, for any state', () => {
   const long: Theme = { theme_id: 'long', display: { title: 'T'.repeat(40) }, sprite: { glyph: 'o' }, status_words: { working: 'aporia reached at last', done: 'aporia reached at last' } };
   for (const signal of SIGNALS) {
     const v = tweak({ status: { signal, block_s: 840 } });
-    const word = { blocked: 'BLOCKED 14m', stalled: 'STALLED', error: 'ERROR' }[signal as string] ?? 'aporia reached at last';
+    const word = { blocked: 'BLOCKED 14m', stalled: 'STALLED', error: 'ERROR', long_tool: 'in tool' }[signal as string] ?? 'aporia reached at last';
     for (let width = 24; width <= 120; width += 1) {
       assert.ok(row(v, width, long).includes(word), `row ${signal} ${width}: ${row(v, width, long)}`);
       assert.ok(tile(v, width, long)[0]?.includes(word.toUpperCase().replace('14M', '14m')), `tile ${signal} ${width}: ${tile(v, width, long)[0]}`);
@@ -220,4 +220,31 @@ test('the same tree gives the same lines, and paint changes nothing it is given'
   const before = structuredClone(tree);
   assert.deepEqual(paint(tree, { width: 40 }), paint(tree, { width: 40 }));
   assert.deepEqual(tree, before);
+});
+
+test('under 14 columns the ordinal goes before status does, and nothing leads with a space', () => {
+  const v = tweak({ status: { signal: 'done' } });
+  const cases: [PaneView, string][] = [[named(LONG), '● working'], [v, '■ done']];
+  for (let width = 1; width <= 20; width += 1) {
+    for (const [view, status] of cases) {
+      const line = row(view, width, plain, 12);
+      assert.ok(cells(line) <= width, `${width}: ${line}`);
+      assert.ok(!line.startsWith(' '), `${width}: ${JSON.stringify(line)}`);
+      if (width >= cells(status)) assert.ok(line.includes(status), `${width}: ${line}`);
+    }
+  }
+  assert.ok(row(named(LONG), 30, plain, 12).includes(' #12  '), 'with room, the ordinal stays');
+});
+
+test('a tally on a line of its own prints exactly when it fits', () => {
+  const tally = '5 read · 1 written · +41 bash';
+  const own = (width: number) => paint(applyLayout(layout, tweak({ activity: { latest: 'x' } }), plain, { tier: 'tile' }), { width, rows: 4 });
+  assert.equal(own(cells(tally))[2], tally);
+  assert.equal(own(cells(tally) - 1)[2], '› x', 'one cell short: the tally waits');
+});
+
+test('an interrupted agent says so on a row and a tile (D137)', () => {
+  const v = tweak({ status: { signal: 'done', stop: 'interrupt' } });
+  assert.ok(row(v, 80).includes('■ interrupted'), row(v, 80));
+  assert.ok(tile(v, 40)[0]?.includes('■ INTERRUPTED'), tile(v, 40)[0]);
 });

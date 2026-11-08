@@ -4,7 +4,11 @@ import { cells, fit, fitTail } from './cells.js';
 
 /** Most severe first. A kind this list doesn't know ranks last: a notice added later must not stop the line. */
 const NOTICE_RANK: readonly string[] = ['source', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks'];
-const KEYS = '   ←→ pane  ⏎ open  esc back  q quit';
+/** Information, not a fault: it takes the slot only when nothing is wrong, and carries no ⚠, so ⚠
+ *  always means look (D135). */
+const INFO: readonly string[] = ['hooks'];
+/** The keys that work. `interact` (U14) adds pane, open and back; until then they aren't offered. */
+const KEYS = '   q quit';
 const LABEL_CELLS = 24;
 
 export interface ViewNotice {
@@ -21,8 +25,8 @@ export interface ViewState {
   readonly hidden: number;
   readonly replaying: boolean;
   readonly notices: readonly ViewNotice[];
-  /** Which notice the slot shows, counting from the worst: the shell turns it every few seconds, so
-   *  every notice can be read (D118, D131). Taken modulo the count. */
+  /** Which fault the slot shows, counting from the worst: the shell turns it every few seconds, so
+   *  every fault can be read (D118, D131, D135). Taken modulo the count. */
   readonly turn?: number;
 }
 
@@ -36,10 +40,13 @@ export function viewLine(view: ViewState, cols: number): string {
   // A label gets a quarter of the line at most: it must not cost the notice D114 keeps it for.
   const label = fitTail(view.label, Math.min(LABEL_CELLS, Math.floor(cols / 4)));
   const parts = [label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`];
-  const at = notes.length === 0 ? 0 : (view.turn ?? 0) % notes.length;
-  const shown = notes[at];
+  const faults = notes.filter((note) => note.kind === undefined || !INFO.includes(note.kind));
+  const turning = faults.length > 0 ? faults : notes;
+  const at = turning.length === 0 ? 0 : (view.turn ?? 0) % turning.length;
+  const shown = turning[at];
   if (shown !== undefined) {
-    parts.push(`⚠ ${shown.text}${notes.length > 1 ? ` (${at + 1}/${notes.length})` : ''}`);
+    const mark = faults.length > 0 ? '⚠ ' : '';
+    parts.push(`${mark}${shown.text}${turning.length > 1 ? ` (${at + 1}/${turning.length})` : ''}`);
   }
   if (view.replaying) parts.push('catching up');
   parts.push(`${view.running} running · ${view.finished} finished`);

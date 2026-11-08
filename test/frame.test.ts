@@ -108,3 +108,10 @@ test('what did not fit is counted on the view line', () => {
   const line = draw({ cols: 120, rows: 3 }).rows[0] ?? '';
   assert.match(line, /\+\d+ off screen/);
 });
+
+test('a pane that fails names itself Agent when its name is not a string', () => {
+  const odd = renamed(() => 42 as unknown as string);
+  const broken: Looks = { ...LOOKS, archetypes: new Map() };
+  const { rows } = draw({ cols: 200, rows: 40 }, {}, odd, broken);
+  assert.ok(rows.some((row) => row.includes('Agent  pane failed')), rows.join('\n'));
+});

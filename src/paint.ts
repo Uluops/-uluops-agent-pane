@@ -38,10 +38,13 @@ function state({ status }: HeaderNode, upper: boolean): string {
   return [status.glyph, word, status.age].filter((part) => part !== null).join(' ');
 }
 
-/** The ordinal is what tells two of a definition apart, so the title clips and it doesn't. */
+/** The ordinal is what tells two of a definition apart, so the title clips before it does. With no
+ *  room for both, the ordinal goes; status never does (D128). */
 function who({ glyph, title, ordinal }: HeaderNode, limit: number): string {
+  const name = glyph === null ? title : `${glyph} ${title}`;
   const number = ordinal === null ? '' : ` #${ordinal}`;
-  return fit(glyph === null ? title : `${glyph} ${title}`, limit - cells(number)) + number;
+  if (number === '' || limit - cells(number) < 1) return fit(name, limit);
+  return fit(name, limit - cells(number)) + number;
 }
 
 /** The most that fits, losing the cache share first, then the findings. The total goes last. */

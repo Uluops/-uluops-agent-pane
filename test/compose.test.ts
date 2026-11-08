@@ -149,3 +149,9 @@ test('the guess notice survives the clamp, on the frame itself (D114)', () => {
     assert.ok(cells(top) <= cols);
   }
 });
+
+test('a combining mark on the first letter of a write stays with it', () => {
+  assert.equal(compose([], 'e\u0301x', { cols: 10, rows: 1 })[0], 'e\u0301x');
+  const box = compose([pane({ x: 3, w: 10, lines: ['e\u0301x'] })], '', { cols: 20, rows: 4 });
+  assert.equal(box[2], '   │e\u0301x      │');
+});
