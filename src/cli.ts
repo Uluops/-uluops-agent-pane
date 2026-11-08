@@ -8,6 +8,7 @@ import { bind, bindingNotices, type Refusal } from './binding.js';
 import { isDoc } from './gate.js';
 import { clean } from './sanitize.js';
 import { formatSessions, listSessions, resolveRoots } from './sessions.js';
+import { depthOf } from './style.js';
 import { Follower, run, type FollowOptions } from './tty.js';
 
 const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain]
@@ -78,7 +79,11 @@ async function follow(args: readonly string[]): Promise<number> {
     return 2;
   }
   const label = given.get('--label');
-  const options: FollowOptions = { ...(label === undefined ? {} : { label }), ...(given.has('--plain') ? { plain: true } : {}) };
+  const options: FollowOptions = {
+    ...(label === undefined ? {} : { label }),
+    ...(given.has('--plain') ? { plain: true } : {}),
+    depth: depthOf(process.env),
+  };
   const view = run(
     {
       screen: process.stdout,

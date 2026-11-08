@@ -1,0 +1,130 @@
+// The style channel (U13b): `paintStyled` marks each pane's state cell, `composeCanvas` carries the mark
+// cell by cell, and the painter colours it. These check the marks land on the state and nowhere else.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { applyLayout, type HeaderNode, type Layout } from '../src/apply_layout.js';
+import { cells } from '../src/cells.js';
+import { composeCanvas, compose, type PaintedPane } from '../src/compose.js';
+import type { Signal } from '../src/derive.js';
+import { paint, paintStyled } from '../src/paint.js';
+import type { PaneView } from '../src/project.js';
+import type { Theme } from '../src/resolve.js';
+import type { Mark } from '../src/style.js';
+
+const root = new URL('../../', import.meta.url);
+const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;
+const layout = json<Layout>('default.layout.json');
+const sample = json<PaneView>('sample.view.json');
+const plain: Theme = { theme_id: 'plain', sprite: { glyph: 'o' } };
+const SIGNALS: Signal[] = ['working', 'long_tool', 'done', 'blocked', 'stalled', 'error'];
+const TIERS = layout.tiers.map((tier) => tier.id);
+const TONE: Record<Signal, string> = { working: 'neutral', long_tool: 'neutral', done: 'neutral', blocked: 'attention', stalled: 'warn', error: 'alert' };
+
+const viewOf = (signal: Signal, name = 'software-architecture-expert-validator'): PaneView => ({
+  ...sample,
+  identity: { ...sample.identity, name },
+  status: { ...sample.status, signal, error_kind: signal === 'error' ? 'api_error' : null, stop: null },
+});
+
+/** The text in cells `at` to `at + n` of a line. */
+function slice(text: string, at: number, n: number): string {
+  let used = 0;
+  let out = '';
+  for (const char of text) {
+    const size = cells(char);
+    if (used >= at && used + size <= at + n) out += char;
+    used += size;
+  }
+  return out;
+}
+
+test('every pane marks exactly its state cell, in its tone, at every tier and width', () => {
+  let checked = 0;
+  for (const signal of SIGNALS) {
+    for (const tier of TIERS) {
+      const tree = applyLayout(layout, viewOf(signal), plain, { tier, ordinal: 2 });
+      const { status } = tree.regions[0] as HeaderNode;
+      const word = tier === 'row' ? status.word : status.word.toUpperCase();
+      const whole = [status.glyph, word, status.age].filter((part) => part !== null).join(' ');
+      for (let width = 4; width <= 120; width += 1) {
+        const lines = paintStyled(tree, { width, rows: 30 });
+        assert.deepEqual(
+          lines.map((line) => line.text),
+          paint(tree, { width, rows: 30 }),
+          'the text is paint’s',
+        );
+        const marked = lines.flatMap((line) => line.spans.map((span) => ({ line, span })));
+        assert.equal(marked.length, 1, `${signal} ${tier} ${width}: one state cell`);
+        const { line, span } = marked[0] as (typeof marked)[number];
+        assert.equal(span.mark.state, TONE[signal]);
+        assert.ok(span.at >= 0 && span.at + span.cells <= cells(line.text), `${signal} ${tier} ${width}: inside the line`);
+        const text = slice(line.text, span.at, span.cells);
+        assert.ok(!text.includes('…'), `${signal} ${tier} ${width}: the cut mark is never state`);
+        if (width >= 24) assert.ok(text === whole || text === `${status.glyph} ${word}`, `${signal} ${tier} ${width}: ${JSON.stringify(text)}`);
+        checked += 1;
+      }
+    }
+  }
+  assert.equal(checked, SIGNALS.length * TIERS.length * 117);
+});
+
+test('a wide title moves the state cell by cells, not characters', () => {
+  const tree = applyLayout(layout, viewOf('blocked', '検証エージェント'), plain, { tier: 'row' });
+  const [line] = paintStyled(tree, { width: 80 });
+  const span = line?.spans[0];
+  assert.ok(line !== undefined && span !== undefined);
+  // `o ` and eight wide characters, then the gap: 2 + 16 + 2 cells, where a count of characters says 12.
+  assert.equal(span.at, 20);
+  assert.ok(slice(line.text, span.at, span.cells).startsWith('⏸ BLOCKED'));
+});
+
+const N: Mark = { state: 'neutral' };
+const A: Mark = { state: 'alert' };
+const pane = (more: Partial<PaintedPane> = {}): PaintedPane => ({ id: 'a', tier: 'tile', x: 0, y: 0, w: 12, h: 3, lines: ['ab cd'], ...more });
+const marksOf = (row: readonly (Mark | null)[] | undefined) => (row ?? []).map((mark) => (mark === null ? '.' : mark.state[0]));
+
+test('a box carries the marks inside its border, and the border is never marked', () => {
+  const canvas = composeCanvas([pane({ spans: [[{ at: 3, cells: 2, mark: N }]] })], '', { cols: 12, rows: 4 });
+  assert.equal(canvas.chars[2]?.join(''), '│ab cd     │');
+  assert.deepEqual(marksOf(canvas.marks[2]).join(''), '....nn......');
+  assert.ok(canvas.marks[1]?.every((mark) => mark === null) && canvas.marks[3]?.every((mark) => mark === null));
+});
+
+test('a strip shifts its marks past the cursor mark', () => {
+  const canvas = composeCanvas([pane({ h: 1, spans: [[{ at: 0, cells: 2, mark: A }]] })], '', { cols: 12, rows: 2 }, 'a');
+  assert.equal(canvas.chars[1]?.join('').trimEnd(), '▸ ab cd');
+  assert.equal(marksOf(canvas.marks[1]).join(''), '..aa........');
+});
+
+test('a scrolled pane marks the line that is shown', () => {
+  const canvas = composeCanvas([pane({ h: 3, lines: ['one', 'two'], scroll: 1, spans: [[{ at: 0, cells: 3, mark: A }], [{ at: 0, cells: 1, mark: N }]] })], '', { cols: 12, rows: 4 });
+  assert.equal(canvas.chars[2]?.join('').slice(0, 4), '│two');
+  assert.equal(marksOf(canvas.marks[2]).join('').slice(0, 4), '.n..');
+});
+
+test('a line cut by compose never marks its ellipsis', () => {
+  const canvas = composeCanvas([pane({ w: 7, lines: ['abcdefgh'], spans: [[{ at: 2, cells: 6, mark: N }]] })], '', { cols: 12, rows: 4 });
+  assert.equal(canvas.chars[2]?.join('').slice(0, 7), '│abcd…│');
+  assert.equal(marksOf(canvas.marks[2]).join('').slice(0, 7), '...nn..');
+});
+
+test('a wide character half overwritten leaves its other half blank and unmarked', () => {
+  const under = pane({ lines: ['検x'], spans: [[{ at: 0, cells: 3, mark: N }]] });
+  // A second box whose left border lands on the right half of `検`.
+  const over = pane({ id: 'b', x: 2, w: 6, lines: [''] });
+  const canvas = composeCanvas([under, over], '', { cols: 12, rows: 4 });
+  assert.equal(canvas.chars[2]?.[1], ' ');
+  assert.equal(canvas.marks[2]?.[1], null);
+  assert.equal(canvas.chars[2]?.[2], '│');
+  assert.equal(canvas.marks[2]?.[2], null);
+});
+
+test('compose’s text is the canvas’s, marked or not', () => {
+  const panes = [pane({ spans: [[{ at: 0, cells: 5, mark: N }]] }), pane({ id: 'b', y: 3, h: 1, lines: ['strip'], spans: [[{ at: 0, cells: 5, mark: A }]] })];
+  const viewport = { cols: 14, rows: 5 };
+  assert.deepEqual(
+    composeCanvas(panes, 'top', viewport).chars.map((row) => row.join('').trimEnd()),
+    compose(panes, 'top', viewport),
+  );
+});

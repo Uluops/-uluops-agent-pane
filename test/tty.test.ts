@@ -377,3 +377,44 @@ test('a terminal that refuses the first write ends the view with 1 instead of th
   assert.match(String(view?.failure()), /EBADF/);
   assert.equal(keyboard.listenerCount('data'), 0);
 });
+
+// U13b. The only escape codes on screen are the painter's: the screen's own, and the state table's SGR.
+const SCREEN_CODES = new Set(['\u001b[H', '\u001b[K', '\u001b[J', '\u001b[0m']);
+const escapes = (text: string) => text.match(/\u001b(\[[0-9;?]*[ -/]*[@-~]|.)/gu) ?? [];
+
+function replayed(home: string, options = {}) {
+  const f = follower(home, options);
+  for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
+  return f;
+}
+
+test('with no depth the follower draws plain text, and with one it colours the state cell', () => {
+  const plainRows = replayed(session()).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
+  assert.ok(plainRows.every((row) => !row.includes('\u001b')), plainRows.join('\n'));
+  const none = replayed(session(), { depth: 'none' }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
+  assert.deepEqual(none, plainRows);
+  const rows = replayed(session(), { depth: 'ansi16' }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
+  assert.ok(rows.some((row) => row.includes('\u001b[37;40m● ')), rows.join('\n'));
+  // Every row ends in the default style, so clearing to its end paints no ground.
+  for (const row of rows) assert.equal(escapes(row).at(-1) ?? '\u001b[0m', '\u001b[0m', `a row ends plain: ${JSON.stringify(row)}`);
+  // Uncoloured, the rows are the plain ones.
+  assert.deepEqual(rows.map((row) => row.replace(/\u001b\[[0-9;]*m/g, '').trimEnd()), plainRows);
+});
+
+test('no escape reaches the screen but the painter’s, whatever an agent names itself', () => {
+  const home = session();
+  const meta = join(home, 'projects', '-w', SID, 'subagents', `agent-${AGENT}.meta.json`);
+  writeFileSync(meta, JSON.stringify({ agentType: 'x\u001b[2J\u001b]0;pwn\u0007\u009b31my' }));
+  for (const depth of ['truecolor', 'ansi256', 'ansi16', 'none'] as const) {
+    const out = paintScreen(replayed(home, { depth }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3)));
+    assert.ok(!out.includes('\u009b') && !out.includes('\u0007'), depth);
+    const strays = escapes(out).filter((code) => !SCREEN_CODES.has(code) && !/^\u001b\[(38;[25];[\d;]+;48;[25];[\d;]+|\d{2,3};\d{2,3})m$/.test(code));
+    assert.deepEqual(strays, [], depth);
+    assert.ok(escapes(out).some((code) => code.endsWith('m')) === (depth !== 'none'), `${depth} colours iff it has a depth`);
+  }
+  // The audit can fail: a planted code is caught.
+  assert.deepEqual(
+    escapes(`a\u001b[2Jb`).filter((code) => !SCREEN_CODES.has(code)),
+    ['\u001b[2J'],
+  );
+});

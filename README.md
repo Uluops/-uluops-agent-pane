@@ -4,7 +4,7 @@ A pane per subagent of a Claude Code session, in the terminal: who it is, its st
 it has read and written, and what it is doing now.
 
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
-rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent. Not yet: opening a pane, scrolling, the report view, themes, colour, the hooks
+rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only the state coloured. Not yet: opening a pane, scrolling, the report view, themes, the hooks
 that add `BLOCKED` and the session's end, `--host-surface`, and the `init`, `validate`, `preview` and
 `hooks` commands. Not published: it will go out restricted and unlicensed until it is polished
 (spec D85). Claude Code on macOS and Linux only.
@@ -16,6 +16,7 @@ agent-pane follow                      # the session this folder launched, newes
 agent-pane follow --session 56a1c0de   # one session, by id or a unique prefix
 agent-pane follow --label auth-work    # the view line's name for it
 agent-pane follow --plain              # plain words everywhere
+NO_COLOR=1 agent-pane follow           # no colour at all
 ```
 
 ```text
@@ -26,7 +27,9 @@ dd2dec1b -Users-me-project · no hooks · 0 running · 17 finished   q quit
 ```
 
 It reads the session's transcripts and draws in the terminal's alternate screen; `q` or ctrl-c
-gives the terminal back. Panes are rows or tiles by how many fit. A pane's size follows its width
+gives the terminal back. The state is the one coloured thing, from a fixed table, so it reads the same
+on every pane: at 16, 256 or truecolor by what `TERM` and `COLORTERM` say, and none with `NO_COLOR` or
+`TERM=dumb`. Panes are rows or tiles by how many fit. A pane's size follows its width
 and height, never what it says. `~` marks a total known to be short, `—` a value that isn't known: not
 read yet (`— reported` until the agent's report is) or nothing could record it (a wait, with no hooks).
 `reported` says a count is the agent's own claim. `◷ in tool 3m` is a tool call open that long: with

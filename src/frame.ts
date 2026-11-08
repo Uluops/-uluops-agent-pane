@@ -3,10 +3,10 @@
 // is past `fold`, so it isn't counted as skipped (spec §5.3).
 import { applyLayout, type Layout } from './apply_layout.js';
 import { arrange, ordinals, spawnOrder, type Plan, type Selection } from './arrange.js';
-import { compose, inner, type PaintedPane, type Viewport } from './compose.js';
+import { composeCanvas, inner, textOf, type Canvas, type PaintedPane, type Viewport } from './compose.js';
 import { atEnd, derive, finished, standingEnd, stoppedAt, type Signals } from './derive.js';
 import type { AgentFacts, Facts } from './fold.js';
-import { paint } from './paint.js';
+import { paintStyled } from './paint.js';
 import { project, type PaneView, type ViewHealth } from './project.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
 import { viewLine, type ViewNotice } from './view_line.js';
@@ -34,7 +34,10 @@ interface Seen {
 
 export interface Frame {
   readonly plan: Plan;
+  /** The frame as plain text, which is what reaches a terminal without colour. */
   readonly rows: readonly string[];
+  /** The same frame as cells and their marks, for the painter to colour (U13b). */
+  readonly canvas: Canvas;
   /** Each placed pane's line count, which `interact` clamps scroll by (D82). */
   readonly painted: ReadonlyMap<string, number>;
 }
@@ -64,7 +67,8 @@ export function frame(
     try {
       const theme = resolve(agent.identity, looks.themes, looks.archetypes);
       const tree = applyLayout(looks.layout, view, theme, { tier: placement.tier, ordinal: numbers.get(placement.id) ?? null });
-      return { ...placement, lines: paint(tree, inner(placement)) };
+      const lines = paintStyled(tree, inner(placement));
+      return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans) };
     } catch {
       const name = agent.identity['name'];
       return { ...placement, lines: [`${typeof name === 'string' ? name : 'Agent'}  pane failed`] };
@@ -86,9 +90,11 @@ export function frame(
     },
     viewport.cols,
   );
+  const canvas = composeCanvas(placed, line, viewport, ui.cursor ?? null);
   return {
     plan,
-    rows: compose(placed, line, viewport, ui.cursor ?? null),
+    rows: textOf(canvas),
+    canvas,
     painted: new Map(placed.map(({ id, lines }) => [id, lines.length])),
   };
 }

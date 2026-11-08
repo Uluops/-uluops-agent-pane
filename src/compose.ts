@@ -2,13 +2,23 @@
 // line takes the top row, and placements count from the row below it, so no pane can cover it. The
 // frame is a grid of terminal cells, not of characters: a wide character takes two, and whatever
 // overwrites half of one blanks the other half, so text can't shift a neighbour. Every character on
-// screen passes `clean` here, whichever path it took.
+// screen passes `clean` here, whichever path it took. Colour isn't text: each cell carries a mark beside
+// its character (U13b), so no escape code rides in a string, and whatever writes a cell writes its mark.
 import type { Placement, Viewport } from './arrange.js';
 import { cells, fit } from './cells.js';
 import { clean } from './sanitize.js';
+import type { Mark, Span } from './style.js';
 
 export interface PaintedPane extends Placement {
   readonly lines: readonly string[];
+  /** Per line, the spans `paintStyled` marked. Absent, the pane draws plain. */
+  readonly spans?: readonly (readonly Span[])[];
+}
+
+/** The frame as cells: a character per cell, and the mark it is drawn with. */
+export interface Canvas {
+  readonly chars: readonly (readonly string[])[];
+  readonly marks: readonly (readonly (Mark | null)[])[];
 }
 
 export type { Viewport };
@@ -21,15 +31,39 @@ export function inner({ w, h }: Placement): { readonly width: number; readonly r
 /** One row of cells. `''` is the right half of the wide character to its left. */
 type Row = string[];
 
-function set(row: Row, at: number, value: string): void {
-  if (row[at] === '' && at > 0) row[at - 1] = ' ';
-  if (at + 1 < row.length && row[at + 1] === '' && cells(row[at] as string) === 2) row[at + 1] = ' ';
+type Marks = (Mark | null)[];
+
+/** A blanked half takes no mark: it is a space nobody painted. */
+function set(row: Row, marks: Marks, at: number, value: string, mark: Mark | null): void {
+  if (row[at] === '' && at > 0) {
+    row[at - 1] = ' ';
+    marks[at - 1] = null;
+  }
+  if (at + 1 < row.length && row[at + 1] === '' && cells(row[at] as string) === 2) {
+    row[at + 1] = ' ';
+    marks[at + 1] = null;
+  }
   row[at] = value;
+  marks[at] = mark;
 }
 
-function put(canvas: readonly Row[], x: number, y: number, text: string): void {
+/** Cut to the width, with the spans cut alike: a cut line's `…` is never marked. */
+function fitted(text: string, width: number, spans: readonly Span[] = []): [string, readonly Span[]] {
+  const shown = fit(text, width);
+  if (shown === text) return [text, spans];
+  const end = cells(shown) - 1;
+  return [shown, spans.flatMap((span) => (span.at < end ? [{ ...span, cells: Math.min(span.cells, end - span.at) }] : []))];
+}
+
+/** The mark a span puts on the cell `offset` cells into a line, if any. */
+function markAt(spans: readonly Span[], offset: number): Mark | null {
+  return spans.find((span) => offset >= span.at && offset < span.at + span.cells)?.mark ?? null;
+}
+
+function put(canvas: readonly Row[], marking: readonly Marks[], x: number, y: number, text: string, spans: readonly Span[] = [], shift = 0): void {
   const row = canvas[y];
-  if (row === undefined) return;
+  const marks = marking[y];
+  if (row === undefined || marks === undefined) return;
   let at = x;
   for (const char of clean(text, row.length)) {
     const size = cells(char);
@@ -41,39 +75,53 @@ function put(canvas: readonly Row[], x: number, y: number, text: string): void {
       continue;
     }
     if (at + size > row.length) {
-      if (at >= 0 && at < row.length) set(row, at, ' ');
+      if (at >= 0 && at < row.length) set(row, marks, at, ' ', null);
       break;
     }
     if (at >= 0) {
-      set(row, at, char);
-      if (size === 2) set(row, at + 1, '');
+      const mark = markAt(spans, at - x - shift);
+      set(row, marks, at, char, mark);
+      if (size === 2) set(row, marks, at + 1, '', mark);
     }
     at += size;
   }
 }
 
+/** A canvas as plain text: what a terminal without colour shows. */
+export function textOf(canvas: Canvas): string[] {
+  return canvas.chars.map((row) => row.join('').trimEnd());
+}
+
 export function compose(placed: readonly PaintedPane[], line: string, viewport: Viewport, cursor?: string | null): string[] {
+  return textOf(composeCanvas(placed, line, viewport, cursor));
+}
+
+export function composeCanvas(placed: readonly PaintedPane[], line: string, viewport: Viewport, cursor?: string | null): Canvas {
   const { cols, rows } = viewport;
   const canvas: Row[] = Array.from({ length: rows }, () => Array.from({ length: cols }, () => ' '));
-  put(canvas, 0, 0, fit(line, cols));
+  const marks: Marks[] = Array.from({ length: rows }, () => Array.from({ length: cols }, () => null));
+  put(canvas, marks, 0, 0, fit(line, cols));
   for (const pane of placed) {
     const { x, w, h } = pane;
     const y = pane.y + 1;
     const space = inner(pane);
     if (h === 1) {
-      put(canvas, x, y, `${pane.id === cursor ? '▸ ' : '  '}${fit(pane.lines[0] ?? '', space.width)}`);
+      const [text, spans] = fitted(pane.lines[0] ?? '', space.width, pane.spans?.[0]);
+      put(canvas, marks, x, y, `${pane.id === cursor ? '▸ ' : '  '}${text}`, spans, 2);
       continue;
     }
     const edge = (pane.id === cursor ? '━' : '─').repeat(Math.max(0, w - 2));
-    put(canvas, x, y, `┌${edge}┐`);
-    put(canvas, x, y + h - 1, `└${edge}┘`);
-    const shown = pane.lines.slice(Math.min(pane.scroll ?? 0, Math.max(0, pane.lines.length - 1)));
+    put(canvas, marks, x, y, `┌${edge}┐`);
+    put(canvas, marks, x, y + h - 1, `└${edge}┘`);
+    const from = Math.min(pane.scroll ?? 0, Math.max(0, pane.lines.length - 1));
+    const shown = pane.lines.slice(from);
     for (let k = 1; k < h - 1; k += 1) {
       // Content first and clipped to the inside, then the sides, so no line can run over the border.
-      put(canvas, x + 1, y + k, fit(shown[k - 1] ?? '', space.width));
-      put(canvas, x, y + k, '│');
-      put(canvas, x + w - 1, y + k, '│');
+      const [text, spans] = fitted(shown[k - 1] ?? '', space.width, pane.spans?.[from + k - 1]);
+      put(canvas, marks, x + 1, y + k, text, spans);
+      put(canvas, marks, x, y + k, '│');
+      put(canvas, marks, x + w - 1, y + k, '│');
     }
   }
-  return canvas.map((row) => row.join('').trimEnd());
+  return { chars: canvas, marks };
 }

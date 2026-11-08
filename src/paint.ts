@@ -4,7 +4,8 @@
 // mark that says who claims it. What gives way is decided by width, never by a title's length (D83), so
 // rows in one strip show the same facts. Height decides the one other thing: with a row to spare, the
 // latest action takes a line of its own under the tally (D130). The expanded forms, for `card`,
-// `standard` and `focus`, are text until colour and sprites arrive (U13b, D138, D139).
+// `standard` and `focus`, are text (D138–D140). Colour isn't text: each line carries a span marking its
+// state cell, and the painter colours it from the fixed table (§8.8, U13b), so `paint` imports types only.
 import type {
   CountersNode,
   FilesNode,
@@ -16,6 +17,7 @@ import type {
   TokenNode,
 } from './apply_layout.js';
 import { cells, fit, fitTail } from './cells.js';
+import type { Span, StyledLine } from './style.js';
 
 const GAP = '  ';
 const TITLE_FLOOR = 8;
@@ -80,7 +82,12 @@ function facts(total: string | undefined, cache: string | undefined, found: stri
 
 const cacheText = (meter: TokenNode | undefined) => (meter === undefined ? undefined : `cache ${meter.cache.text}`);
 
-function row(header: HeaderNode, meter: TokenNode | undefined, found: FindingsNode | undefined, width: number): string {
+/** A line whose state cell starts `at` cells in. */
+function stated(text: string, at: number, status: string, header: HeaderNode): StyledLine {
+  return { text, spans: [{ at, cells: cells(status), mark: { state: header.status.tone } }] };
+}
+
+function row(header: HeaderNode, meter: TokenNode | undefined, found: FindingsNode | undefined, width: number): StyledLine {
   const status = state(header, false, width);
   const room = width - cells(status) - TITLE_FLOOR - 2 * GAP.length;
   const shown = facts(
@@ -90,12 +97,14 @@ function row(header: HeaderNode, meter: TokenNode | undefined, found: FindingsNo
     room,
   );
   const title = width - cells(status) - GAP.length - (shown === '' ? 0 : cells(shown) + GAP.length);
-  return [who(header, title), status, shown].filter((part) => part !== '').join(GAP);
+  const name = who(header, title);
+  return stated([name, status, shown].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name) + GAP.length, status, header);
 }
 
-function headerLine(header: HeaderNode, width: number): string {
+function headerLine(header: HeaderNode, width: number): StyledLine {
   const status = state(header, true, width);
-  return [who(header, width - cells(status) - GAP.length), status].filter((part) => part !== '').join(GAP);
+  const name = who(header, width - cells(status) - GAP.length);
+  return stated([name, status].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name) + GAP.length, status, header);
 }
 
 /** The count whole or not at all; the top finding gets what is left, its title clipping. */
@@ -148,13 +157,14 @@ function whole(parts: readonly string[], width: number, gap = GAP): string {
 
 /** The full header, as text until sprites draw (D139): title and version, the state cell at the right,
  *  the lead, the name and the task. The stop's cause is in the state word (D137). */
-function headLines(header: HeaderNode, width: number): string[] {
+function headLines(header: HeaderNode, width: number): (string | StyledLine)[] {
   const status = state(header, true, width);
   const version = header.version === null ? '' : ` ${header.version}`;
   const room = width - cells(status) - GAP.length;
   const left = room - cells(version) > TITLE_FLOOR ? who(header, room - cells(version)) + version : who(header, room);
   // With no room for a title, status stands alone: padding it would cut it for nothing.
-  const top = left === '' ? status : `${left}${' '.repeat(Math.max(GAP.length, width - cells(left) - cells(status)))}${status}`;
+  const at = left === '' ? 0 : cells(left) + Math.max(GAP.length, width - cells(left) - cells(status));
+  const top = stated(`${left}${' '.repeat(at - cells(left))}${status}`, at, status, header);
   const lead = header.lead === null ? [] : [`"${header.lead}"`];
   // With no theme the title is the harness's name (D121), and a second line saying it again says nothing.
   const name = header.name === header.title ? [] : [header.name];
@@ -216,14 +226,32 @@ function reportLines(report: ReportNode, cap: string, voiced: boolean, look: Loo
   ];
 }
 
+/** Cut to the width. A span keeps only the cells still drawn, and never the `…` that marks a cut. */
+function fitLine(line: string | StyledLine, width: number): StyledLine {
+  const { text, spans } = typeof line === 'string' ? { text: line, spans: [] } : line;
+  const shown = fit(text, width);
+  const end = shown === text ? cells(text) : cells(shown) - 1;
+  const kept: Span[] = [];
+  for (const span of spans) {
+    const size = Math.min(span.at + span.cells, end) - span.at;
+    if (span.at >= 0 && size > 0) kept.push({ ...span, cells: size });
+  }
+  return { text: shown, spans: kept };
+}
+
 export function paint(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK): string[] {
+  return paintStyled(tree, surface, look).map((line) => line.text);
+}
+
+/** `paint`, with each line's spans: today, where its state cell is. */
+export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK): StyledLine[] {
   const { width, rows } = surface;
   const find = <T extends RegionNode>(kind: T['region']) => tree.regions.find((r) => r.region === kind) as T | undefined;
   const header = tree.regions[0] as HeaderNode;
   const found = find<FindingsNode>('findings');
-  if (header.mode === 'inline') return [fit(row(header, find<TokenNode>('token_meter'), found, width), width)];
+  if (header.mode === 'inline') return [fitLine(row(header, find<TokenNode>('token_meter'), found, width), width)];
   const inline = found?.mode === 'inline' ? found : undefined;
-  const lines: string[] = [];
+  const lines: (string | StyledLine)[] = [];
   for (const region of tree.regions) {
     const cap = region.region === 'header' ? '' : caption(tree, look, region);
     switch (region.region) {
@@ -248,5 +276,5 @@ export function paint(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK)
         break;
     }
   }
-  return lines.map((line) => fit(line, width));
+  return lines.map((line) => fitLine(line, width));
 }

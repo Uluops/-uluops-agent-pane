@@ -1,6 +1,7 @@
 // The shell for a terminal (pipeline §1.1): the one module that reads the clock, the keyboard and the
 // screen. `Follower` holds what a view knows and touches no terminal; `run` drives one. Keys beyond
-// quitting are `interact`'s (U14), and colour has no unit yet, so this draws plain text.
+// quitting are `interact`'s (U14). Colour is drawn at the depth the CLI read from the environment, and
+// only the state cell is coloured (D140); `none` draws plain text.
 import type { Binding, Notice } from './binding.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
@@ -11,6 +12,7 @@ import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.
 import type { ViewHealth } from './project.js';
 import type { Theme } from './resolve.js';
 import { clean } from './sanitize.js';
+import { screenRows, type Depth } from './style.js';
 import type { ViewNotice } from './view_line.js';
 
 /** Live, a poll a quarter-second apart; replaying, at once while there is more to read. */
@@ -33,6 +35,8 @@ export interface FollowOptions {
   readonly label?: string;
   /** `--plain`: voice off, so plain words everywhere (layout spec §6). */
   readonly plain?: boolean;
+  /** How many colours to draw with, from `depthOf`. Absent, none. */
+  readonly depth?: Depth;
 }
 
 function add(into: Map<string, number>, from: ReadonlyMap<string, number>): void {
@@ -47,6 +51,7 @@ export class Follower {
   private readonly failed = new Map<string, number>();
   private readonly looks: Looks;
   private readonly label: string;
+  private readonly depth: Depth;
 
   constructor(
     private readonly binding: Binding,
@@ -55,6 +60,7 @@ export class Follower {
   ) {
     this.ingest = new Ingest(binding);
     this.label = options.label === undefined ? binding.label : clean(options.label, LABEL_CAP);
+    this.depth = options.depth ?? 'none';
     this.looks = { layout: options.plain === true ? { ...DEFAULT_LAYOUT, voice: false } : DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES };
   }
 
@@ -103,7 +109,7 @@ export class Follower {
   draw(viewport: Viewport, wallMs: number): readonly string[] {
     const now = this.ingest.now(wallMs);
     const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now), turn: Math.floor(wallMs / TURN_MS) };
-    return frame(this.facts, this.health(), now, viewport, {}, status, this.looks).rows;
+    return screenRows(frame(this.facts, this.health(), now, viewport, {}, status, this.looks).canvas, this.depth);
   }
 }
 

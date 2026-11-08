@@ -26,6 +26,8 @@ const FRAME = 'src/frame.ts';
 // No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
 // must-die control refuses them. Spawned tests in `test/cli.test.ts` hold the CLI.
 const TTY = 'src/tty.ts';
+const STYLE = 'src/style.ts';
+const SPRITE = 'src/sprite.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -2402,20 +2404,20 @@ function count(value: number): string {
   {
     file: PAINT,
     name: `title can hide state`,
-    from: `return [who(header, width - cells(status) - GAP.length), status].filter((part) => part !== '').join(GAP);`,
-    to: `return [\`\${header.glyph} \${header.title}\`, status].join(GAP);`,
+    from: `const name = who(header, width - cells(status) - GAP.length);`,
+    to: `const name = \`\${header.glyph} \${header.title}\`;`,
   },
   {
     file: PAINT,
     name: `row can hide state`,
-    from: `return [who(header, title), status, shown].filter((part) => part !== '').join(GAP);`,
-    to: `return [\`\${header.glyph} \${header.title}\`, status, shown].filter((part) => part !== '').join(GAP);`,
+    from: `const name = who(header, title);`,
+    to: `const name = \`\${header.glyph} \${header.title}\`;`,
   },
   {
     file: PAINT,
     name: `paint ignores width`,
-    from: `return lines.map((line) => fit(line, width));`,
-    to: `return lines;`,
+    from: `return lines.map((line) => fitLine(line, width));`,
+    to: `return lines.map((line) => (typeof line === 'string' ? { text: line, spans: [] } : line));`,
   },
   {
     file: PAINT,
@@ -2534,17 +2536,17 @@ const cacheText`,
   {
     file: PAINT,
     name: `a row prints status in capitals`,
-    from: `string {
+    from: `StyledLine {
   const status = state(header, false, width);`,
-    to: `string {
+    to: `StyledLine {
   const status = state(header, true, width);`,
   },
   {
     file: PAINT,
     name: `a tile prints status as worded`,
-    from: `function headerLine(header: HeaderNode, width: number): string {
+    from: `function headerLine(header: HeaderNode, width: number): StyledLine {
   const status = state(header, true, width);`,
-    to: `function headerLine(header: HeaderNode, width: number): string {
+    to: `function headerLine(header: HeaderNode, width: number): StyledLine {
   const status = state(header, false, width);`,
   },
   {
@@ -2592,7 +2594,7 @@ const cacheText`,
   {
     file: PAINT,
     name: `a row's line can overrun`,
-    from: `return [fit(row(header, find<TokenNode>('token_meter'), found, width), width)];`,
+    from: `return [fitLine(row(header, find<TokenNode>('token_meter'), found, width), width)];`,
     to: `return [row(header, find<TokenNode>('token_meter'), found, width)];`,
   },
   {
@@ -2630,8 +2632,8 @@ const cacheText`,
   {
     file: PAINT,
     name: `a tile's title counts code points`,
-    from: `return [who(header, width - cells(status) - GAP.length), status]`,
-    to: `return [who(header, width - status.length - GAP.length), status]`,
+    from: `const name = who(header, width - cells(status) - GAP.length);`,
+    to: `const name = who(header, width - status.length - GAP.length);`,
   },
   {
     file: PAINT,
@@ -2684,8 +2686,8 @@ const cacheText`,
   {
     file: COMPOSE,
     name: `scroll ignored`,
-    from: `const shown = pane.lines.slice(Math.min(pane.scroll ?? 0, Math.max(0, pane.lines.length - 1)));`,
-    to: `const shown = pane.lines;`,
+    from: `const from = Math.min(pane.scroll ?? 0, Math.max(0, pane.lines.length - 1));`,
+    to: `const from = 0;`,
   },
   {
     file: COMPOSE,
@@ -2722,30 +2724,30 @@ const cacheText`,
   {
     file: COMPOSE,
     name: `content runs over the border`,
-    from: `put(canvas, x + 1, y + k, fit(shown[k - 1] ?? '', space.width));`,
-    to: `put(canvas, x + 1, y + k, shown[k - 1] ?? '');`,
+    from: `const [text, spans] = fitted(shown[k - 1] ?? '', space.width, pane.spans?.[from + k - 1]);`,
+    to: `const [text, spans] = [shown[k - 1] ?? '', pane.spans?.[from + k - 1]];`,
   },
   {
     file: COMPOSE,
     name: `the sides are drawn first`,
-    from: `      put(canvas, x + 1, y + k, fit(shown[k - 1] ?? '', space.width));
-      put(canvas, x, y + k, '│');
-      put(canvas, x + w - 1, y + k, '│');`,
-    to: `      put(canvas, x, y + k, '│');
-      put(canvas, x + w - 1, y + k, '│');
-      put(canvas, x + 1, y + k, shown[k - 1] ?? '');`,
+    from: `      put(canvas, marks, x + 1, y + k, text, spans);
+      put(canvas, marks, x, y + k, '│');
+      put(canvas, marks, x + w - 1, y + k, '│');`,
+    to: `      put(canvas, marks, x, y + k, '│');
+      put(canvas, marks, x + w - 1, y + k, '│');
+      put(canvas, marks, x + 1, y + k, shown[k - 1] ?? '');`,
   },
   {
     file: COMPOSE,
     name: `a strip runs over its neighbour`,
-    from: `fit(pane.lines[0] ?? '', space.width)`,
-    to: `pane.lines[0] ?? ''`,
+    from: `fitted(pane.lines[0] ?? '', space.width, pane.spans?.[0])`,
+    to: `[pane.lines[0] ?? '', pane.spans?.[0]]`,
   },
   {
     file: COMPOSE,
     name: `the view line runs on`,
-    from: `put(canvas, 0, 0, fit(line, cols));`,
-    to: `put(canvas, 0, 0, line);`,
+    from: `put(canvas, marks, 0, 0, fit(line, cols));`,
+    to: `put(canvas, marks, 0, 0, line);`,
   },
   {
     file: COMPOSE,
@@ -2756,25 +2758,33 @@ const cacheText`,
   {
     file: COMPOSE,
     name: `a wide character's half survives`,
-    from: `if (row[at] === '' && at > 0) row[at - 1] = ' ';`,
+    from: `  if (row[at] === '' && at > 0) {
+    row[at - 1] = ' ';
+    marks[at - 1] = null;
+  }
+`,
     to: ``,
   },
   {
     file: COMPOSE,
     name: `a wide character's tail survives`,
-    from: `if (at + 1 < row.length && row[at + 1] === '' && cells(row[at] as string) === 2) row[at + 1] = ' ';`,
+    from: `  if (at + 1 < row.length && row[at + 1] === '' && cells(row[at] as string) === 2) {
+    row[at + 1] = ' ';
+    marks[at + 1] = null;
+  }
+`,
     to: ``,
   },
   {
     file: COMPOSE,
     name: `a wide character keeps no continuation`,
-    from: `if (size === 2) set(row, at + 1, '');`,
+    from: `if (size === 2) set(row, marks, at + 1, '', mark);`,
     to: ``,
   },
   {
     file: COMPOSE,
     name: `half a character at the edge`,
-    from: `if (at >= 0 && at < row.length) set(row, at, ' ');`,
+    from: `if (at >= 0 && at < row.length) set(row, marks, at, ' ', null);`,
     to: ``,
   },
   {
@@ -2800,21 +2810,21 @@ const cacheText`,
   {
     file: COMPOSE,
     name: `the bottom border is missed`,
-    from: `put(canvas, x, y + h - 1, \`└\${edge}┘\`);`,
+    from: `put(canvas, marks, x, y + h - 1, \`└\${edge}┘\`);`,
     to: ``,
   },
   {
     file: COMPOSE,
     name: `the right side is missed`,
-    from: `      put(canvas, x + w - 1, y + k, '│');
+    from: `      put(canvas, marks, x + w - 1, y + k, '│');
 `,
     to: ``,
   },
   {
     file: COMPOSE,
     name: `trailing space kept`,
-    from: `return canvas.map((row) => row.join('').trimEnd());`,
-    to: `return canvas.map((row) => row.join(''));`,
+    from: `return canvas.chars.map((row) => row.join('').trimEnd());`,
+    to: `return canvas.chars.map((row) => row.join(''));`,
   },
   {
     file: LAYOUT,
@@ -2852,8 +2862,8 @@ const cacheText`,
   {
     file: FRAME,
     name: `panes paint at their outside`,
-    from: `lines: paint(tree, inner(placement))`,
-    to: `lines: paint(tree, { width: placement.w })`,
+    from: `paintStyled(tree, inner(placement))`,
+    to: `paintStyled(tree, { width: placement.w })`,
   },
   {
     file: FRAME,
@@ -3134,8 +3144,8 @@ const cacheText`,
   {
     file: PAINT,
     name: `status leaves the right edge`,
-    from: `\`\${left}\${' '.repeat(Math.max(GAP.length, width - cells(left) - cells(status)))}\${status}\``,
-    to: `\`\${left}\${GAP}\${status}\``,
+    from: `const at = left === '' ? 0 : cells(left) + Math.max(GAP.length, width - cells(left) - cells(status));`,
+    to: `const at = left === '' ? 0 : cells(left) + GAP.length;`,
   },
   {
     file: PAINT,
@@ -3233,8 +3243,8 @@ const cacheText`,
   {
     file: PAINT,
     name: `a lone status is padded`,
-    from: `const top = left === '' ? status :`,
-    to: `const top = false ? status :`,
+    from: `const at = left === '' ? 0 :`,
+    to: `const at = false ? 0 :`,
   },
   {
     file: PAINT,
@@ -3751,5 +3761,241 @@ const cacheText`,
     from: `if (typeof value === 'string') return clean(value);
 `,
     to: ``,
+  },
+  {
+    file: PAINT,
+    name: `a row marks the state by code points`,
+    from: `return stated([name, status, shown].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name) + GAP.length, status, header);`,
+    to: `return stated([name, status, shown].filter((part) => part !== '').join(GAP), name === '' ? 0 : name.length + GAP.length, status, header);`,
+  },
+  {
+    file: PAINT,
+    name: `a header line marks the gap as state`,
+    from: `return stated([name, status].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name) + GAP.length, status, header);`,
+    to: `return stated([name, status].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name), status, header);`,
+  },
+  {
+    file: PAINT,
+    name: `the full header marks its title as state`,
+    from: `const top = stated(\`\${left}\${' '.repeat(at - cells(left))}\${status}\`, at, status, header);`,
+    to: `const top = stated(\`\${left}\${' '.repeat(at - cells(left))}\${status}\`, 0, status, header);`,
+  },
+  {
+    file: PAINT,
+    name: `a cut line marks its ellipsis as state`,
+    from: `const end = shown === text ? cells(text) : cells(shown) - 1;`,
+    to: `const end = cells(shown);`,
+  },
+  {
+    file: PAINT,
+    name: `every state marks neutral`,
+    from: `mark: { state: header.status.tone }`,
+    to: `mark: { state: 'neutral' }`,
+  },
+  {
+    file: COMPOSE,
+    name: `a strip marks the cursor instead of its state`,
+    from: `\`\${pane.id === cursor ? '▸ ' : '  '}\${text}\`, spans, 2);`,
+    to: `\`\${pane.id === cursor ? '▸ ' : '  '}\${text}\`, spans, 0);`,
+  },
+  {
+    file: COMPOSE,
+    name: `a scrolled pane marks the wrong line`,
+    from: `pane.spans?.[from + k - 1]`,
+    to: `pane.spans?.[k - 1]`,
+  },
+  {
+    file: COMPOSE,
+    name: `a blanked half keeps its mark`,
+    from: `    row[at - 1] = ' ';
+    marks[at - 1] = null;
+`,
+    to: `    row[at - 1] = ' ';
+`,
+  },
+  {
+    file: COMPOSE,
+    name: `compose marks a cut line’s ellipsis`,
+    from: `const end = cells(shown) - 1;`,
+    to: `const end = cells(shown);`,
+  },
+  {
+    file: COMPOSE,
+    name: `the canvas drops every mark`,
+    from: `const mark = markAt(spans, at - x - shift);`,
+    to: `const mark = null;`,
+  },
+  {
+    file: FRAME,
+    name: `frame drops the spans`,
+    from: `spans: lines.map((l) => l.spans)`,
+    to: `spans: []`,
+  },
+  {
+    file: TTY,
+    name: `colour without a depth`,
+    from: `this.depth = options.depth ?? 'none';`,
+    to: `this.depth = options.depth ?? 'ansi16';`,
+  },
+  {
+    file: TTY,
+    name: `the follower never colours`,
+    from: `this.looks).canvas, this.depth);`,
+    to: `this.looks).canvas, 'none');`,
+  },
+  {
+    file: STYLE,
+    name: `NO_COLOR ignored`,
+    from: `  if ((env['NO_COLOR'] ?? '') !== '') return 'none';
+`,
+    to: ``,
+  },
+  {
+    file: STYLE,
+    name: `an empty NO_COLOR turns colour off`,
+    from: `(env['NO_COLOR'] ?? '') !== ''`,
+    to: `env['NO_COLOR'] !== undefined`,
+  },
+  {
+    file: STYLE,
+    name: `a dumb terminal draws colour`,
+    from: `if (term === 'dumb') return 'none';`,
+    to: `if (term === 'dumb') return 'ansi16';`,
+  },
+  {
+    file: STYLE,
+    name: `any COLORTERM claims truecolor`,
+    from: `/^(truecolor|24bit)$/i.test(env['COLORTERM'] ?? '')`,
+    to: `(env['COLORTERM'] ?? '') !== ''`,
+  },
+  {
+    file: STYLE,
+    name: `any TERM gives 256`,
+    from: `/256col/i.test(term)`,
+    to: `term !== ''`,
+  },
+  {
+    file: STYLE,
+    name: `bright colours start at 90 twice`,
+    from: `(n < 8 ? 30 : 82)`,
+    to: `(n < 8 ? 30 : 90)`,
+  },
+  {
+    file: STYLE,
+    name: `a truecolor ground draws as ink`,
+    from: `\`\${ground ? 48 : 38};2;\${r};\${g};\${b}\``,
+    to: `\`38;2;\${r};\${g};\${b}\``,
+  },
+  {
+    file: STYLE,
+    name: `a 256 colour past 255 draws`,
+    from: `n >= 0 && n <= 255`,
+    to: `n >= 0`,
+  },
+  {
+    file: STYLE,
+    name: `a fractional 256 colour draws`,
+    from: `Number.isInteger(n) && n >= 0`,
+    to: `n >= 0`,
+  },
+  {
+    file: STYLE,
+    name: `a hex with more around it draws`,
+    from: `const HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;`,
+    to: `const HEX = /#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i;`,
+  },
+  {
+    file: STYLE,
+    name: `an unknown sixteen draws`,
+    from: `  if (n < 0) return null;
+`,
+    to: ``,
+  },
+  {
+    file: STYLE,
+    name: `the neutral pair inverts`,
+    from: `neutral: { fg: { truecolor: '#e6e6e6', ansi256: 254, ansi16: 'white' }, bg: { truecolor: '#2a2a2a', ansi256: 236, ansi16: 'black' } },`,
+    to: `neutral: { bg: { truecolor: '#e6e6e6', ansi256: 254, ansi16: 'white' }, fg: { truecolor: '#2a2a2a', ansi256: 236, ansi16: 'black' } },`,
+  },
+  {
+    file: STYLE,
+    name: `stalled draws as blocked at sixteen`,
+    from: `bg: { truecolor: '#ff9f43', ansi256: 215, ansi16: 'yellow' }`,
+    to: `bg: { truecolor: '#ff9f43', ansi256: 215, ansi16: 'bright_yellow' }`,
+  },
+  {
+    file: STYLE,
+    name: `a style runs on into plain text`,
+    from: `out += open === '' ? want : RESET + want;`,
+    to: `out += want;`,
+  },
+  {
+    file: STYLE,
+    name: `a line ends coloured`,
+    from: `return open === '' ? out : out + RESET;`,
+    to: `return out;`,
+  },
+  {
+    file: STYLE,
+    name: `a coloured trailing space is trimmed`,
+    from: ` && !coloured(marks[end - 1])`,
+    to: ``,
+  },
+  {
+    file: STYLE,
+    name: `an unknown tone throws`,
+    from: `Object.hasOwn(STATE_STYLE, mark.state) ? STATE_STYLE[mark.state] : {}`,
+    to: `STATE_STYLE[mark.state]`,
+  },
+  {
+    file: SPRITE,
+    name: `sprite shrinks`,
+    from: `for (let y = 0; y < SIZE; y += 2) {`,
+    to: `for (let y = 0; y < SIZE; y += 4) {`,
+  },
+  {
+    file: SPRITE,
+    name: `the emblem sits off its origin`,
+    from: `[x + EMBLEM_AT] = paint as Role`,
+    to: `[x + EMBLEM_AT - 1] = paint as Role`,
+  },
+  {
+    file: SPRITE,
+    name: `the emblem draws past 6×6`,
+    from: `      .slice(0, EMBLEM_SIZE)
+      .forEach((char, x) => {
+        const paint`,
+    to: `      .forEach((char, x) => {
+        const paint`,
+  },
+  {
+    file: SPRITE,
+    name: `the body reads past 12 rows`,
+    from: `  body.slice(0, SIZE).forEach`,
+    to: `  body.forEach`,
+  },
+  {
+    file: SPRITE,
+    name: `waiting stops alternating`,
+    from: `% roles.length`,
+    to: `% 1`,
+  },
+  {
+    file: SPRITE,
+    name: `an error body is calm`,
+    from: `  error: ['alert'],`,
+    to: `  error: ['ink'],`,
+  },
+  {
+    file: SPRITE,
+    name: `transparent draws`,
+    from: `if (paint !== undefined && ROLES.has(paint))`,
+    to: `if (paint !== undefined)`,
+  },
+  {
+    file: SPRITE,
+    name: `half-blocks flip`,
+    from: `'10': '▀', '01': '▄'`,
+    to: `'10': '▄', '01': '▀'`,
   },
 ];

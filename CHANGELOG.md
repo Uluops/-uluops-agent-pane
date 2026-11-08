@@ -45,6 +45,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`.
+- Colour for the state cell (spec unit U13b, D134, D140): the state is drawn ink on ground from the
+  fixed table in spec §8.8, the same on every pane, at truecolor, 256 or 16 colours. The depth comes
+  from the environment: `NO_COLOR` set to anything but the empty string, or `TERM=dumb`, draws plain
+  text; `COLORTERM=truecolor` or `24bit` gives truecolor; a `TERM` naming 256 colours gives 256;
+  anything else gets 16. Nothing else is coloured: themes, grounds and palette roles wait for their
+  design (D140) and for themes to load (U18). Colour never rides in a string: `paint` marks which
+  cells are the state (`paintStyled`), `compose` carries a mark per cell beside its character
+  (`composeCanvas`), and only the painter writes escape codes, built from numbers, ending every row in
+  the default style. Every character still passes `clean`, so an agent's name can't add a code of its
+  own. `paint` and `compose` return the same text as before.
+- The small sprite's renderer (spec unit U13b, D139): a 12×12 body with the theme's 6×6 emblem at
+  (3,3) as half-blocks, each half keeping its palette role, the body's following the mood (`waiting`
+  alternates once a second). Built and tested against the prototype; nothing draws it until a body and
+  an emblem can differ (U18, U20), and no body ships yet.
 - `card`, `standard` and `focus` drawn as text (spec unit U13a, D138-D140), one plain design for every
   pane while the look is designed apart: the full header with the state cell at the right edge, the
   token meter with its bar and legend, findings, files (each path keeps its end; the tape whole,

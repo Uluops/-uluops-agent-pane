@@ -1,0 +1,146 @@
+// Colour (spec §7 R1, §8.8, D134). A style rides beside the text as cell spans, never inside it: every
+// character still passes `clean` in `compose`, so the only escape codes on screen are the ones `sgr`
+// writes here, from numbers. The build draws one plain design (D140): the state cell is the one thing
+// coloured, from the fixed table below, so state reads the same on every pane and no ground can hide it.
+// Themes' palettes use the same `Colour` once they load (U18).
+import type { Tone } from './apply_layout.js';
+
+/** How many colours the terminal takes. `none` draws plain text. */
+export type Depth = 'truecolor' | 'ansi256' | 'ansi16' | 'none';
+
+/** xterm's sixteen, in SGR order. Terminal themes remap these, so a contrast check on them is a floor. */
+export const ANSI16 = [
+  'black',
+  'red',
+  'green',
+  'yellow',
+  'blue',
+  'magenta',
+  'cyan',
+  'white',
+  'bright_black',
+  'bright_red',
+  'bright_green',
+  'bright_yellow',
+  'bright_blue',
+  'bright_magenta',
+  'bright_cyan',
+  'bright_white',
+] as const;
+export type Ansi16 = (typeof ANSI16)[number];
+
+/** One colour at each depth, as a theme's palette writes it (§8.3). */
+export interface Colour {
+  readonly truecolor: string;
+  readonly ansi256: number;
+  readonly ansi16: Ansi16;
+}
+
+export interface Style {
+  readonly fg?: Colour;
+  readonly bg?: Colour;
+}
+
+/** §8.8: ink on ground per tone. Each pair clears 4.5:1 at all three depths, which a test checks. */
+export const STATE_STYLE: Readonly<Record<Tone, Style>> = {
+  neutral: { fg: { truecolor: '#e6e6e6', ansi256: 254, ansi16: 'white' }, bg: { truecolor: '#2a2a2a', ansi256: 236, ansi16: 'black' } },
+  attention: { fg: { truecolor: '#000000', ansi256: 16, ansi16: 'black' }, bg: { truecolor: '#ffd24d', ansi256: 221, ansi16: 'bright_yellow' } },
+  warn: { fg: { truecolor: '#000000', ansi256: 16, ansi16: 'black' }, bg: { truecolor: '#ff9f43', ansi256: 215, ansi16: 'yellow' } },
+  alert: { fg: { truecolor: '#ffffff', ansi256: 231, ansi16: 'bright_white' }, bg: { truecolor: '#b3261e', ansi256: 124, ansi16: 'red' } },
+};
+
+/** What a run of cells is, which `paint` knows and the painter turns into colour. Only the state cell
+ *  until themes load; a palette role joins it then (U18). */
+export interface Mark {
+  readonly state: Tone;
+}
+
+/** A run of cells on one line. `at` and `cells` count terminal cells, not characters. */
+export interface Span {
+  readonly at: number;
+  readonly cells: number;
+  readonly mark: Mark;
+}
+
+export interface StyledLine {
+  readonly text: string;
+  readonly spans: readonly Span[];
+}
+
+export const RESET = '\u001b[0m';
+
+/**
+ * The depth to draw at, from the environment the shell was started in. `NO_COLOR` set to anything but
+ * the empty string turns colour off (no-color.org), and so does a dumb terminal. `COLORTERM` is the only
+ * claim of truecolor; a `TERM` naming 256 colours gives 256; anything else gets the sixteen.
+ */
+export function depthOf(env: Readonly<Record<string, string | undefined>>): Depth {
+  if ((env['NO_COLOR'] ?? '') !== '') return 'none';
+  const term = env['TERM'] ?? '';
+  if (term === 'dumb') return 'none';
+  if (/^(truecolor|24bit)$/i.test(env['COLORTERM'] ?? '')) return 'truecolor';
+  if (/256col/i.test(term)) return 'ansi256';
+  return 'ansi16';
+}
+
+const HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
+
+/** The SGR parameters for one colour, or none when it isn't one: a malformed value draws plain, never
+ *  text. Everything returned is digits and `;`. */
+function params(colour: Colour, depth: Exclude<Depth, 'none'>, ground: boolean): string | null {
+  if (depth === 'truecolor') {
+    const hex = HEX.exec(colour.truecolor);
+    if (hex === null) return null;
+    const [r, g, b] = hex.slice(1).map((part) => Number.parseInt(part, 16));
+    return `${ground ? 48 : 38};2;${r};${g};${b}`;
+  }
+  if (depth === 'ansi256') {
+    const n = colour.ansi256;
+    return Number.isInteger(n) && n >= 0 && n <= 255 ? `${ground ? 48 : 38};5;${n}` : null;
+  }
+  const n = ANSI16.indexOf(colour.ansi16);
+  if (n < 0) return null;
+  return String((n < 8 ? 30 : 82) + (ground ? 10 : 0) + n);
+}
+
+/** The escape sequence that starts a style, `''` when it draws nothing at this depth. */
+export function sgr(style: Style, depth: Depth): string {
+  if (depth === 'none') return '';
+  const parts = [style.fg === undefined ? null : params(style.fg, depth, false), style.bg === undefined ? null : params(style.bg, depth, true)];
+  const set = parts.filter((part): part is string => part !== null);
+  return set.length === 0 ? '' : `\u001b[${set.join(';')}m`;
+}
+
+/** A tone outside the table draws plain, never throws: the table is closed and a mark is data. */
+export function styleOf(mark: Mark): Style {
+  return Object.hasOwn(STATE_STYLE, mark.state) ? STATE_STYLE[mark.state] : {};
+}
+
+/** One row of cells and the mark of each, as `compose` leaves it, to one line of terminal output. Every
+ *  line ends in the default style, so clearing to its end can't paint a ground across the screen. */
+export function render(chars: readonly string[], marks: readonly (Mark | null)[], depth: Depth): string {
+  let out = '';
+  let open = '';
+  for (let at = 0; at < chars.length; at += 1) {
+    const mark = marks[at] ?? null;
+    const want = mark === null ? '' : sgr(styleOf(mark), depth);
+    if (want !== open) {
+      out += open === '' ? want : RESET + want;
+      open = want;
+    }
+    out += chars[at] as string;
+  }
+  return open === '' ? out : out + RESET;
+}
+
+/** A frame's rows for the terminal. Trailing blank cells drop unless something colours them, so at
+ *  `none` the rows are exactly `compose`'s. */
+export function screenRows(canvas: { readonly chars: readonly (readonly string[])[]; readonly marks: readonly (readonly (Mark | null)[])[] }, depth: Depth): string[] {
+  return canvas.chars.map((chars, y) => {
+    const marks = canvas.marks[y] ?? [];
+    const coloured = (mark: Mark | null | undefined) => mark != null && sgr(styleOf(mark), depth) !== '';
+    let end = chars.length;
+    while (end > 0 && (chars[end - 1] as string).trim() === '' && !coloured(marks[end - 1])) end -= 1;
+    return render(chars.slice(0, end), marks.slice(0, end), depth);
+  });
+}
