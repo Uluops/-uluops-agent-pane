@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// The `agent-pane` binary. `follow`, `hooks`, `init`, `validate` and `preview` arrive with their
-// units (spec §11). No argument parser dependency: spec §3's package graph keeps this binary to
+// The `agent-pane` binary. `hooks`, `init`, `validate` and `preview` arrive with their units (spec §11). No argument parser dependency: spec §3's package graph keeps this binary to
 // `.` and `./validate`.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { bind, bindingNotices, type Refusal } from './binding.js';
 import { isDoc } from './gate.js';
+import { clean } from './sanitize.js';
 import { formatSessions, listSessions, resolveRoots } from './sessions.js';
+import { Follower, run, type FollowOptions } from './tty.js';
 
-const USAGE = `Usage: agent-pane sessions    list sessions, newest first: id, age, agents, folder
+const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain]
+                              a pane per subagent of one session; q quits
+       agent-pane sessions    list sessions, newest first: id, age, agents, folder
        agent-pane -V, --version
        agent-pane -h, --help
 `;
@@ -24,7 +28,67 @@ function version(): string {
   return 'unknown';
 }
 
-function main(args: readonly string[]): number {
+/** Fixed text: nothing from outside is echoed (§7.4). */
+const REFUSED: Readonly<Record<Refusal, string>> = {
+  invalid_id: 'that is not a session id',
+  invalid_path: 'the engine named a path that is not a session transcript',
+  outside_root: 'the session folder resolves outside the projects root',
+  not_a_file: 'the session transcript is not a regular file',
+  not_found: 'no session matches that id; `agent-pane sessions` lists them',
+  ambiguous: 'more than one session matches that prefix; give more of it',
+  no_session: 'no session found under this folder; pass --session <id>',
+};
+
+/** `--flag value` pairs, each at most once. Undefined for anything else, so a typo isn't ignored. */
+function flags(args: readonly string[], known: readonly string[], bare: readonly string[]): Map<string, string> | undefined {
+  const out = new Map<string, string>();
+  for (let n = 0; n < args.length; n += 1) {
+    const name = args[n] as string;
+    if (bare.includes(name) && !out.has(name)) out.set(name, '');
+    else if (known.includes(name) && !out.has(name) && n + 1 < args.length) out.set(name, args[(n += 1)] as string);
+    else return undefined;
+  }
+  return out;
+}
+
+async function follow(args: readonly string[]): Promise<number> {
+  const given = flags(args, ['--session', '--label'], ['--plain']);
+  if (given === undefined) {
+    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    return 2;
+  }
+  if (!process.stdout.isTTY || !process.stdin.isTTY) {
+    process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
+    return 2;
+  }
+  const result = bind({ roots: resolveRoots(process.env, homedir()), cwd: process.cwd(), session: given.get('--session') });
+  if (!result.ok) {
+    process.stderr.write(`agent-pane: ${REFUSED[result.refusal]}\n`);
+    return 2;
+  }
+  const label = given.get('--label');
+  const options: FollowOptions = { ...(label === undefined ? {} : { label }), ...(given.has('--plain') ? { plain: true } : {}) };
+  const view = run(
+    {
+      screen: process.stdout,
+      keyboard: process.stdin,
+      now: () => Date.now(),
+      later: (next, ms) => {
+        const timer = setTimeout(next, ms);
+        return { cancel: () => clearTimeout(timer) };
+      },
+    },
+    new Follower(result.binding, bindingNotices(result), options),
+  );
+  // The terminal is restored before the process goes, whichever way it goes.
+  const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]];
+  for (const [signal, code] of signals) process.once(signal, () => view.stop(code));
+  const code = await view.done;
+  if (code === 1) process.stderr.write(`agent-pane: follow stopped: ${clean(String(view.failure()), 400)}\n`);
+  return code;
+}
+
+function main(args: readonly string[]): number | Promise<number> {
   const [first] = args;
   if (args.length === 1 && (first === '--version' || first === '-V')) {
     process.stdout.write(`${version()}\n`);
@@ -34,6 +98,7 @@ function main(args: readonly string[]): number {
     process.stdout.write(USAGE);
     return 0;
   }
+  if (first === 'follow') return follow(args.slice(1));
   if (args.length === 1 && first === 'sessions') {
     const roots = resolveRoots(process.env, homedir());
     process.stdout.write(formatSessions(listSessions(roots), Date.now()));
@@ -51,4 +116,8 @@ process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   process.exit(0);
 });
 
-process.exitCode = main(process.argv.slice(2));
+void Promise.resolve(main(process.argv.slice(2))).then((code) => {
+  process.exitCode = code;
+  // A view holds stdin open; once it has ended there is nothing left to wait for.
+  if (process.argv[2] === 'follow') process.exit(code);
+});

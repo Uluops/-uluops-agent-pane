@@ -21,6 +21,9 @@ export interface ViewState {
   readonly hidden: number;
   readonly replaying: boolean;
   readonly notices: readonly ViewNotice[];
+  /** Which notice the slot shows, counting from the worst: the shell turns it every few seconds, so
+   *  every notice can be read (D118, D131). Taken modulo the count. */
+  readonly turn?: number;
 }
 
 function rank({ kind }: ViewNotice): number {
@@ -33,9 +36,10 @@ export function viewLine(view: ViewState, cols: number): string {
   // A label gets a quarter of the line at most: it must not cost the notice D114 keeps it for.
   const label = fitTail(view.label, Math.min(LABEL_CELLS, Math.floor(cols / 4)));
   const parts = [label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`];
-  const [worst] = notes;
-  if (worst !== undefined) {
-    parts.push(`⚠ ${worst.text}${notes.length > 1 ? ` (+${notes.length - 1})` : ''}`);
+  const at = notes.length === 0 ? 0 : (view.turn ?? 0) % notes.length;
+  const shown = notes[at];
+  if (shown !== undefined) {
+    parts.push(`⚠ ${shown.text}${notes.length > 1 ? ` (${at + 1}/${notes.length})` : ''}`);
   }
   if (view.replaying) parts.push('catching up');
   parts.push(`${view.running} running · ${view.finished} finished`);

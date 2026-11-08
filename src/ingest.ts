@@ -115,6 +115,11 @@ export class Ingest {
     this.main = new Tail(transcript);
   }
 
+  /** Until every file has been read to its end once: the view line says `catching up` (§5.3). */
+  get replaying(): boolean {
+    return !this.caughtUp;
+  }
+
   /** Replay has caught up once every file has been read to its end once (§5.3). */
   now(wallMs: number): number {
     const { caughtUp, newestLineMs, newestFileMs } = this;

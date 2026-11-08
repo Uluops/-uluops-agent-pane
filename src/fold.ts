@@ -181,7 +181,8 @@ function toolFacts(agent: AgentFacts, data: Doc, t: number): AgentFacts {
   const other = !bash && !mcp && !QUIET.has(tool);
   return {
     ...agent,
-    latest: tool,
+    // The hand-back is the agent stopping, not something it did, so the latest action stays put (D133).
+    latest: tool === HANDBACK ? agent.latest : tool,
     tools: {
       open: open.set(call, { tool, t }),
       count: tools.count + 1,

@@ -1,0 +1,94 @@
+// One frame: every stage, from facts to screen rows (pipeline §1). Pure, so the shell's only work is
+// reading, timing and writing. A pane that fails to draw shows its title and `pane failed`, alone; it
+// is past `fold`, so it isn't counted as skipped (spec §5.3).
+import { applyLayout, type Layout } from './apply_layout.js';
+import { arrange, ordinals, spawnOrder, type Plan, type Selection } from './arrange.js';
+import { compose, inner, type PaintedPane, type Viewport } from './compose.js';
+import { atEnd, derive, finished, standingEnd, stoppedAt, type Signals } from './derive.js';
+import type { AgentFacts, Facts } from './fold.js';
+import { paint } from './paint.js';
+import { project, type PaneView, type ViewHealth } from './project.js';
+import { resolve, type Candidate, type Theme } from './resolve.js';
+import { viewLine, type ViewNotice } from './view_line.js';
+
+export interface Status {
+  readonly session: string;
+  readonly label: string;
+  readonly replaying: boolean;
+  readonly notices: readonly ViewNotice[];
+  /** The notice slot's turn (D131). */
+  readonly turn?: number;
+}
+
+export interface Looks {
+  readonly layout: Layout;
+  readonly themes: readonly Candidate[];
+  readonly archetypes: ReadonlyMap<unknown, Theme>;
+}
+
+interface Seen {
+  readonly agent: AgentFacts;
+  readonly signals: Signals;
+  readonly view: PaneView;
+}
+
+export interface Frame {
+  readonly plan: Plan;
+  readonly rows: readonly string[];
+  /** Each placed pane's line count, which `interact` clamps scroll by (D82). */
+  readonly painted: ReadonlyMap<string, number>;
+}
+
+export function frame(
+  facts: Facts,
+  health: ViewHealth,
+  now: number,
+  viewport: Viewport,
+  ui: Selection & { readonly cursor?: string | null },
+  status: Status,
+  looks: Looks,
+): Frame {
+  const seen = new Map<string, Seen>(
+    [...facts.instances].map(([id, raw]) => {
+      const agent = atEnd(raw, facts.ended);
+      const signals = derive(agent, now);
+      return [id, { agent, signals, view: project(agent, signals, health) }];
+    }),
+  );
+  const of = (id: string) => seen.get(id) as Seen;
+  const panes = spawnOrder(facts.instances).map((id) => ({ id, signal: of(id).signals.signal, finished_at: stoppedAt(of(id).agent.life) }));
+  const plan = arrange(panes, { cols: viewport.cols, rows: viewport.rows - 1 }, ui, looks.layout.tiers);
+  const numbers = ordinals(facts.instances);
+  const placed: PaintedPane[] = plan.placements.map((placement) => {
+    const { agent, view } = of(placement.id);
+    try {
+      const theme = resolve(agent.identity, looks.themes, looks.archetypes);
+      const tree = applyLayout(looks.layout, view, theme, { tier: placement.tier, ordinal: numbers.get(placement.id) ?? null });
+      return { ...placement, lines: paint(tree, inner(placement)) };
+    } catch {
+      const name = agent.identity['name'];
+      return { ...placement, lines: [`${typeof name === 'string' ? name : 'Agent'}  pane failed`] };
+    }
+  });
+  const stopped = [...seen.values()].filter(({ agent }) => finished(agent.life)).length;
+  const gone = standingEnd(facts);
+  const notices = [...status.notices, ...(gone === null ? [] : [{ kind: 'ended', text: `session ended: ${gone.reason}` }])];
+  const line = viewLine(
+    {
+      session: status.session,
+      label: status.label,
+      running: seen.size - stopped,
+      finished: stopped,
+      hidden: plan.overflow,
+      replaying: status.replaying,
+      notices,
+      turn: status.turn ?? 0,
+    },
+    viewport.cols,
+  );
+  return {
+    plan,
+    rows: compose(placed, line, viewport, ui.cursor ?? null),
+    painted: new Map(placed.map(({ id, lines }) => [id, lines.length])),
+  };
+}

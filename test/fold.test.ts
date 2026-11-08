@@ -170,6 +170,13 @@ test('tokens add up by class, and the accuracy is the run\'s latest word, not a 
   assert.equal(agentOf([...run, tokens(3, 2)]).tokens.accuracy, 'exact');
 });
 
+test('the hand-back is the agent stopping, not work: the latest action stays what it last did (D133)', () => {
+  const agent = agentOf([start(0), call(1, 'Bash'), call(2, 'SubagentHandback')]);
+  assert.equal(agent.latest, 'Bash');
+  assert.equal(agent.tools.other, 0, 'and it is not an uncounted call');
+  assert.equal(agentOf([start(0), call(1, 'SubagentHandback')]).latest, null, 'nothing done yet stays nothing');
+});
+
 test('files keep every op, newest path first, and the latest names the tool and path', () => {
   const touched = (t: number, path: string, op: string) => event('file_touched', t, { path, op });
   const agent = agentOf([call(1, 'Read'), touched(1, 'a', 'read'), call(2, 'Edit'), touched(2, 'b', 'edit'), touched(3, 'a', 'read')]);

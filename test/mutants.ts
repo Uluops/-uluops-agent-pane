@@ -22,6 +22,8 @@ const CELLS = 'src/cells.ts';
 const LAYOUT = 'src/apply_layout.ts';
 const PAINT = 'src/paint.ts';
 const COMPOSE = 'src/compose.ts';
+const FRAME = 'src/frame.ts';
+const TTY = 'src/tty.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -620,7 +622,7 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `latest forgets the tool`,
-    from: `    latest: tool,
+    from: `    latest: tool === HANDBACK ? agent.latest : tool,
 `,
     to: ``,
   },
@@ -2819,6 +2821,271 @@ const cacheText`,
     to: `word: state.word || themed || signal,`,
   },
   {
+    file: FRAME,
+    name: `a session's end is not applied`,
+    from: `const agent = atEnd(raw, facts.ended);`,
+    to: `const agent = raw;`,
+  },
+  {
+    file: FRAME,
+    name: `the view line takes the whole screen`,
+    from: `{ cols: viewport.cols, rows: viewport.rows - 1 }`,
+    to: `{ cols: viewport.cols, rows: viewport.rows }`,
+  },
+  {
+    file: FRAME,
+    name: `a failed pane stops the frame`,
+    from: `    } catch {
+      const name`,
+    to: `    } catch (error) {
+      throw error;
+      const name`,
+  },
+  {
+    file: FRAME,
+    name: `a failed pane is silent`,
+    from: `lines: [\`\${typeof name === 'string' ? name : 'Agent'}  pane failed\`]`,
+    to: `lines: []`,
+  },
+  {
+    file: FRAME,
+    name: `panes paint at their outside`,
+    from: `lines: paint(tree, inner(placement))`,
+    to: `lines: paint(tree, { width: placement.w })`,
+  },
+  {
+    file: FRAME,
+    name: `the ordinal is dropped`,
+    from: `ordinal: numbers.get(placement.id) ?? null`,
+    to: `ordinal: null`,
+  },
+  {
+    file: FRAME,
+    name: `finished counts as running`,
+    from: `const stopped = [...seen.values()].filter(({ agent }) => finished(agent.life)).length;`,
+    to: `const stopped = 0;`,
+  },
+  {
+    file: FRAME,
+    name: `the session's end goes unsaid`,
+    from: `...(gone === null ? [] : [{ kind: 'ended', text: \`session ended: \${gone.reason}\` }])`,
+    to: ``,
+  },
+  {
+    file: FRAME,
+    name: `replay goes unsaid`,
+    from: `replaying: status.replaying,`,
+    to: `replaying: false,`,
+  },
+  {
+    file: FRAME,
+    name: `overflow goes unsaid`,
+    from: `hidden: plan.overflow,`,
+    to: `hidden: 0,`,
+  },
+  {
+    file: FRAME,
+    name: `painted counts are lost`,
+    from: `painted: new Map(placed.map(({ id, lines }) => [id, lines.length])),`,
+    to: `painted: new Map(),`,
+  },
+  {
+    file: TTY,
+    name: `a normalize failure is fatal`,
+    from: `      } catch {
+        // The record is what failed`,
+    to: `      } catch (error) {
+        throw error;
+        // The record is what failed`,
+  },
+  {
+    file: TTY,
+    name: `a nameless failure is fatal`,
+    from: `const agent = typeof named === 'string' ? named : 'unknown';`,
+    to: `const agent = (record as { payload: { agent_id: string } }).payload.agent_id;`,
+  },
+  {
+    file: TTY,
+    name: `fold skips go unmarked`,
+    from: `for (const part of [skipped, this.facts.skipped, this.failed]) add(all, part);`,
+    to: `for (const part of [skipped, this.failed]) add(all, part);`,
+  },
+  {
+    file: TTY,
+    name: `normalize skips go unmarked`,
+    from: `for (const part of [skipped, this.facts.skipped, this.failed]) add(all, part);`,
+    to: `for (const part of [skipped, this.facts.skipped]) add(all, part);`,
+  },
+  {
+    file: TTY,
+    name: `skips overwrite instead of adding`,
+    from: `into.set(id, (into.get(id) ?? 0) + n);`,
+    to: `into.set(id, n);`,
+  },
+  {
+    file: TTY,
+    name: `no hooks before any agent`,
+    from: `...(this.facts.instances.size > 0 ? [NO_HOOKS] : []),`,
+    to: `NO_HOOKS,`,
+  },
+  {
+    file: TTY,
+    name: `no hooks never said`,
+    from: `...(this.facts.instances.size > 0 ? [NO_HOOKS] : []),`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `the label passes unclean`,
+    from: `options.label === undefined ? binding.label : clean(options.label, 128)`,
+    to: `options.label === undefined ? binding.label : options.label`,
+    equivalent: `\`compose\` cleans every character and \`viewLine\` caps the label at 24 cells, so the screen can't differ; kept because §8.4.6 says a label is cleaned like a name`,
+  },
+  {
+    file: TTY,
+    name: `plain is ignored`,
+    from: `options.plain === true ? { ...DEFAULT_LAYOUT, voice: false } : DEFAULT_LAYOUT`,
+    to: `DEFAULT_LAYOUT`,
+    equivalent: `no theme loads until U18, and \`row\` and \`tile\` draw no captions, so voice off changes nothing they show; U13 and U18 make it observable`,
+  },
+  {
+    file: TTY,
+    name: `the terminal is never given back`,
+    from: `    screen.write(LEAVE);
+    finish(code);`,
+    to: `    finish(code);`,
+  },
+  {
+    file: TTY,
+    name: `raw mode stays on`,
+    from: `    if (keyboard.isTTY) keyboard.setRawMode(false);
+`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `stop runs twice`,
+    from: `    if (over) return;
+    over = true;`,
+    to: `    over = true;`,
+  },
+  {
+    file: TTY,
+    name: `ctrl-c doesn't quit`,
+    from: `const QUIT_KEYS: readonly string[] = ['q', 'Q', '\\u0003'];`,
+    to: `const QUIT_KEYS: readonly string[] = ['q', 'Q'];`,
+  },
+  {
+    file: TTY,
+    name: `any key quits`,
+    from: `if (QUIT_KEYS.some((key) => String(chunk).includes(key))) stop(0);`,
+    to: `stop(0);`,
+  },
+  {
+    file: TTY,
+    name: `a resize waits for the tick`,
+    from: `  const onResize = () => draw();`,
+    to: `  const onResize = () => undefined;`,
+  },
+  {
+    file: TTY,
+    name: `replay draws every poll`,
+    from: `if ((replaying && due) || (!replaying && (changed || due || wasReplaying))) draw();`,
+    to: `if (replaying || changed || due || wasReplaying) draw();`,
+  },
+  {
+    file: TTY,
+    name: `live never redraws to age`,
+    from: `if ((replaying && due) || (!replaying && (changed || due || wasReplaying))) draw();`,
+    to: `if ((replaying && due) || (!replaying && (changed || wasReplaying))) draw();`,
+  },
+  {
+    file: TTY,
+    name: `the poll waits while there is more`,
+    from: `pending = io.later(tick, more ? 0 : POLL_MS);`,
+    to: `pending = io.later(tick, POLL_MS);`,
+  },
+  {
+    file: TTY,
+    name: `live polls at once`,
+    from: `pending = io.later(tick, more ? 0 : POLL_MS);`,
+    to: `pending = io.later(tick, 0);`,
+  },
+  {
+    file: TTY,
+    name: `a failure is thrown, not kept`,
+    from: `      failure = error;
+      stop(1);`,
+    to: `      stop(1);
+      throw error;`,
+  },
+  {
+    file: TTY,
+    name: `rows aren't cleared to their end`,
+    from: `rows.map((row) => \`\${row}\\u001b[K\`).join('\\r\\n')`,
+    to: `rows.join('\\r\\n')`,
+  },
+  {
+    file: TTY,
+    name: `the cursor stays visible`,
+    from: `const ENTER = '\\u001b[?1049h\\u001b[?25l';`,
+    to: `const ENTER = '\\u001b[?1049h';`,
+  },
+  {
+    file: TTY,
+    name: `the poll is slow`,
+    from: `export const POLL_MS = 250;`,
+    to: `export const POLL_MS = 1000;`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `the slot never turns`,
+    from: `const at = notes.length === 0 ? 0 : (view.turn ?? 0) % notes.length;`,
+    to: `const at = 0;`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `the turn runs past the last notice`,
+    from: `const at = notes.length === 0 ? 0 : (view.turn ?? 0) % notes.length;`,
+    to: `const at = view.turn ?? 0;`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `the slot counts from one`,
+    from: `(\${at + 1}/\${notes.length})`,
+    to: `(\${at}/\${notes.length})`,
+  },
+  {
+    file: FRAME,
+    name: `the turn never reaches the line`,
+    from: `turn: status.turn ?? 0,`,
+    to: `turn: 0,`,
+  },
+  {
+    file: TTY,
+    name: `the shell never turns the slot`,
+    from: `turn: Math.floor(wallMs / TURN_MS) }`,
+    to: `turn: 0 }`,
+  },
+  {
+    file: TTY,
+    name: `the slot turns every second`,
+    from: `export const TURN_MS = 4000;`,
+    to: `export const TURN_MS = 1000;`,
+  },
+  {
+    file: FOLD,
+    name: `the hand-back is the latest action`,
+    from: `latest: tool === HANDBACK ? agent.latest : tool,`,
+    to: `latest: tool,`,
+  },
+  {
+    file: TTY,
+    name: `the hooks notice is long again`,
+    from: `const NO_HOOKS: ViewNotice = { kind: 'hooks', text: 'no hooks' };`,
+    to: `const NO_HOOKS: ViewNotice = { kind: 'hooks', text: 'no hook records: BLOCKED and the session end can’t show (agent-pane hooks install)' };`,
+  },
+  {
     file: VIEW_LINE,
     name: `view line drops the overflow`,
     from: `  if (view.hidden > 0) parts.push(\`+\${view.hidden} off screen\`);
@@ -2889,14 +3156,14 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `further notices are not counted`,
-    from: `\${notes.length > 1 ? \` (+\${notes.length - 1})\` : ''}`,
+    from: `\${notes.length > 1 ? \` (\${at + 1}/\${notes.length})\` : ''}`,
     to: ``,
   },
   {
     file: VIEW_LINE,
     name: `the count includes the one shown`,
-    from: `(+\${notes.length - 1})`,
-    to: `(+\${notes.length})`,
+    from: `(\${at + 1}/\${notes.length})`,
+    to: `(\${at + 1}/\${notes.length - 1})`,
   },
   {
     file: VIEW_LINE,

@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { bind, bindingNotices } from '../src/binding.js';
+import { resolveRoots } from '../src/sessions.js';
+import { DRAW_MS, Follower, paintScreen, POLL_MS, run, type Io } from '../src/tty.js';
+
+const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
+const AGENT = 'a16c5fbf1e4addb06';
+const at = (s: number) => new Date(Date.UTC(2026, 10, 7, 0, 0, s)).toISOString();
+const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+
+/** A projects root holding one session with one agent, as Claude Code lays it out. */
+function session(lines: object[] = []): string {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-pane-tty-')));
+  const folder = join(home, 'projects', '-w');
+  mkdirSync(join(folder, SID, 'subagents'), { recursive: true });
+  writeFileSync(join(folder, `${SID}.jsonl`), `${JSON.stringify({ type: 'user', uuid: 'm0', timestamp: at(0), message: { content: 'go' } })}\n`);
+  writeFileSync(join(folder, SID, 'subagents', `agent-${AGENT}.meta.json`), JSON.stringify({ agentType: 'scout' }));
+  const body = [
+    { type: 'user', uuid: 'u0', timestamp: at(1), message: { content: 'look around' } },
+    { type: 'assistant', uuid: 'a1', timestamp: at(2), message: { id: 'm1', usage, content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/w/a.ts' } }] } },
+    ...lines,
+  ];
+  writeFileSync(join(folder, SID, 'subagents', `agent-${AGENT}.jsonl`), body.map((l) => `${JSON.stringify(l)}\n`).join(''));
+  return home;
+}
+
+function follower(home: string, options = {}) {
+  const result = bind({ roots: resolveRoots({ CLAUDE_CONFIG_DIR: home }, home), cwd: '/nowhere', session: SID });
+  assert.ok(result.ok, JSON.stringify(result));
+  return new Follower(result.binding, bindingNotices(result), options);
+}
+
+test('a follower replays a session to its end, then draws it', () => {
+  const f = follower(session());
+  assert.equal(f.replaying, true);
+  for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
+  assert.equal(f.replaying, false);
+  const rows = f.draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
+  assert.equal(rows.length, 10);
+  assert.ok(rows[0]?.startsWith('aaaaaaaa -w · '), rows[0]);
+  assert.ok(rows.some((row) => row.includes('scout')), rows.join('\n'));
+  assert.ok(!rows[0]?.includes('catching up'));
+});
+
+test('no hooks is said once an agent has been seen, and never before', () => {
+  const f = follower(session());
+  assert.deepEqual(f.notices(0).filter((n) => n.kind === 'hooks'), []);
+  f.step();
+  assert.equal(f.notices(0).filter((n) => n.kind === 'hooks').length, 1);
+  assert.equal(f.health().hooks, false);
+});
+
+test('the notice slot on the view line turns with the wall clock, every four seconds (D131)', () => {
+  const f = follower(session());
+  for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
+  const real = (f as unknown as { ingest: { notices: () => unknown[] } }).ingest;
+  real.notices = () => [{ kind: 'file', text: '1 files refused' }, { kind: 'skipped', text: '3 records skipped' }];
+  const line = (wall: number) => f.draw({ cols: 120, rows: 3 }, wall)[0] ?? '';
+  assert.ok(line(0).includes('⚠ 3 records skipped (1/3)'), line(0));
+  assert.ok(line(2000).includes('(1/3)') && line(3999).includes('(1/3)'), 'one notice holds the whole four seconds');
+  assert.ok(line(4000).includes('⚠ 1 files refused (2/3)'), line(4000));
+  assert.ok(line(8000).includes('⚠ no hooks (3/3)'), line(8000));
+  assert.ok(line(12000).includes('(1/3)'));
+});
+
+test('a label replaces the slug, cleaned; plain turns voice off', () => {
+  const f = follower(session(), { label: 'my\u001bview', plain: true });
+  f.step();
+  const line = f.draw({ cols: 80, rows: 4 }, 0)[0] ?? '';
+  assert.ok(line.startsWith('aaaaaaaa my'), line);
+  assert.ok(!line.includes('\u001b'));
+});
+
+test('a record normalize throws on is skipped and counted, never fatal, even one that names no agent', () => {
+  const f = follower(session());
+  for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
+  const bad = [
+    { event: 'line', agent: AGENT, session_id: SID, line: null },
+    { event: 'Finished', t_recv: 1, payload: null },
+  ];
+  const real = (f as unknown as { ingest: { poll: () => unknown } }).ingest;
+  real.poll = () => ({ records: bad, more: false });
+  assert.doesNotThrow(() => f.step());
+  const { skipped } = f.health();
+  assert.equal(skipped.get(AGENT), 1);
+  assert.equal(skipped.get('unknown'), 1);
+  // A fold skip for the same agent adds to it: one total, every layer in it (D81).
+  const inner = f as unknown as { facts: { skipped: ReadonlyMap<string, number> } };
+  inner.facts = { ...inner.facts, skipped: new Map([[AGENT, 2]]) };
+  assert.equal(f.health().skipped.get(AGENT), 3);
+  assert.ok(f.notices(0).some((n) => n.text === '2 records failed to read'));
+  assert.ok(f.draw({ cols: 80, rows: 6 }, 0).length === 6, 'and the view still draws');
+});
+
+/** A terminal, a keyboard and a clock that a test moves by hand. */
+function fakeIo(cols = 80, rows = 8) {
+  const screen = Object.assign(new EventEmitter(), { isTTY: true, columns: cols, rows, written: [] as string[], write(text: string) { this.written.push(text); return true; } });
+  const keyboard = Object.assign(new EventEmitter(), { isTTY: true, raw: false, paused: true, setRawMode(raw: boolean) { this.raw = raw; }, resume() { this.paused = false; }, pause() { this.paused = true; } });
+  let clock = 0;
+  const queue: { run: () => void; ms: number; live: boolean }[] = [];
+  const io: Io = {
+    screen,
+    keyboard,
+    now: () => clock,
+    later: (next, ms) => {
+      const item = { run: next, ms, live: true };
+      queue.push(item);
+      return { cancel: () => { item.live = false; } };
+    },
+  };
+  const advance = (ms: number) => {
+    clock += ms;
+    const item = queue.shift();
+    if (item?.live) item.run();
+    return item;
+  };
+  return { io, screen, keyboard, advance, queue };
+}
+
+test('the driver takes the terminal, and gives it back on q', async () => {
+  const { io, screen, keyboard } = fakeIo();
+  const view = run(io, follower(session()));
+  assert.equal(screen.written[0], '\u001b[?1049h\u001b[?25l', 'the alternate screen, cursor hidden');
+  assert.equal(keyboard.raw, true);
+  assert.equal(keyboard.paused, false);
+  keyboard.emit('data', 'q');
+  assert.equal(await view.done, 0);
+  assert.equal(screen.written.at(-1), '\u001b[?25h\u001b[?1049l');
+  assert.equal(keyboard.raw, false);
+  assert.equal(keyboard.paused, true);
+  assert.equal(screen.listenerCount('resize'), 0);
+  assert.equal(keyboard.listenerCount('data'), 0);
+});
+
+test('ctrl-c quits, and stop gives the terminal back once however often it is called', async () => {
+  const { io, screen, keyboard } = fakeIo();
+  const view = run(io, follower(session()));
+  keyboard.emit('data', '\u0003');
+  view.stop(143);
+  assert.equal(await view.done, 0);
+  assert.equal(screen.written.filter((w) => w.includes('\u001b[?1049l')).length, 1);
+});
+
+test('other keys do nothing yet: interact is U14', () => {
+  const { io, screen, keyboard } = fakeIo();
+  const view = run(io, follower(session()));
+  const before = screen.written.length;
+  for (const key of ['x', '\u001b[C', '\r', '\u001b']) keyboard.emit('data', key);
+  assert.equal(screen.written.length, before, 'no draw, no leave');
+  assert.equal(keyboard.raw, true);
+  view.stop(0);
+});
+
+test('a resize draws at once, at the new size', () => {
+  const { io, screen } = fakeIo(80, 8);
+  const view = run(io, follower(session()));
+  const before = screen.written.length;
+  Object.assign(screen, { columns: 40, rows: 5 });
+  screen.emit('resize');
+  const frame = screen.written.at(-1) ?? '';
+  assert.equal(screen.written.length, before + 1);
+  assert.equal(frame.split('\r\n').length, 5);
+  view.stop(0);
+});
+
+test('live, the screen draws on each arrival and at least once a second; it polls every quarter second', () => {
+  const { io, screen, advance, queue } = fakeIo();
+  const view = run(io, follower(session()));
+  for (let n = 0; n < 5 && queue[0]?.ms === 0; n += 1) advance(0); // finish replay
+  const drawn = () => screen.written.filter((w) => w.startsWith('\u001b[H')).length;
+  assert.equal(queue[0]?.ms, POLL_MS);
+  const settled = drawn();
+  advance(POLL_MS);
+  assert.equal(drawn(), settled, 'nothing new, and under a second');
+  advance(DRAW_MS);
+  assert.equal(drawn(), settled + 1, 'a second gone: draw, so ages move');
+  view.stop(0);
+});
+
+test('replaying, the screen draws at most once a second, and polls again at once', () => {
+  const { io, screen, advance, queue } = fakeIo();
+  const f = follower(session());
+  // Never caught up: every poll says there is more.
+  const step = f.step.bind(f);
+  Object.defineProperty(f, 'replaying', { get: () => true });
+  f.step = () => ({ ...step(), more: true, changed: true });
+  const view = run(io, f);
+  const drawn = () => screen.written.filter((w) => w.startsWith('\u001b[H')).length;
+  const first = drawn();
+  assert.equal(queue[0]?.ms, 0, 'more to read: no wait');
+  for (let n = 0; n < 9; n += 1) advance(100);
+  assert.equal(drawn(), first, '900 ms of replay: no second draw');
+  advance(100);
+  assert.equal(drawn(), first + 1);
+  view.stop(0);
+});
+
+test('a failure in a tick gives the terminal back and ends with 1, keeping what failed', async () => {
+  const { io, screen } = fakeIo();
+  const f = follower(session());
+  f.step = () => { throw new Error('boom'); };
+  const view = run(io, f);
+  assert.equal(await view.done, 1);
+  assert.match(String(view.failure()), /boom/);
+  assert.equal(screen.written.at(-1), '\u001b[?25h\u001b[?1049l');
+});
+
+test('a frame overwrites the last: home, each row cleared to its end, the rest cleared', () => {
+  assert.equal(paintScreen(['a', 'b']), '\u001b[Ha\u001b[K\r\nb\u001b[K\u001b[J');
+});

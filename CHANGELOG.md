@@ -47,6 +47,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`. Library only, until `follow` wires it in.
+- `agent-pane follow` (spec unit U12), the walking skeleton: one session's subagents drawn in the
+  terminal's alternate screen, from bind through every stage, with `--session`, `--label` and
+  `--plain`. `q` and ctrl-c quit; SIGINT, SIGTERM and SIGHUP give the terminal back too, and so does
+  an internal failure, which prints after. Replay draws at most once a second and says `catching
+  up`; live, the screen draws on each arrival and at least once a second, polling every 250 ms. A
+  record `normalize` throws on is skipped and counted, never fatal. With no hooks, the view line says
+  `no hooks` once an agent is seen, in two words so the counts still fit at 80 columns (D132). With
+  more than one notice the slot turns every four seconds and says which it shows, `(2/3)`, where it
+  printed `(+n)`, so every notice can be read (D118, D131). The largest real session, 145 agents and 267 MB, reads and draws in
+  0.9 s, and 1.4 s at twice the events. `frame` composes the stages, pure; `Follower` holds a view's
+  state; `run` drives a terminal through an injected screen, keyboard and clock. The default layout
+  is now a constant in the package (moved forward from U20). Plain text: colour has no unit yet.
 - `compose` (spec unit U11b), the ninth stage: the view line and the painted panes in, one frame out.
   The view line takes the top row and panes count from the row below, so none covers it. The frame
   is a grid of terminal cells, so a wide character takes two and shifts no neighbour, and every
@@ -121,6 +133,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `lost` is judged per agent, so one that resumes on a changed format can't hide behind the others.
 
 ### Fixed
+
+- A finished agent's latest action read `› SubagentHandback`, the harness's own hand-back call: the
+  agent stopping, not work it did. The hand-back no longer becomes the latest action (D133).
 
 - An agent with no theme, or any agent with voice off, printed its status during a long tool call as
   the signal's own name, `◷ long_tool` on a row and `◷ LONG_TOOL` on a tile: the fallback skipped the

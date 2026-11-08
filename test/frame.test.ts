@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { cells } from '../src/cells.js';
+import { DEFAULT_LAYOUT } from '../src/default_layout.js';
+import { foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
+import { frame, type Looks, type Status } from '../src/frame.js';
+import type { PaneEvent } from '../src/normalize.js';
+import type { ViewHealth } from '../src/project.js';
+import type { Theme } from '../src/resolve.js';
+
+const root = new URL('../../', import.meta.url);
+const events = readFileSync(new URL('test/fixtures/fleet-run.events.jsonl', root), 'utf8')
+  .split('\n')
+  .filter((line) => line.trim() !== '')
+  .map((line) => JSON.parse(line) as PaneEvent);
+const facts: Facts = foldAll(NO_FACTS, events);
+const end = Math.max(...events.map((e) => e.t_ms));
+const HEALTH: ViewHealth = { tokens: true, hooks: false, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
+const STATUS: Status = { session: 'abcdef0123', label: 'demo', replaying: false, notices: [] };
+const ARCHE: ReadonlyMap<unknown, Theme> = new Map([['default', { theme_id: 'archetype/default', sprite: { glyph: 'o' } }]]);
+const LOOKS: Looks = { layout: DEFAULT_LAYOUT, themes: [], archetypes: ARCHE };
+const draw = (vp = { cols: 80, rows: 24 }, more: Partial<Status> = {}, f: Facts = facts, looks: Looks = LOOKS) =>
+  frame(f, HEALTH, end, vp, {}, { ...STATUS, ...more }, looks);
+
+test('the shipped layout is the reviewed document, byte for byte in meaning', () => {
+  assert.deepEqual(DEFAULT_LAYOUT, JSON.parse(readFileSync(new URL('test/fixtures/default.layout.json', root), 'utf8')));
+});
+
+test('a frame fills the viewport: the view line, then every agent placed', () => {
+  const { rows, plan, painted } = draw();
+  assert.equal(rows.length, 24);
+  for (const row of rows) assert.ok(cells(row) <= 80, row);
+  assert.ok(rows[0]?.startsWith('abcdef01 demo · '), rows[0]);
+  assert.equal(plan.placements.length + plan.overflow, facts.instances.size);
+  assert.deepEqual([...painted.keys()].sort(), plan.placements.map((p) => p.id).sort());
+  for (const n of painted.values()) assert.ok(n >= 1);
+});
+
+test('the view line counts running and finished by the stop rule', () => {
+  const { rows } = draw({ cols: 200, rows: 40 });
+  assert.match(rows[0] ?? '', / · \d+ running · \d+ finished/);
+  const [, running, done] = /(\d+) running · (\d+) finished/.exec(rows[0] ?? '') ?? [];
+  assert.equal(Number(running) + Number(done), facts.instances.size);
+});
+
+test('notices reach the view line, and a standing session end speaks for itself', () => {
+  assert.ok(draw({ cols: 120, rows: 30 }, { notices: [{ kind: 'skipped', text: '3 records skipped' }] }).rows[0]?.includes('⚠ 3 records skipped'));
+  const ended: Facts = { ...facts, ended: { t: end + 1, reason: 'exit' } };
+  assert.ok(draw({ cols: 120, rows: 30 }, {}, ended).rows[0]?.includes('session ended: exit'));
+  assert.ok(draw({ cols: 120, rows: 30 }, { replaying: true }).rows[0]?.includes('catching up'));
+});
+
+test('a pane that fails to draw says so, alone, and the others draw', () => {
+  const broken: Looks = { ...LOOKS, archetypes: new Map() };
+  const { rows } = draw({ cols: 200, rows: 40 }, {}, facts, broken);
+  assert.ok(rows.some((row) => row.includes('pane failed')), rows.join('\n'));
+  assert.equal(rows.length, 40);
+});
+
+test('no agents is a view line and an empty screen', () => {
+  const { rows, plan } = draw({ cols: 80, rows: 24 }, {}, NO_FACTS);
+  assert.equal(plan.placements.length, 0);
+  assert.match(rows[0] ?? '', /0 running · 0 finished/);
+  assert.ok(rows.slice(1).every((row) => row === ''));
+});
+
+const renamed = (names: (id: string, n: number) => string): Facts => ({
+  ...facts,
+  instances: new Map([...facts.instances].map(([id, agent], n) => [id, { ...agent, identity: { ...agent.identity, name: names(id, n) } } as AgentFacts])),
+});
+
+test('a session end stops every agent idle since, and the counts follow', () => {
+  // Every fixture agent has stopped by its last event, so make them all still running at `end`.
+  const running: Facts = {
+    ...facts,
+    instances: new Map([...facts.instances].map(([id, agent]) => [id, { ...agent, life: { ...agent.life, done_t: null, flag_t: null, interrupt_t: null, end_t: null, last_t: end } } as AgentFacts])),
+  };
+  const live = /(\d+) running · (\d+) finished/.exec(draw({ cols: 200, rows: 40 }, {}, running).rows[0] ?? '') ?? [];
+  assert.ok(Number(live[1]) > 0, 'running agents, or this proves nothing');
+  const ended: Facts = { ...running, ended: { t: end + 1, reason: 'exit' } };
+  const after = /(\d+) running · (\d+) finished/.exec(draw({ cols: 200, rows: 40 }, {}, ended).rows[0] ?? '') ?? [];
+  assert.deepEqual([Number(after[1]), Number(after[2])], [0, facts.instances.size]);
+});
+
+test('panes start below the view line and stay inside the screen', () => {
+  for (const vp of [{ cols: 80, rows: 24 }, { cols: 120, rows: 5 }, { cols: 60, rows: 12 }]) {
+    const { plan } = draw(vp);
+    for (const p of plan.placements) assert.ok(p.y + p.h <= vp.rows - 1, `${JSON.stringify(vp)}: ${JSON.stringify(p)}`);
+  }
+});
+
+test('a strip paints to its inside, so compose cuts nothing it chose (D129)', () => {
+  const long = renamed(() => 'x'.repeat(100));
+  for (const cols of [60, 80, 120]) {
+    const { rows, plan } = draw({ cols, rows: 4 }, {}, long);
+    assert.ok(plan.placements.length > 0 && plan.placements.every((p) => p.h === 1), 'strips, or this proves nothing');
+    for (const row of rows.slice(1, 1 + plan.placements.length)) assert.ok(!row.endsWith('…'), `${cols}: ${row}`);
+  }
+});
+
+test('agents sharing a definition are numbered on screen', () => {
+  const twins = renamed(() => 'twin');
+  assert.ok(draw({ cols: 120, rows: 30 }, {}, twins).rows.some((row) => row.includes('twin #2')));
+});
+
+test('what did not fit is counted on the view line', () => {
+  const line = draw({ cols: 120, rows: 3 }).rows[0] ?? '';
+  assert.match(line, /\+\d+ off screen/);
+});

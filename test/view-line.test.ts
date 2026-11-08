@@ -60,8 +60,23 @@ test('keys show only when there is room', () => {
 test('the session and the worst notice survive a narrow terminal, and further notices are counted', () => {
   const narrow = viewLine({ ...view, notices: [other, note] }, 60);
   assert.ok(narrow.startsWith('abcdef01 · ⚠ token meter unavailable for Claude Code'), narrow);
-  assert.ok(viewLine({ ...view, notices: [note, other] }, 120).includes('(+1)'));
-  assert.ok(!viewLine({ ...view, notices: [note] }, 120).includes('(+'));
+  assert.ok(viewLine({ ...view, notices: [note, other] }, 120).includes('(1/2)'));
+  assert.ok(!viewLine({ ...view, notices: [note] }, 120).includes('/1)'), 'a lone notice has no marker');
+});
+
+test('the slot turns through every notice, worst first, and wraps (D118, D131)', () => {
+  const said = (kind: string) => ({ kind, text: `note-${kind}` });
+  const notices = [said('hooks'), said('source'), said('file')];
+  const at = (turn: number) => viewLine({ ...view, notices, turn }, 200);
+  assert.ok(at(0).includes('⚠ note-source (1/3)'), at(0));
+  assert.ok(at(1).includes('⚠ note-file (2/3)'), at(1));
+  assert.ok(at(2).includes('⚠ note-hooks (3/3)'), at(2));
+  assert.ok(at(3).includes('⚠ note-source (1/3)'), 'wraps to the worst');
+  assert.ok(at(1000).includes('⚠ note-file (2/3)'), 'any turn, taken modulo the count: 1000 is 1 mod 3');
+  assert.equal(viewLine({ ...view, notices: [], turn: 5 }, 200), viewLine({ ...view, notices: [] }, 200), 'no notices, nothing to turn');
+  assert.equal(viewLine({ ...view, notices: [said('file')], turn: 7 }, 200), viewLine({ ...view, notices: [said('file')] }, 200));
+  // Narrow, the notice shown is still what survives the clamp.
+  assert.ok(viewLine({ ...view, notices, turn: 1 }, 40).includes('note-file'), viewLine({ ...view, notices, turn: 1 }, 40));
 });
 
 test('the worst notice leads, in the spec\'s order, and an unknown or missing kind is last and never raises', () => {
@@ -70,10 +85,10 @@ test('the worst notice leads, in the spec\'s order, and an unknown or missing ki
   order.slice(0, -1).forEach((worse, n) => {
     const better = order[n + 1] as string;
     const line = viewLine({ ...view, notices: [said(better), said(worse)] }, 200);
-    assert.ok(line.includes(`⚠ note-${worse} (+1)`), line);
+    assert.ok(line.includes(`⚠ note-${worse} (1/2)`), line);
   });
   const both = viewLine({ ...view, notices: [said('mystery'), { text: 'no kind' }, said('hooks')] }, 200);
-  assert.ok(both.includes('note-hooks (+2)'), both);
+  assert.ok(both.includes('note-hooks (1/3)'), both);
 });
 
 test('no line is wider than the terminal, in cells', () => {
