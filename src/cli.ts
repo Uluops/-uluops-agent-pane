@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// The `agent-pane` binary. `hooks`, `init`, `validate` and `preview` arrive with their units (spec §11). No argument parser dependency: spec §3's package graph keeps this binary to
+// The `agent-pane` binary. `hooks`, `init`, `validate` and `preview` arrive with their units (spec
+// §11). No argument parser dependency: spec §3's package graph keeps this binary to
 // `.` and `./validate`.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
