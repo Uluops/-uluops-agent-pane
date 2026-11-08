@@ -120,6 +120,12 @@ export class Ingest {
     return !this.caughtUp;
   }
 
+  /** How far an agent's file has been read, so a report can be read again when it grows (§5.2.5).
+   *  Undefined for an agent with no file seen. */
+  consumed(agentId: string): number | undefined {
+    return this.agents.get(agentId)?.tail.consumed;
+  }
+
   /** Replay has caught up once every file has been read to its end once (§5.3). */
   now(wallMs: number): number {
     const { caughtUp, newestLineMs, newestFileMs } = this;

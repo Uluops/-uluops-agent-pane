@@ -118,7 +118,8 @@ test('facts and signals keep their shape: a new key has to be argued for here', 
   ]);
   assert.deepEqual(keys(agent.tools), ['bash', 'count', 'mcp', 'open', 'other']);
   assert.deepEqual(keys(agent.report ?? {}), [
-    'bytes', 'findings', 'ready', 'ref', 'sha256_prefix', 'store', 'verdict_summary',
+    // `cut` (D142): the block listed more than the 500 kept.
+    'bytes', 'cut', 'findings', 'ready', 'ref', 'sha256_prefix', 'store', 'verdict_summary',
   ]);
   assert.deepEqual(keys(derive(agent, 1e13)), ['active', 'age_s', 'block_s', 'signal']);
 });

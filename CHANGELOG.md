@@ -45,6 +45,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text block is one. A prompt of the exact words is a start and keeps the agent's name (D120).
 - `derive`, the third stage (spec unit U6): signals from facts and `now`, with `finished`, `blockState`,
   `failing`, `atEnd` and `standingEnd`.
+- Reports (spec unit U15, D141, D142). Once an agent stops and the poll has caught up, its transcript
+  is read for its report: the last `SubagentHandback` message, else its final text, else its tail.
+  The report's last fenced JSON block is read for findings in three shapes, and `2 reported` and the
+  verdict line show what it lists. A block with none of the keys reads `— reported`, never `0`. The
+  report is read again when the file grows. Opening a pane shows its report as prose at 72 cells. A
+  tail says `no report: transcript tail`; a stalled agent with no stop shows its final text or tail,
+  labelled `read with no stop`, and makes no report; a transcript that can't be read says `report
+  unavailable: transcript gone` or `changed shape`. A running agent's text is never read.
+- `report_ready` gains `items_cut` (event 0.3, D142): findings are capped at 500 per report (D79),
+  and a cut list prints `500+ reported`. `items` now has `maxItems: 500`, and `items_cut` without
+  `items` is refused. A consumer that validates against the old schema rejects an event carrying
+  `items_cut`; none exists outside this package yet.
 - Selection and scroll (spec unit U14, D82): `→` `←` move the cursor over the panes drawn, `⏎` opens
   one at the full width with the rest as rows below it, `esc` goes back, and `↑` `↓`, `PgUp` `PgDn`
   and space scroll an open pane, no further than `paint` drew. In an open pane `→` walks every agent,

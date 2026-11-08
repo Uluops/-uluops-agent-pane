@@ -228,6 +228,7 @@ test('a later report replaces the earlier one, findings and all, even when it li
     store: 'transcript',
     sha256_prefix: 'abcdef01',
     findings: 2,
+    cut: false,
     verdict_summary: undefined,
   });
   const replaced = agentOf([first, report('r2', undefined)]);

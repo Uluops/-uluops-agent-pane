@@ -67,6 +67,8 @@ export interface PaneView {
     readonly state: FindingsState;
     readonly trust: 'agent-reported' | null;
     readonly count: number;
+    /** The count is a floor: the report listed more than were kept (D79, D142). */
+    readonly cut: boolean;
     readonly items: readonly { readonly severity: unknown; readonly title: string }[];
   };
   readonly activity: {
@@ -145,6 +147,7 @@ export function project(agent: AgentFacts, signals: Signals, health: ViewHealth)
       state,
       trust: state === 'known' ? 'agent-reported' : null,
       count: shown.length,
+      cut: state === 'known' && report?.cut === true,
       items: shown.map(({ severity, title }) => ({ severity, title })),
     },
     activity: {

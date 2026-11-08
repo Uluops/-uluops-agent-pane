@@ -41,6 +41,11 @@ export class Tail {
 
   constructor(readonly path: string) {}
 
+  /** Bytes read so far, through the last whole line. */
+  get consumed(): number {
+    return this.offset;
+  }
+
   /**
    * Reads on from the last offset. Never throws: a file that can't be opened comes back as a
    * `refusal`, and one that fails partway returns the lines it had with `refusal` set.

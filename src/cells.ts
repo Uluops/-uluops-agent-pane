@@ -85,3 +85,42 @@ export function fitTail(text: string, limit: number): string {
   }
   return `…${kept}`;
 }
+
+/** A word longer than `width`, in pieces of at most `width` cells. A character wider than the whole
+ *  line can't be drawn in it, so it shows as `fit`'s cut mark. */
+function pieces(word: string, width: number): string[] {
+  const out: string[] = [];
+  let piece = '';
+  for (const raw of word) {
+    const char = cells(raw) > width ? fit(raw, width) : raw;
+    if (piece !== '' && cells(piece + char) > width) {
+      out.push(piece);
+      piece = '';
+    }
+    piece += char;
+  }
+  return piece === '' ? out : [...out, piece];
+}
+
+/**
+ * One line of prose in lines of at most `width` cells, broken at spaces (layout §7.1: a report reads
+ * as prose). A line's leading spaces indent each line it wraps to, so a list item stays one item, up
+ * to half the width; a word longer than the room is split. An empty line stays one empty line.
+ */
+export function wrap(text: string, width: number): string[] {
+  if (width < 1) return [];
+  const lead = /^ */.exec(text)?.[0] ?? '';
+  const indent = lead.length * 2 <= width ? lead : '';
+  const room = width - indent.length;
+  const words = text.slice(lead.length).split(' ').filter((word) => word !== '');
+  if (words.length === 0) return [''];
+  const out: string[] = [];
+  let line = '';
+  for (const word of words.flatMap((w) => (cells(w) > room ? pieces(w, room) : [w]))) {
+    if (line !== '' && cells(line) + 1 + cells(word) > room) {
+      out.push(indent + line);
+      line = word;
+    } else line = line === '' ? word : `${line} ${word}`;
+  }
+  return [...out, indent + line];
+}

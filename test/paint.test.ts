@@ -417,7 +417,7 @@ test('a file keeps its name when its path is long, its tape whole, and thrashing
 
 test('the report says ready, its size and id, its verdict, and then the body the shell read', () => {
   const look: Look = { labels: { report: 'THE DIALOGUE' }, closing: 'I know that I know nothing.' };
-  const shown = at(view, 'focus', 60, socrates, look, { report: ['BODY LINE'] });
+  const shown = at(view, 'focus', 60, socrates, look, { report: { label: null, lines: ['BODY LINE'] } });
   const from = shown.indexOf('THE DIALOGUE  ready');
   assert.ok(from > 0, shown.join(' | '));
   assert.deepEqual(shown.slice(from), ['THE DIALOGUE  ready', '  — I know that I know nothing.', '  4120 B · transcript · 3f9a5d1c', '  UNEXAMINED: two commitments rest on nothing.', 'BODY LINE']);
@@ -425,6 +425,23 @@ test('the report says ready, its size and id, its verdict, and then the body the
   assert.ok(quiet.includes('REPORT  ready') && !quiet.some((line) => line.includes('I know that')), 'voice off: plain caption, no closing line');
   const none = at({ ...view, report: null }, 'focus', 60);
   assert.equal(none.at(-1), 'REPORT  —');
+});
+
+test('a body reads as prose at 72 cells, under its label, and a pane with no report can still show one', () => {
+  const words = Array.from({ length: 40 }, (_, n) => `word${n}`).join(' ');
+  const body = { label: 'no report: transcript tail', lines: [words, '', '  - an item that is long enough to wrap onto a second line of its own here'] };
+  const wide = at(view, 'focus', 120, socrates, undefined, { report: body });
+  const from = wide.indexOf('no report: transcript tail');
+  assert.ok(from > 0, wide.join(' | '));
+  const prose = wide.slice(from + 1);
+  assert.ok(prose.every((line) => cells(line) <= 72), 'no line past 72 cells, at 120 wide');
+  assert.ok(prose.length > 3 && prose.includes(''), 'wrapped, and the blank line kept');
+  assert.ok(prose.at(-1)?.startsWith('  '), 'a list item keeps its indent where it wraps');
+  assert.deepEqual(prose.join(' ').split(/\s+/).filter((w) => w.startsWith('word')).length, 40, 'every word, once');
+  const narrow = at(view, 'focus', 30, socrates, undefined, { report: body });
+  assert.ok(narrow.every((line) => cells(line) <= 30));
+  const stalled = at({ ...view, report: null }, 'focus', 60, socrates, undefined, { report: { label: 'read with no stop: final text', lines: ['still here'] } });
+  assert.deepEqual(stalled.slice(-3), ['REPORT  —', 'read with no stop: final text', 'still here']);
 });
 
 test('captions come from the theme only where the tier carries voice', () => {

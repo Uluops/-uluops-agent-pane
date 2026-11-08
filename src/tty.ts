@@ -2,18 +2,23 @@
 // screen. `Follower` holds what a view knows and touches no terminal; `run` drives one. Each key is
 // read whole and folded by `interact` against the frame last drawn (U14, D82). Colour is drawn at the depth the CLI read from the environment, and
 // only the state cell is coloured (D140); `none` draws plain text.
+import { spawnOrder } from './arrange.js';
 import type { Binding, Notice } from './binding.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
+import { atEnd, derive, finished, stoppedAt } from './derive.js';
+import { blockOf, reportEvents } from './findings.js';
 import { foldAll, NO_FACTS, type Facts } from './fold.js';
-import { spawnOrder } from './arrange.js';
 import { frame, type Frame, type Looks } from './frame.js';
 import { Ingest } from './ingest.js';
 import { interact, keys, type Action, type Ui } from './interact.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
+import type { ReportView } from './paint.js';
 import type { ViewHealth } from './project.js';
+import { locatorPath, measure, readBody, type Source } from './report.js';
 import type { Theme } from './resolve.js';
-import { clean } from './sanitize.js';
+import { statOf } from './safe_open.js';
+import { clean, cleanBody } from './sanitize.js';
 import { screenRows, type Depth } from './style.js';
 import type { ViewNotice } from './view_line.js';
 
@@ -45,6 +50,17 @@ function add(into: Map<string, number>, from: ReadonlyMap<string, number>): void
   for (const [id, n] of from) into.set(id, (into.get(id) ?? 0) + n);
 }
 
+const SOURCE_WORDS: Readonly<Record<Source, string>> = { handback: 'handback', final_text: 'final text', transcript_tail: 'transcript tail' };
+
+/** What a read gives the view (§5.2.5, §7.1): a tail says it isn't a report, and a read with no stop
+ *  says so; a read that failed says why, never a blank pane. */
+function viewOf(read: ReturnType<typeof readBody>, stopped: boolean): ReportView {
+  if (!read.ok) return { label: `report unavailable: transcript ${read.reason === 'gone' ? 'gone' : 'changed shape'}`, lines: [] };
+  const { source, text } = read.body;
+  const label = !stopped ? `read with no stop: ${SOURCE_WORDS[source]}` : source === 'transcript_tail' ? 'no report: transcript tail' : null;
+  return { label, lines: cleanBody(text) };
+}
+
 export class Follower {
   private readonly ingest: Ingest;
   private carry: Carry = EMPTY_CARRY;
@@ -55,6 +71,12 @@ export class Follower {
   private readonly label: string;
   private readonly depth: Depth;
   private ui: Ui = {};
+  /** The session's own folder: every report resolves under it (§7.1, D101). */
+  private readonly folder: string;
+  /** How far each agent's file had been read when its report was: read again when it grows (§5.2.5). */
+  private readonly readAt = new Map<string, number>();
+  /** The open pane's body, kept while its file is unchanged, so a draw a second doesn't reread it. */
+  private shown: { readonly id: string; readonly key: string; readonly view: ReportView } | null = null;
   /** The frame last drawn, which a key is read against: what it drew is what the person saw. */
   private last: Frame | null = null;
 
@@ -66,6 +88,7 @@ export class Follower {
     this.ingest = new Ingest(binding);
     this.label = options.label === undefined ? binding.label : clean(options.label, LABEL_CAP);
     this.depth = options.depth ?? 'none';
+    this.folder = binding.transcript.slice(0, -'.jsonl'.length);
     this.looks = { layout: options.plain === true ? { ...DEFAULT_LAYOUT, voice: false } : DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES };
   }
 
@@ -90,7 +113,59 @@ export class Follower {
       }
     }
     if (events.length > 0) this.facts = foldAll(this.facts, events);
+    // Reports are read once the poll has caught up, so a replay reads each once, not per chunk.
+    if (!more) this.readReports();
     return { more, changed: records.length > 0 };
+  }
+
+  /** A report is read after a stop has landed, and again if the file grows after it (D93, §5.2.5).
+   *  A running agent's text is never read as one. */
+  private readReports(): void {
+    const sessionId = this.binding.sessionId;
+    const events: PaneEvent[] = [];
+    for (const [id, raw] of this.facts.instances) {
+      if (!finished(atEnd(raw, this.facts.ended).life)) continue;
+      const consumed = this.ingest.consumed(id);
+      if (consumed === undefined || this.readAt.get(id) === consumed) continue;
+      this.readAt.set(id, consumed);
+      const locator = `${sessionId}/${id}`;
+      const path = locatorPath(this.folder, sessionId, locator);
+      const read = path === undefined ? undefined : readBody(path);
+      // Nothing readable makes no report: findings stay pending, and opening the pane says why.
+      if (read === undefined || !read.ok) continue;
+      const { source, text, lastMs } = read.body;
+      const { bytes, sha256 } = measure(text);
+      const t = lastMs ?? stoppedAt(raw.life) ?? 0;
+      const report = { t_ms: t, session_id: sessionId, agent: id, report_id: `${id}-${sha256.slice(0, 12)}`, bytes, sha256, locator, source };
+      events.push(...reportEvents(report, blockOf(text)));
+    }
+    if (events.length > 0) this.facts = foldAll(this.facts, events);
+  }
+
+  /** The pane that is open: the selected one, or a lone agent, which `arrange` opens by itself. */
+  private openId(): string | undefined {
+    const selected = this.ui.selected;
+    if (selected !== undefined && selected !== null && this.facts.instances.has(selected)) return selected;
+    return this.facts.instances.size === 1 ? [...this.facts.instances.keys()][0] : undefined;
+  }
+
+  /** The open pane's body: its report once it has stopped, or, for a `stalled` agent with no stop,
+   *  its final text or tail, labelled as read with no stop (D100). That is a view, not a fact: it
+   *  makes no `report_ready`. A running agent's pane reads nothing. */
+  private bodies(now: number): ReadonlyMap<string, ReportView> {
+    const id = this.openId();
+    const raw = id === undefined ? undefined : this.facts.instances.get(id);
+    if (id === undefined || raw === undefined) return new Map();
+    const agent = atEnd(raw, this.facts.ended);
+    const stopped = finished(agent.life);
+    if (!stopped && derive(agent, now).signal !== 'stalled') return new Map();
+    const sessionId = this.binding.sessionId;
+    const path = locatorPath(this.folder, sessionId, `${sessionId}/${id}`);
+    if (path === undefined) return new Map([[id, { label: 'report unavailable: transcript gone', lines: [] }]]);
+    const stat = statOf(path);
+    const key = `${stopped}:${stat?.ino}:${stat?.size}:${stat?.mtimeMs}`;
+    if (this.shown?.id !== id || this.shown.key !== key) this.shown = { id, key, view: viewOf(readBody(path), stopped) };
+    return new Map([[id, this.shown.view]]);
   }
 
   health(): ViewHealth {
@@ -114,7 +189,7 @@ export class Follower {
   draw(viewport: Viewport, wallMs: number): readonly string[] {
     const now = this.ingest.now(wallMs);
     const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now), turn: Math.floor(wallMs / TURN_MS) };
-    this.last = frame(this.facts, this.health(), now, viewport, this.ui, status, this.looks);
+    this.last = frame(this.facts, this.health(), now, viewport, this.ui, status, this.looks, this.bodies(now));
     return screenRows(this.last.canvas, this.depth);
   }
 

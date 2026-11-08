@@ -16,7 +16,7 @@ import type {
   ReportNode,
   TokenNode,
 } from './apply_layout.js';
-import { cells, fit, fitTail } from './cells.js';
+import { cells, fit, fitTail, wrap } from './cells.js';
 import type { Span, StyledLine } from './style.js';
 
 const GAP = '  ';
@@ -34,9 +34,19 @@ export interface Surface {
   readonly width: number;
   /** Lines inside the border. Absent, nothing is spare, so the counters keep to one line. */
   readonly rows?: number;
-  /** A report's body, read and sanitized by the shell for the selected pane only (spec §7.1). */
-  readonly report?: readonly string[];
+  /** A report's body, read and sanitized by the shell for the open pane only (spec §7.1). */
+  readonly report?: ReportView;
 }
+
+/** What the shell read for the open pane: the body's lines, and what to say about them. */
+export interface ReportView {
+  /** `no report: transcript tail`, `read with no stop: …`, or why nothing could be read. */
+  readonly label: string | null;
+  readonly lines: readonly string[];
+}
+
+/** A report reads as prose (spec §7.1): 72 cells, or the pane's width if narrower. */
+const PROSE = 72;
 
 /** The theme's words for a view: captions over data regions, and the report's closing line. Only
  *  `paint` reads them, so the tree stays profile-blind (D18). Plain until themes load (U18). */
@@ -212,17 +222,25 @@ function countersFull(counters: CountersNode, cap: string, width: number): strin
   return [head, ...(cells(tally) + INDENT.length <= width ? [`${INDENT}${tally}`] : []), `${INDENT}${doing(counters, width - INDENT.length)}`];
 }
 
-function reportLines(report: ReportNode, cap: string, voiced: boolean, look: Look, body: readonly string[] | undefined, width: number): string[] {
+/** The body as prose, under its label: never a blank pane when something was asked for (§7.1). */
+function bodyLines(view: ReportView | undefined, width: number): string[] {
+  if (view === undefined) return [];
+  const room = Math.min(PROSE, width);
+  return [...(view.label === null ? [] : [view.label]), ...view.lines.flatMap((line) => wrap(line, room))];
+}
+
+function reportLines(report: ReportNode, cap: string, voiced: boolean, look: Look, body: ReportView | undefined, width: number): string[] {
   const head = `${cap}${GAP}${report.ready ? 'ready' : '—'}`;
-  if (!report.ready) return [head];
+  // No report yet: a stalled agent with no stop can still show its final text or tail, labelled (D100).
+  if (!report.ready) return [head, ...bodyLines(body, width)];
   return [
     head,
     ...(look.closing !== null && voiced ? [`${INDENT}— ${look.closing}`] : []),
     // Size, store and id each whole: a cut id reads as another report's.
     `${INDENT}${whole([`${report.bytes ?? 0} B`, report.store ?? '—', report.sha256_prefix ?? '—'], width - INDENT.length, ' · ')}`,
     ...(typeof report.verdict_summary === 'string' && report.verdict_summary !== '' ? [`${INDENT}${report.verdict_summary}`] : []),
-    // The body stays out of the tree. The shell fetches it for the selected pane only.
-    ...(body ?? []),
+    // The body stays out of the tree. The shell fetches it for the open pane only.
+    ...bodyLines(body, width),
   ];
 }
 

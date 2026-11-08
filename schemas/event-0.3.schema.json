@@ -415,7 +415,8 @@
             },
             "items": {
               "type": "array",
-              "description": "The findings the block lists, agent-reported, in the block's order. Present exactly when findings is known; an empty list is a real zero.",
+              "description": "The findings the block lists, agent-reported, in the block's order. Present exactly when findings is known; an empty list is a real zero. At most 500: a longer list is cut, and items_cut says so (D79, D142).",
+            "maxItems": 500,
               "items": {
                 "type": "object",
                 "required": [
@@ -441,6 +442,10 @@
                 "additionalProperties": false
               }
             },
+            "items_cut": {
+              "const": true,
+              "description": "Present only when the block listed more than items holds: items keeps the first 500, and the pane prints `500+ reported` (spec D79, D142)."
+            },
             "verdict_summary": {
               "type": "string",
               "maxLength": 200,
@@ -462,8 +467,17 @@
           },
           "else": {
             "not": {
-              "required": [
-                "items"
+              "anyOf": [
+                {
+                  "required": [
+                    "items"
+                  ]
+                },
+                {
+                  "required": [
+                    "items_cut"
+                  ]
+                }
               ]
             }
           }

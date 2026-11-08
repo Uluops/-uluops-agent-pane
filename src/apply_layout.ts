@@ -286,7 +286,7 @@ function findings(entry: RegionEntry, layout: Layout, f: PaneView['findings']): 
     count: f.count,
     // Findings exist only once an agent reports, so until then there is no number to show. `reported`
     // is the trust mark: it says who claims this at every tier, with no key to remove it.
-    text: f.state === 'known' ? `${f.count} reported` : '— reported',
+    text: f.state === 'known' ? `${f.count}${f.cut ? '+' : ''} reported` : '— reported',
     trust: f.trust,
     rows: f.items.slice(0, limit).map(({ severity, title }) => ({ glyph: SEVERITY.get(severity) ?? UNRATED, severity, title })),
   };

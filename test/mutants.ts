@@ -29,6 +29,8 @@ const TTY = 'src/tty.ts';
 const STYLE = 'src/style.ts';
 const SPRITE = 'src/sprite.ts';
 const INTERACT = 'src/interact.ts';
+const FINDINGS = 'src/findings.ts';
+const REPORT = 'src/report.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -2084,7 +2086,7 @@ function count(value: number): string {
   {
     file: LAYOUT,
     name: `layout: findings print a false zero`,
-    from: `text: f.state === 'known' ? \`\${f.count} reported\` : '— reported',`,
+    from: `text: f.state === 'known' ? \`\${f.count}\${f.cut ? '+' : ''} reported\` : '— reported',`,
     to: `text: \`\${f.count} reported\`,`,
   },
   {
@@ -2863,7 +2865,7 @@ const cacheText`,
   {
     file: FRAME,
     name: `panes paint at their outside`,
-    from: `paintStyled(tree, inner(placement))`,
+    from: `paintStyled(tree, body === undefined ? inner(placement) : { ...inner(placement), report: body })`,
     to: `paintStyled(tree, { width: placement.w })`,
   },
   {
@@ -3066,7 +3068,7 @@ const cacheText`,
   {
     file: PAINT,
     name: `report body lost`,
-    from: `    ...(body ?? []),
+    from: `    ...bodyLines(body, width),
 `,
     to: ``,
   },
@@ -3214,7 +3216,7 @@ const cacheText`,
   {
     file: PAINT,
     name: `a waiting report shows its id`,
-    from: `  if (!report.ready) return [head];
+    from: `  if (!report.ready) return [head, ...bodyLines(body, width)];
 `,
     to: ``,
   },
@@ -3375,8 +3377,10 @@ const cacheText`,
   {
     file: TTY,
     name: `an empty poll folds anyway`,
-    from: `    if (events.length > 0) this.facts = foldAll(this.facts, events);`,
-    to: `    this.facts = foldAll(this.facts, events);`,
+    from: `    if (events.length > 0) this.facts = foldAll(this.facts, events);
+    // Reports are read`,
+    to: `    this.facts = foldAll(this.facts, events);
+    // Reports are read`,
     equivalent: `\`foldAll\` over no events returns facts equal in content to its input; only object identity differs, and nothing reads it`,
   },
   {
@@ -4205,5 +4209,376 @@ const cacheText`,
     name: `a chunk's keys each start from the frame`,
     from: `drawn.includes(this.ui.cursor) ? this.ui.cursor : last.cursor;`,
     to: `drawn.includes(this.ui.cursor) ? last.cursor : last.cursor;`,
+  },
+  {
+    file: FINDINGS,
+    name: `false zero from a keyless block`,
+    from: `findings: items === null ? 'unavailable' : 'known',`,
+    to: `findings: 'known',`,
+  },
+  {
+    file: FINDINGS,
+    name: `keyless block is empty`,
+    from: `return lists.length === 0 ? null : lists.reduce(`,
+    to: `return lists.length === 0 ? [] : lists.reduce(`,
+  },
+  {
+    file: FINDINGS,
+    name: `reader misses the nested shape`,
+    from: `if (groups.length > 0) found.push(`,
+    to: `if (false) found.push(`,
+  },
+  {
+    file: FINDINGS,
+    name: `reader misses the wrapper`,
+    from: `const roots = [block, ...(isDoc(block['result']) ? [block['result']] : [])];`,
+    to: `const roots = [block];`,
+  },
+  {
+    file: FINDINGS,
+    name: `findings lost from the report`,
+    from: `    ...(items === null ? {} : { items: shown }),`,
+    to: `    ...(items === null ? {} : { items: [] }),`,
+  },
+  {
+    file: FINDINGS,
+    name: `an unread block carries an empty list`,
+    from: `    ...(items === null ? {} : { items: shown }),`,
+    to: `    ...({ items: shown }),`,
+  },
+  {
+    file: FINDINGS,
+    name: `the report loses its titles`,
+    from: `return severity === undefined ? row : { ...row, severity };`,
+    to: `return severity === undefined ? {} : { severity };`,
+  },
+  {
+    file: FINDINGS,
+    name: `report_ready gives a format`,
+    from: `    report_id: m.report_id,
+    bytes: m.bytes,`,
+    to: `    report_id: m.report_id,
+    format: 'markdown',
+    bytes: m.bytes,`,
+  },
+  {
+    file: FINDINGS,
+    name: `failure code grades nothing`,
+    from: `return code.slice(-2, -1) === '/' ? GRADE.get(code.slice(-2)) : undefined;`,
+    to: `return undefined;`,
+  },
+  {
+    file: FINDINGS,
+    name: `failure code outranks severity`,
+    from: `if (SEVERITIES.includes(own)) return own;`,
+    to: `if (SEVERITIES.includes(own) && !item['failure_code']) return own;`,
+  },
+  {
+    file: FINDINGS,
+    name: `a category's findings assumed a list`,
+    from: `isDoc(c) && Array.isArray(c['findings'])`,
+    to: `isDoc(c) && 'findings' in c`,
+  },
+  {
+    file: FINDINGS,
+    name: `an issues value assumed a list`,
+    from: `members(group).flatMap((finding) => members(finding['issues']))`,
+    to: `members(group).flatMap((finding) => (finding['issues'] ?? []) as Doc[])`,
+  },
+  {
+    file: FINDINGS,
+    name: `a list's members assumed dicts`,
+    from: `return Array.isArray(value) ? value.filter(isDoc) : [];`,
+    to: `return Array.isArray(value) ? (value as Doc[]) : [];`,
+  },
+  {
+    file: FINDINGS,
+    name: `any title prints`,
+    from: `const named = [item['title'], item['category']].find((x): x is string => typeof x === 'string' && x !== '');`,
+    to: `const named = (item['title'] || item['category'] || 'untitled') as string;`,
+  },
+  {
+    file: FINDINGS,
+    name: `the cap keeps everything`,
+    from: `(items ?? []).slice(0, FINDINGS_CAP).map(`,
+    to: `(items ?? []).map(`,
+  },
+  {
+    file: FINDINGS,
+    name: `a cut list says nothing`,
+    from: `    ...(items !== null && items.length > FINDINGS_CAP ? { items_cut: true } : {}),
+`,
+    to: ``,
+  },
+  {
+    file: FINDINGS,
+    name: `exactly 500 reads as cut`,
+    from: `items.length > FINDINGS_CAP ?`,
+    to: `items.length >= FINDINGS_CAP ?`,
+  },
+  {
+    file: FINDINGS,
+    name: `the first block, not the last`,
+    from: `const last = blocks.at(-1)?.[1];`,
+    to: `const last = blocks.at(0)?.[1];`,
+  },
+  {
+    file: FINDINGS,
+    name: `a broken block throws`,
+    from: `  try {
+    return JSON.parse(last) as unknown;
+  } catch {
+    return undefined;
+  }`,
+    to: `  return JSON.parse(last) as unknown;`,
+  },
+  {
+    file: FINDINGS,
+    name: `a tie takes the later shape`,
+    from: `(list.length > best.length ? list : best)`,
+    to: `(list.length >= best.length ? list : best)`,
+  },
+  {
+    file: FINDINGS,
+    name: `a fence needs no lines of its own`,
+    from: `const FENCE = /\`\`\`(?:json)?\\s*\\n([\\s\\S]*?)\\n\`\`\`/g;`,
+    to: `const FENCE = /\`\`\`(?:json)?\\s*([\\s\\S]*?)\`\`\`/g;`,
+  },
+  {
+    file: FINDINGS,
+    name: `a verdict takes any value`,
+    from: `.filter((value): value is string => typeof value === 'string')`,
+    to: `.filter((value) => value !== undefined)`,
+  },
+  {
+    file: REPORT,
+    name: `a handback is ignored`,
+    from: `  if (handback !== undefined) return { ok: true, body: { source: 'handback', text: handback, lastMs } };
+`,
+    to: ``,
+  },
+  {
+    file: REPORT,
+    name: `the first handback wins`,
+    from: `handback = input['message'];`,
+    to: `handback ??= input['message'];`,
+  },
+  {
+    file: REPORT,
+    name: `the first text wins`,
+    from: `final = block['text'];`,
+    to: `final ??= block['text'];`,
+  },
+  {
+    file: REPORT,
+    name: `any message is a handback`,
+    from: `isDoc(input) && typeof input['message'] === 'string' && input['message'] !== ''`,
+    to: `isDoc(input) && input['message']`,
+  },
+  {
+    file: REPORT,
+    name: `the tail keeps everything`,
+    from: `      tail.splice(0, Math.max(0, tail.length - TAIL_ENTRIES));
+`,
+    to: ``,
+  },
+  {
+    file: REPORT,
+    name: `a tail entry is uncut`,
+    from: `text.length > TAIL_ENTRY_CAP ? \`\${text.slice(0, TAIL_ENTRY_CAP)}…\` : text`,
+    to: `text`,
+  },
+  {
+    file: REPORT,
+    name: `tool results stay out of the tail`,
+    from: `if (block['type'] === 'tool_result') {`,
+    to: `if (false) {`,
+  },
+  {
+    file: REPORT,
+    name: `nothing readable is an empty tail`,
+    from: `if (tail.length > 0) return`,
+    to: `if (true) return`,
+  },
+  {
+    file: REPORT,
+    name: `a refused file reads as empty`,
+    from: `  if (read.refusal !== undefined) return { ok: false, reason: 'gone' };
+`,
+    to: ``,
+  },
+  {
+    file: REPORT,
+    name: `a locator from another session resolves`,
+    from: `session !== sessionId || `,
+    to: ``,
+  },
+  {
+    file: REPORT,
+    name: `a locator may carry more parts`,
+    from: `rest.length > 0 || `,
+    to: ``,
+  },
+  {
+    file: REPORT,
+    name: `the agent id is unchecked`,
+    from: `|| !ID.test(agent)`,
+    to: ``,
+  },
+  {
+    file: REPORT,
+    name: `the first line’s time is the read’s`,
+    from: `if (Number.isFinite(time)) lastMs = time;`,
+    to: `if (Number.isFinite(time)) lastMs ??= time;`,
+  },
+  {
+    file: SANITIZE,
+    name: `a body is never cut`,
+    from: `const shown = encoded.length > cap ? new TextDecoder().decode(encoded.subarray(0, cap)) : text;`,
+    to: `const shown = text;`,
+  },
+  {
+    file: SANITIZE,
+    name: `a cut body says nothing`,
+    from: `return encoded.length > cap ? [...lines, \`— truncated: \${cap} of \${encoded.length} B shown —\`] : lines;`,
+    to: `return lines;`,
+  },
+  {
+    file: SANITIZE,
+    name: `tabs reach the screen`,
+    from: `clean(line.replaceAll('\\t', TAB), Number.MAX_SAFE_INTEGER)`,
+    to: `clean(line, Number.MAX_SAFE_INTEGER)`,
+  },
+  {
+    file: SANITIZE,
+    name: `body lines go uncleaned`,
+    from: `clean(line.replaceAll('\\t', TAB), Number.MAX_SAFE_INTEGER)`,
+    to: `line.replaceAll('\\t', TAB)`,
+  },
+  {
+    file: CELLS,
+    name: `wrap forgets the space`,
+    from: `cells(line) + 1 + cells(word) > room`,
+    to: `cells(line) + cells(word) > room`,
+  },
+  {
+    file: CELLS,
+    name: `a wrapped line loses its indent`,
+    from: `      out.push(indent + line);`,
+    to: `      out.push(line);`,
+  },
+  {
+    file: CELLS,
+    name: `a long word overruns`,
+    from: `cells(w) > room ? pieces(w, room) : [w]`,
+    to: `[w]`,
+  },
+  {
+    file: CELLS,
+    name: `a wide character overruns a narrow line`,
+    from: `cells(raw) > width ? fit(raw, width) : raw`,
+    to: `raw`,
+  },
+  {
+    file: PAINT,
+    name: `a body runs the full width`,
+    from: `const room = Math.min(PROSE, width);`,
+    to: `const room = width;`,
+  },
+  {
+    file: PAINT,
+    name: `a body loses its label`,
+    from: `...(view.label === null ? [] : [view.label]),`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `a pane with no report shows no body`,
+    from: `if (!report.ready) return [head, ...bodyLines(body, width)];`,
+    to: `if (!report.ready) return [head];`,
+  },
+  {
+    file: FOLD,
+    name: `a cut report reads whole`,
+    from: `cut: data['items_cut'] === true,`,
+    to: `cut: false,`,
+  },
+  {
+    file: PROJECT,
+    name: `project drops the cut`,
+    from: `cut: state === 'known' && report?.cut === true,`,
+    to: `cut: report?.cut === true,`,
+  },
+  {
+    file: LAYOUT,
+    name: `a cut count prints no floor`,
+    from: `\`\${f.count}\${f.cut ? '+' : ''} reported\``,
+    to: `\`\${f.count} reported\``,
+  },
+  {
+    file: FRAME,
+    name: `the open pane gets no body`,
+    from: `const body = bodies.get(placement.id);`,
+    to: `const body = undefined;`,
+  },
+  {
+    file: TTY,
+    name: `reports are never read`,
+    from: `    if (!more) this.readReports();
+`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `reports are read mid-replay`,
+    from: `    if (!more) this.readReports();
+`,
+    to: `    this.readReports();
+`,
+    equivalent: `Reading before the poll catches up reads a file the next poll still grows, so the report is read again then: the facts end the same, at more reads. A cost, which tests don't measure, not a behaviour.`,
+  },
+  {
+    file: TTY,
+    name: `a running agent’s report is read`,
+    from: `      if (!finished(atEnd(raw, this.facts.ended).life)) continue;
+`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `a report is never read again`,
+    from: `this.readAt.get(id) === consumed`,
+    to: `this.readAt.has(id)`,
+  },
+  {
+    file: TTY,
+    name: `a running pane reads its text`,
+    from: `    if (!stopped && derive(agent, now).signal !== 'stalled') return new Map();
+`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `a read with no stop says nothing`,
+    from: `const label = !stopped ?`,
+    to: `const label = false ?`,
+  },
+  {
+    file: TTY,
+    name: `a tail reads as a report`,
+    from: `source === 'transcript_tail' ? 'no report: transcript tail' : null`,
+    to: `null`,
+  },
+  {
+    file: TTY,
+    name: `a gone transcript is a blank pane`,
+    from: `if (!read.ok) return { label: \`report unavailable: transcript \${read.reason === 'gone' ? 'gone' : 'changed shape'}\`, lines: [] };`,
+    to: `if (!read.ok) return { label: null, lines: [] };`,
+  },
+  {
+    file: TTY,
+    name: `the cached body outlives its file`,
+    from: `const key = \`\${stopped}:\${stat?.ino}:\${stat?.size}:\${stat?.mtimeMs}\`;`,
+    to: `const key = \`\${stopped}\`;`,
   },
 ];

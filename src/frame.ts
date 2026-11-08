@@ -7,7 +7,7 @@ import { composeCanvas, inner, textOf, type Canvas, type PaintedPane, type Viewp
 import { atEnd, derive, finished, standingEnd, stoppedAt, type Signals } from './derive.js';
 import type { AgentFacts, Facts } from './fold.js';
 import type { Ui } from './interact.js';
-import { paintStyled } from './paint.js';
+import { paintStyled, type ReportView } from './paint.js';
 import { project, type PaneView, type ViewHealth } from './project.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
 import { viewLine, type ViewNotice } from './view_line.js';
@@ -53,6 +53,8 @@ export function frame(
   ui: Ui,
   status: Status,
   looks: Looks,
+  /** Bodies the shell read, by agent: only ever the open pane's (spec §7.1). */
+  bodies: ReadonlyMap<string, ReportView> = new Map(),
 ): Frame {
   const seen = new Map<string, Seen>(
     [...facts.instances].map(([id, raw]) => {
@@ -70,7 +72,8 @@ export function frame(
     try {
       const theme = resolve(agent.identity, looks.themes, looks.archetypes);
       const tree = applyLayout(looks.layout, view, theme, { tier: placement.tier, ordinal: numbers.get(placement.id) ?? null });
-      const lines = paintStyled(tree, inner(placement));
+      const body = bodies.get(placement.id);
+      const lines = paintStyled(tree, body === undefined ? inner(placement) : { ...inner(placement), report: body });
       return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans) };
     } catch {
       const name = agent.identity['name'];

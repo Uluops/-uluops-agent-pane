@@ -50,3 +50,19 @@ export function cleanAll(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleanAll(item)]));
 }
+
+/** A report body's display cap (§7.4): past it, a visible line says so. */
+export const BODY_CAP = 1024 * 1024;
+const TAB = '  ';
+
+/**
+ * A report body as lines for the screen (§7.4). Newlines split it and tabs become spaces, the two
+ * layout characters it keeps; every other control, escape, bidi or invisible character is replaced,
+ * line by line, as `clean` does. Past `cap` bytes the body is cut, and a last line says how much was.
+ */
+export function cleanBody(text: string, cap = BODY_CAP): string[] {
+  const encoded = new TextEncoder().encode(text);
+  const shown = encoded.length > cap ? new TextDecoder().decode(encoded.subarray(0, cap)) : text;
+  const lines = shown.split(/\r?\n/).map((line) => clean(line.replaceAll('\t', TAB), Number.MAX_SAFE_INTEGER));
+  return encoded.length > cap ? [...lines, `— truncated: ${cap} of ${encoded.length} B shown —`] : lines;
+}

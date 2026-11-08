@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { applyLayout } from '../src/apply_layout.js';
+import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import { atEnd, derive } from '../src/derive.js';
 import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
 import type { PaneEvent } from '../src/normalize.js';
@@ -105,6 +107,7 @@ test('findings wait for a stop and a report, and reopen with a wake', () => {
     state: 'known',
     trust: 'agent-reported',
     count: 2,
+    cut: false,
     items: [{ severity: 'high', title: 'first' }, { severity: undefined, title: 'second' }],
   });
   assert.equal(viewOf([start(1), report('known', items)]).findings.state, 'pending', 'a running agent\'s report isn\'t read');
@@ -114,7 +117,7 @@ test('findings wait for a stop and a report, and reopen with a wake', () => {
 
 test('a report with no usable block reads unavailable, never as zero findings', () => {
   const view = viewOf([start(1), stop(3), report('unavailable')]).findings;
-  assert.deepEqual(view, { state: 'unavailable', trust: null, count: 0, items: [] });
+  assert.deepEqual(view, { state: 'unavailable', trust: null, count: 0, cut: false, items: [] });
   const zero = viewOf([start(1), stop(3), report('known')]).findings;
   assert.deepEqual([zero.state, zero.trust, zero.count], ['known', 'agent-reported', 0]);
 });
@@ -191,7 +194,8 @@ test('project keeps its shape, and leaves the facts unchanged', () => {
   const keys = (doc: object) => Object.keys(doc).sort();
   assert.deepEqual(keys(view), ['activity', 'files', 'findings', 'identity', 'report', 'status', 'tokens']);
   assert.deepEqual(keys(view.status), ['block_s', 'error_kind', 'mood', 'quiet_s', 'signal', 'stop']);
-  assert.deepEqual(keys(view.findings), ['count', 'items', 'state', 'trust']);
+  // `cut` (D142): the count is a floor when the report listed more than 500.
+  assert.deepEqual(keys(view.findings), ['count', 'cut', 'items', 'state', 'trust']);
   assert.deepEqual(keys(view.tokens), [
     'accuracy', 'available', 'cache_creation', 'cache_read', 'cache_share', 'output', 'thinking', 'total_effective', 'uncached_input',
   ]);
@@ -217,4 +221,18 @@ test('a findings word that is none of ours reads unavailable, never pending or k
   assert.equal(view.findings.count, 0);
   const known = agentOf([start(0), stop(2), report('known', [{ severity: 'high', title: 't' }])]);
   assert.equal(project(known, derive(known, 10), HEALTHY).findings.state, 'known', 'and ours passes');
+});
+
+test('a report cut at 500 findings prints a floor, from the event to the text (D79, D142)', () => {
+  const items = Array.from({ length: 500 }, (_, k) => ({ title: `f${k}` }));
+  const cut = event('report_ready', 5, { report_id: 'r', bytes: 1, sha256: '0'.repeat(64), store: 'transcript', locator: 'x', findings: 'known', items, items_cut: true });
+  const view = viewOf([start(1), stop(3), cut]);
+  assert.equal(view.findings.cut, true);
+  assert.equal(view.findings.count, 500);
+  const tree = applyLayout(DEFAULT_LAYOUT, view, { theme_id: 'plain' }, { tier: 'focus' });
+  assert.ok(JSON.stringify(tree).includes('"500+ reported"'));
+  const whole = viewOf([start(1), stop(3), report('known', items)]);
+  assert.equal(whole.findings.cut, false, 'exactly 500, uncut');
+  assert.ok(JSON.stringify(applyLayout(DEFAULT_LAYOUT, whole, { theme_id: 'plain' }, { tier: 'focus' })).includes('"500 reported"'));
+  assert.equal(viewOf([start(1), cut]).findings.cut, false, 'a running agent’s report isn’t read, so it isn’t cut either');
 });

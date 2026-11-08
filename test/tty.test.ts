@@ -577,3 +577,97 @@ test('keys in one chunk land where the same keys drawn one by one land', () => {
   assert.deepEqual(together.selection, stepped.selection);
   assert.notEqual(stepped.selection.cursor, undefined);
 });
+
+// U15: reports, read through the follower from real transcript files (spec §5.2.5, §7.1, D93, D100).
+const say = (s: number, ...content: object[]) => ({ type: 'assistant', uuid: `r${s}`, timestamp: at(s), message: { id: `mr${s}`, usage, content } });
+/** A handback stops the agent at its result, as a real transcript records it. */
+const handedBack = (s: number, message: string) => [
+  say(s, { type: 'tool_use', id: `hb${s}`, name: 'SubagentHandback', input: { message } }),
+  { type: 'user', uuid: `hr${s}`, timestamp: at(s + 1), message: { content: [{ type: 'tool_result', tool_use_id: `hb${s}`, content: 'ok' }] } },
+];
+const REPORT = 'All checked.\n\n```json\n{"result":{"decision":"REVISE","summary":"two gaps"},"issues":[{"title":"first gap","severity":"high"},{"title":"second gap"}]}\n```';
+const bigView = { cols: 80, rows: 24 };
+
+test('a stopped agent’s report is read once the poll catches up: findings, verdict and body', () => {
+  const f = replayed(session(handedBack(3, REPORT)));
+  const rows = f.draw(bigView, WALL + 60_000);
+  const text = rows.join('\n');
+  assert.ok(text.includes('2 reported'), text);
+  assert.ok(text.includes('REPORT  ready'), text);
+  assert.ok(text.includes('REVISE: two gaps'), text);
+  assert.ok(rows.some((row) => row.includes('All checked.')), 'the body, in the open pane');
+});
+
+test('a running agent’s text is never read as a report', () => {
+  const f = replayed(session([say(3, { type: 'text', text: 'halfway there' })]));
+  const text = f.draw(bigView, Date.UTC(2026, 10, 7, 0, 0, 4)).join('\n');
+  assert.ok(text.includes('— reported') && !text.includes('ready'), text);
+  assert.ok(!text.includes('halfway there'), 'no body for a working agent');
+});
+
+test('a stalled agent with no stop opens to its final text, labelled, and makes no report (D100)', () => {
+  const f = replayed(session([say(3, { type: 'text', text: 'last words before the silence' })]));
+  const text = f.draw(bigView, Date.UTC(2026, 10, 7, 0, 30, 0)).join('\n');
+  assert.ok(text.includes('STALLED'), text);
+  assert.ok(text.includes('read with no stop: final text'), text);
+  assert.ok(text.includes('last words before the silence'), text);
+  assert.ok(text.includes('REPORT  —') && text.includes('— reported'), 'no report_ready: findings still pending');
+});
+
+test('a report is read again when the file grows after the stop, and the new one replaces it', () => {
+  const home = session(handedBack(3, REPORT));
+  const f = replayed(home);
+  const first = f.draw(bigView, WALL + 60_000).join('\n');
+  assert.ok(first.includes('2 reported') && first.includes('REVISE: two gaps'), first);
+  const second = 'Done again.\n\n```json\n{"decision":"PASS","issues":[{"title":"one left"}]}\n```';
+  appendFileSync(agentFile(home), handedBack(5, second).map((l) => `${JSON.stringify(l)}\n`).join(''));
+  for (let k = 0; k < 3; k += 1) f.step();
+  const text = f.draw(bigView, WALL + 120_000).join('\n');
+  // The facts, not only the view: the open pane reads its body fresh, so this checks the new report_ready.
+  assert.ok(text.includes('1 reported') && !text.includes('2 reported'), text);
+  assert.ok(text.includes('PASS') && !text.includes('REVISE'), text);
+});
+
+test('a finished agent’s transcript that is gone says so, never a blank pane', () => {
+  const home = session(handedBack(3, REPORT));
+  const f = replayed(home);
+  f.draw(bigView, WALL + 60_000);
+  rmSync(agentFile(home));
+  const text = f.draw(bigView, WALL + 61_000).join('\n');
+  assert.ok(text.includes('report unavailable: transcript gone'), text);
+  assert.ok(text.includes('REPORT  ready'), 'the report read at the stop still stands');
+});
+
+test('a finished agent with neither a handback nor text opens to its tail, which says it is not a report', () => {
+  const home = session([{ type: 'user', uuid: 'tr', timestamp: at(3), message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'file contents here' }] } }]);
+  const meta = join(home, 'projects', '-w', SID, 'subagents', `agent-${AGENT}.meta.json`);
+  writeFileSync(meta, JSON.stringify({ agentType: 'scout', finished: true }));
+  const f = replayed(home);
+  const text = f.draw(bigView, WALL + 60_000).join('\n');
+  assert.ok(text.includes('no report: transcript tail'), text);
+  assert.ok(text.includes('file contents here'));
+});
+
+test('an off-screen agent’s report is reached by keys alone (D84)', () => {
+  const { home, ids } = fleet(30);
+  const last = ids.at(-1) as string;
+  const file = join(home, 'projects', '-w', SID, 'subagents', `agent-${last}.jsonl`);
+  appendFileSync(file, handedBack(3, REPORT).map((l) => `${JSON.stringify(l)}\n`).join(''));
+  const f = replayed(home);
+  const size = { cols: 80, rows: 10 };
+  const grid = f.draw(size, WALL + 60_000);
+  assert.ok(!grid.join('\n').includes('scout-29'), 'the reporting agent is off screen');
+  f.press('open');
+  for (let k = 0; k < ids.length && f.selection.selected !== last; k += 1) {
+    f.draw(size, WALL + 60_000);
+    f.press('next');
+  }
+  assert.equal(f.selection.selected, last, 'next walked the open pane to it');
+  // The pane is a few lines tall here: the body is below, and the page key reaches it.
+  let reached = false;
+  for (let k = 0; k < 20 && !reached; k += 1) {
+    reached = f.draw(size, WALL + 60_000).some((row) => row.includes('All checked.'));
+    if (!reached) f.press('page_down');
+  }
+  assert.ok(reached, 'paging the open pane reached its report');
+});

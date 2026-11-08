@@ -51,6 +51,8 @@ export interface ReportFact {
   readonly store: string;
   readonly sha256_prefix: string;
   readonly findings: unknown;
+  /** The block listed more than its kept findings (D79, D142). */
+  readonly cut: boolean;
   readonly verdict_summary: unknown;
 }
 
@@ -206,6 +208,7 @@ function reportFacts(agent: AgentFacts, data: Doc): AgentFacts {
       store: data['store'] as string,
       sha256_prefix: (data['sha256'] as string).slice(0, 8),
       findings: data['findings'],
+      cut: data['items_cut'] === true,
       verdict_summary: data['verdict_summary'],
     },
   };
