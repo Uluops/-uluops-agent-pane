@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atEnd, blockState, derive, failing, finished, mainBlock, standingEnd, stopCause, stoppedAt, type MainFacts, type Signal } from '../src/derive.js';
+import { atEnd, blockState, derive, failing, finished, mainBlock, standingEnd, stopCause, stoppedAt, unrecordedAnswers, type MainFacts, type Signal } from '../src/derive.js';
 import { foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from '../src/normalize.js';
 
@@ -394,4 +394,16 @@ test('a call and its own result close one prompt; each call closes the nearest p
   assert.equal(mainBlock(main({ blocks: [10_000, 10_100], calls: [asked(9_990, 'a'), asked(10_050, 'b')] })), null, 'the call after the first prompt is for the second');
   assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'a'), asked(9_990, 'b')], results: [res(10_500, 'a')] })), null);
   assert.equal(mainBlock(main({ blocks: [10_000, 10_010], calls: [asked(9_000, 'a'), asked(9_990, 'b')] })), null, 'the nearest call first; the other serves the next prompt');
+});
+
+// --- D151: answers no prompt accounts for ---------------------------------------------------------
+
+test('each prompt accounts for one answer, oldest first, and only one at or before it (D151)', () => {
+  assert.deepEqual(unrecordedAnswers([10], []), [10]);
+  assert.deepEqual(unrecordedAnswers([10], [10]), []);
+  assert.deepEqual(unrecordedAnswers([10], [11]), [10], 'a prompt after the answer is no partner');
+  assert.deepEqual(unrecordedAnswers([10, 20], [5]), [20], 'one prompt, one answer');
+  assert.deepEqual(unrecordedAnswers([20, 10], [5, 15]), [], 'in any arrival order');
+  assert.deepEqual(unrecordedAnswers([10, 20], [15]), [10], 'the early answer has nothing before it');
+  assert.deepEqual(unrecordedAnswers([], [5]), []);
 });

@@ -174,6 +174,27 @@ export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: 
   return null;
 }
 
+/** D151: how old an answered prompt must be, with no `PermissionRequest` recorded for it, before the follower says so. */
+export const SILENT_GRACE_MS = 5000;
+
+/**
+ * D151: the answers (results carrying `permissionDecision.source` starting `user`) that no recorded
+ * prompt accounts for. Each prompt accounts for one answer, oldest first, and only a prompt at or
+ * before it: a person answers a prompt that already stood. The hook can fail without a sign of its
+ * own (a project's `disableAllHooks`, a crash, a failed write, a `HOME` the follower doesn't share),
+ * so the answers are the witness. Times in ms.
+ */
+export function unrecordedAnswers(answers: readonly number[], prompts: readonly number[]): number[] {
+  const free = [...prompts].sort((a, b) => a - b);
+  const unrecorded: number[] = [];
+  for (const t of [...answers].sort((a, b) => a - b)) {
+    const at = free.findIndex((p) => p <= t);
+    if (at === -1) unrecorded.push(t);
+    else free.splice(at, 1);
+  }
+  return unrecorded;
+}
+
 /**
  * A session's end stops whatever it left open and ends its blocks. Applied when reading, not folded in,
  * so it covers every agent however it was found, in any arrival order. An agent resumed afterwards

@@ -8,7 +8,7 @@ import { readdirSync, readSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
-import type { MainCall, MainFacts, MainResult } from './derive.js';
+import { SILENT_GRACE_MS, unrecordedAnswers, type MainCall, type MainFacts, type MainResult } from './derive.js';
 import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, type Doc, type Source } from './gate.js';
 import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
@@ -122,6 +122,10 @@ export class Ingest {
   private mainInterrupts: number[] = [];
   private mainTicks: number[] = [];
   private readonly mainMessages = new Set<string>();
+  /** D151: when a person answered a prompt (`permissionDecision.source` starting `user`), by who: null is the main thread. */
+  private readonly answered = new Map<string | null, number[]>();
+  /** The subagents' recorded prompts, by agent id. The main thread's are `mainBlocks`. */
+  private readonly agentPrompts = new Map<string, number[]>();
 
   /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
   private readonly spool: Tail | undefined;
@@ -234,6 +238,7 @@ export class Ingest {
       this.noteRefusal(agent.tail.path, read.refusal);
       if (read.restarted) {
         this.skippedLines.delete(agent.id); // The same lines are about to count again.
+        this.answered.delete(agent.id);
         this.blocksLost.delete(agent.id);
       }
       this.count(agent, read.skipped);
@@ -249,6 +254,7 @@ export class Ingest {
       if (read.restarted) {
         this.skippedLines.delete(SPOOL_SKIPS);
         this.mainBlocks = [];
+        this.agentPrompts.clear();
         this.mainEnded = null;
       }
       if (read.skipped > 0) this.skippedLines.set(SPOOL_SKIPS, (this.skippedLines.get(SPOOL_SKIPS) ?? 0) + read.skipped);
@@ -283,6 +289,24 @@ export class Ingest {
     this.mainInterrupts = [];
     this.mainTicks = [];
     this.mainMessages.clear();
+    this.answered.delete(null);
+  }
+
+  /** D151: the follower's witness that a hook ran. A person's answer in a transcript with no prompt
+   *  recorded for it, older than the grace: `now` is the view's clock. */
+  silent(now: number): boolean {
+    const missed = (who: string | null, prompts: readonly number[]): boolean =>
+      unrecordedAnswers(this.answered.get(who) ?? [], prompts).some((t) => now - t > SILENT_GRACE_MS);
+    if (missed(null, this.mainBlocks)) return true;
+    return [...this.answered.keys()].some((who) => who !== null && missed(who, this.agentPrompts.get(who) ?? []));
+  }
+
+  private noteAnswer(who: string | null, line: Doc, t: number): void {
+    const said = line['permissionDecision'];
+    if (!isDoc(said) || typeof said['source'] !== 'string' || !said['source'].startsWith('user')) return;
+    const times = this.answered.get(who) ?? [];
+    times.push(t);
+    this.answered.set(who, times);
   }
 
   /** A new message is a new request; a result or an interrupt answers a prompt (D149). Repeat lines
@@ -305,6 +329,7 @@ export class Ingest {
     }
     if (line['type'] !== 'user') return;
     const blocks = blocksOf(line);
+    if (blocks.some((block) => block['type'] === 'tool_result')) this.noteAnswer(null, line, t);
     for (const block of blocks) {
       if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });
     }
@@ -469,6 +494,7 @@ export class Ingest {
     }
     const time = lineTime(line); // An admitted line has a real one.
     this.newestLineMs = Math.max(this.newestLineMs, time);
+    if (blocksOf(line).some((block) => block['type'] === 'tool_result')) this.noteAnswer(agent.id, line, time);
     const start = isStart(line);
     if (start && agent.joined === undefined && agent.unnamedStart === undefined) {
       const { type, timestamp, uuid } = line;
@@ -503,6 +529,11 @@ export class Ingest {
     }
     this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
     if (event === 'PermissionRequest' && payload['agent_id'] === undefined) this.mainBlocks.push(t * 1000);
+    if (event === 'PermissionRequest' && typeof payload['agent_id'] === 'string') {
+      const times = this.agentPrompts.get(payload['agent_id']) ?? [];
+      times.push(t * 1000);
+      this.agentPrompts.set(payload['agent_id'], times);
+    }
     if (event === 'SessionEnd') this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
     records.push({ event, t_recv: t, payload });
   }

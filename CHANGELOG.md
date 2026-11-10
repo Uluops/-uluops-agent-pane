@@ -278,6 +278,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a false one" is withdrawn: what can remain is a missing `BLOCKED` for at most 5 s of skew. When
   several calls qualify the nearest one before the prompt is taken (the rule doesn't say; the
   asking call is stamped tens of ms before).
+- The follower detects a silent hook (D151, part 2, **proposed**: it replaces the failure counter, which
+  the same failing hook would have had to write). A result in the transcript, main or subagent,
+  carrying `permissionDecision.source` that starts `user` is a person answering a prompt (a Yes is
+  `user_temporary` on 2.1.316). Each such answer needs a spool `PermissionRequest` at or before it,
+  paired one-to-one oldest first, the main thread's with the main thread's and a subagent's by
+  `agent_id`. An answer more than 5 s old with no partner, while the hooks read `ok`, shows
+  `hooks silent: a prompt wasn't recorded`. A signature proves an install, not a running hook; this
+  covers a project's `disableAllHooks`, a crashed hook, a failed spool write, a refused pin and a
+  `HOME` the follower doesn't share, none of which the signature can see. A No or an Esc carries no
+  source and never counts. It is ranked with the hooks notices, so it is information (no `⚠`), and it
+  is shown only when the state is `ok`: the other states already say what is wrong. Known limits: a
+  session replayed from before the hooks were installed reads silent for its old answers; a spool
+  that is swept or truncated takes the prompts with it, and the answers then read silent after 5 s. A
+  spool line arriving more than 5 s after its answer also reads silent until it lands.
 
 ### Fixed
 

@@ -969,3 +969,92 @@ test('a subagent prompt blocks its pane and never the main segment', () => {
   assert.ok(!(rows[0] ?? '').includes('main ⏸'), rows[0]);
   assert.ok(rows.slice(1).some((r) => /blocked/i.test(r)), rows.join('\n'));
 });
+
+// --- D151: a hook that ran leaves a prompt in the spool; an answer with none says it was silent --------
+
+const silentText = "hooks silent: a prompt wasn't recorded";
+const silentAt = (f: Follower, s: number) => f.notices(Date.UTC(2026, 10, 7, 0, 0, 0) + s * 1000).filter((n) => n.text === silentText);
+/** A subagent's result with a person's source on it, as the agent file holds it. */
+const agentAnswer = (s: number, source?: string) => ({
+  type: 'user',
+  uuid: `aa${s}`,
+  timestamp: at(s),
+  ...(source === undefined ? {} : { permissionDecision: { decision: 'accept', source } }),
+  message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] },
+});
+
+test('a main answer with a source and no spool prompt reads silent after 5 s, and not before (D151)', () => {
+  const home = session();
+  mainSays(home, mainCall(2, 'mA', 'w1'), mainResult(5, 'w1', 'user_temporary'));
+  const f = follower(home, { spool: spoolOf(home), plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  assert.equal(silentAt(f, 5).length, 0, 'at the answer');
+  assert.equal(silentAt(f, 10).length, 0, 'exactly 5 s on: not yet');
+  assert.equal(silentAt(f, 10.001).length, 1, 'past 5 s: silent');
+  assert.equal(silentAt(f, 600).length, 1);
+  const line = f.draw({ cols: 160, rows: 6 }, Date.UTC(2026, 10, 7, 0, 0, 30))[0] ?? '';
+  assert.ok(line.includes(silentText), line);
+  assert.ok(!line.includes('⚠'), 'ranked with the hooks notices, which are information');
+});
+
+test('a matching spool prompt at or before the answer keeps it from reading silent; one after does not (D151)', () => {
+  const matched = session();
+  mainSays(matched, mainResult(5, 'w1', 'user_temporary'));
+  const f1 = follower(matched, { spool: spoolOf(matched, mainPrompt(4)), plain: true, hooks: hooksAre('ok') });
+  settle(f1);
+  assert.equal(silentAt(f1, 600).length, 0);
+  const same = session();
+  mainSays(same, mainResult(5, 'w1', 'user_temporary'));
+  const f2 = follower(same, { spool: spoolOf(same, mainPrompt(5)), plain: true, hooks: hooksAre('ok') });
+  settle(f2);
+  assert.equal(silentAt(f2, 600).length, 0, 'at the same instant counts');
+  // A prompt stamped after the answer can't have been what was answered.
+  const after = session();
+  mainSays(after, mainResult(5, 'w1', 'user_temporary'));
+  const f3 = follower(after, { spool: spoolOf(after, mainPrompt(6)), plain: true, hooks: hooksAre('ok') });
+  settle(f3);
+  assert.equal(silentAt(f3, 600).length, 1);
+  // One prompt, two answers: one-to-one, so one answer is unaccounted for.
+  const two = session();
+  mainSays(two, mainResult(5, 'w1', 'user_temporary'), mainResult(8, 'w2', 'user_temporary'));
+  const f4 = follower(two, { spool: spoolOf(two, mainPrompt(4)), plain: true, hooks: hooksAre('ok') });
+  settle(f4);
+  assert.equal(silentAt(f4, 600).length, 1);
+});
+
+test('a result with no source (a No or an Esc) never counts as an answer, and the notice needs hooks that read ok (D151)', () => {
+  const home = session();
+  mainSays(home, mainResult(5, 'w1'), mainInterrupt(5));
+  const f = follower(home, { spool: spoolOf(home), plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  assert.equal(silentAt(f, 600).length, 0);
+  const other = session();
+  mainSays(other, mainResult(5, 'w1', 'config'));
+  const fc = follower(other, { spool: spoolOf(other), plain: true, hooks: hooksAre('ok') });
+  settle(fc);
+  assert.equal(silentAt(fc, 600).length, 0, 'a source that is not a person: config');
+  for (const state of ['none', 'dead', 'drift', 'refused', 'outdated'] as const) {
+    const bare = session();
+    mainSays(bare, mainResult(5, 'w1', 'user_temporary'));
+    const g = follower(bare, { spool: spoolOf(bare), plain: true, hooks: hooksAre(state) });
+    settle(g);
+    assert.equal(silentAt(g, 600).length, 0, `${state}: another notice already says what is wrong`);
+  }
+});
+
+test('a subagent answer is paired with its own agent prompt, never the main thread (D151)', () => {
+  const unrecorded = session([agentAnswer(5, 'user_temporary')]);
+  // A main prompt is not this agent's prompt.
+  const f1 = follower(unrecorded, { spool: spoolOf(unrecorded, mainPrompt(4)), plain: true, hooks: hooksAre('ok') });
+  settle(f1);
+  assert.equal(silentAt(f1, 600).length, 1);
+  const recorded = session([agentAnswer(5, 'user_temporary')]);
+  const own = { event: 'PermissionRequest', t_recv: sec(4), payload: { session_id: SID, agent_id: AGENT, tool_name: 'Bash' } };
+  const f2 = follower(recorded, { spool: spoolOf(recorded, own), plain: true, hooks: hooksAre('ok') });
+  settle(f2);
+  assert.equal(silentAt(f2, 600).length, 0);
+  const unsourced = session([agentAnswer(5)]);
+  const f3 = follower(unsourced, { spool: spoolOf(unsourced), plain: true, hooks: hooksAre('ok') });
+  settle(f3);
+  assert.equal(silentAt(f3, 600).length, 0);
+});
