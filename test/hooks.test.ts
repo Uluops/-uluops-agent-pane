@@ -13,6 +13,7 @@ import {
   linkSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -666,4 +667,38 @@ test('an entry whose script names the root as its package reads as drift, not de
   const t = { node: g.node, script: '/dist/cli.js', packageDir: '/' };
   writeFileSync(settings, serialize(withOurs({}, commandOf(t, signatureOf({ node: g.node, script: g.cli, packageDir: g.pkg })))));
   assert.equal(new HookWatch(settings).state(), 'drift');
+});
+
+// --- a write that finds the file changed refuses (S2) ----------------------------------------------
+
+test('writeSettings refuses when the file changed after it was read: the concurrent edit survives', () => {
+  const root = tmp('lostupdate');
+  const path = join(root, 'settings.json');
+  writeFileSync(path, serialize(THEIRS), { mode: 0o640 });
+  const read = readSettings(path);
+  assert.ok(read.ok);
+  const theirEdit = serialize({ ...THEIRS, model: 'sonnet', added: 'while we signed' });
+  writeFileSync(path, theirEdit); // The session writing its own settings, after our read.
+  assert.equal(writeSettings(read, withOurs(read.value, commandOf(target, sig))), 'conflict');
+  assert.equal(readFileSync(path, 'utf8'), theirEdit, 'nothing of ours landed');
+  assert.deepEqual(readdirSync(root), ['settings.json'], 'no temp file left behind');
+  // Read again, the same write goes through.
+  const again = readSettings(path);
+  assert.ok(again.ok);
+  assert.equal(writeSettings(again, withOurs(again.value, commandOf(target, sig))), 'written');
+});
+
+test('writeSettings refuses when the file appeared after it was read absent, or went missing', () => {
+  const root = tmp('lostupdate');
+  const path = join(root, 'settings.json');
+  const absent = readSettings(path);
+  assert.ok(absent.ok);
+  writeFileSync(path, '{"theirs":true}\n');
+  assert.equal(writeSettings(absent, withOurs(absent.value, commandOf(target, sig))), 'conflict');
+  assert.equal(readFileSync(path, 'utf8'), '{"theirs":true}\n');
+  const present = readSettings(path);
+  assert.ok(present.ok);
+  unlinkSync(path);
+  assert.equal(writeSettings(present, withOurs(present.value, commandOf(target, sig))), 'conflict');
+  assert.equal(existsSync(path), false);
 });

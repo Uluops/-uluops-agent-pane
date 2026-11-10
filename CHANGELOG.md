@@ -342,3 +342,12 @@ From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 202
   checked. The `dist` walk is bounded too: a recorded script whose package would be `/` or the home
   folder, or a `dist` with more than 4096 entries, is refused as `drift` instead of being walked
   on every poll.
+- `hooks install` no longer loses an edit made while it ran. It read `settings.json` first, then
+  signed (hashing `node`, ~119 MB), then renamed its temp file over the target with no look at what
+  was there, so anything a running session wrote in between, a permission it had just been granted
+  for one, was replaced by the older bytes. Settings are now read after signing, and `writeSettings`
+  reads the target again just before the rename and compares it with what it was given: if the bytes
+  differ, or the file appeared or vanished, nothing is written and the command exits 2 with
+  "settings.json changed while installing; run it again". This narrows the window to the gap between
+  that read and the rename; it does not close it, because a rename cannot be made conditional on
+  the old bytes. `uninstall` takes the same re-check.

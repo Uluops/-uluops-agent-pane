@@ -4817,6 +4817,13 @@ const cacheText`,
   },
   {
     file: INSTALL,
+    name: `a settings write over a changed file`,
+    from: `  if (currentText(read.path) !== read.text) return 'conflict';
+`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
     name: `any package passes for the global one`,
     from: `if (pkg !== expected) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');`,
     to: ``,

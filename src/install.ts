@@ -319,12 +319,33 @@ export function writeAtomic(path: string, text: string, fileMode: number): void 
   renameSync(temp, path);
 }
 
-export type Change = 'written' | 'unchanged';
+/** `conflict`: the file is not what `read` saw, so nothing was written. */
+export type Change = 'written' | 'unchanged' | 'conflict';
 
-/** Writes `next` unless it serializes to what is there; an absent file is created `0600`. */
+/** The file's bytes now, undefined when it is absent; `null` when it can't be read as a regular file. */
+function currentText(path: string): string | undefined | null {
+  const opened = safeOpen(path);
+  if (!opened.ok) return opened.refusal === 'missing' ? undefined : null;
+  try {
+    return readFileSync(opened.fd, 'utf8');
+  } catch {
+    return null;
+  } finally {
+    closeQuietly(opened.fd);
+  }
+}
+
+/**
+ * Writes `next` unless it serializes to what is there; an absent file is created `0600`. Just before
+ * the rename the target is read again and compared with what `read` saw: an edit made in between (a
+ * session writing its own permissions while install hashed `node`, ~119 MB) is not overwritten, it
+ * is refused as `conflict`. That narrows the window to the gap between this read and the rename; it
+ * does not close it, since a rename cannot be made conditional on the old bytes.
+ */
 export function writeSettings(read: Extract<SettingsRead, { ok: true }>, next: Json): Change {
   const text = serialize(next);
   if (read.value === next || read.text === text) return 'unchanged';
+  if (currentText(read.path) !== read.text) return 'conflict';
   writeAtomic(read.path, text, read.mode ?? 0o600);
   return 'written';
 }

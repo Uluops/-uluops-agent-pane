@@ -71,6 +71,8 @@ const SETTINGS_REFUSED = {
   dangling_link: 'settings.json is a link to a missing file; nothing was changed',
 } as const;
 
+const SETTINGS_CHANGED = 'settings.json changed while installing; run it again';
+
 /** The package this code runs from: `dist/cli.js`'s parent folder. */
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -82,13 +84,18 @@ async function hooksCommand(args: readonly string[]): Promise<number> {
   }
   const install = await import('./install.js');
   const path = install.settingsPath(process.env, homedir());
-  const read = install.readSettings(path);
-  if (!read.ok) {
-    process.stderr.write(`agent-pane: ${SETTINGS_REFUSED[read.reason]}\n`);
+  const refuseRead = (read: ReturnType<typeof install.readSettings>): number => {
+    if (!read.ok) process.stderr.write(`agent-pane: ${SETTINGS_REFUSED[read.reason]}\n`);
     return 2;
-  }
+  };
   if (what === 'uninstall') {
+    const read = install.readSettings(path);
+    if (!read.ok) return refuseRead(read);
     const change = install.writeSettings(read, install.withoutOurs(read.value));
+    if (change === 'conflict') {
+      process.stderr.write(`agent-pane: ${SETTINGS_CHANGED}\n`);
+      return 2;
+    }
     const { panesRoot, sweepSpools } = await import('./spool.js');
     const removed = sweepSpools(panesRoot(homedir()), Date.now(), 'all');
     process.stdout.write(`${change === 'written' ? 'hooks removed' : 'no agent-pane hooks were installed'}; ${removed} spool folders removed\n`);
@@ -99,8 +106,16 @@ async function hooksCommand(args: readonly string[]): Promise<number> {
     process.stderr.write(`agent-pane: not installed: ${NOT_INSTALLED[checked.refusal]}\n`);
     return 2;
   }
+  // Signing hashes `node` (~119 MB), so settings are read after it: an edit made meanwhile is read,
+  // not overwritten. What is left is the gap writeSettings re-checks.
   const command = install.commandOf(checked.target, install.signatureOf(checked.target));
+  const read = install.readSettings(path);
+  if (!read.ok) return refuseRead(read);
   const change = install.writeSettings(read, install.withOurs(read.value, command));
+  if (change === 'conflict') {
+    process.stderr.write(`agent-pane: ${SETTINGS_CHANGED}\n`);
+    return 2;
+  }
   // Both paths passed SAFE_PATH, so they print as they are.
   process.stdout.write(
     `${change === 'written' ? 'hooks installed' : 'hooks already installed'}: ${install.EVENTS.join(', ')} -> ${checked.target.script}\n` +
