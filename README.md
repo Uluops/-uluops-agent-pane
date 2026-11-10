@@ -98,16 +98,33 @@ a sub-agent, and through a respelled path. A rule for `Edit` also stopped the `W
 example, in `~/.claude/settings.json`:
 
 ```json
-{ "permissions": { "deny": [
-  "Edit(~/.claude/settings.json)",
-  "Edit(**/.claude/settings*.json)",
-  "Edit(//Users/me/.nvm/versions/node/**)"
-] } }
+{
+  "permissions": { "deny": [
+    "Edit(~/.claude/settings.json)",
+    "Edit(**/.claude/settings*.json)",
+    "Edit(~/.uluops/panes/**)",
+    "Edit(//Users/me/.nvm/versions/node/**)"
+  ] },
+  "sandbox": { "allowUnsandboxedCommands": false }
+}
 ```
 
-with the last path being your `npm root -g`. Two things in this example weren't measured: the
-`**` form, and a rule kept in the user file. The measurement named each folder outright and passed
-its rules by flag. An `Edit` rule doesn't cover Bash: keep the sandbox on.
+Use your own home path where the example says `/Users/me`. The last path stands for your node
+install's prefix, the folder that holds `bin/node` and `lib/node_modules`, so that it covers
+`<prefix>/bin/node` as well as the package; it is not the output of `npm root -g`, which stops at
+`lib/node_modules`. `~/.uluops/panes/**` is the spool: a line written there can forge a `BLOCKED`.
+Every measurement ran with `allowUnsandboxedCommands` set to `false`; with the default, a Bash call
+can ask to run outside the sandbox. Two things in this example weren't measured: the `**` form (the
+spool path uses it too), and a rule kept in the user file. The measurement named each folder outright
+and passed its rules by flag.
+
+What these rules do not cover:
+
+- An `Edit` rule doesn't cover Bash: keep the sandbox on.
+- It doesn't cover a filesystem-capable MCP server, which writes through its own tools, not `Edit`.
+- A project's `"disableAllHooks": true` silences the hooks, and the view still reads healthy: the
+  entries are in `settings.json`, unchanged, and nothing runs them. `BLOCKED` and the session's end
+  just never arrive.
 
 ```bash
 agent-pane sessions

@@ -386,3 +386,12 @@ From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 202
   guard `t > 0` became `t >= 0`, or went, so a hook line stamped 1970 could have drawn a BLOCKED
   and held `newestLineMs` back. And retention's boundary: a folder exactly seven days old goes, one
   a second younger stays, with `now` passed in, so `<` could have been `<=` unnoticed.
+- The README's deny-rule example said the node path was "your `npm root -g`", which stops at
+  `lib/node_modules` and leaves `<prefix>/bin/node`, the file the hook runs, unprotected. It now
+  names the node install's prefix. It also adds `~/.uluops/panes/**` (the spool, which a file tool
+  could otherwise write to forge a `BLOCKED`) and `"sandbox": {"allowUnsandboxedCommands": false}`,
+  which every measurement set and whose default lets a Bash call ask to run unsandboxed; replaces
+  the literal `me` home with an instruction to use your own; and says what the rules don't cover: a
+  filesystem-capable MCP server, and a project's `"disableAllHooks": true`, which silences the hooks
+  while the view still reads healthy. Documentation only; the user-scope and `**` forms are still
+  marked unmeasured.
