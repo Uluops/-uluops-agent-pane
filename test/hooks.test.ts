@@ -19,15 +19,17 @@ import {
   renameSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { readAll, takePayload } from '../src/hook.js';
-import { commandOf, signatureOf, HookWatch, isOurs, parseCommand, provenance, readSettings, serialize, withOurs, withoutOurs, workTreeOf, writeSettings } from '../src/install.js';
+import { commandOf, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageDigest, packageKey, parseCommand, provenance, readSettings, Refused, serialize, withOurs, withoutOurs, workTreeOf, writeSettings } from '../src/install.js';
 import { appendSpool, dataRoot, NAME_CELLS, panesRoot, RETENTION_MS, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
 import { cells } from '../src/cells.js';
 
@@ -561,4 +563,107 @@ test('a node whose digest is not the one recorded is drift', () => {
   assert.equal(new HookWatch(settings).state(), 'drift');
   writeFileSync(settings, serialize(withOurs({}, commandOf(t, { ...real, nmode: real.nmode ^ 0o002 }))));
   assert.equal(new HookWatch(settings).state(), 'drift', "node's mode too");
+});
+
+// --- the watch reads only what safe_open lets it (W1, D80) ----------------------------------------
+
+/** `HookWatch.state()` in a child with a clock on it: a read that waits on a FIFO would hang this test, not fail it. */
+function stateWithin(settings: string, ms = 3000): { state: string | null; timedOut: boolean } {
+  const install = pathToFileURL(new URL('../src/install.js', import.meta.url).pathname).href;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { HookWatch } from ${JSON.stringify(install)}; process.stdout.write(new HookWatch(process.argv[1]).state());`, settings], {
+    encoding: 'utf8',
+    timeout: ms,
+    env: { PATH: '/usr/bin:/bin' },
+  });
+  return { state: r.status === 0 ? r.stdout : null, timedOut: r.error !== undefined };
+}
+
+test('a FIFO at the settings path is drift, and answers at once', () => {
+  const root = tmp('fifo');
+  const settings = join(root, 'settings.json');
+  execFileSync('mkfifo', [settings]);
+  assert.deepEqual(stateWithin(settings), { state: 'drift', timedOut: false });
+});
+
+test('a FIFO at the recorded node path, or the recorded script, is drift, and answers at once', () => {
+  const root = tmp('fifo');
+  const g = globalInstall(root);
+  const t = { node: g.node, script: g.cli, packageDir: g.pkg };
+  const real = signatureOf(t);
+  const settings = join(root, 'settings.json');
+  writeFileSync(settings, serialize(withOurs({}, commandOf(t, real))));
+  assert.equal(stateWithin(settings).state, 'ok', 'the control: the same settings, nothing swapped, reads ok');
+  const saved = `${g.node}.real`;
+  renameSync(g.node, saved);
+  execFileSync('mkfifo', [g.node]);
+  assert.deepEqual(stateWithin(settings), { state: 'drift', timedOut: false }, 'node');
+  unlinkSync(g.node);
+  renameSync(saved, g.node);
+  renameSync(g.cli, `${g.cli}.real`);
+  execFileSync('mkfifo', [g.cli]);
+  assert.deepEqual(stateWithin(settings), { state: 'drift', timedOut: false }, 'script');
+});
+
+test('a recorded node that is a link is drift: only the leaf is checked, and it must be the file itself', () => {
+  const root = tmp('nodelink');
+  const g = globalInstall(root);
+  const t = { node: g.node, script: g.cli, packageDir: g.pkg };
+  const settings = join(root, 'settings.json');
+  writeFileSync(settings, serialize(withOurs({}, commandOf(t, signatureOf(t)))));
+  assert.equal(new HookWatch(settings).state(), 'ok');
+  const real = `${g.node}.real`;
+  renameSync(g.node, real);
+  symlinkSync(real, g.node);
+  assert.equal(new HookWatch(settings).state(), 'drift');
+});
+
+test('a settings.json behind a symlink is still followed by the watch (D91)', () => {
+  const root = tmp('followed');
+  const g = globalInstall(root);
+  const t = { node: g.node, script: g.cli, packageDir: g.pkg };
+  const dotfiles = join(root, 'dotfiles.json');
+  writeFileSync(dotfiles, serialize(withOurs({}, commandOf(t, signatureOf(t)))));
+  const settings = join(root, 'settings.json');
+  symlinkSync(dotfiles, settings);
+  assert.equal(new HookWatch(settings).state(), 'ok');
+});
+
+test('a settings file that vanishes after the read still reads: its mode came from the open file', () => {
+  const root = tmp('vanish');
+  const path = join(root, 'settings.json');
+  writeFileSync(path, serialize(THEIRS), { mode: 0o640 });
+  const read = readSettings(path, () => unlinkSync(path));
+  assert.ok(read.ok);
+  assert.equal(read.mode, 0o640);
+  assert.equal(existsSync(path), false, 'the file did go in between');
+});
+
+test('packageKey refuses the root, the home folder and a dist of thousands: a walk of them is no poll', () => {
+  assert.throws(() => packageKey('/'), Refused);
+  const home = tmp('home');
+  const was = process.env['HOME'];
+  process.env['HOME'] = home;
+  try {
+    assert.throws(() => packageKey(home), Refused);
+  } finally {
+    if (was === undefined) delete process.env['HOME'];
+    else process.env['HOME'] = was;
+  }
+  const pkg = join(tmp('big'), 'pkg');
+  mkdirSync(join(pkg, 'dist'), { recursive: true });
+  for (let n = 0; n < PACKAGE_ENTRY_CAP; n += 1) writeFileSync(join(pkg, 'dist', `f${n}.js`), '');
+  assert.equal(typeof packageKey(pkg), 'string', 'at the cap it still walks');
+  assert.equal(typeof packageDigest(pkg), 'string');
+  writeFileSync(join(pkg, 'dist', 'one-more.js'), '');
+  assert.throws(() => packageKey(pkg), Refused);
+  assert.throws(() => packageDigest(pkg), Refused);
+});
+
+test('an entry whose script names the root as its package reads as drift, not dead', () => {
+  const root = tmp('rootpkg');
+  const g = globalInstall(root);
+  const settings = join(root, 'settings.json');
+  const t = { node: g.node, script: '/dist/cli.js', packageDir: '/' };
+  writeFileSync(settings, serialize(withOurs({}, commandOf(t, signatureOf({ node: g.node, script: g.cli, packageDir: g.pkg })))));
+  assert.equal(new HookWatch(settings).state(), 'drift');
 });

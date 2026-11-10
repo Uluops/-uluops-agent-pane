@@ -4747,6 +4747,76 @@ const cacheText`,
   },
   {
     file: INSTALL,
+    name: `a FIFO at the recorded path is dead, not drift`,
+    from: `return error instanceof Refused ? 'drift' : 'dead';`,
+    to: `return 'dead';`,
+  },
+  {
+    file: INSTALL,
+    name: `a refused settings file reads as no hooks`,
+    from: `this.refused = read?.ok === false && read.reason === 'unreadable';`,
+    to: `this.refused = false;`,
+  },
+  {
+    file: INSTALL,
+    name: `the watch ignores a refused settings file`,
+    from: `    if (this.refused) return 'drift';
+`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `the settings mode is a second stat`,
+    from: `mode: mode(opened.stat) }`,
+    to: `mode: mode(statSync(target)) }`,
+  },
+  {
+    file: INSTALL,
+    name: `a refused package root reads as dead`,
+    from: `      if (error instanceof Refused) return 'drift';
+      throw error;`,
+    to: `      if (error instanceof Refused) return 'dead';
+      throw error;`,
+  },
+  {
+    file: INSTALL,
+    name: `packageKey allows the root`,
+    from: `if (packageDir === sep || packageDir === homedir()) throw`,
+    to: `if (packageDir === homedir()) throw`,
+  },
+  {
+    file: INSTALL,
+    name: `packageKey allows the home folder`,
+    from: `if (packageDir === sep || packageDir === homedir()) throw`,
+    to: `if (packageDir === sep) throw`,
+  },
+  {
+    file: INSTALL,
+    name: `packageKey walks any number of entries`,
+    from: `        if ((seen += 1) > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
+        const path = join(dir, name);`,
+    to: `        const path = join(dir, name);`,
+  },
+  {
+    file: INSTALL,
+    name: `packageDigest hashes any number of entries`,
+    from: `      if ((seen += 1) > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
+      const path = join(packageDir, rel, name);`,
+    to: `      const path = join(packageDir, rel, name);`,
+  },
+  {
+    file: INSTALL,
+    name: `a recorded file is read by path, not by the open fd`,
+    from: `  const fd = openRegular(path);
+  try {
+    hash.update(readFileSync(fd));
+  } finally {
+    closeQuietly(fd);
+  }`,
+    to: `  hash.update(readFileSync(path));`,
+  },
+  {
+    file: INSTALL,
     name: `any package passes for the global one`,
     from: `if (pkg !== expected) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');`,
     to: ``,

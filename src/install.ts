@@ -9,10 +9,12 @@
 // carries digests and the follower reports drift (D112). None of this stops a file tool under `auto`,
 // which can write the settings or the install directly (MS-1, MS-8); a deny rule does (MS-11).
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import {
   chmodSync,
   closeSync,
   constants,
+  fstatSync,
   fsyncSync,
   lstatSync,
   openSync,
@@ -26,7 +28,7 @@ import {
   type Stats,
 } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
-import { statOf } from './safe_open.js';
+import { closeQuietly, safeOpen, statOf } from './safe_open.js';
 
 export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
 const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
@@ -100,17 +102,48 @@ export function provenance(execPath: string, packageDir: string, cwd: string): P
   return { ok: true, target: { node, script, packageDir: pkg } };
 }
 
+/** A path a recorded entry names that is not what install saw: a link, a FIFO, a device, a folder, or
+ *  a package too large to walk. The watch reads it as drift, so it is visible and never hangs (§5.3, D80). */
+export class Refused extends Error {}
+
+/** An fd on a regular file, through `safeOpen` (no link, no FIFO hang). A missing path throws as ENOENT. */
+function openRegular(path: string): number {
+  const opened = safeOpen(path);
+  if (opened.ok) return opened.fd;
+  if (opened.refusal === 'missing') throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+  throw new Refused(opened.refusal);
+}
+
 function hashFile(hash: ReturnType<typeof createHash>, path: string): void {
-  hash.update(readFileSync(path));
+  const fd = openRegular(path);
+  try {
+    hash.update(readFileSync(fd));
+  } finally {
+    closeQuietly(fd);
+  }
+}
+
+/** Entries `packageDigest` and `packageKey` will visit under `dist`: past this, it isn't our package. */
+export const PACKAGE_ENTRY_CAP = 4096;
+
+function statRegular(path: string): Stats {
+  const fd = openRegular(path);
+  try {
+    return fstatSync(fd);
+  } finally {
+    closeQuietly(fd);
+  }
 }
 
 /** Every `.js` under the package's `dist`, by sorted relative name: the code a hook can load. A link is
  *  hashed as its name only, so a planted link changes the digest without being followed. */
 export function packageDigest(packageDir: string): string {
   const hash = createHash('sha256');
+  let seen = 0;
   const walk = (rel: string): void => {
     const names = readdirSync(join(packageDir, rel)).sort();
     for (const name of names) {
+      if ((seen += 1) > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
       const path = join(packageDir, rel, name);
       const stat = lstatSync(path);
       if (stat.isDirectory()) walk(join(rel, name));
@@ -141,13 +174,13 @@ export interface Signature {
 const mode = (stat: Stats) => stat.mode & 0o7777;
 
 export function signatureOf(target: Target): Signature {
-  const script = statSync(target.script);
+  const script = statRegular(target.script);
   return {
     pkg: packageDigest(target.packageDir),
     node: fileDigest(target.node),
     uid: script.uid,
     smode: mode(script),
-    nmode: mode(statSync(target.node)),
+    nmode: mode(statRegular(target.node)),
   };
 }
 
@@ -232,18 +265,27 @@ export function settingsPath(env: NodeJS.ProcessEnv, home: string): string {
 }
 
 /** Read through its link (D98's one exception). `path` is the file the link points at, so a write keeps the link. */
-export function readSettings(path: string): SettingsRead {
+export function readSettings(path: string, afterRead?: () => void): SettingsRead {
   const resolved = real(path);
   // A link whose target is missing: writing "through" it would rename a plain file over the link (§5.3).
   if (resolved === undefined && statOf(path)?.isSymbolicLink() === true) return { ok: false, reason: 'dangling_link' };
   const target = resolved ?? path;
-  let text: string;
-  try {
-    text = readFileSync(target, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { ok: true, path: target, value: {}, text: undefined, mode: undefined };
+  // One open, then the fd: a FIFO or a device at the path is refused rather than waited on, and the
+  // mode comes from the same fd, so a file that vanishes after the read leaves nothing to stat.
+  const opened = safeOpen(target);
+  if (!opened.ok) {
+    if (opened.refusal === 'missing') return { ok: true, path: target, value: {}, text: undefined, mode: undefined };
     return { ok: false, reason: 'unreadable' };
   }
+  let text: string;
+  try {
+    text = readFileSync(opened.fd, 'utf8');
+  } catch {
+    return { ok: false, reason: 'unreadable' };
+  } finally {
+    closeQuietly(opened.fd);
+  }
+  afterRead?.();
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -251,7 +293,7 @@ export function readSettings(path: string): SettingsRead {
     return { ok: false, reason: 'unparseable' };
   }
   if (!isObject(value)) return { ok: false, reason: 'not_object' };
-  return { ok: true, path: target, value, text, mode: mode(statSync(target)) };
+  return { ok: true, path: target, value, text, mode: mode(opened.stat) };
 }
 
 /** Claude Code's own layout: two spaces, a closing newline. */
@@ -303,6 +345,7 @@ function statKey(path: string): string | undefined {
 export class HookWatch {
   private settingsKey: string | undefined | null = null;
   private entries: Parsed[] = [];
+  private refused = false;
   private checked: { key: string; state: HookState } | undefined;
 
   constructor(private readonly path: string) {}
@@ -314,14 +357,23 @@ export class HookWatch {
       this.checked = undefined;
       const read = key === undefined ? undefined : readSettings(this.path);
       this.entries = read?.ok === true ? oursIn(read.value) : [];
+      // Present but not readable as a file (a FIFO, a device): not "no hooks", which would read as healthy.
+      this.refused = read?.ok === false && read.reason === 'unreadable';
     }
+    if (this.refused) return 'drift';
     if (this.entries.length < EVENTS.length) return 'none';
     const [first] = this.entries as [Parsed, ...Parsed[]];
     if (this.entries.some((e) => e.node === '')) return 'drift'; // Ours, but not as install wrote it.
     // Both events' entries must name the same target: an edit to one is drift on its own.
     if (this.entries.some((e) => e.node !== first.node || e.script !== first.script || !sameSignature(e.signature, first.signature))) return 'drift';
     const packageDir = dirname(dirname(first.script));
-    const keys = [statKey(first.node), statKey(first.script), packageKey(packageDir)];
+    let keys: (string | undefined)[];
+    try {
+      keys = [statKey(first.node), statKey(first.script), packageKey(packageDir)];
+    } catch (error) {
+      if (error instanceof Refused) return 'drift';
+      throw error;
+    }
     if (keys.some((k) => k === undefined)) return 'dead';
     const joined = keys.join('|');
     if (this.checked?.key !== joined) this.checked = { key: joined, state: verify(first, packageDir) };
@@ -333,12 +385,19 @@ function sameSignature(a: Signature, b: Signature): boolean {
   return a.pkg === b.pkg && a.node === b.node && a.uid === b.uid && a.smode === b.smode && a.nmode === b.nmode;
 }
 
-/** Every `.js` stat under `dist`, so a changed file anywhere in it re-hashes. */
-function packageKey(packageDir: string): string | undefined {
+/**
+ * Every `.js` stat under `dist`, so a changed file anywhere in it re-hashes. The walk is bounded: the
+ * recorded script names where it starts, so `/` or the home folder, or a `dist` of thousands, is refused
+ * (`Refused`, read as drift) rather than walked on every poll.
+ */
+export function packageKey(packageDir: string): string | undefined {
+  if (packageDir === sep || packageDir === homedir()) throw new Refused('package_dir');
   try {
     const parts: string[] = [];
+    let seen = 0;
     const walk = (dir: string): void => {
       for (const name of readdirSync(dir).sort()) {
+        if ((seen += 1) > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
         const path = join(dir, name);
         const s = lstatSync(path);
         if (s.isDirectory()) walk(path);
@@ -347,7 +406,8 @@ function packageKey(packageDir: string): string | undefined {
     };
     walk(join(packageDir, 'dist'));
     return parts.join(',');
-  } catch {
+  } catch (error) {
+    if (error instanceof Refused) throw error;
     return undefined;
   }
 }
@@ -356,8 +416,8 @@ function verify(entry: Parsed, packageDir: string): HookState {
   try {
     const now = signatureOf({ node: entry.node, script: entry.script, packageDir });
     return sameSignature(now, entry.signature) ? 'ok' : 'drift';
-  } catch {
-    return 'dead';
+  } catch (error) {
+    return error instanceof Refused ? 'drift' : 'dead';
   }
 }
 

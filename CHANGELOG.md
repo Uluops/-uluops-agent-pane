@@ -331,3 +331,14 @@ From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 202
   the rename that followed swapped a regular file in for the link, which the docstring and §5.3 both
   say a write must not do. A link to a missing file is now refused (exit 2, "settings.json is a link
   to a missing file; nothing was changed"), and the link is left as it was.
+- The view's reads of the files a hook entry names now go through `safe_open`, as §5.3 and D80 say
+  they must. `HookWatch` read `settings.json`, the recorded `node`, the script and every `dist/*.js`
+  with `readFileSync` and `statSync`, so a FIFO planted at any of them hung `follow` (probed), and
+  a settings file removed between the read and the trailing `statSync` threw out of the poll. Each is
+  now opened once (`O_NOFOLLOW`, `O_NONBLOCK`, `fstat` must say regular file) and read from the
+  descriptor, with the mode taken from that same descriptor. A FIFO, a device, a link at a recorded
+  leaf, or an unreadable `settings.json` reads as `drift`: the view says so and the follower never
+  waits or throws. A symlinked `settings.json` is still followed (D91); only the leaf's type is
+  checked. The `dist` walk is bounded too: a recorded script whose package would be `/` or the home
+  folder, or a `dist` with more than 4096 entries, is refused as `drift` instead of being walked
+  on every poll.
