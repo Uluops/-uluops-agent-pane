@@ -186,11 +186,19 @@ export function signatureOf(target: Target): Signature {
   };
 }
 
-/** The spec's guarded entry (§5.2): absolute paths, a removed package exits 0, then the signature. */
+/**
+ * D153: the hook runs in an empty environment. A project's `.claude/settings.json` `env` can set
+ * `NODE_OPTIONS=--import=<file>`, and that file ran inside our hook process (measured, PROBE §14 P-Q2);
+ * a person's own `NODE_OPTIONS` that prints would reach the model's context. `HOME` passes through
+ * because the spool's place depends on it. Not a denylist: `NODE_PATH`, `DYLD_*` and whatever node adds.
+ */
+const ENV = '/usr/bin/env -i HOME="$HOME"';
+
+/** The spec's guarded entry (§5.2): absolute paths, an empty environment, no output, a removed package exits 0, then the signature. */
 export function commandOf(target: Target, sig: Signature): string {
   const { node, script } = target;
   const tail = `pkg=${sig.pkg} node=${sig.node} uid=${sig.uid} smode=${sig.smode.toString(8)} nmode=${sig.nmode.toString(8)}`;
-  return `[ -f "${script}" ] && "${node}" "${script}" hook; exit 0${MARK}${tail}`;
+  return `[ -f "${script}" ] && ${ENV} "${node}" "${script}" hook >/dev/null 2>&1; exit 0${MARK}${tail}`;
 }
 
 export interface Parsed {
@@ -201,7 +209,7 @@ export interface Parsed {
   readonly signature: Signature;
 }
 
-const ENTRY = /^\[ -f "([^"]+)" \] && "([^"]+)" "([^"]+)" hook; exit 0 # /;
+const ENTRY = /^\[ -f "([^"]+)" \] && \/usr\/bin\/env -i HOME="\$HOME" "([^"]+)" "([^"]+)" hook >\/dev\/null 2>&1; exit 0 # /;
 
 /** Reads one of our commands back. Undefined for anyone else's, or one of ours edited out of shape. */
 export function parseCommand(command: string): Parsed | undefined {

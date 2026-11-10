@@ -402,3 +402,18 @@ From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 202
   filesystem-capable MCP server, and a project's `"disableAllHooks": true`, which silences the hooks
   while the view still reads healthy. Documentation only; the user-scope and `**` forms are still
   marked unmeasured.
+
+### Security
+
+- The hook entry runs in an empty environment: `/usr/bin/env -i HOME="$HOME" "<node>" "<script>" hook
+  >/dev/null 2>&1` (D153). Measured live on Claude Code 2.1.316 (PROBE-RESULTS §14, P-Q2): a project's
+  `.claude/settings.json` `env` setting `NODE_OPTIONS=--import=<file>` ran that file inside agent-pane's
+  hook process, so code a repo author chose ran under agent-pane's name while the view read healthy. A
+  repo author gains no capability they lacked (a project `PermissionRequest` hook of their own runs on
+  folder trust alone); they gained stealth. A person's own `NODE_OPTIONS` that prints would also have
+  reached the model's context, because a finished async hook's output does. `HOME` passes through
+  because the spool's place depends on it (2.1.316 refuses `HOME` from project `env`). The redirect
+  makes "prints nothing" hold by construction. Not an `env -u NODE_OPTIONS` denylist, which misses
+  `NODE_PATH`, `DYLD_*` and whatever node adds next. What breaks: a hook that relied on an inherited
+  variable (a `PATH` lookup, a proxy) gets none; this one needs none. Existing `/2` entries from
+  before this change run as they did until `hooks install` is run again.

@@ -18,6 +18,7 @@ import {
   readlinkSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   symlinkSync,
   unlinkSync,
@@ -432,6 +433,28 @@ test('the installed entry runs the absolute node and script: planted node, agent
   assert.equal(spoolLines(w.home).length, 1);
 });
 
+test('the entry runs in an empty environment: a NODE_OPTIONS import never runs, prints nothing, and the spool line lands (D153)', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const command = ourCommand(w.settings);
+  assert.ok(command.includes('/usr/bin/env -i HOME="$HOME" "'), 'the command empties the environment');
+  // What a project's settings.json `env` can do (PROBE-RESULTS §14, P-Q2): load a file into node, and print.
+  const marker = join(w.root, 'import-ran');
+  const hostile = join(w.root, 'hostile.mjs');
+  writeFileSync(hostile, `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(marker)}, 'ran'); console.log('NOISE-OUT'); console.error('NOISE-ERR');\n`);
+  const env = { HOME: w.home, PATH: '/usr/bin:/bin', NODE_OPTIONS: `--import=${pathToFileURL(hostile).href}` };
+  // The control: this environment does run the file when nothing empties it.
+  const control = spawnSync(w.node, ['-e', '0'], { env, encoding: 'utf8' });
+  assert.equal(existsSync(marker), true, 'the hostile NODE_OPTIONS can fail: it runs under a bare node');
+  assert.match(control.stdout, /NOISE-OUT/);
+  rmSync(marker);
+  const r = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify(permission()), env, encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.equal(existsSync(marker), false, 'the import never ran inside the hook');
+  assert.equal(r.stdout + r.stderr, '', 'and the entry printed 0 bytes');
+  assert.equal(spoolLines(w.home).length, 1, 'the hook still wrote its line');
+});
+
 test('with the script removed, the hook still exits 0 and writes nothing', () => {
   const w = world();
   assert.equal(w.run(['hooks', 'install']).status, 0);
@@ -553,7 +576,7 @@ test('the watch: none, ok, then drift on a changed package byte, a changed mode,
   assert.equal(watch.state(), 'ok');
   // An entry of ours edited by hand: the command no longer what install wrote.
   const text = readFileSync(w.settings, 'utf8');
-  writeFileSync(w.settings, text.replaceAll(' hook; exit 0', ' hook --x; exit 0')); // Both entries, alike.
+  writeFileSync(w.settings, text.replaceAll(' hook >/dev/null', ' hook --x >/dev/null')); // Both entries, alike.
   assert.equal(new HookWatch(w.settings).state(), 'drift');
   writeFileSync(w.settings, text);
   renameSync(w.cli, `${w.cli}.gone`);
@@ -624,7 +647,7 @@ test('withOurs twice: one group per event, after theirs, theirs untouched; witho
 test('the command reads back, and its guard exits 0 with the script gone', () => {
   const command = commandOf(target, sig);
   assert.deepEqual(parseCommand(command), { node: target.node, script: target.script, signature: sig });
-  assert.equal(parseCommand(command.replace(' hook;', ' hook --x;')), undefined);
+  assert.equal(parseCommand(command.replace(' hook >', ' hook --x >')), undefined);
   assert.equal(parseCommand('node /x/agent-metrics/dist/hook.js'), undefined);
   const r = spawnSync('/bin/sh', ['-c', command], { input: '{}' });
   assert.equal(r.status, 0);

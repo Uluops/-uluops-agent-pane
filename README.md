@@ -81,7 +81,9 @@ for subagents, so a prompt in the main thread has none: while one stands, the vi
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
 entry runs. It names the `node` that ran install and this package's `dist/cli.js` by absolute path,
-so nothing on `PATH` is consulted, and a removed package exits 0. It refuses unless the package is
+so nothing on `PATH` is consulted, and a removed package exits 0. It runs under `env -i`, with only
+`HOME`, so a project's `env` setting (a `NODE_OPTIONS` that loads a file) never reaches the hook, and its
+output goes to `/dev/null`. It refuses unless the package is
 that `node`'s own global install, by real path. So run it from a global install
 (`npm install -g @uluops/agent-pane`, then `agent-pane hooks install`), not from `npx`, a linked
 checkout or a project's `node_modules`. A distro's own `node` is refused too, and says why: Debian's
