@@ -961,11 +961,13 @@ test('a broken main line with no tool in it stops no source: only tool lines are
 
 test('a subagent prompt blocks its pane and never the main segment', () => {
   const home = session();
+  // The main call is 7 s before the prompt: inside D152's 5 s window it would close a main prompt
+  // on its own, and this test would pass with the subagent's prompt counted as the main thread's.
   mainSays(home, mainCall(2, 'mA', 'w1'));
-  const spool = spoolOf(home, { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: SID, agent_id: AGENT, tool_name: 'Bash' } });
+  const spool = spoolOf(home, { event: 'PermissionRequest', t_recv: sec(9), payload: { session_id: SID, agent_id: AGENT, tool_name: 'Bash' } });
   const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
   settle(f);
-  const rows = f.draw({ cols: 160, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 9));
+  const rows = f.draw({ cols: 160, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 12));
   assert.ok(!(rows[0] ?? '').includes('main ⏸'), rows[0]);
   assert.ok(rows.slice(1).some((r) => /blocked/i.test(r)), rows.join('\n'));
 });

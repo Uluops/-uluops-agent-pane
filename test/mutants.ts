@@ -1227,8 +1227,8 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `newest block first`,
-    from: `sort((a, b) => a.t - b.t)`,
-    to: `sort((a, b) => b.t - a.t)`,
+    from: `[...blocks.values()].sort((a, b) => a.t - b.t)`,
+    to: `[...blocks.values()].sort((a, b) => b.t - a.t)`,
   },
   {
     file: DERIVE,
@@ -4705,8 +4705,8 @@ const cacheText`,
   {
     file: SPOOL,
     name: `a linked spool folder is used`,
-    from: `    return lstatSync(path).isDirectory();`,
-    to: `    return lstatSync(path).isDirectory() || lstatSync(path).isSymbolicLink();`,
+    from: `return stat.isDirectory() && stat.uid`,
+    to: `return (stat.isDirectory() || stat.isSymbolicLink()) && stat.uid`,
   },
   {
     file: SPOOL,
@@ -4947,10 +4947,8 @@ const cacheText`,
   {
     file: INSTALL,
     name: `the digest covers cli.js only`,
-    from: `else if (name.endsWith('.js')) {
-        hash.update`,
-    to: `else if (name === 'cli.js') {
-        hash.update`,
+    from: `for (const name of names) if (name.endsWith('.js')) add(`,
+    to: `for (const name of names) if (name === 'cli.js') add(`,
   },
   {
     file: INSTALL,
@@ -4972,8 +4970,8 @@ const cacheText`,
   {
     file: INSTALL,
     name: `install drops others' groups`,
-    from: `const kept = groups.filter((g) => !isOurs(g));`,
-    to: `const kept: unknown[] = [];`,
+    from: `if (!isOurs(group)) return [group];`,
+    to: `if (!isOurs(group)) return [];`,
   },
   {
     file: INSTALL,
@@ -4990,10 +4988,8 @@ const cacheText`,
   {
     file: INSTALL,
     name: `settings replace the link`,
-    from: `const target = real(path) ?? path;
-  let text: string;`,
-    to: `const target = path;
-  let text: string;`,
+    from: `const target = resolved ?? path;`,
+    to: `const target = path;`,
   },
   {
     file: INSTALL,
@@ -5084,13 +5080,13 @@ const cacheText`,
   {
     file: TTY,
     name: `a dead hook reads as live`,
-    from: `(this.hookState === 'none' || this.hookState === 'dead')`,
-    to: `this.hookState === 'none'`,
+    from: `this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS]`,
+    to: `this.hookState === 'none' ? [NO_HOOKS]`,
   },
   {
     file: TTY,
     name: `waits never show`,
-    from: `const hooks = this.hookState === 'ok' || this.hookState === 'drift';`,
+    from: `const hooks = this.hookState === 'ok' || this.hookState === 'drift' || this.hookState === 'outdated';`,
     to: `const hooks = false;`,
   },
   {
@@ -5170,15 +5166,14 @@ const cacheText`,
   { file: INSTALL, name: `every wrong copy reads as a prefix mismatch`, from: `refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global')`, to: `refuse('prefix_mismatch')` },
   // --- D147, D149: the main thread's prompt on the view line ---------------------------------------
   // D147's own failure, put back: a prompt counts only once something of its call is on disk.
-  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
-`, to: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
+`, to: `export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
   if (ticks.length === 0 && results.length === 0) return null;
 ` },
-  { file: DERIVE, name: `a result at the prompt's instant answers it`, from: `const at = left.findIndex((t) => t > block);`, to: `const at = left.findIndex((t) => t >= block);` },
+  { file: DERIVE, name: `a result at the prompt's instant answers it`, from: `left.findIndex((r) => r.t > block &&`, to: `left.findIndex((r) => r.t >= block &&` },
   { file: DERIVE, name: `the asking request ends its own prompt`, from: `ticks.some((t) => t > block) ||`, to: `ticks.some((t) => t >= block) ||` },
   { file: DERIVE, name: `an end at the prompt's instant leaves it`, from: `(ended !== null && ended >= block);`, to: `(ended !== null && ended > block);` },
-  { file: DERIVE, name: `one result closes every main prompt`, from: `      left.splice(at, 1);
-      continue;`, to: `      continue;` },
+  { file: DERIVE, name: `one result closes every main prompt`, from: `const [answer] = left.splice(at, 1) as [MainResult];`, to: `const answer = left[at] as MainResult;` },
   { file: DERIVE, name: `main prompts in arrival order`, from: `for (const block of [...blocks].sort((a, b) => a - b)) {`, to: `for (const block of [...blocks]) {` },
   { file: DERIVE, name: `main results in arrival order`, from: `const left = [...results].sort((a, b) => a.t - b.t);`, to: `const left = [...results];` },
   { file: DERIVE, name: `no result ends a main prompt`, from: `const left = [...results].sort((a, b) => a.t - b.t);`, to: `const left: MainResult[] = [];` },
@@ -5210,8 +5205,10 @@ const cacheText`,
 `, to: `  private resetMain(): void {
 ` },
   { file: INGEST, name: `a restarted spool keeps its main prompts`, from: `        this.mainBlocks = [];
+        this.agentPrompts.clear();
         this.mainEnded = null;
-`, to: `` },
+`, to: `        this.agentPrompts.clear();
+` },
   { file: INGEST, name: `a text-only request is never read`, from: `if (!tools && !text.includes('"usage"') &&`, to: `if (!tools &&` },
   { file: INGEST, name: `a text line is gated`, from: `    if (tools) this.gate.checkMain(line);`, to: `    this.gate.checkMain(line);` },
   { file: VIEW_LINE, name: `the main prompt is never drawn`, from: `  if (view.mainBlocked !== undefined && view.mainBlocked !== null) parts.push(\`main ⏸ BLOCKED \${view.mainBlocked}\`);

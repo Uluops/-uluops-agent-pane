@@ -678,6 +678,14 @@ test('the fence is the work tree holding cwd: not every git root below it (2026-
   const gs = globalInstall(split);
   mkdirSync(join(gs.prefix, 'lib', '.git'));
   assert.equal(provenance(gs.node, gs.pkg, join(gs.prefix, 'lib')).ok, false);
+  // The same with nvm.sh at that root: D155's own-tree check exempts it, so only the cwd fence's
+  // package half refuses here. Without this case that half had no test of its own.
+  const splitNvm = join(root, 'split-nvm');
+  const gn = globalInstall(splitNvm);
+  mkdirSync(join(gn.prefix, 'lib', '.git'));
+  writeFileSync(join(gn.prefix, 'lib', 'nvm.sh'), '');
+  assert.equal(provenance(gn.node, gn.pkg, root).ok, true, 'from outside it, the exempt tree passes');
+  assert.equal(provenance(gn.node, gn.pkg, join(gn.prefix, 'lib')).ok, false, 'from inside it, the cwd fence holds');
   // A repo elsewhere, not holding cwd, doesn't fence.
   const repo = join(root, 'repo');
   mkdirSync(join(repo, '.git'), { recursive: true });
