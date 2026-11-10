@@ -7,7 +7,7 @@ import { tempDir } from './tmp.js';
 import { bind, bindingNotices } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
 import type { Action } from '../src/interact.js';
-import { DRAW_MS, Follower, paintScreen, POLL_MS, run, type Io } from '../src/tty.js';
+import { descriptorScreen, DRAW_MS, Follower, paintScreen, POLL_MS, run, terminalGone, type Io } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
 
@@ -156,6 +156,63 @@ test('the driver takes the terminal, and gives it back on q', async () => {
   assert.equal(keyboard.paused, true);
   assert.equal(screen.listenerCount('resize'), 0);
   assert.equal(keyboard.listenerCount('data'), 0);
+});
+
+test('the view ends when its terminal goes away: the keyboard ends or fails (exit 129, as SIGHUP)', async () => {
+  // Live, 2026-11-10: a follower whose tmux server was killed outlived its terminal under launchd.
+  for (const event of ['end', 'error'] as const) {
+    const { io, screen, keyboard } = fakeIo();
+    const view = run(io, follower(session()));
+    keyboard.emit(event, ...(event === 'error' ? [Object.assign(new Error('read EIO'), { code: 'EIO' })] : []));
+    assert.equal(await view.done, 129, event);
+    assert.equal(keyboard.raw, false, `${event}: raw mode given back`);
+    assert.equal(keyboard.listenerCount('end') + keyboard.listenerCount('error') + keyboard.listenerCount('data'), 0, `${event}: listeners off`);
+    assert.equal(screen.written.filter((w) => w.includes('\u001b[?1049l')).length, 1, `${event}: the screen given back once`);
+  }
+});
+
+test('a write to a hung-up terminal ends the view as SIGHUP does: 129, and no failure (2026-11-10)', async () => {
+  for (const code of ['EIO', 'ENXIO', 'EBADF']) {
+    const { io, screen } = fakeIo();
+    const view = run(io, follower(session()));
+    // The terminal hangs up: every write fails. A resize draws at once, and meets it.
+    screen.write = () => {
+      throw Object.assign(new Error(code), { code });
+    };
+    screen.emit('resize');
+    assert.equal(await view.done, 129, code);
+    assert.equal(view.failure(), undefined, `${code}: a hang-up is not a failure`);
+  }
+  const { io, screen } = fakeIo();
+  const view = run(io, follower(session()));
+  screen.write = () => {
+    throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+  };
+  screen.emit('resize');
+  assert.equal(await view.done, 1, 'any other write error still fails the view');
+  assert.equal(terminalGone(Object.assign(new Error('x'), { code: 'EACCES' })), false);
+});
+
+test('the descriptor screen keeps what the terminal could not take yet, finishes it first, and drops a frame whole meanwhile', () => {
+  const out: string[] = [];
+  let room = Number.POSITIVE_INFINITY;
+  const put = (_fd: number, bytes: Buffer, at: number) => {
+    if (room === 0) throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' });
+    const take = Math.min(room, bytes.length - at);
+    out.push(bytes.subarray(at, at + take).toString('utf8'));
+    room -= take;
+    return take;
+  };
+  const source = Object.assign(new EventEmitter(), { isTTY: true, columns: 80, rows: 24 });
+  const s = descriptorScreen(source, 3, put);
+  assert.equal(s.columns, 80);
+  room = 4;
+  assert.equal(s.write('frame-one'), false, 'the terminal took 4 bytes, the rest waits');
+  assert.equal(out.join(''), 'fram');
+  assert.equal(s.write('frame-two'), false, 'still no room: frame two is dropped whole');
+  room = Number.POSITIVE_INFINITY;
+  assert.equal(s.write('frame-three'), true);
+  assert.equal(out.join(''), 'frame-oneframe-three', 'frame one finished before frame three; frame two never started');
 });
 
 test('ctrl-c quits, and stop gives the terminal back once however often it is called', async () => {
