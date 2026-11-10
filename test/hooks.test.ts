@@ -466,6 +466,18 @@ function fire(w: ReturnType<typeof world>, command = ourCommand(w.settings), env
   return spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify(permission()), env: { HOME: w.home, PATH: '/usr/bin:/bin', ...env }, encoding: 'utf8' });
 }
 
+test('the watch says when settings.json last changed, so an answer from before the install is not counted (D151)', () => {
+  const w = world();
+  const watch = new HookWatch(w.settings);
+  watch.state();
+  assert.equal(watch.installedAt(), undefined, 'no settings file, no time');
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const past = new Date(Date.UTC(2026, 10, 7, 0, 0, 6));
+  utimesSync(w.settings, past, past);
+  watch.state();
+  assert.equal(watch.installedAt(), past.getTime());
+});
+
 test('the entry checks the pin: a matching install writes its line; one byte in any dist file, or package.json type flipped, runs nothing (D150)', () => {
   const w = world();
   assert.equal(w.run(['hooks', 'install']).status, 0);

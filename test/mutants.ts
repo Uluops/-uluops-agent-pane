@@ -5219,7 +5219,11 @@ const cacheText`,
   { file: INSTALL, name: `the target's own work tree is not checked`, from: `if (own !== undefined && !isNvmClone(own)) return refuse('in_work_tree');`, to: `` },
   { file: INSTALL, name: `every work tree is nvm's clone`, from: `return lstatSync(join(tree, 'nvm.sh'), { throwIfNoEntry: false }) !== undefined;`, to: `return true;` },
   // D151 part 2.
-  { file: INGEST, name: `the silent check's pairing ignores the spool`, from: `unrecordedAnswers(this.answered.get(who) ?? [], prompts)`, to: `unrecordedAnswers(this.answered.get(who) ?? [], [])` },
+  { file: INGEST, name: `the silent check's pairing ignores the spool`, from: `.filter((t) => t >= since), prompts)`, to: `.filter((t) => t >= since), [])` },
+  { file: INGEST, name: `an answer from before the install counts`, from: `.filter((t) => t >= since)`, to: `.filter(() => true)` },
+  { file: INGEST, name: `any source starting user is an answer`, from: `!ANSWERED.has(said['source'])`, to: `!String(said['source']).startsWith('user')` },
+  { file: TTY, name: `the silent check is given no install time`, from: `this.ingest.silent(now, this.hookWatch?.installedAt?.())`, to: `this.ingest.silent(now)` },
+  { file: INSTALL, name: `the watch knows no install time`, from: `return this.changedMs;`, to: `return undefined;` },
   { file: INSTALL, name: `a /1 entry reads as drift`, from: `if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.`, to: `if (this.entries.some((e) => e.legacy === true)) return 'drift';` },
   { file: FRAME, name: `frame drops the main prompt`, from: `mainBlocked: status.mainBlocked ?? null,`, to: `mainBlocked: null,` },
 ];

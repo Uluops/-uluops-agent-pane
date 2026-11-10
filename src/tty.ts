@@ -40,8 +40,8 @@ const NO_HOOKS: ViewNotice = { kind: 'hooks', text: 'no hooks' };
 const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed since install' };
 /** D150, D151: the package's pin no longer matches, so the entry doesn't run. A fault: `BLOCKED` is lost. */
 const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code changed since install' };
-/** D151: a person answered a prompt and the spool holds none for it. Ranked with the other hooks notices. */
-const HOOK_SILENT: ViewNotice = { kind: 'hooks', text: "hooks silent: a prompt wasn't recorded" };
+/** D151: a person answered a prompt and the spool holds none for it. A fault, like refused: a `BLOCKED` can be lost. */
+const HOOK_SILENT: ViewNotice = { kind: 'drift', text: "hooks silent: a prompt wasn't recorded" };
 /** D154: an entry in the old format. Information, like `no hooks`: it still runs. */
 const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run agent-pane hooks install' };
 /** How long the notice slot holds one notice before it turns to the next (D131). */
@@ -57,7 +57,7 @@ export interface FollowOptions {
   /** The session's spool (U17). Absent, no hook record is read. */
   readonly spool?: string;
   /** What the install looks like now: read from the signature in settings, never from an empty spool (§5.3). */
-  readonly hooks?: { state(): HookState };
+  readonly hooks?: { state(): HookState; installedAt?(): number | undefined };
 }
 
 function add(into: Map<string, number>, from: ReadonlyMap<string, number>): void {
@@ -93,7 +93,7 @@ export class Follower {
   private shown: { readonly id: string; readonly key: string; readonly view: ReportView } | null = null;
   /** The frame last drawn, which a key is read against: what it drew is what the person saw. */
   private last: Frame | null = null;
-  private readonly hookWatch: { state(): HookState } | undefined;
+  private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined } | undefined;
   private hookState: HookState = 'none';
 
   constructor(
@@ -207,7 +207,7 @@ export class Follower {
       ...(this.hookState === 'refused' ? [HOOK_REFUSED] : []),
       ...(this.hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       // A signature proves an install, not a running hook: the person's own answers are the witness (D151).
-      ...(this.hookState === 'ok' && this.ingest.silent(now) ? [HOOK_SILENT] : []),
+      ...(this.hookState === 'ok' && this.ingest.silent(now, this.hookWatch?.installedAt?.()) ? [HOOK_SILENT] : []),
       ...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),
     ];
   }

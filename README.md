@@ -49,10 +49,10 @@ the slot turns every four seconds and says which it shows, `(2/3)`. `no hooks`, 
 information: `BLOCKED` and the session's end can't show until `agent-pane hooks install` (below). It shows
 whenever no hook signature is installed, with or without a subagent: the hooks speak for the main thread too.
 `hooks silent: a prompt wasn't recorded` says a person answered a prompt (a transcript result carrying
-`permissionDecision.source` of `user…`) and the spool holds no `PermissionRequest` at or before it, more
+`permissionDecision.source: user_temporary`, a Yes, since the hooks were installed) and the spool holds no `PermissionRequest` at or before it, more
 than 5 s ago, while the hooks read healthy. A signature proves an install, not a running hook; this is
 the witness. It catches a project's `"disableAllHooks": true`, a crashed hook, a failed spool write and a
-`HOME` the follower doesn't share. It is ranked with the hooks notices, so it shows without `⚠`.
+`HOME` the follower doesn't share. It shows with `⚠`, since a `BLOCKED` can be lost.
 `⚠ hooks refused: code changed since install` means the package no longer matches what install pinned,
 so the hooks do nothing: after an upgrade, run `agent-pane hooks install` again; otherwise find out what
 changed it. `⚠ hooks changed since install` means `node`'s digest, owner or mode moved, or a file the check

@@ -994,7 +994,7 @@ test('a main answer with a source and no spool prompt reads silent after 5 s, an
   assert.equal(silentAt(f, 600).length, 1);
   const line = f.draw({ cols: 160, rows: 6 }, Date.UTC(2026, 10, 7, 0, 0, 30))[0] ?? '';
   assert.ok(line.includes(silentText), line);
-  assert.ok(!line.includes('⚠'), 'ranked with the hooks notices, which are information');
+  assert.ok(line.includes('⚠'), 'a fault, like refused: a BLOCKED can be lost');
 });
 
 test('a matching spool prompt at or before the answer keeps it from reading silent; one after does not (D151)', () => {
@@ -1020,6 +1020,32 @@ test('a matching spool prompt at or before the answer keeps it from reading sile
   const f4 = follower(two, { spool: spoolOf(two, mainPrompt(4)), plain: true, hooks: hooksAre('ok') });
   settle(f4);
   assert.equal(silentAt(f4, 600).length, 1);
+});
+
+test('only a measured answer counts: a source that merely starts with user is no prompt (D151)', () => {
+  // A decision a rule made fires no PermissionRequest, so its result has no prompt to pair with.
+  for (const source of ['user_reject', 'userSettings', 'user']) {
+    const home = session();
+    mainSays(home, mainResult(5, 'w1', source));
+    const f = follower(home, { spool: spoolOf(home), plain: true, hooks: hooksAre('ok') });
+    settle(f);
+    assert.equal(silentAt(f, 600).length, 0, source);
+  }
+});
+
+test('an answer from before the hooks were installed is no sign of a silent hook (D151)', () => {
+  const installed = Date.UTC(2026, 10, 7, 0, 0, 6);
+  const hooks = { state: () => 'ok' as const, installedAt: () => installed };
+  const before = session();
+  mainSays(before, mainResult(5, 'w1', 'user_temporary'));
+  const f1 = follower(before, { spool: spoolOf(before), plain: true, hooks });
+  settle(f1);
+  assert.equal(silentAt(f1, 600).length, 0, 'answered at 5, installed at 6');
+  const after = session();
+  mainSays(after, mainResult(5, 'w1', 'user_temporary'), mainResult(7, 'w2', 'user_temporary'));
+  const f2 = follower(after, { spool: spoolOf(after), plain: true, hooks });
+  settle(f2);
+  assert.equal(silentAt(f2, 600).length, 1, 'answered at 7, after the install, with no prompt recorded');
 });
 
 test('a result with no source (a No or an Esc) never counts as an answer, and the notice needs hooks that read ok (D151)', () => {

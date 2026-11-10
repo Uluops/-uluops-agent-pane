@@ -94,6 +94,14 @@ function parse(text: string): Doc | undefined {
   return isDoc(value) ? value : undefined;
 }
 
+/**
+ * The `permissionDecision.source` values that mean a person answered a prompt (D151). Only
+ * `user_temporary` is measured (a Yes, PROBE-RESULTS §13, §14). Not a prefix match: a decision made
+ * by a rule fires no `PermissionRequest`, so a source like `user_reject` with no prompt would read as a
+ * silent hook. A source left out here can only hide a silent hook, never invent one.
+ */
+const ANSWERED: ReadonlySet<unknown> = new Set(['user_temporary']);
+
 export class Ingest {
   private readonly agents = new Map<string, Agent>();
   private readonly folder: string;
@@ -294,16 +302,17 @@ export class Ingest {
 
   /** D151: the follower's witness that a hook ran. A person's answer in a transcript with no prompt
    *  recorded for it, older than the grace: `now` is the view's clock. */
-  silent(now: number): boolean {
+  silent(now: number, since = -Infinity): boolean {
+    // An answer from before the hooks were installed had no hook to record it: only later ones count.
     const missed = (who: string | null, prompts: readonly number[]): boolean =>
-      unrecordedAnswers(this.answered.get(who) ?? [], prompts).some((t) => now - t > SILENT_GRACE_MS);
+      unrecordedAnswers((this.answered.get(who) ?? []).filter((t) => t >= since), prompts).some((t) => now - t > SILENT_GRACE_MS);
     if (missed(null, this.mainBlocks)) return true;
     return [...this.answered.keys()].some((who) => who !== null && missed(who, this.agentPrompts.get(who) ?? []));
   }
 
   private noteAnswer(who: string | null, line: Doc, t: number): void {
     const said = line['permissionDecision'];
-    if (!isDoc(said) || typeof said['source'] !== 'string' || !said['source'].startsWith('user')) return;
+    if (!isDoc(said) || !ANSWERED.has(said['source'])) return;
     const times = this.answered.get(who) ?? [];
     times.push(t);
     this.answered.set(who, times);

@@ -444,14 +444,25 @@ export class HookWatch {
   private entries: Parsed[] = [];
   private refused = false;
   private checked: { key: string; state: HookState } | undefined;
+  private changedMs: number | undefined;
 
   constructor(private readonly path: string) {}
+
+  /**
+   * When `settings.json` last changed, in ms: no earlier than the install. An answer stamped before
+   * it had no hook to record it (D151), so the silent check counts only later ones. Any later edit to
+   * the file moves it on, which can only hide a silent hook, never invent one.
+   */
+  installedAt(): number | undefined {
+    return this.changedMs;
+  }
 
   state(): HookState {
     const key = statKey(real(this.path) ?? this.path);
     if (key !== this.settingsKey) {
       this.settingsKey = key;
       this.checked = undefined;
+      this.changedMs = key === undefined ? undefined : Number(key.split(':')[2]);
       const read = key === undefined ? undefined : readSettings(this.path);
       this.entries = read?.ok === true ? oursIn(read.value) : [];
       // Present but not readable as a file (a FIFO, a device): not "no hooks", which would read as healthy.
