@@ -2946,14 +2946,14 @@ const cacheText`,
   },
   {
     file: TTY,
-    name: `no hooks before any agent`,
-    from: `...(this.facts.instances.size > 0 && (this.hookState === 'none' || this.hookState === 'dead') ? [NO_HOOKS] : []),`,
-    to: `...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),`,
+    name: `no hooks waits for an agent (the pre-D151 rule)`,
+    from: `...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),`,
+    to: `...(this.facts.instances.size > 0 && (this.hookState === 'none' || this.hookState === 'dead') ? [NO_HOOKS] : []),`,
   },
   {
     file: TTY,
     name: `no hooks never said`,
-    from: `...(this.facts.instances.size > 0 && (this.hookState === 'none' || this.hookState === 'dead') ? [NO_HOOKS] : []),`,
+    from: `...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),`,
     to: ``,
   },
   {

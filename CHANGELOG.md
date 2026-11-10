@@ -259,6 +259,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installed outside any project (nvm, nodejs.org)", and `prefix_mismatch` no longer tells people to
   point npm's prefix at a version folder: "install it with the npm that came with this node, or use a
   node from nvm or nodejs.org".
+- `no hooks` shows whenever no hook signature is installed (D151, part 1), not only once a subagent
+  has been seen. The gate dated from before D147 made the hooks speak for the main thread, and it
+  hid the notice in exactly the session that most needs it: a main-thread prompt with no hooks and no
+  subagent showed nothing at all, and read as a quiet session. What changes: a follower started on a
+  session with no subagent now says `no hooks` from its first draw.
 
 ### Fixed
 

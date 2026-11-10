@@ -52,12 +52,20 @@ test('a follower replays a session to its end, then draws it', () => {
   assert.ok(!rows[0]?.includes('catching up'));
 });
 
-test('no hooks is said once an agent has been seen, and never before', () => {
+test('no hooks is said whenever no signature is installed, before any agent and with none ever (D151)', () => {
   const f = follower(session());
-  assert.deepEqual(f.notices(0).filter((n) => n.kind === 'hooks'), []);
+  // Before the first step nothing has been read, so no agent has been seen: the notice shows all the same.
+  assert.equal(f.notices(0).filter((n) => n.kind === 'hooks').length, 1);
   f.step();
   assert.equal(f.notices(0).filter((n) => n.kind === 'hooks').length, 1);
   assert.equal(f.health().hooks, false);
+  // A session with no subagent at all: the hooks speak for the main thread too (D147).
+  const home = session();
+  rmSync(agentFile(home));
+  const bare = follower(home);
+  settle(bare);
+  assert.equal((bare as unknown as { facts: { instances: Map<string, unknown> } }).facts.instances.size, 0, 'no subagent was seen');
+  assert.deepEqual(bare.notices(0).filter((n) => n.kind === 'hooks').map((n) => n.text), ['no hooks']);
 });
 
 test('the notice slot on the view line turns with the wall clock, every four seconds (D131)', () => {

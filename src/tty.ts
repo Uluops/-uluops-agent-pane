@@ -199,11 +199,12 @@ export class Follower {
       ...this.bindNotices,
       ...this.ingest.notices(now),
       ...(failed > 0 ? [{ kind: 'skipped', text: `${failed} records failed to read` }] : []),
-      // Information, not a fault, and only once there is an agent it would have spoken for (§7.5).
+      // Information, not a fault. Shown whenever no signature is installed, with or without an agent
+      // (D151): the hooks speak for the main thread too, since D147.
       ...(this.hookState === 'drift' ? [HOOK_DRIFT] : []),
       ...(this.hookState === 'refused' ? [HOOK_REFUSED] : []),
       ...(this.hookState === 'outdated' ? [HOOK_OUTDATED] : []),
-      ...(this.facts.instances.size > 0 && (this.hookState === 'none' || this.hookState === 'dead') ? [NO_HOOKS] : []),
+      ...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),
     ];
   }
 

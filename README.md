@@ -46,7 +46,8 @@ no hooks a long build and an agent waiting on a prompt look alike. `■ done` is
 `■ interrupted` and `■ session ended` say how one wasn't. Stdin and stdout must both be a
 terminal. `⚠` on the view line is something to look at; with more than one,
 the slot turns every four seconds and says which it shows, `(2/3)`. `no hooks`, without `⚠`, is
-information: `BLOCKED` and the session's end can't show until `agent-pane hooks install` (below).
+information: `BLOCKED` and the session's end can't show until `agent-pane hooks install` (below). It shows
+whenever no hook signature is installed, with or without a subagent: the hooks speak for the main thread too.
 `⚠ hooks refused: code changed since install` means the package no longer matches what install pinned,
 so the hooks do nothing: after an upgrade, run `agent-pane hooks install` again; otherwise find out what
 changed it. `⚠ hooks changed since install` means `node`'s digest, owner or mode moved, or a file the check
