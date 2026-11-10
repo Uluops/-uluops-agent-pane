@@ -3,7 +3,7 @@
 // argument parser dependency: spec §3's package graph keeps this binary to `.` and `./validate`.
 // Every command loads its modules when it runs, so `hook`, which the harness starts on every
 // permission prompt, loads the spool and nothing else.
-import { readFileSync } from 'node:fs';
+import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -173,7 +173,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices }, { clean }, { resolveRoots }, { depthOf }, { Follower, run }, { HookWatch, settingsPath }, spool] =
+  const [{ bind, bindingNotices }, { clean }, { resolveRoots }, { depthOf }, { descriptorScreen, Follower, run }, { HookWatch, settingsPath }, spool] =
     await Promise.all([
       import('./binding.js'),
       import('./sanitize.js'),
@@ -210,9 +210,18 @@ async function follow(args: readonly string[]): Promise<number> {
     ...(spoolPath === undefined ? {} : { spool: spoolPath }),
     hooks: new HookWatch(settingsPath(process.env, homedir())),
   };
+  // Frames go through a non-blocking descriptor on the terminal, so a hung-up terminal fails a write
+  // instead of freezing the process (see `descriptorScreen`). No terminal to open: stdout, as before.
+  let screen: import('./tty.js').Screen = process.stdout;
+  try {
+    const fd = openSync('/dev/tty', constants.O_WRONLY | constants.O_NONBLOCK | constants.O_NOCTTY);
+    screen = descriptorScreen(process.stdout, fd, (into, bytes, at) => writeSync(into, bytes, at));
+  } catch {
+    // No controlling terminal: stdout stands.
+  }
   const view = run(
     {
-      screen: process.stdout,
+      screen,
       keyboard: process.stdin,
       now: () => Date.now(),
       later: (next, ms) => {

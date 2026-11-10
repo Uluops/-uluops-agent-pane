@@ -299,6 +299,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `agent-pane follow` no longer outlives its terminal. Found in the D150 live check on 2026-11-10:
+  killing a tmux server left every follower in it running under launchd, holding a dead tty (four
+  were found, idle). Once a terminal hangs up, the next write to a TTY `process.stdout`, which Node
+  makes synchronous, blocks for good on macOS. The event loop stops, so the SIGHUP that does arrive
+  never runs its handler, and stdin never ends (measured with a probe; PROBE-RESULTS §15). The view
+  now draws through `/dev/tty` opened `O_NONBLOCK`. A write the terminal can't take yet keeps the
+  rest and finishes it before the next frame, and a frame arriving meanwhile is dropped whole, so
+  nothing is cut mid-sequence. EIO, ENXIO or EBADF on a write, or the keyboard ending or failing,
+  ends the view with 129, as SIGHUP does, and reports no failure. With no controlling terminal to
+  open, stdout is used as before. Closing a pty under the fixed build: the follower exits in 0.1 s.
+  The live probes of 2026-11-08 to 11-10 had this leak too; nobody counted processes after them.
 - The tests no longer leak temp directories, and a run that does fails. About fifteen test files
   made directories under `$TMPDIR` and five removed them, so one `npm test` left ~170 behind (a
   `pane-real-*-link` symlink among them, made beside its target rather than inside it).

@@ -5219,6 +5219,13 @@ const cacheText`,
   { file: INSTALL, name: `the target's own work tree is not checked`, from: `if (own !== undefined && !isNvmClone(own)) return refuse('in_work_tree');`, to: `` },
   { file: INSTALL, name: `every work tree is nvm's clone`, from: `return lstatSync(join(tree, 'nvm.sh'), { throwIfNoEntry: false }) !== undefined;`, to: `return true;` },
   // D151 part 2.
+  { file: TTY, name: `a hung-up terminal is a failure`, from: `      if (terminalGone(error)) {`, to: `      if (false) {` },
+  { file: TTY, name: `a frame starts before the last one is out`, from: `      if (!flush()) return false; // The last frame`, to: `      flush(); // The last frame` },
+  { file: TTY, name: `a frame the terminal couldn't take is dropped`, from: `        if ((error as { code?: unknown }).code === 'EAGAIN') return false;`, to: `        if ((error as { code?: unknown }).code === 'EAGAIN') { rest = undefined; return false; }` },
+  { file: TTY, name: `a terminal that goes away keeps the view`, from: `    keyboard.on('end', onGone);
+`, to: `` },
+  { file: TTY, name: `a terminal read error keeps the view`, from: `    keyboard.on('error', onGone);
+`, to: `` },
   { file: INGEST, name: `the silent check's pairing ignores the spool`, from: `.filter((t) => t >= since), prompts)`, to: `.filter((t) => t >= since), [])` },
   { file: INGEST, name: `an answer from before the install counts`, from: `.filter((t) => t >= since)`, to: `.filter(() => true)` },
   { file: INGEST, name: `any source starting user is an answer`, from: `!ANSWERED.has(said['source'])`, to: `!String(said['source']).startsWith('user')` },

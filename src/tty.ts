@@ -263,7 +263,9 @@ export interface Keyboard {
   readonly isTTY: boolean;
   setRawMode(raw: boolean): unknown;
   on(event: 'data', listener: (chunk: Buffer | string) => void): unknown;
+  on(event: 'end' | 'error', listener: () => void): unknown;
   off(event: 'data', listener: (chunk: Buffer | string) => void): unknown;
+  off(event: 'end' | 'error', listener: () => void): unknown;
   resume(): unknown;
   pause(): unknown;
 }
@@ -273,6 +275,57 @@ export interface Io {
   readonly keyboard: Keyboard;
   readonly now: () => number;
   readonly later: (run: () => void, ms: number) => { readonly cancel: () => void };
+}
+
+/** A write error that means the terminal is gone, not that something failed: the view ends as SIGHUP's. */
+const GONE = new Set(['EIO', 'ENXIO', 'EBADF']);
+export const terminalGone = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && GONE.has((error as { code?: unknown }).code as string);
+
+/**
+ * The view's screen, writing through a non-blocking descriptor on the terminal. Measured 2026-11-10 on
+ * macOS: once a terminal hangs up (its tmux server killed, its pty closed), the next write to a TTY
+ * `process.stdout`, which Node makes synchronous, blocks for good. The event loop stops, so the SIGHUP
+ * that does arrive never runs its handler, and the follower outlives its terminal (four were found
+ * under launchd holding dead ttys). Through a non-blocking descriptor the same write fails at once
+ * with EIO, and the SIGHUP handler runs. A write the terminal can't take yet (EAGAIN) keeps the rest
+ * and finishes it before the next one: a frame is a whole repaint, so one that arrives while the last
+ * is unfinished is dropped, and nothing is cut mid-sequence.
+ */
+export function descriptorScreen(source: Omit<Screen, 'write'>, fd: number, put: (fd: number, bytes: Buffer, at: number) => number): Screen {
+  let rest: Buffer | undefined;
+  const flush = (): boolean => {
+    while (rest !== undefined && rest.length > 0) {
+      let wrote: number;
+      try {
+        wrote = put(fd, rest, 0);
+      } catch (error) {
+        if ((error as { code?: unknown }).code === 'EAGAIN') return false;
+        throw error;
+      }
+      rest = rest.subarray(wrote);
+    }
+    rest = undefined;
+    return true;
+  };
+  return {
+    get isTTY() {
+      return source.isTTY;
+    },
+    get columns() {
+      return source.columns;
+    },
+    get rows() {
+      return source.rows;
+    },
+    on: (event, listener) => source.on(event, listener),
+    off: (event, listener) => source.off(event, listener),
+    write(text: string) {
+      if (!flush()) return false; // The last frame isn't out yet: this one is dropped whole.
+      rest = Buffer.from(text, 'utf8');
+      return flush();
+    },
+  };
 }
 
 const ENTER = '\u001b[?1049h\u001b[?25l';
@@ -322,6 +375,10 @@ export function run(io: Io, follower: Follower): Running {
     try {
       step(...args);
     } catch (error) {
+      if (terminalGone(error)) {
+        stop(129); // The terminal hung up: nothing failed, and there is nowhere to say so.
+        return;
+      }
       failure = error;
       stop(1);
     }
@@ -340,12 +397,21 @@ export function run(io: Io, follower: Follower): Running {
     if (moved) draw();
   });
   const onResize = guarded(draw);
+  /**
+   * The terminal went away: its input ended or failed. Measured 2026-11-10: a follower whose tmux
+   * server was killed, or whose pty was closed, got no SIGHUP it acted on, kept polling, and outlived
+   * its terminal (four were found orphaned under launchd, holding dead ttys). A read from a hung-up
+   * terminal ends, so that ends the view, with SIGHUP's code.
+   */
+  const onGone = () => stop(129);
 
   function stop(code: number): void {
     if (over) return;
     over = true;
     attempt(() => pending?.cancel());
     attempt(() => keyboard.off('data', onKey));
+    attempt(() => keyboard.off('end', onGone));
+    attempt(() => keyboard.off('error', onGone));
     attempt(() => screen.off('resize', onResize));
     if (keyboard.isTTY) attempt(() => keyboard.setRawMode(false));
     attempt(() => keyboard.pause());
@@ -368,6 +434,8 @@ export function run(io: Io, follower: Follower): Running {
     screen.write(ENTER);
     if (keyboard.isTTY) keyboard.setRawMode(true);
     keyboard.on('data', onKey);
+    keyboard.on('end', onGone);
+    keyboard.on('error', onGone);
     keyboard.resume();
     screen.on('resize', onResize);
   })();
