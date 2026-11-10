@@ -4876,6 +4876,27 @@ const cacheText`,
     to: `      const rest: unknown[] = [];`,
   },
   {
+    file: INGEST,
+    name: `a spool line at time zero is read`,
+    from: `Number.isFinite(t) &&
+      t > 0 &&`,
+    to: `Number.isFinite(t) &&
+      t >= 0 &&`,
+  },
+  {
+    file: INGEST,
+    name: `a spool line before time zero is read`,
+    from: `Number.isFinite(t) &&
+      t > 0 &&`,
+    to: `Number.isFinite(t) &&`,
+  },
+  {
+    file: SPOOL,
+    name: `retention keeps a folder exactly at the limit`,
+    from: `nowMs - touched(dir) < olderThanMs`,
+    to: `nowMs - touched(dir) <= olderThanMs`,
+  },
+  {
     file: INSTALL,
     name: `any package passes for the global one`,
     from: `if (pkg !== expected) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');`,

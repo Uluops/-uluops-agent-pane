@@ -381,3 +381,8 @@ From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 202
   and capped at 400 characters as `follow`'s is, exit 1. `agent-pane hook` stays the exception: it
   prints nothing and exits 0 whatever happens (§5.2), including when its own modules won't load.
   No mutant covers this: the mutant runner doesn't reach `dist/cli.js`, which these tests spawn.
+- Two edges the suite did not pin, now pinned (development only; nothing in `dist` changed). A spool
+  line with `t_recv` of `0` or a negative number is skipped and counted: nothing failed if the
+  guard `t > 0` became `t >= 0`, or went, so a hook line stamped 1970 could have drawn a BLOCKED
+  and held `newestLineMs` back. And retention's boundary: a folder exactly seven days old goes, one
+  a second younger stays, with `now` passed in, so `<` could have been `<=` unnoticed.

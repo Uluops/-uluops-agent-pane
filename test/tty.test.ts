@@ -709,6 +709,9 @@ test('a spool line that is not what the hook writes is skipped and counted, neve
     'not json',
     { event: 'PreToolUse', t_recv: sec(3), payload: { session_id: SID, agent_id: AGENT } },
     { event: 'PermissionRequest', t_recv: 'soon', payload: { session_id: SID, agent_id: AGENT } },
+    // A hook writes a real time: zero and a negative one are not, and must not become a BLOCKED at 1970.
+    { event: 'PermissionRequest', t_recv: 0, payload: { session_id: SID, agent_id: AGENT } },
+    { event: 'PermissionRequest', t_recv: -5, payload: { session_id: SID, agent_id: AGENT } },
     { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: OTHER_SID, agent_id: AGENT } },
     { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: SID, agent_id: '../x' } },
   );
@@ -716,7 +719,7 @@ test('a spool line that is not what the hook writes is skipped and counted, neve
   settle(f);
   const rows = f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 9));
   assert.ok(!rows.some((r) => /blocked/i.test(r)), rows.join('\n'));
-  assert.ok(f.notices(0).some((n) => n.text === '5 records skipped'), JSON.stringify(f.notices(0)));
+  assert.ok(f.notices(0).some((n) => n.text === '7 records skipped'), JSON.stringify(f.notices(0)));
 });
 
 test('the hook state speaks: none and dead say no hooks; drift is a fault that outranks the guess', () => {

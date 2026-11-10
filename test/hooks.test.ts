@@ -263,6 +263,22 @@ test('retention: matching folders untouched for 7 days go; fresh ones, odd names
   assert.equal(readFileSync(join(target, 'spool.jsonl'), 'utf8'), 'theirs\n', 'not even for uninstall');
 });
 
+test('retention boundary: a folder exactly RETENTION_MS old goes, one second younger stays', () => {
+  const home = tmp('ret');
+  const panes = panesRoot(home);
+  const now = 2_000_000_000_000; // A whole second, so the times below are exact.
+  const EXACT = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const YOUNGER = 'cccccccc-0000-4000-8000-000000000003';
+  for (const [sid, age] of [[EXACT, RETENTION_MS], [YOUNGER, RETENTION_MS - 1000]] as const) {
+    appendSpool(panes, sid, spoolRecord(permission({ session_id: sid }), 1) as string);
+    const at = (now - age) / 1000;
+    for (const p of [spoolPath(panes, sid) as string, join(dataRoot(panes), sid)]) utimesSync(p, at, at); // The folder last: the file counts too.
+  }
+  assert.equal(sweepSpools(panes, now), 1);
+  assert.equal(existsSync(join(dataRoot(panes), EXACT)), false, 'at the limit it goes (the rule is "< RETENTION_MS stays")');
+  assert.equal(existsSync(join(dataRoot(panes), YOUNGER)), true);
+});
+
 test('retention leaves a folder holding something that is not ours', () => {
   const home = tmp('ret');
   const panes = panesRoot(home);
