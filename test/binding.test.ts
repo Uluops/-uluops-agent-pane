@@ -2,17 +2,17 @@ import assert from 'node:assert/strict';
 import {
   chmodSync,
   mkdirSync,
-  mkdtempSync,
   realpathSync,
   renameSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bind, bindingNotices, type BindResult } from '../src/binding.js';
+import { tempDir } from './tmp.js';
+import { startedBySession } from '../src/ancestry.js';
+import { bind, bindingNotices, ENGINE_IGNORED, type BindResult } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -22,7 +22,7 @@ const PARENT = '/Users/me/repo';
 const SLUG = '-Users-me-repo';
 
 function store() {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-pane-bind-')));
+  const home = realpathSync(tempDir('agent-pane-bind-'));
   const roots = resolveRoots({}, home);
   const touch = (slug: string, id: string, seconds: number) => {
     mkdirSync(join(roots.projects, slug), { recursive: true });
@@ -192,24 +192,53 @@ test('the engine id binds by exact match, after --session and before the guess (
   const { roots, touch } = store();
   touch(SLUG, A, 100);
   touch('-Users-me-other', B, 200); // Newer, and under another folder: a guess from PARENT would miss it.
-  const byEngine = bound(bind({ roots, cwd: PARENT, engineSession: B }));
+  const vouched = { roots, cwd: PARENT, engineVouched: true } as const;
+  const byEngine = bound(bind({ ...vouched, engineSession: B }));
   assert.equal(byEngine.source, 'engine');
   assert.equal(byEngine.sessionId, B);
   assert.equal(byEngine.label, '-Users-me-other');
-  assert.deepEqual(bindingNotices({ ok: true, binding: byEngine }), []);
+  assert.deepEqual(bindingNotices(bind({ ...vouched, engineSession: B })), []);
   // --session wins over the variable a shell inherited.
-  assert.equal(bound(bind({ roots, cwd: PARENT, session: A, engineSession: B })).sessionId, A);
+  assert.equal(bound(bind({ ...vouched, session: A, engineSession: B })).sessionId, A);
   // A prefix is a guess: the engine gives the whole id.
-  assert.equal(refusal(bind({ roots, cwd: PARENT, engineSession: B.slice(0, 8) })), 'engine_not_found');
-  assert.equal(refusal(bind({ roots, cwd: PARENT, engineSession: '../../x' })), 'engine_invalid');
-  // Empty is unset: the guess runs, and says so.
-  assert.equal(bound(bind({ roots, cwd: PARENT, engineSession: '' })).source, 'guess');
+  assert.equal(refusal(bind({ ...vouched, engineSession: B.slice(0, 8) })), 'engine_not_found');
+  assert.equal(refusal(bind({ ...vouched, engineSession: '../../x' })), 'engine_invalid');
+  // Empty is unset: the guess runs, and says so, and nothing was ignored.
+  const empty = bind({ ...vouched, engineSession: '' });
+  assert.equal(bound(empty).source, 'guess');
+  assert.equal(empty.engineIgnored, undefined);
+});
+
+// Live acceptance 2026-11-08: a tmux server started from inside a session carried its id to a pane
+// opened later, and the follower there bound to that session, though its folder held another live one.
+test('the engine id binds only when a claude process started the follower; otherwise it is ignored, and says so (D146)', () => {
+  const { roots, touch } = store();
+  touch(SLUG, A, 100); // The session this folder holds: what the guess finds.
+  touch('-Users-me-other', B, 200); // The session that started the multiplexer: what a stale id names.
+  for (const engineVouched of [false, undefined]) {
+    const result = bind({ roots, cwd: PARENT, engineSession: B, engineVouched });
+    assert.equal(bound(result).sessionId, A, `vouched=${String(engineVouched)}: the stale id must not bind`);
+    assert.equal(bound(result).source, 'guess');
+    assert.equal(result.engineIgnored, true);
+    const notices = bindingNotices(result);
+    assert.deepEqual(notices.map((n) => n.text), [`bound by guess: ${SLUG}`, ENGINE_IGNORED.text]);
+    assert.ok(notices.every((n) => n.kind === 'bind'));
+  }
+  // Ignored and nothing under cwd: the refusal stands, and still carries the flag the CLI names.
+  const away = bind({ roots, cwd: '/Users/me/nowhere', engineSession: B, engineVouched: false });
+  assert.equal(refusal(away), 'no_session');
+  assert.equal(away.engineIgnored, true);
+  // --session never consults the variable, vouched or not.
+  assert.equal(bind({ roots, cwd: PARENT, session: B, engineSession: A, engineVouched: false }).engineIgnored, undefined);
 });
 
 // [VERIFY] CLAUDE_CODE_SESSION_ID is undocumented. Run inside a Claude Code session, this checks it still
 // names that session's transcript; anywhere else it has nothing to check.
 test('canary: inside Claude Code, CLAUDE_CODE_SESSION_ID names a transcript', { skip: process.env['CLAUDE_CODE_SESSION_ID'] === undefined }, () => {
   const roots = resolveRoots(process.env, process.env['HOME'] ?? '');
-  const result = bind({ roots, cwd: process.cwd(), engineSession: process.env['CLAUDE_CODE_SESSION_ID'] });
+  // The ancestry check is canaried too: under a session's own Bash tool, a `claude` process is an ancestor.
+  const engineVouched = startedBySession();
+  assert.equal(engineVouched, true, 'no claude process found among this test run\'s ancestors');
+  const result = bind({ roots, cwd: process.cwd(), engineSession: process.env['CLAUDE_CODE_SESSION_ID'], engineVouched });
   assert.equal(bound(result).source, 'engine');
 });

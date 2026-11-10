@@ -121,7 +121,8 @@ function isMarker(text: unknown): boolean {
   return Array.from(text).length <= 80 && !text.slice(0, -1).includes(']');
 }
 
-function interrupted(blocks: readonly Doc[]): boolean {
+/** Also how ingest knows a main-thread prompt was refused (D149). */
+export function interrupted(blocks: readonly Doc[]): boolean {
   return blocks.some((block) => block['type'] === 'text' && isMarker(block['text']));
 }
 

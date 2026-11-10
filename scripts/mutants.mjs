@@ -17,7 +17,7 @@
 //   npm run test:mutants -- <text>  those whose name contains <text>
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -44,6 +44,14 @@ function checkoutHash() {
 
 const before = checkoutHash();
 const work = mkdtempSync(join(realpathSync(tmpdir()), 'agent-pane-mutants-'));
+// Every suite run gets this as its TMPDIR, emptied after each run and removed below, so what the
+// tests leave goes with it, including a run killed at RUN_MS before its `after` hooks ran. Until
+// 2026-11-08 the runs inherited the shared TMPDIR: the suite leaked ~170 directories per run, this
+// script ran it ~559 times per pass, and the data volume filled (~1.5 TB). It is a sibling of
+// `work`, short and not realpath'd, because follower-io binds a unix socket two temp directories
+// below it and macOS caps that path at 104 bytes: nested in the realpath'd `work` it reached 108
+// and the baseline went red on `listen EINVAL`.
+const tmp = mkdtempSync(join(tmpdir(), 'agent-pane-mt-'));
 let failed = false;
 try {
   for (const entry of COPIED) cpSync(entry, join(work, entry), { recursive: true });
@@ -61,9 +69,17 @@ try {
     .map((name) => join('dist-test/test', name));
 
   function suite() {
-    const run = spawnSync(process.execPath, ['--test', ...tests], { cwd: work, encoding: 'utf8', timeout: RUN_MS });
+    const run = spawnSync(process.execPath, ['--test', ...tests], {
+      cwd: work,
+      encoding: 'utf8',
+      timeout: RUN_MS,
+      env: { ...process.env, TMPDIR: tmp },
+    });
+    rmSync(tmp, { recursive: true, force: true }); // bounded per run, not just per pass
+    mkdirSync(tmp);
     const passed = Number(/^(?:#|ℹ) pass (\d+)/m.exec(run.stdout)?.[1] ?? 0);
-    return { green: run.status === 0 && passed > 0, timedOut: run.status === null, passed };
+    const failing = run.stdout.split('\n').filter((line) => line.startsWith('✖')).slice(0, 10);
+    return { green: run.status === 0 && passed > 0, timedOut: run.status === null, passed, failing };
   }
 
   function place(file, text) {
@@ -76,7 +92,9 @@ try {
   }
 
   const baseline = suite();
-  if (!baseline.green) throw new Error('the baseline is red: no result here would mean anything');
+  if (!baseline.green) {
+    throw new Error(`the baseline is red: no result here would mean anything\n${baseline.failing.join('\n')}`);
+  }
   const files = [...new Set(MUTANTS.map((m) => m.file))];
   const sources = new Map(files.map((file) => [file, readFileSync(join(work, file), 'utf8')]));
 
@@ -122,6 +140,7 @@ try {
   failed = true;
 } finally {
   rmSync(work, { recursive: true, force: true });
+  rmSync(tmp, { recursive: true, force: true });
 }
 if (checkoutHash() !== before) {
   console.error('the checkout changed during the run');

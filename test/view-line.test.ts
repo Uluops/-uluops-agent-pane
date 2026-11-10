@@ -130,3 +130,12 @@ test('catching up shows while replaying, after the notice, and is not one', () =
   assert.ok(line.includes('(usage') === false && line.includes('2.1.320 · catching up · 3 running'), line);
   assert.ok(!viewLine(view, 200).includes('catching up'));
 });
+
+test('a main-thread prompt shows ahead of the notice, so a narrow line keeps it (D147)', () => {
+  const guess = { kind: 'bind', text: `bound by guess: -private-tmp-claude-501--Users-me-uluops-${'x'.repeat(80)}-proj` };
+  const line = viewLine({ ...view, notices: [guess], mainBlocked: '20s' }, 60);
+  assert.ok(line.startsWith('abcdef01 · main ⏸ BLOCKED 20s · ⚠ bound by guess'), line);
+  assert.equal(cells(line), 60);
+  assert.ok(!viewLine({ ...view, mainBlocked: null }, 120).includes('BLOCKED'));
+  assert.ok(!viewLine(view, 120).includes('BLOCKED'), 'absent is none');
+});

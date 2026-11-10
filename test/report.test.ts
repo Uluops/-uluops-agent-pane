@@ -1,16 +1,15 @@
 // The report reader (spec §5.2.5, §7.1), the body cleaner (§7.4) and prose wrapping.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { after, test } from 'node:test';
+import { test } from 'node:test';
+import { tempDir } from './tmp.js';
 import { cells, wrap } from '../src/cells.js';
 import { locatorPath, measure, readBody } from '../src/report.js';
 import { BODY_CAP, cleanBody } from '../src/sanitize.js';
 
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-pane-report-')));
-after(() => rmSync(dir, { recursive: true, force: true }));
+const dir = realpathSync(tempDir('agent-pane-report-'));
 let n = 0;
 const at = (s: number) => new Date(Date.UTC(2026, 10, 8, 0, 0, s)).toISOString();
 const assistant = (s: number, ...content: object[]) => ({ type: 'assistant', timestamp: at(s), message: { content } });

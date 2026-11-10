@@ -39,6 +39,7 @@ export type ProvenanceRefusal =
   | 'node_unresolved' // the running node's real path can't be read
   | 'node_layout' // node isn't `<prefix>/bin/node`
   | 'not_global' // the package isn't that node's own global install, by real path
+  | 'prefix_mismatch' // it is a global install, under another prefix than node's (a distro node with npm's /usr/local)
   | 'in_work_tree' // node or package sits under the work tree holding cwd
   | 'unsafe_path'; // a path holds a shell metacharacter
 
@@ -86,7 +87,10 @@ export function provenance(execPath: string, packageDir: string, cwd: string): P
   if (basename(dirname(node)) !== 'bin') return refuse('node_layout');
   const expected = join(dirname(dirname(node)), PACKAGE);
   const pkg = real(packageDir);
-  if (pkg === undefined || pkg !== expected) return refuse('not_global');
+  if (pkg === undefined) return refuse('not_global');
+  // Debian's nodejs: node is /usr/bin/node, npm's global prefix /usr/local. The copy is a real
+  // global install, so "install it globally" would repeat what the person just did (D148).
+  if (pkg !== expected) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');
   const script = join(pkg, 'dist', 'cli.js');
   if (real(script) !== script) return refuse('not_global'); // A linked cli.js is not the package's own.
   const tree = workTreeOf(cwd);

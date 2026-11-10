@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { tempDir } from './tmp.js';
 import { agentCount, formatSessions, listSessions, resolveRoots } from '../src/sessions.js';
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -11,7 +11,7 @@ const B = 'bbbbbbbb-0000-4000-8000-000000000002';
 const cli = new URL('../../dist/cli.js', import.meta.url).pathname;
 
 function fixture() {
-  const claude = realpathSync(mkdtempSync(join(tmpdir(), 'agent-pane-sessions-')));
+  const claude = realpathSync(tempDir('agent-pane-sessions-'));
   const roots = resolveRoots({ CLAUDE_CONFIG_DIR: claude }, '/nonexistent');
   mkdirSync(join(roots.projects, '-one', A, 'subagents'), { recursive: true });
   mkdirSync(join(roots.projects, '-two'));

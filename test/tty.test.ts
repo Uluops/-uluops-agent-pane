@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, mkdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { after, test } from 'node:test';
+import { test } from 'node:test';
+import { tempDir } from './tmp.js';
 import { bind, bindingNotices } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
 import type { Action } from '../src/interact.js';
@@ -16,16 +16,11 @@ const AGENT = 'a16c5fbf1e4addb06';
 const at = (s: number) => new Date(Date.UTC(2026, 10, 7, 0, 0, s)).toISOString();
 const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
-const homes: string[] = [];
-after(() => {
-  for (const home of homes) rmSync(home, { recursive: true, force: true });
-});
 const agentFile = (home: string) => join(home, 'projects', '-w', SID, 'subagents', `agent-${AGENT}.jsonl`);
 
 /** A projects root holding one session with one agent, as Claude Code lays it out. */
 function session(lines: object[] = []): string {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-pane-tty-')));
-  homes.push(home);
+  const home = realpathSync(tempDir('agent-pane-tty-'));
   const folder = join(home, 'projects', '-w');
   mkdirSync(join(folder, SID, 'subagents'), { recursive: true });
   writeFileSync(join(folder, `${SID}.jsonl`), `${JSON.stringify({ type: 'user', uuid: 'm0', timestamp: at(0), message: { content: 'go' } })}\n`);
@@ -759,4 +754,148 @@ test('while replaying, a spool line moves now, but never past the spool file own
   const now = ingest.now(0);
   assert.ok(now > Date.UTC(2026, 10, 7, 0, 0, 2) + 1000, 'the spool line counts as a source time');
   assert.ok(now <= statSync(spool).mtimeMs, 'the file caps it: a year-on line moves now no further');
+});
+
+// --- D147, D149: the main thread's prompt ------------------------------------------------------
+
+const mainFile = (home: string) => join(home, 'projects', '-w', `${SID}.jsonl`);
+const mainSays = (home: string, ...lines: object[]) => appendFileSync(mainFile(home), lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+const mainCall = (s: number, msg: string, id: string) => ({ type: 'assistant', uuid: `ma${s}${id}`, timestamp: at(s), message: { id: msg, usage, content: [{ type: 'tool_use', id, name: 'Write', input: {} }] } });
+const mainText = (s: number, msg: string) => ({ type: 'assistant', uuid: `mt${s}`, timestamp: at(s), message: { id: msg, usage, content: [{ type: 'text', text: 'ok' }] } });
+/** A Yes carries its source; a No or an Esc writes an is_error result with none (measured 2026-11-09). */
+const mainResult = (s: number, id: string, source?: string) => ({
+  type: 'user',
+  uuid: `mr${s}${id}`,
+  timestamp: at(s),
+  ...(source === undefined ? {} : { permissionDecision: { decision: 'accept', source } }),
+  message: { content: [{ type: 'tool_result', tool_use_id: id, content: source === undefined ? 'rejected' : 'done', ...(source === undefined ? { is_error: true } : {}) }] },
+});
+const mainInterrupt = (s: number) => ({ type: 'user', uuid: `mi${s}`, timestamp: at(s), message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
+const mainPrompt = (s: number) => ({ event: 'PermissionRequest', t_recv: sec(s), payload: { session_id: SID, tool_name: 'Write' } });
+const head = (f: Follower, s: number, cols = 160) => f.draw({ cols, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, s))[0] ?? '';
+
+test('a main-thread prompt shows with its call not yet on disk, and goes when a Yes lands (D147, D149)', () => {
+  // The order measured live on Claude Code 2.1.316: the spool has the prompt, and the main transcript
+  // has no line of the call until the prompt is answered.
+  const home = session();
+  const spool = spoolOf(home, mainPrompt(3));
+  const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  assert.ok(head(f, 9).includes('main ⏸ BLOCKED 6s'), head(f, 9));
+  // The call lands late, stamped before the prompt: the message that asked is no new request.
+  mainSays(home, mainCall(2, 'mA', 'w1'));
+  f.step();
+  assert.ok(head(f, 10).includes('main ⏸ BLOCKED 7s'), head(f, 10));
+  mainSays(home, mainResult(12, 'w1', 'user_temporary'));
+  f.step();
+  assert.ok(!head(f, 13).includes('BLOCKED'), head(f, 13));
+});
+
+test('a No or an Esc ends a main prompt: no source on the result, then the marker (D149)', () => {
+  const rejected = session();
+  const f1 = follower(rejected, { spool: spoolOf(rejected, mainPrompt(3)), plain: true, hooks: hooksAre('ok') });
+  settle(f1);
+  assert.ok(head(f1, 4).includes('main ⏸ BLOCKED'), head(f1, 4));
+  mainSays(rejected, mainCall(2, 'mA', 'w1'), mainResult(8, 'w1'), mainInterrupt(8));
+  f1.step();
+  assert.ok(!head(f1, 9).includes('BLOCKED'), head(f1, 9));
+
+  // The marker on its own is read: it carries no tool and no usage, and still ends the prompt.
+  const marker = session();
+  const f2 = follower(marker, { spool: spoolOf(marker, mainPrompt(3)), plain: true, hooks: hooksAre('ok') });
+  settle(f2);
+  mainSays(marker, mainInterrupt(5));
+  f2.step();
+  assert.ok(!head(f2, 6).includes('BLOCKED'), head(f2, 6));
+  // One from before the prompt stopped something else.
+  const earlier = session();
+  mainSays(earlier, mainInterrupt(1));
+  const f3 = follower(earlier, { spool: spoolOf(earlier, mainPrompt(3)), plain: true, hooks: hooksAre('ok') });
+  settle(f3);
+  assert.ok(head(f3, 6).includes('main ⏸ BLOCKED'), head(f3, 6));
+});
+
+test('a result with no source ends a main prompt alone, and a later line of the asking message does not (D149)', () => {
+  // The measured No writes the marker too, so the earlier test passes on the marker alone. This one
+  // has no marker: the rule is that any result answers, not only one a person's source is on.
+  const home = session();
+  mainSays(home, mainText(2, 'mA'));
+  const f = follower(home, { spool: spoolOf(home, mainPrompt(3)), plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  assert.ok(head(f, 4).includes('main ⏸ BLOCKED'), head(f, 4));
+  // Another line of the message already seen, stamped after the prompt: the same request, not a new one.
+  mainSays(home, mainCall(5, 'mA', 'w1'));
+  f.step();
+  assert.ok(head(f, 6).includes('main ⏸ BLOCKED'), head(f, 6));
+  mainSays(home, mainResult(7, 'w1'));
+  f.step();
+  assert.ok(!head(f, 8).includes('BLOCKED'), head(f, 8));
+});
+
+test('a main-thread prompt ends at a new request or the session end', () => {
+  const byRequest = session();
+  const f1 = follower(byRequest, { spool: spoolOf(byRequest, mainPrompt(3)), plain: true, hooks: hooksAre('ok') });
+  settle(f1);
+  assert.ok(head(f1, 4).includes('main ⏸ BLOCKED'), head(f1, 4));
+  // A new message with no tool in it is still a new request.
+  mainSays(byRequest, mainText(6, 'mB'));
+  f1.step();
+  assert.ok(!head(f1, 7).includes('BLOCKED'), head(f1, 7));
+
+  const byEnd = session();
+  const spool = spoolOf(byEnd, mainPrompt(3));
+  const f2 = follower(byEnd, { spool, plain: true, hooks: hooksAre('ok') });
+  settle(f2);
+  appendFileSync(spool, `${JSON.stringify({ event: 'SessionEnd', t_recv: sec(8), payload: { session_id: SID, reason: 'other' } })}\n`);
+  f2.step();
+  assert.ok(!head(f2, 9).includes('BLOCKED'), head(f2, 9));
+
+  // A prompt stamped after its own result (no hook writes one; a skewed spool could) stands only
+  // until the next request: D149's bound, once D147's open-call guard was gone.
+  const late = session();
+  mainSays(late, mainCall(2, 'mA', 'w1'), mainResult(3, 'w1', 'user_temporary'));
+  const f3 = follower(late, { spool: spoolOf(late, mainPrompt(4)), plain: true, hooks: hooksAre('ok') });
+  settle(f3);
+  mainSays(late, mainText(5, 'mB'));
+  f3.step();
+  assert.ok(!head(f3, 9).includes('BLOCKED'), head(f3, 9));
+});
+
+test('a main transcript or spool that starts over forgets the main prompt it held (D149)', () => {
+  const home = session();
+  mainSays(home, mainText(1, 'm1'));
+  const spool = spoolOf(home, mainPrompt(3));
+  const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  assert.ok(head(f, 4).includes('main ⏸ BLOCKED'), head(f, 4));
+  writeFileSync(spool, '');
+  f.step();
+  assert.ok(!head(f, 5).includes('BLOCKED'), head(f, 5));
+  appendFileSync(spool, `${JSON.stringify(mainPrompt(6))}\n`);
+  f.step();
+  assert.ok(head(f, 7).includes('main ⏸ BLOCKED'), head(f, 7));
+  // The main transcript replaced: the answers it held are gone, so the prompts go with them.
+  writeFileSync(mainFile(home), `${JSON.stringify({ type: 'user', uuid: 'm0', timestamp: at(0), message: { content: 'go' } })}\n`);
+  f.step();
+  assert.ok(!head(f, 8).includes('BLOCKED'), head(f, 8));
+});
+
+test('a broken main line with no tool in it stops no source: only tool lines are gated (D147)', () => {
+  const home = session();
+  appendFileSync(mainFile(home), '{"type":"assistant","message":{"usage": broken\n');
+  const f = follower(home, { plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  assert.deepEqual(f.notices(0).filter((n) => n.kind === 'source'), []);
+  assert.equal(f.health().tokens, true);
+});
+
+test('a subagent prompt blocks its pane and never the main segment', () => {
+  const home = session();
+  mainSays(home, mainCall(2, 'mA', 'w1'));
+  const spool = spoolOf(home, { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: SID, agent_id: AGENT, tool_name: 'Bash' } });
+  const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  const rows = f.draw({ cols: 160, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 9));
+  assert.ok(!(rows[0] ?? '').includes('main ⏸'), rows[0]);
+  assert.ok(rows.slice(1).some((r) => /blocked/i.test(r)), rows.join('\n'));
 });

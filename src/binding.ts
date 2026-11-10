@@ -2,7 +2,9 @@
 // guess. The engine's id reaches a follower started from inside the session, as `CLAUDE_CODE_SESSION_ID`
 // (2026-11-08, Alex: the two hooks fire too rarely to bind, and the spool is filed by the id it would
 // need). The variable is undocumented [VERIFY], so a canary in `binding.test.ts` checks it against a live
-// session. `transcript_path` stays for the mod (phase 5) and fixtures. The guess which MS-2 showed is wrong under worktrees and concurrent siblings and
+// session. The variable passes to everything a session starts, and on through a tmux server that
+// outlives it, so it counts only when a `claude` process is the follower's ancestor (D146,
+// `ancestry.ts`); otherwise it is ignored and says so. `transcript_path` stays for the mod (phase 5) and fixtures. The guess which MS-2 showed is wrong under worktrees and concurrent siblings and
 // so always says it is one. Nothing here opens a transcript; `present` is a stat.
 import { lstatSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
@@ -39,9 +41,13 @@ export type Refusal =
   | 'engine_not_found' // CLAUDE_CODE_SESSION_ID names no transcript yet
   | 'no_session'; // nothing under `cwd`
 
-export type BindResult =
+export type BindResult = (
   | { readonly ok: true; readonly binding: Binding }
-  | { readonly ok: false; readonly refusal: Refusal };
+  | { readonly ok: false; readonly refusal: Refusal }
+) & {
+  /** CLAUDE_CODE_SESSION_ID was set and not used: no `claude` process started this one (D146). */
+  readonly engineIgnored?: true;
+};
 
 export interface BindInput {
   readonly roots: Roots;
@@ -49,6 +55,9 @@ export interface BindInput {
   readonly session?: string | undefined;
   /** CLAUDE_CODE_SESSION_ID, set in every process the session starts. */
   readonly engineSession?: string | undefined;
+  /** A `claude` process is this follower's ancestor (D146). Unset counts as no: the variable is then
+   *  ignored, so a caller that never checked can't bind by it. */
+  readonly engineVouched?: boolean | undefined;
   readonly transcriptPath?: string | undefined;
 }
 
@@ -120,20 +129,25 @@ function bindGuess(roots: Roots, cwd: string): BindResult {
   return newest === undefined ? refuse('no_session') : bound('guess', newest);
 }
 
-/** Takes the first route given: `--session`, the engine's id, the engine's path, then the `cwd` guess. Refuses, never throws. */
-export function bind({ roots, cwd, session, engineSession, transcriptPath }: BindInput): BindResult {
+/** Takes the first route given: `--session`, the engine's id when vouched for, the engine's path, then the `cwd` guess. Refuses, never throws. */
+export function bind({ roots, cwd, session, engineSession, engineVouched, transcriptPath }: BindInput): BindResult {
   if (session !== undefined) return bindFlag(roots, session);
-  if (engineSession !== undefined && engineSession !== '') return bindEngineId(roots, engineSession);
-  if (transcriptPath !== undefined) return bindEngine(roots, transcriptPath);
-  return bindGuess(roots, cwd);
+  const engine = engineSession !== undefined && engineSession !== '';
+  if (engine && engineVouched === true) return bindEngineId(roots, engineSession);
+  const rest = transcriptPath !== undefined ? bindEngine(roots, transcriptPath) : bindGuess(roots, cwd);
+  return engine ? { ...rest, engineIgnored: true } : rest;
 }
+
+/** D146: why the session variable didn't bind. A `bind` notice, so it ranks with the guess it leaves. */
+export const ENGINE_IGNORED: Notice = { kind: 'bind', text: 'session env ignored: not started by that session' };
 
 /** A guess always speaks (D114). Empty for a bound-by-id session, which has nothing to warn of. */
 export function bindingNotices(result: BindResult): Notice[] {
+  const ignored = result.engineIgnored === true ? [ENGINE_IGNORED] : [];
   if (result.ok) {
     return result.binding.source === 'guess'
-      ? [{ kind: 'bind', text: `bound by guess: ${result.binding.label}` }]
-      : [];
+      ? [{ kind: 'bind', text: `bound by guess: ${result.binding.label}` }, ...ignored]
+      : ignored;
   }
   if (result.refusal === 'no_session') return [{ kind: 'session', text: 'no session found under cwd' }];
   return result.refusal === 'outside_root' ? [{ kind: 'session', text: 'session folder refused' }] : [];

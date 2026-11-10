@@ -2,13 +2,15 @@
 // only (D17), so records come from <session>/subagents/, found by polling (D72): each agent's
 // transcript, and its meta.json, which names it and carries the `finished` flag (§5.2.1). The main
 // transcript makes no record. It is read for one thing: whether an `Agent` call succeeded, because
-// a moved subagents/ writes nothing and no agent line could ever show the loss (§5.5).
+// a moved subagents/ writes nothing and no agent line could ever show the loss (§5.5). And, from
+// D147 and D149, for the main thread's prompts: the view line shows one while it stands, and no pane does.
 import { readdirSync, readSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
+import type { MainFacts } from './derive.js';
 import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, type Doc, type Source } from './gate.js';
-import type { HookRecord } from './normalize.js';
+import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
 import { AGENT_FILE, realpathOrSelf, SESSION_ID } from './sessions.js';
 import { HOOK_EVENTS } from './spool.js';
@@ -112,6 +114,13 @@ export class Ingest {
   private badNames = 0;
   private readonly skippedLines = new Map<string, number>();
   private readonly blocksLost = new Map<string, Map<string, number>>();
+  /** D147: the main thread's prompts and what ends them. Rebuilt when a file restarts. */
+  private mainBlocks: number[] = [];
+  private mainEnded: number | null = null;
+  private mainResults: number[] = [];
+  private mainInterrupts: number[] = [];
+  private mainTicks: number[] = [];
+  private readonly mainMessages = new Set<string>();
 
   /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
   private readonly spool: Tail | undefined;
@@ -209,6 +218,7 @@ export class Ingest {
     this.mainGone = this.mainSeen && main.refusal === 'missing';
     // A line skipped here shorts no total, since this file makes no record, but it can hide a call.
     if (main.skipped > 0) this.gate.checkMain(undefined);
+    if (main.restarted) this.resetMain();
     for (const text of main.lines) this.takeMainLine(text);
     const listed = this.discover();
     const records: SourceRecord[] = [];
@@ -235,7 +245,11 @@ export class Ingest {
       // A missing spool is a healthy install with no prompt yet; only a link or a FIFO is refused.
       this.noteRefusal(this.spool.path, read.refusal);
       this.seeFile(read.mtimeMs); // The spool from U17 (D111): no hook line is later than its file.
-      if (read.restarted) this.skippedLines.delete(SPOOL_SKIPS);
+      if (read.restarted) {
+        this.skippedLines.delete(SPOOL_SKIPS);
+        this.mainBlocks = [];
+        this.mainEnded = null;
+      }
       if (read.skipped > 0) this.skippedLines.set(SPOOL_SKIPS, (this.skippedLines.get(SPOOL_SKIPS) ?? 0) + read.skipped);
       for (const text of read.lines) this.takeSpoolLine(text, records);
     }
@@ -253,12 +267,52 @@ export class Ingest {
     this.newestFileMs = Math.max(this.newestFileMs, mtimeMs);
   }
 
+  /** The main thread's state, for the view line's prompt (D147). */
+  get mainThread(): MainFacts {
+    const { mainBlocks: blocks, mainResults: results, mainInterrupts: interrupts, mainTicks: ticks, mainEnded: ended } = this;
+    return { blocks, results, interrupts, ticks, ended };
+  }
+
+  /** A main transcript that starts over took the answers with it, so the prompts they answered go
+   *  too; otherwise each would stand again until the next request (D149). */
+  private resetMain(): void {
+    this.mainBlocks = [];
+    this.mainResults = [];
+    this.mainInterrupts = [];
+    this.mainTicks = [];
+    this.mainMessages.clear();
+  }
+
+  /** A new message is a new request; a result or an interrupt answers a prompt (D149). Repeat lines
+   *  of one message share its id, so a later line of the message that asked can't end its prompt. */
+  private watchMain(line: Doc): void {
+    const t = lineTime(line);
+    if (!Number.isFinite(t)) return;
+    const message = line['message'];
+    if (line['type'] === 'assistant' && isDoc(message) && isDoc(message['usage']) && typeof message['id'] === 'string') {
+      if (!this.mainMessages.has(message['id'])) {
+        this.mainMessages.add(message['id']);
+        this.mainTicks.push(t);
+      }
+    }
+    if (line['type'] !== 'user') return;
+    const blocks = blocksOf(line);
+    for (const block of blocks) if (block['type'] === 'tool_result') this.mainResults.push(t);
+    if (interrupted(blocks)) this.mainInterrupts.push(t);
+  }
+
   /** Only a call that succeeded promises a file: a failed one spawns nothing (7 real sessions). */
   private takeMainLine(text: string): void {
-    if (!text.includes('tool_use') && !text.includes('tool_result')) return;
+    const tools = text.includes('tool_use') || text.includes('tool_result');
+    // A line with usage and no tool says only that a request was made (D147); an interrupt marker,
+    // that a prompt was refused (D149). Neither is gated: the gate covers the tool lines this file
+    // was read for, and a bad text line hides no call.
+    if (!tools && !text.includes('"usage"') && !text.includes('[Request interrupted')) return;
     const line = parse(text);
-    this.gate.checkMain(line);
+    if (tools) this.gate.checkMain(line);
     if (line === undefined) return;
+    this.watchMain(line);
+    if (!tools) return;
     this.gate.noteVersion(line);
     for (const block of blocksOf(line)) {
       const { id, name, tool_use_id: answered, is_error: failed } = block;
@@ -438,6 +492,8 @@ export class Ingest {
       return;
     }
     this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
+    if (event === 'PermissionRequest' && payload['agent_id'] === undefined) this.mainBlocks.push(t * 1000);
+    if (event === 'SessionEnd') this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
     records.push({ event, t_recv: t, payload });
   }
 

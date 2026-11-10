@@ -99,6 +99,47 @@ export function blockState({ blocks, life, tools }: AgentFacts): BlockState {
   return { open, waited_ms: waited, inferred: ended };
 }
 
+/** What the main transcript and the spool say of the main thread's prompts (D147, D149). Times in ms. */
+export interface MainFacts {
+  /** A `PermissionRequest` with no `agent_id`: the main thread's prompt. */
+  readonly blocks: readonly number[];
+  /** Each main `tool_result`, whoever or whatever produced it: approved, rejected, or run. */
+  readonly results: readonly number[];
+  /** Each `[Request interrupted ...]` marker on the main thread: Esc, and the line after a No. */
+  readonly interrupts: readonly number[];
+  /** Each new assistant message: a new request, so any prompt before it is over. */
+  readonly ticks: readonly number[];
+  readonly ended: number | null;
+}
+
+/**
+ * The oldest standing main-thread prompt's start, or null. Each result closes one prompt, oldest
+ * first; an interrupt, a new request or the session's end closes every prompt before it.
+ *
+ * Read from the transcript as it is on disk, which is not the order things happened (D149, measured
+ * live on Claude Code 2.1.316, 2026-11-09): while a main prompt is pending, the assistant line that
+ * carries its `tool_use` is not written. It lands after the answer, stamped tens of ms before the
+ * spool's `PermissionRequest`. So "is a call open?" has no answer while the prompt stands, and D147's
+ * guard on it hid every main prompt. Nor is the person's answer always marked: a Yes carries
+ * `permissionDecision.source`, but a No or an Esc writes an `is_error` result with none, then the
+ * interrupt marker, and no new message. Hence any result, and the marker, close a prompt here.
+ */
+export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+  const left = [...results].sort((a, b) => a - b);
+  const over = (block: number) =>
+    interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
+  for (const block of [...blocks].sort((a, b) => a - b)) {
+    const at = left.findIndex((t) => t > block);
+    if (at !== -1) {
+      left.splice(at, 1);
+      continue;
+    }
+    if (over(block)) continue;
+    return block;
+  }
+  return null;
+}
+
 /**
  * A session's end stops whatever it left open and ends its blocks. Applied when reading, not folded in,
  * so it covers every agent however it was found, in any arrival order. An agent resumed afterwards

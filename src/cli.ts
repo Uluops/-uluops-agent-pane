@@ -50,11 +50,16 @@ const REFUSED: Readonly<Record<Refusal, string>> = {
   engine_not_found: 'the session this was started from has no transcript yet; pass --session <id>',
 };
 
+/** Said beside a refusal when the session variable was set but no `claude` process started this one (D146). */
+const ENGINE_IGNORED_TEXT = 'CLAUDE_CODE_SESSION_ID was ignored: this was not started by that session (a tmux or screen server can carry it on)';
+
 /** Fixed text. Paths aren't echoed for a refusal: the one that failed may hold anything. */
 const NOT_INSTALLED: Readonly<Record<ProvenanceRefusal, string>> = {
   node_unresolved: 'the running node cannot be resolved',
   node_layout: 'the running node is not <prefix>/bin/node',
   not_global: "this copy is not the running node's own global install (npm install -g @uluops/agent-pane, then run that one)",
+  prefix_mismatch:
+    "npm installed this copy under a different prefix from the running node's (common with a distro's own node package); set npm's prefix to the folder that holds node's bin (npm config set prefix <that folder>), install again, and run that copy",
   in_work_tree: 'node or the package sits inside the work tree that holds this folder; run from outside it',
   unsafe_path: 'the install path holds a shell metacharacter',
 };
@@ -141,14 +146,20 @@ async function follow(args: readonly string[]): Promise<number> {
       import('./install.js'),
       import('./spool.js'),
     ]);
+  const engineSession = process.env['CLAUDE_CODE_SESSION_ID'];
+  // The ancestry is read only when there is a variable to vouch for (D146), and never under `--session`.
+  const vouch = engineSession !== undefined && engineSession !== '' && !given.has('--session');
+  const engineVouched = vouch ? (await import('./ancestry.js')).startedBySession() : false;
   const result = bind({
     roots: resolveRoots(process.env, homedir()),
     cwd: process.cwd(),
     session: given.get('--session'),
-    engineSession: process.env['CLAUDE_CODE_SESSION_ID'],
+    engineSession,
+    engineVouched,
   });
   if (!result.ok) {
-    process.stderr.write(`agent-pane: ${REFUSED[result.refusal]}\n`);
+    const ignored = result.engineIgnored === true ? `\nagent-pane: ${ENGINE_IGNORED_TEXT}` : '';
+    process.stderr.write(`agent-pane: ${REFUSED[result.refusal]}${ignored}\n`);
     return 2;
   }
   const label = given.get('--label');

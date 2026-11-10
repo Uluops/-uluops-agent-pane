@@ -192,7 +192,7 @@ function count(value: number): string {
   return `${(value / 1_000_000).toFixed(1)}M`;
 }
 
-function age(seconds: number | null): string | null {
+export function age(seconds: number | null): string | null {
   if (seconds === null) return null;
   if (seconds < 60) return `${seconds}s`;
   return seconds < 3600 ? `${Math.floor(seconds / 60)}m` : `${Math.floor(seconds / 3600)}h`;

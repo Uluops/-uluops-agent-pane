@@ -3,7 +3,6 @@ import fs, {
   appendFileSync,
   chmodSync,
   mkdirSync,
-  mkdtempSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -12,9 +11,9 @@ import fs, {
   writeFileSync,
 } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
 import { viewNow } from '../src/clock.js';
 import { faultsOf, ShapeGate } from '../src/gate.js';
@@ -254,7 +253,7 @@ test('now follows the wall clock live and the capped source time in replay (D111
 });
 
 function session() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-pane-gate-')));
+  const root = realpathSync(tempDir('agent-pane-gate-'));
   const transcript = join(root, `${SID}.jsonl`);
   const folder = join(root, SID, 'subagents');
   mkdirSync(folder, { recursive: true });
@@ -631,7 +630,7 @@ test('a refused folder is not read through: known agents stop with it', () => {
   s.agent(user('u1'));
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 1);
-  const outside = mkdtempSync(join(tmpdir(), 'pane-outside-'));
+  const outside = tempDir('pane-outside-');
   writeFileSync(join(outside, `agent-${AGENT}.jsonl`), `${JSON.stringify(user('outside'))}\n`);
   writeFileSync(join(outside, `agent-${AGENT}.meta.json`), '{"agentType":"outside","finished":true}');
   renameSync(s.folder, `${s.folder}.aside`);
@@ -803,8 +802,8 @@ test('a read that fails during replay keeps replay open while it makes progress'
 });
 
 test('a session folder not there yet, behind a linked root, is no refusal when it arrives', () => {
-  const real = realpathSync(mkdtempSync(join(tmpdir(), 'pane-real-')));
-  const link = `${real}-link`;
+  const real = realpathSync(tempDir('pane-real-'));
+  const link = join(tempDir('agent-pane-link-'), 'root');
   symlinkSync(real, link);
   const transcript = join(link, `${SID}.jsonl`);
   const binding: Binding = { source: 'flag', sessionId: SID, label: '-x', transcript, present: false };

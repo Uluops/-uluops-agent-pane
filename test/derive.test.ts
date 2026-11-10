@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atEnd, blockState, derive, failing, finished, standingEnd, stopCause, stoppedAt, type Signal } from '../src/derive.js';
+import { atEnd, blockState, derive, failing, finished, mainBlock, standingEnd, stopCause, stoppedAt, type MainFacts, type Signal } from '../src/derive.js';
 import { foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from '../src/normalize.js';
 
@@ -328,4 +328,40 @@ test('a killed session\'s sub-agent reads done, not stalled (MS-3)', () => {
   // kill -9 writes no stop and fires no SessionEnd: what was mid-turn is the narrow case that does stall.
   const midTurn = factsFrom(records.slice(0, 1));
   assert.equal(derive(midTurn, Date.parse(AT(0)) + 3_600_000).signal, 'stalled');
+});
+
+// --- D147, D149: the main thread's prompt, on the view line -----------------------------------
+
+const main = (over: Partial<MainFacts> = {}): MainFacts => ({ blocks: [100], results: [], interrupts: [], ticks: [], ended: null, ...over });
+
+test('a main-thread prompt stands until a result, an interrupt, a new request or the end (D147, D149)', () => {
+  assert.equal(mainBlock(main()), 100);
+  assert.equal(mainBlock(main({ results: [150] })), null, 'a result: a Yes, or the is_error result of a No or an Esc');
+  assert.equal(mainBlock(main({ results: [50] })), 100, 'a result from before the prompt answers something else');
+  assert.equal(mainBlock(main({ results: [100] })), 100, 'nor does one at the same instant');
+  assert.equal(mainBlock(main({ interrupts: [150] })), null, 'the marker a No or an Esc leaves');
+  assert.equal(mainBlock(main({ interrupts: [50] })), 100, 'an interrupt from before it stopped something else');
+  assert.equal(mainBlock(main({ interrupts: [100] })), 100, 'nor does one at the same instant');
+  assert.equal(mainBlock(main({ ticks: [150] })), null, 'a new request');
+  assert.equal(mainBlock(main({ ticks: [100] })), 100, 'the request that asked is not after it');
+  assert.equal(mainBlock(main({ ended: 150 })), null);
+  assert.equal(mainBlock(main({ ended: 100 })), null, 'an end at the same instant ends it');
+  assert.equal(mainBlock(main({ ended: 50 })), 100, 'an end before it ended something earlier (a resume)');
+  assert.equal(mainBlock(main({ blocks: [] })), null);
+});
+
+test('a main prompt stands with no call on disk: the call is written only once it is answered (D149)', () => {
+  // Measured live, 2026-11-09: the tool_use is stamped before the PermissionRequest but lands after the
+  // answer. Nothing in these facts says a call is open, and the prompt still stands.
+  assert.equal(mainBlock(main({ blocks: [1000], ticks: [931] })), 1000);
+});
+
+test('each result closes one main prompt, oldest first; an interrupt closes all before it (D149)', () => {
+  assert.equal(mainBlock(main({ blocks: [300, 100], results: [150] })), 300);
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [250] })), 200, 'one result, two prompts: the newer stands');
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [250, 260] })), null);
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [250, 150] })), null, 'results in time order, whatever the arrival order');
+  assert.equal(mainBlock(main({ blocks: [200, 100] })), 100, 'the oldest, whatever the arrival order');
+  assert.equal(mainBlock(main({ blocks: [100, 200], interrupts: [250] })), null, 'an interrupt ends the turn, and every prompt in it');
+  assert.equal(mainBlock(main({ blocks: [100, 300], interrupts: [250] })), 300, 'but not a prompt raised after it');
 });

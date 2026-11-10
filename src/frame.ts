@@ -19,6 +19,8 @@ export interface Status {
   readonly notices: readonly ViewNotice[];
   /** The notice slot's turn (D131). */
   readonly turn?: number;
+  /** The main thread's open prompt, by age (D147). */
+  readonly mainBlocked?: string | null;
 }
 
 export interface Looks {
@@ -93,6 +95,7 @@ export function frame(
       replaying: status.replaying,
       notices,
       turn: status.turn ?? 0,
+      mainBlocked: status.mainBlocked ?? null,
     },
     viewport.cols,
   );

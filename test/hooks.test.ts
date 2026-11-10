@@ -13,7 +13,6 @@ import {
   linkSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -22,10 +21,10 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import { tempDir } from './tmp.js';
 import { readAll, takePayload } from '../src/hook.js';
 import { commandOf, signatureOf, HookWatch, isOurs, parseCommand, provenance, readSettings, serialize, withOurs, withoutOurs, workTreeOf, writeSettings } from '../src/install.js';
 import { appendSpool, dataRoot, NAME_CELLS, panesRoot, RETENTION_MS, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
@@ -35,7 +34,7 @@ const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const AGENT = 'a16c5fbf1e4addb06';
 const BUILT = new URL('../../', import.meta.url).pathname;
 
-const tmp = (tag: string) => realpathSync(mkdtempSync(join(tmpdir(), `agent-pane-${tag}-`)));
+const tmp = (tag: string) => realpathSync(tempDir(`agent-pane-${tag}-`));
 
 const permission = (extra: Record<string, unknown> = {}) => ({
   hook_event_name: 'PermissionRequest',
@@ -388,9 +387,10 @@ test('provenance: the package must be the running node own global install, by re
   const npx = join(root, '.npm', '_npx', 'abc123', 'node_modules', '@uluops', 'agent-pane');
   cpSync(g.pkg, npx, { recursive: true });
   assert.equal(refusal(g.node, npx), 'not_global');
-  // A node outside the global install: another prefix's node, this package.
+  // A node outside the global install: another prefix's node, this package. The package is a real
+  // global install, so the refusal names the mismatch, not "install it globally" (D148).
   const other = globalInstall(join(root, 'other'));
-  assert.equal(refusal(other.node, g.pkg), 'not_global');
+  assert.equal(refusal(other.node, g.pkg), 'prefix_mismatch');
   // A node not at <prefix>/bin/node.
   const loose = join(root, 'loose-node');
   copyFileSync(g.node, loose);

@@ -187,6 +187,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   guess and after `--session`. The two hooks fire too rarely to bind anything, and the spool is filed
   under the id it would need (Alex, 2026-11-08). The variable is undocumented. A test run inside
   Claude Code checks that it still names a transcript.
+- The variable counts only when a `claude` process is among the follower's ancestors (D146): `/proc`
+  on Linux, one `/bin/ps -A` on macOS, read only when the variable is set. Otherwise it is ignored
+  and the view line says `session env ignored: not started by that session`; a refusal says so too.
+  Live acceptance on 2026-11-08 found the first rule binding the wrong session with no notice: a tmux
+  server started from inside a session carried its id to a pane opened later, whose folder held
+  another live session. The same run showed a tmux split takes the server's environment, not the
+  caller's, so the case the first rule was written for (a split a session opens) never carried the
+  variable at all. Where the ancestry can't be read, the variable is ignored.
+- The main thread's prompt shows on the view line, `main ⏸ BLOCKED 20s`, ahead of any notice (D147,
+  D149, amending D17 narrowly: still no pane for the main thread). It is a `PermissionRequest` with
+  no `agent_id`. Each main `tool_result` closes one, oldest first, whatever produced it; the
+  `[Request interrupted …]` marker, a new message (by message id, so a later line of the message that
+  asked doesn't count) or the session's end closes every one before it; a main transcript that starts
+  over forgets them. Until this, a main-thread prompt reached the spool and showed nowhere: the first
+  live test of the hooks hit exactly that. The first version of this rule (D147, never released)
+  also required a main call open and closed only on a result carrying a person's
+  `permissionDecision`. A live check on Claude Code 2.1.316 (2026-11-09) showed neither holds: the
+  line carrying a main prompt's `tool_use` is not written until the prompt is answered (stamped tens
+  of ms before the `PermissionRequest`), so the guard hid every main prompt; and a No or an Esc
+  writes an `is_error` result with no `permissionDecision`, then the marker, and no new message.
+  Known limits: a prompt stamped after its own result stands until the next request, and a parallel
+  call's result can close a prompt early.
+- `hooks install` refuses a global install under another prefix than `node`'s with its own reason,
+  `prefix_mismatch`, and says how to fix it (D148). Debian's `nodejs` puts `node` in `/usr/bin` and
+  npm's globals under `/usr/local`; the old text told the person to `npm install -g`, which they had
+  just done. A copy outside any `lib/node_modules` still reads as not a global install.
 
 ### Changed
 
@@ -220,6 +246,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The tests no longer leak temp directories, and a run that does fails. About fifteen test files
+  made directories under `$TMPDIR` and five removed them, so one `npm test` left ~170 behind (a
+  `pane-real-*-link` symlink among them, made beside its target rather than inside it).
+  `test:mutants` runs the suite ~559 times a pass with the inherited `TMPDIR`, and on 2026-11-08
+  that filled the data volume: ~2.85M directories, ~1.5 TB, about 7 GB every few minutes until the
+  run was stopped. The runner's own cleanup covered only its copy of the code. Now every test takes
+  its directories from `test/tmp.ts`, which removes them when the file finishes; `npm test` runs
+  the suite under a private `TMPDIR` (`scripts/run-tests.mjs`) and exits 1 naming anything left in
+  it; and `test:mutants` gives each suite run its own `TMPDIR`, emptied after every run and removed
+  with the work copy, so a run killed at the timeout leaks nothing either. That directory sits
+  beside the work copy, not in it: nested in the realpath'd copy, follower-io's socket path
+  reached 108 bytes against macOS's 104 and the baseline went red on `listen EINVAL`. A red
+  baseline now prints its failing tests. Checked both
+  ways: before, one run left 172 entries; a planted `mkdtempSync` fails the gate with 560 tests
+  green; after, `verify` passes and the shared `$TMPDIR` holds none. Development only: nothing in
+  `dist` changed.
 - The terminal is given back on every way out: a throw while redrawing on resize, a write or a
   raw-mode change the terminal refuses, a failure during setup, and a process exit that skipped the
   rest. Each restore step runs on its own, so one refusal can't stop the others.

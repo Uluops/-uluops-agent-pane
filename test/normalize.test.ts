@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { tempDir } from './tmp.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { Ingest, type Joined, type LineRecord } from '../src/ingest.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
@@ -435,7 +435,7 @@ test('the stages stay pure: no clock, no process, no I/O', () => {
 });
 
 test('every event from a real-shaped session passes the schema', () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'pane-normalize-')));
+  const root = realpathSync(tempDir('pane-normalize-'));
   const id = 'aaaaaaaa-0000-4000-8000-000000000001';
   const folder = join(root, id, 'subagents');
   mkdirSync(folder, { recursive: true });

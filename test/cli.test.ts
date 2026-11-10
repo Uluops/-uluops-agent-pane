@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { tempDir } from './tmp.js';
 
 const cli = new URL('../../dist/cli.js', import.meta.url).pathname;
 const manifest = JSON.parse(
@@ -52,7 +52,7 @@ test('a pipe closed early is not a failure', async () => {
 });
 
 test('a damaged manifest prints unknown, not a stack or undefined', () => {
-  const root = mkdtempSync(join(tmpdir(), 'agent-pane-cli-'));
+  const root = tempDir('agent-pane-cli-');
   mkdirSync(join(root, 'dist'));
   for (const name of readdirSync(dirname(cli))) copyFileSync(join(dirname(cli), name), join(root, 'dist', name));
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'x', type: 'module' }));

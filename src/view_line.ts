@@ -26,6 +26,9 @@ export interface ViewState {
   readonly hidden: number;
   readonly replaying: boolean;
   readonly notices: readonly ViewNotice[];
+  /** The main thread's open prompt, by age (`20s`, `14m`), or null (D147). It has no pane, so this is
+   *  the only place it can show. */
+  readonly mainBlocked?: string | null;
   /** Which fault the slot shows, counting from the worst: the shell turns it every few seconds, so
    *  every fault can be read (D118, D131, D135). Taken modulo the count. */
   readonly turn?: number;
@@ -41,6 +44,9 @@ export function viewLine(view: ViewState, cols: number): string {
   // A label gets a quarter of the line at most: it must not cost the notice D114 keeps it for.
   const label = fitTail(view.label, Math.min(LABEL_CELLS, Math.floor(cols / 4)));
   const parts = [label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`];
+  // Before the notice: a prompt standing open now is what to act on, it is short, and it shows only
+  // while it stands. A guess notice can run past a line on its own (D147).
+  if (view.mainBlocked !== undefined && view.mainBlocked !== null) parts.push(`main ⏸ BLOCKED ${view.mainBlocked}`);
   const faults = notes.filter((note) => note.kind === undefined || !INFO.includes(note.kind));
   const turning = faults.length > 0 ? faults : notes;
   const at = turning.length === 0 ? 0 : (view.turn ?? 0) % turning.length;

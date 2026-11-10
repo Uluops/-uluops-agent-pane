@@ -35,6 +35,7 @@ const SPOOL = 'src/spool.ts';
 const INSTALL = 'src/install.ts';
 const INGEST = 'src/ingest.ts';
 const BINDING = 'src/binding.ts';
+const ANCESTRY = 'src/ancestry.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -1151,8 +1152,10 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `tick outranks the answer`,
-    from: `if (at !== -1) {`,
-    to: `if (at !== -1 && next === undefined) {`,
+    from: `const next = life.ticks.find((t) => t > block.t);
+    if (at !== -1) {`,
+    to: `const next = life.ticks.find((t) => t > block.t);
+    if (at !== -1 && next === undefined) {`,
   },
   {
     file: DERIVE,
@@ -3414,8 +3417,8 @@ const cacheText`,
   {
     file: TTY,
     name: `the shell never turns the slot`,
-    from: `turn: Math.floor(wallMs / TURN_MS) }`,
-    to: `turn: 0 }`,
+    from: `turn: Math.floor(wallMs / TURN_MS), mainBlocked }`,
+    to: `turn: 0, mainBlocked }`,
   },
   {
     file: TTY,
@@ -4739,8 +4742,8 @@ const cacheText`,
   {
     file: INSTALL,
     name: `any package passes for the global one`,
-    from: `if (pkg === undefined || pkg !== expected) return refuse('not_global');`,
-    to: `if (pkg === undefined) return refuse('not_global');`,
+    from: `if (pkg !== expected) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');`,
+    to: ``,
   },
   {
     file: INSTALL,
@@ -4904,8 +4907,8 @@ const cacheText`,
     file: INGEST,
     name: `a hook line is no source time`,
     from: `    this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
-    records.push({ event, t_recv: t, payload });`,
-    to: `    records.push({ event, t_recv: t, payload });`,
+    if (event === 'PermissionRequest' && payload['agent_id'] === undefined)`,
+    to: `    if (event === 'PermissionRequest' && payload['agent_id'] === undefined)`,
   },
   {
     file: INGEST,
@@ -4963,8 +4966,10 @@ const cacheText`,
     file: BINDING,
     name: `the engine id beats --session`,
     from: `  if (session !== undefined) return bindFlag(roots, session);
-  if (engineSession !== undefined && engineSession !== '') return bindEngineId(roots, engineSession);`,
-    to: `  if (engineSession !== undefined && engineSession !== '') return bindEngineId(roots, engineSession);
+  const engine = engineSession !== undefined && engineSession !== '';
+  if (engine && engineVouched === true) return bindEngineId(roots, engineSession);`,
+    to: `  const engine = engineSession !== undefined && engineSession !== '';
+  if (engine && engineVouched === true) return bindEngineId(roots, engineSession);
   if (session !== undefined) return bindFlag(roots, session);`,
   },
   {
@@ -4976,7 +4981,75 @@ const cacheText`,
   {
     file: BINDING,
     name: `an empty engine id binds nothing`,
-    from: `if (engineSession !== undefined && engineSession !== '') return`,
-    to: `if (engineSession !== undefined) return`,
+    from: `const engine = engineSession !== undefined && engineSession !== '';`,
+    to: `const engine = engineSession !== undefined;`,
   },
+  // --- D146: the session variable counts only under a claude ancestor ---------------------------
+  { file: BINDING, name: `the variable binds without an ancestor`, from: `if (engine && engineVouched === true) return`, to: `if (engine) return` },
+  { file: BINDING, name: `an unchecked ancestry vouches`, from: `if (engine && engineVouched === true) return`, to: `if (engine && engineVouched !== false) return` },
+  { file: BINDING, name: `an ignored variable is not flagged`, from: `return engine ? { ...rest, engineIgnored: true } : rest;`, to: `return rest;` },
+  { file: BINDING, name: `an ignored variable says nothing`, from: `const ignored = result.engineIgnored === true ? [ENGINE_IGNORED] : [];`, to: `const ignored: Notice[] = [];` },
+  { file: BINDING, name: `a guess hides the ignored variable`, from: "? [{ kind: 'bind', text: `bound by guess: ${result.binding.label}` }, ...ignored]", to: "? [{ kind: 'bind', text: `bound by guess: ${result.binding.label}` }]" },
+  { file: ANCESTRY, name: `a process named claude is not claude`, from: `return name === 'claude' || ARGV0.test(args)`, to: `return ARGV0.test(args)` },
+  { file: ANCESTRY, name: `claude anywhere on a command line is claude`, from: String.raw`const ARGV0 = /^(?:\S*\/)?claude(?:\s|$)/;`, to: String.raw`const ARGV0 = /claude(?:\s|$)/;` },
+  { file: ANCESTRY, name: `an npm install is not claude`, from: ` || NPM_PACKAGE.test(args);`, to: `;` },
+  { file: ANCESTRY, name: `pid 1 is walked`, from: `hops < MAX_HOPS && pid > 1;`, to: `hops < MAX_HOPS && pid > 0;` },
+  { file: ANCESTRY, name: `the walk takes one hop too many`, from: `hops < MAX_HOPS && pid > 1;`, to: `hops <= MAX_HOPS && pid > 1;` },
+  { file: ANCESTRY, name: `an unseen pid vouches`, from: `    if (proc === undefined) return false;
+    if (isClaude(proc)) return true;`, to: `    if (proc === undefined) return true;
+    if (isClaude(proc)) return true;` },
+  { file: ANCESTRY, name: `stat ppid read from the state field`, from: `const ppid = Number(stat.slice(close + 2).split(' ')[1]);`, to: `const ppid = Number(stat.slice(close + 2).split(' ')[0]);` },
+  { file: ANCESTRY, name: `comm ends at the first paren`, from: `const close = stat.lastIndexOf(')');`, to: `const close = stat.indexOf(')');` },
+  { file: ANCESTRY, name: `cmdline keeps its NULs`, from: String.raw`.replace(/\0+$/, '').replace(/\0/g, ' ');`, to: String.raw`.replace(/\0+$/, '');` },
+  { file: ANCESTRY, name: `ps rows keep the name column's padding`, from: String.raw`/^\s*(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/`, to: String.raw`/^\s*(\d+)\s+(\d+)\s+(\S+)\s?(.*)$/` },
+  {
+    file: ANCESTRY,
+    name: `ps found on PATH`,
+    from: `const PS = '/bin/ps';`,
+    to: `const PS = 'ps';`,
+    equivalent: 'tests never plant a ps on PATH; the absolute path is held by reading, as SAFE_PATH-style hardening',
+  },
+  // --- D148: a global install under another prefix says so -----------------------------------------
+  { file: INSTALL, name: `a prefix mismatch reads as not global`, from: `refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global')`, to: `refuse('not_global')` },
+  { file: INSTALL, name: `every wrong copy reads as a prefix mismatch`, from: `refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global')`, to: `refuse('prefix_mismatch')` },
+  // --- D147, D149: the main thread's prompt on the view line ---------------------------------------
+  // D147's own failure, put back: a prompt counts only once something of its call is on disk.
+  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+`, to: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+  if (ticks.length === 0 && results.length === 0) return null;
+` },
+  { file: DERIVE, name: `a result at the prompt's instant answers it`, from: `const at = left.findIndex((t) => t > block);`, to: `const at = left.findIndex((t) => t >= block);` },
+  { file: DERIVE, name: `the asking request ends its own prompt`, from: `ticks.some((t) => t > block) ||`, to: `ticks.some((t) => t >= block) ||` },
+  { file: DERIVE, name: `an end at the prompt's instant leaves it`, from: `(ended !== null && ended >= block);`, to: `(ended !== null && ended > block);` },
+  { file: DERIVE, name: `one result closes every main prompt`, from: `      left.splice(at, 1);
+      continue;`, to: `      continue;` },
+  { file: DERIVE, name: `main prompts in arrival order`, from: `for (const block of [...blocks].sort((a, b) => a - b)) {`, to: `for (const block of [...blocks]) {` },
+  { file: DERIVE, name: `main results in arrival order`, from: `const left = [...results].sort((a, b) => a - b);`, to: `const left = [...results];` },
+  { file: DERIVE, name: `no result ends a main prompt`, from: `const left = [...results].sort((a, b) => a - b);`, to: `const left: number[] = [];` },
+  { file: DERIVE, name: `an interrupt ends no main prompt`, from: `interrupts.some((t) => t > block) || `, to: `` },
+  { file: DERIVE, name: `an interrupt from before ends the prompt`, from: `interrupts.some((t) => t > block)`, to: `interrupts.some((t) => t >= 0)` },
+  { file: INGEST, name: `a repeat line of one message is a new request`, from: `if (!this.mainMessages.has(message['id'])) {`, to: `if (true) {` },
+  // D147's rule, put back: only a result a person's source is on answers, so a No or an Esc leaves it.
+  { file: INGEST, name: `only a sourced result answers (the D147 rule)`, from: `if (block['type'] === 'tool_result') this.mainResults.push(t);`, to: `if (block['type'] === 'tool_result' && line['permissionDecision'] !== undefined) this.mainResults.push(t);` },
+  { file: INGEST, name: `a main result is never kept`, from: `if (block['type'] === 'tool_result') this.mainResults.push(t);`, to: `` },
+  { file: INGEST, name: `the interrupt marker is never kept`, from: `    if (interrupted(blocks)) this.mainInterrupts.push(t);
+`, to: `` },
+  { file: INGEST, name: `the interrupt marker never passes the filter`, from: ` && !text.includes('[Request interrupted')) return;`, to: `) return;` },
+  { file: INGEST, name: `a subagent prompt blocks the main thread`, from: `if (event === 'PermissionRequest' && payload['agent_id'] === undefined) this.mainBlocks.push`, to: `if (event === 'PermissionRequest') this.mainBlocks.push` },
+  { file: INGEST, name: `the session end leaves the main prompt`, from: `    if (event === 'SessionEnd') this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
+`, to: `` },
+  { file: INGEST, name: `a restarted main transcript keeps its answers`, from: `    if (main.restarted) this.resetMain();
+`, to: `` },
+  { file: INGEST, name: `a restarted main transcript keeps its prompts`, from: `  private resetMain(): void {
+    this.mainBlocks = [];
+`, to: `  private resetMain(): void {
+` },
+  { file: INGEST, name: `a restarted spool keeps its main prompts`, from: `        this.mainBlocks = [];
+        this.mainEnded = null;
+`, to: `` },
+  { file: INGEST, name: `a text-only request is never read`, from: `if (!tools && !text.includes('"usage"') &&`, to: `if (!tools &&` },
+  { file: INGEST, name: `a text line is gated`, from: `    if (tools) this.gate.checkMain(line);`, to: `    this.gate.checkMain(line);` },
+  { file: VIEW_LINE, name: `the main prompt is never drawn`, from: `  if (view.mainBlocked !== undefined && view.mainBlocked !== null) parts.push(\`main ⏸ BLOCKED \${view.mainBlocked}\`);
+  const faults`, to: `  const faults` },
+  { file: FRAME, name: `frame drops the main prompt`, from: `mainBlocked: status.mainBlocked ?? null,`, to: `mainBlocked: null,` },
 ];

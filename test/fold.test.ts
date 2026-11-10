@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
 import { fold, foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
 import { Ingest } from '../src/ingest.js';
@@ -286,7 +286,7 @@ const useTool = (id: string, name: string, input = {}) => ({ type: 'tool_use', i
 const result = (id: string) => ({ type: 'tool_result', tool_use_id: id });
 
 function store() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-pane-fold-')));
+  const dir = realpathSync(tempDir('agent-pane-fold-'));
   const transcript = join(dir, `${SID}.jsonl`);
   const folder = join(dir, SID, 'subagents');
   mkdirSync(folder, { recursive: true });

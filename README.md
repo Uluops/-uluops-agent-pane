@@ -49,11 +49,16 @@ the slot turns every four seconds and says which it shows, `(2/3)`. `no hooks`, 
 information: `BLOCKED` and the session's end can't show until `agent-pane hooks install` (below).
 `⚠ hooks changed since install` means the code the hooks run is not what install checked: after an
 upgrade, run `agent-pane hooks install` again; otherwise find out what changed it. It exits 0, 2 on a refusal or a usage error, 1 on an internal failure, which it prints, and
-128+n on signal n. With no `--session`, a follower started from inside a session (a tmux split
-opened from it, say) binds to that session, by the `CLAUDE_CODE_SESSION_ID` Claude Code sets in
-every process it starts. That variable is undocumented, so a test checks it. Started anywhere else,
-it binds to the newest session launched from this folder, which is wrong under worktrees and with
-two sessions in one folder, so the view line says it guessed.
+128+n on signal n. With no `--session`, a follower that a session started itself binds to that
+session, by the `CLAUDE_CODE_SESSION_ID` Claude Code sets in every process it starts. The variable
+also lives on in anything that outlasts the session, such as a tmux or screen server started from
+inside one, and every pane opened there later carries it. So it counts only when a `claude` process
+is among the follower's ancestors, and a server that has detached isn't one. Otherwise it is ignored,
+and the view line says `session env ignored`. A tmux split takes the server's environment, not the
+caller's, so a split is a guess unless the server itself began inside a session, and then it is
+ignored. The variable is undocumented, so a test checks it. Started anywhere else, a follower binds
+to the newest session launched from this folder, which is wrong under worktrees and with two sessions
+in one folder, so the view line says it guessed.
 
 ### Hooks
 
@@ -68,16 +73,22 @@ appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's nam
 name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool input, no path. Install
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
-account or API key is needed. Spools untouched for seven days go when a follower starts.
+account or API key is needed. Spools untouched for seven days go when a follower starts. Panes are
+for subagents, so a prompt in the main thread has none: while one stands, the view line shows
+`main ⏸ BLOCKED 20s` ahead of anything else it says. Installed hooks reach sessions already running.
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
 entry runs. It names the `node` that ran install and this package's `dist/cli.js` by absolute path,
 so nothing on `PATH` is consulted, and a removed package exits 0. It refuses unless the package is
 that `node`'s own global install, by real path. So run it from a global install
 (`npm install -g @uluops/agent-pane`, then `agent-pane hooks install`), not from `npx`, a linked
-checkout or a project's `node_modules`. It also refuses when `node` or the package sits inside the
-git work tree you run it from. And it records a digest of the package and of `node`, which the view
-checks.
+checkout or a project's `node_modules`. A distro's own `node` is refused too, and says why: Debian's
+`/usr/bin/node` comes with an npm that installs globals under `/usr/local`, so the copy isn't that
+`node`'s. Point npm's prefix at the folder holding `node`'s `bin` and install again, or use a `node`
+from nvm or nodejs.org. It also refuses when `node` or the package sits inside the git work tree you
+run it from. And it records a digest of the package and of `node`, which the view checks. Under
+`auto`, Claude Code may refuse to run `hooks install` for an agent, as self-modification: run it
+yourself, or approve it.
 
 **What this does not stop.** Under `auto`, Claude Code's file tools can write `settings.json` and the
 global install directly, with no prompt, so an agent never needs `hooks install` to add a hook of its

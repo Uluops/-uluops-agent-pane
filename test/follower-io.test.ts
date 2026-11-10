@@ -5,7 +5,6 @@ import fs, {
   chmodSync,
   closeSync,
   mkdirSync,
-  mkdtempSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -16,9 +15,9 @@ import fs, {
 } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
 import { Ingest, type LineRecord, type SourceRecord } from '../src/ingest.js';
 import { safeOpen } from '../src/safe_open.js';
@@ -28,7 +27,7 @@ const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const AGENT = 'a16c5fbf1e4addb06';
 const OTHER = 'abc47b6ca006226cb';
 
-const dir = () => realpathSync(mkdtempSync(join(tmpdir(), 'agent-pane-io-')));
+const dir = () => realpathSync(tempDir('agent-pane-io-'));
 
 function fifo(path: string) {
   execFileSync('mkfifo', [path]);
