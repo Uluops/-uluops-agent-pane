@@ -47,7 +47,7 @@ export type ProvenanceRefusal =
   | 'node_layout' // node isn't `<prefix>/bin/node`
   | 'not_global' // the package isn't that node's own global install, by real path
   | 'prefix_mismatch' // it is a global install, under another prefix than node's (a distro node with npm's /usr/local)
-  | 'in_work_tree' // node or package sits under the work tree holding cwd
+  | 'in_work_tree' // node or package sits under the work tree holding cwd, or under any work tree but nvm's own (D155)
   | 'unsafe_path'; // a path holds a shell metacharacter
 
 export interface Target {
@@ -82,6 +82,15 @@ export function workTreeOf(cwd: string): string | undefined {
   }
 }
 
+/** D155: nvm is itself a git clone (`~/.nvm/.git`) and ignores `versions/`, so its root is no project. */
+function isNvmClone(tree: string): boolean {
+  try {
+    return lstatSync(join(tree, 'nvm.sh'), { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * D80/D99/D112. `execPath` is `process.execPath`; `packageDir` is where the running code lives. Both
  * are taken by real path, and the package must be exactly `<prefix>/lib/node_modules/@uluops/agent-pane`
@@ -102,6 +111,11 @@ export function provenance(execPath: string, packageDir: string, cwd: string): P
   if (real(script) !== script) return refuse('not_global'); // A linked cli.js is not the package's own.
   const tree = workTreeOf(cwd);
   if (tree !== undefined && (isUnder(node, tree) || isUnder(pkg, tree))) return refuse('in_work_tree');
+  // D155: the target's own work tree, whatever `cwd` is: the fence above is cleared by `cd ~`.
+  for (const place of [dirname(node), pkg]) {
+    const own = workTreeOf(place);
+    if (own !== undefined && !isNvmClone(own)) return refuse('in_work_tree');
+  }
   if (!SAFE_PATH.test(node) || !SAFE_PATH.test(script)) return refuse('unsafe_path');
   return { ok: true, target: { node, script, packageDir: pkg } };
 }

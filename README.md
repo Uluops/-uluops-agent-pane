@@ -93,9 +93,11 @@ that `node`'s own global install, by real path. So run it from a global install
 (`npm install -g @uluops/agent-pane`, then `agent-pane hooks install`), not from `npx`, a linked
 checkout or a project's `node_modules`. A distro's own `node` is refused too, and says why: Debian's
 `/usr/bin/node` comes with an npm that installs globals under `/usr/local`, so the copy isn't that
-`node`'s. Point npm's prefix at the folder holding `node`'s `bin` and install again, or use a `node`
-from nvm or nodejs.org. It also refuses when `node` or the package sits inside the git work tree you
-run it from. It also records a digest of `node` (about 119 MB, so checked by the view, not at every
+`node`'s. Install it with the npm that came with that `node`, or use a `node` from nvm or nodejs.org.
+It also refuses when `node` or the package sits inside a git work tree, whether or not it is the one you
+run it from (judged from their real paths): a `node` inside a project is one a sandboxed Bash can rewrite.
+The one exemption is nvm's own clone, a work tree whose root holds `nvm.sh`, which keeps `versions/` out
+of git. The advice is to use a `node` installed outside any project. It also records a digest of `node` (about 119 MB, so checked by the view, not at every
 prompt), which the view checks.
 Running install again over our entry re-pins only when the package's version changed since the last pin;
 the same version with different code is refused (`the hook's code changed but its version didn't`),

@@ -59,8 +59,8 @@ const NOT_INSTALLED: Readonly<Record<ProvenanceRefusal, string>> = {
   node_layout: 'the running node is not <prefix>/bin/node',
   not_global: "this copy is not the running node's own global install (npm install -g @uluops/agent-pane, then run that one)",
   prefix_mismatch:
-    "npm installed this copy under a different prefix from the running node's (common with a distro's own node package); set npm's prefix to the folder that holds node's bin (npm config set prefix <that folder>), install again, and run that copy",
-  in_work_tree: 'node or the package sits inside the work tree that holds this folder; run from outside it',
+    "npm installed this copy under a different prefix from the running node's; install it with the npm that came with this node, or use a node from nvm or nodejs.org",
+  in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org)',
   unsafe_path: 'the install path holds a shell metacharacter',
 };
 

@@ -250,6 +250,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `health.stopped` carries every stopped source, so each value can print `—`, not only the meter. A
   source notice names the field that stopped it first: fixed text, never transcript text.
 - `lost` is judged per agent, so one that resumes on a changed format can't hide behind the others.
+- Install's work-tree fence also covers the target (D155, amending D144). It refuses when `node` or the
+  package lies inside a git work tree by real path, not only inside the one that holds `cwd`: the
+  `cwd` fence alone was cleared by `cd ~`, which its own advice taught, leaving a node inside a project
+  that a sandboxed Bash can rewrite. One exemption: a work tree whose root holds `nvm.sh` is nvm's own
+  clone, which ignores `versions/`. That exemption is the author's and was flagged for the owner;
+  without it D144's accepted case would be refused. The `in_work_tree` advice is now "use a node
+  installed outside any project (nvm, nodejs.org)", and `prefix_mismatch` no longer tells people to
+  point npm's prefix at a version folder: "install it with the npm that came with this node, or use a
+  node from nvm or nodejs.org".
 
 ### Fixed
 

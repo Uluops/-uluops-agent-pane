@@ -309,6 +309,12 @@ function globalInstall(root: string) {
   return { prefix, node, pkg, cli: join(pkg, 'dist', 'cli.js') };
 }
 
+/** nvm's own shape: a git clone whose root holds nvm.sh (D155). */
+function nvmClone(root: string): void {
+  mkdirSync(join(root, '.git'), { recursive: true });
+  writeFileSync(join(root, 'nvm.sh'), '# nvm\n');
+}
+
 const THEIRS = {
   permissions: { allow: ['Bash(ls)'] },
   hooks: {
@@ -339,8 +345,8 @@ test('install twice over agent-metrics and autosave: one group per event, theirs
   const w = world();
   const original = serialize(THEIRS);
   writeFileSync(w.settings, original, { mode: 0o644 });
-  // Inside a git clone, as nvm is (~/.nvm/.git): run from ~, which is not a work tree.
-  mkdirSync(join(w.home, '.nvm', '.git'));
+  // Inside a git clone, as nvm is (~/.nvm/.git, with nvm.sh): run from ~, which is not a work tree.
+  nvmClone(join(w.home, '.nvm'));
   const first = w.run(['hooks', 'install']);
   assert.equal(first.status, 0, first.stderr);
   assert.match(first.stdout, /^hooks installed: PermissionRequest, SessionEnd -> /);
@@ -589,7 +595,7 @@ test('install refuses from inside the work tree that holds the install (D112, as
   mkdirSync(inside);
   const r = w.run(['hooks', 'install'], inside);
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /inside the work tree/);
+  assert.match(r.stderr, /inside a git work tree; use a node installed outside any project \(nvm, nodejs\.org\)/);
   assert.equal(existsSync(w.settings), false);
 });
 
@@ -640,7 +646,7 @@ test('the fence is the work tree holding cwd: not every git root below it (2026-
   const root = tmp('fence');
   const home = join(root, 'home');
   const g = globalInstall(join(home, '.nvm')); // nvm is itself a git clone.
-  mkdirSync(join(home, '.nvm', '.git'));
+  nvmClone(join(home, '.nvm'));
   const refusal = (cwd: string) => {
     const p = provenance(g.node, g.pkg, cwd);
     return p.ok ? 'ok' : p.refusal;
@@ -664,6 +670,53 @@ test('the fence is the work tree holding cwd: not every git root below it (2026-
   const repo = join(root, 'repo');
   mkdirSync(join(repo, '.git'), { recursive: true });
   assert.equal(refusal(repo), 'ok');
+});
+
+test('the target is fenced too: a node or package inside any git work tree is refused from ~, unless it is nvm own clone (D155)', () => {
+  const root = tmp('target');
+  const away = join(root, 'home'); // `cwd` = ~: no work tree holds it.
+  mkdirSync(away);
+  const refusal = (g: { node: string; pkg: string }) => {
+    const p = provenance(g.node, g.pkg, away);
+    return p.ok ? 'ok' : p.refusal;
+  };
+  // A node inside a project: the shape `cd ~` used to clear.
+  const project = globalInstall(join(root, 'project'));
+  mkdirSync(join(root, 'project', '.git'));
+  assert.equal(refusal(project), 'in_work_tree', 'a work tree without nvm.sh');
+  // Either half alone is enough.
+  const nodeOnly = globalInstall(join(root, 'nodeonly'));
+  mkdirSync(join(nodeOnly.prefix, 'bin', '.git'));
+  assert.equal(refusal(nodeOnly), 'in_work_tree', 'node alone inside a work tree');
+  const pkgOnly = globalInstall(join(root, 'pkgonly'));
+  mkdirSync(join(pkgOnly.pkg, '.git'));
+  assert.equal(refusal(pkgOnly), 'in_work_tree', 'the package alone inside one');
+  // nvm's own shape: a clone with nvm.sh at its root, run from ~.
+  const nvm = globalInstall(join(root, 'nvm', 'versions'));
+  nvmClone(join(root, 'nvm'));
+  assert.equal(refusal(nvm), 'ok', 'a work tree whose root holds nvm.sh');
+  // The exemption is the root's file, not a name: nvm.sh anywhere else in the tree exempts nothing.
+  const stray = globalInstall(join(root, 'stray', 'deep'));
+  mkdirSync(join(root, 'stray', '.git'));
+  writeFileSync(join(root, 'stray', 'deep', 'nvm.sh'), '');
+  assert.equal(refusal(stray), 'in_work_tree');
+  // And the cwd fence stays, even for nvm's own clone.
+  assert.equal(provenance(nvm.node, nvm.pkg, join(root, 'nvm')).ok, false);
+  // Through the binary, from ~, in the same two shapes.
+  const w = world();
+  mkdirSync(join(w.home, '.nvm', '.git'));
+  const refused = w.run(['hooks', 'install']);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /the node or package to install sits inside a git work tree; use a node installed outside any project \(nvm, nodejs\.org\)/);
+  assert.equal(existsSync(w.settings), false);
+  writeFileSync(join(w.home, '.nvm', 'nvm.sh'), '# nvm\n');
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  // prefix_mismatch no longer sends anyone to set npm's prefix (perverse P6): another prefix's node, this package.
+  const other = globalInstall(join(w.root, 'other'));
+  const mismatch = spawnSync(other.node, [w.cli, 'hooks', 'install'], { cwd: w.home, env: w.env, encoding: 'utf8' });
+  assert.equal(mismatch.status, 2);
+  assert.match(mismatch.stderr, /install it with the npm that came with this node, or use a node from nvm or nodejs\.org/);
+  assert.doesNotMatch(mismatch.stderr, /prefix <|config set prefix/);
 });
 
 // --- what a view reads back (D112) ----------------------------------------------------------------
