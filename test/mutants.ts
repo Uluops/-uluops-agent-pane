@@ -4849,6 +4849,27 @@ const cacheText`,
     equivalent: `a file owned by another user can't be made without root, so the suite can't present one`,
   },
   {
+    file: SPOOL,
+    name: `a name is cut by cells alone`,
+    from: `if (used > limit || bytes > NAME_BYTES) break;`,
+    to: `if (used > limit) break;`,
+  },
+  {
+    file: SPOOL,
+    name: `a name is cut by bytes alone`,
+    from: `if (used > limit || bytes > NAME_BYTES) break;`,
+    to: `if (bytes > NAME_BYTES) break;`,
+  },
+  {
+    file: SPOOL,
+    name: `a name cut re-measures the kept text`,
+    from: `    used += cells(char);
+`,
+    to: `    used = cells(kept + char);
+`,
+    equivalent: `the byte cap ends the loop within 512 characters, so re-measuring is bounded and cuts the same text`,
+  },
+  {
     file: INSTALL,
     name: `any package passes for the global one`,
     from: `if (pkg !== expected) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');`,

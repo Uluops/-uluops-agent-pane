@@ -13,6 +13,8 @@ export const SPOOL_FILE = 'spool.jsonl';
 export const HOOK_EVENTS: readonly string[] = ['PermissionRequest', 'SessionEnd'];
 /** Names cut here, which is what keeps a spool line short enough for `O_APPEND` to keep whole (D79). */
 export const NAME_CELLS = 128;
+/** And here, in UTF-8: zero-cell characters (combining marks) cost bytes but no cells. */
+export const NAME_BYTES = 512;
 /** §5.3: spool folders untouched this long go at the next follower start. */
 export const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -32,12 +34,21 @@ export function spoolPath(panes: string, sessionId: string): string | undefined 
   return SESSION_ID.test(sessionId) ? join(dataRoot(panes), sessionId, SPOOL_FILE) : undefined;
 }
 
-/** Cut by cells, whole characters only. */
+/**
+ * Cut by cells and by bytes, whole characters only, in one pass. A combining mark is zero cells, so
+ * cells alone bound nothing: 3M marks made a 6 MB line, and the old loop re-measured the whole kept
+ * text per character (quadratic: 20k marks took 4.3 s). Cells add per code point (`cells` is a sum),
+ * so each is measured once, and the loop stops at whichever limit comes first.
+ */
 function cut(text: string, limit: number): string {
-  if (cells(text) <= limit) return text;
   let kept = '';
+  let used = 0;
+  let bytes = 0;
   for (const char of text) {
-    if (cells(kept + char) > limit) break;
+    const size = Buffer.byteLength(char);
+    used += cells(char);
+    bytes += size;
+    if (used > limit || bytes > NAME_BYTES) break;
     kept += char;
   }
   return kept;

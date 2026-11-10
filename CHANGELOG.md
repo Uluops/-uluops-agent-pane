@@ -357,3 +357,10 @@ From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 202
   (probed). After the open it now requires one name (`nlink` 1) and its own uid on the file, and
   the data root and session folder it finds already present must be its own and not writable by
   group or others. A refusal writes nothing, and the hook still prints nothing and exits 0 (§5.2).
+- A name in a spool line is bounded in bytes as well as cells, and cut in one pass. `cut` kept a
+  name to 128 cells, but a combining mark is zero cells, so a `tool_name` of 3M marks passed whole
+  as a 6 MB line, which `O_APPEND` no longer keeps in one piece and the follower then skips. Past
+  the cell limit it was quadratic as well: it re-measured the kept text for every character, and 20k
+  marks took 4.3 s inside a hook the harness waits on. Each character is now measured once, and the
+  cut stops at 128 cells or 512 UTF-8 bytes, whichever comes first, at a whole character. Ordinary
+  names are unchanged; 50,000 marks now give 512 bytes in well under a millisecond.

@@ -31,7 +31,7 @@ import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { readAll, takePayload } from '../src/hook.js';
 import { commandOf, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageDigest, packageKey, parseCommand, provenance, readSettings, Refused, serialize, withOurs, withoutOurs, workTreeOf, writeSettings } from '../src/install.js';
-import { appendSpool, dataRoot, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
+import { appendSpool, dataRoot, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
 import { cells } from '../src/cells.js';
 
 const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -110,6 +110,28 @@ test('names are cut to 128 cells, whole characters, so a spool line stays short'
   assert.equal(cells(payload.tool_name), NAME_CELLS);
   assert.equal(payload.agent_type.length, NAME_CELLS);
   assert.ok(Buffer.byteLength(line) < 1024);
+});
+
+test('a name of combining marks is cut by bytes, and the cut is linear (P2)', () => {
+  const MARK = '\u0301'; // Zero cells, two bytes.
+  const marks = `a${MARK.repeat(50_000)}`;
+  // Zero cells are under the cell limit, so only the byte cap bounds this one.
+  const quadratic = `a${MARK.repeat(20_000)}${'b'.repeat(200)}`; // Over the cell limit after the marks.
+  for (const [label, text] of [['marks only', marks], ['marks then text', quadratic]] as const) {
+    const started = performance.now();
+    const line = spoolRecord(permission({ tool_name: text }), 1) as string;
+    const took = performance.now() - started;
+    const { payload } = JSON.parse(line);
+    assert.ok(Buffer.byteLength(payload.tool_name) <= NAME_BYTES, `${label}: ${Buffer.byteLength(payload.tool_name)} bytes`);
+    assert.ok(payload.tool_name.startsWith(`a${MARK}`), label);
+    assert.ok(took < 100, `${label}: ${took.toFixed(0)} ms`);
+    assert.ok(Buffer.byteLength(line) < 2048, label);
+  }
+  // Whole characters: the cap never lands inside one.
+  const wide = JSON.parse(spoolRecord(permission({ tool_name: '界'.repeat(100) }), 1) as string).payload.tool_name;
+  assert.equal(wide, '界'.repeat(64), 'cells still bind first for wide text');
+  const astral = JSON.parse(spoolRecord(permission({ tool_name: `${MARK.repeat(300)}😀` }), 1) as string).payload.tool_name;
+  assert.equal(astral, MARK.repeat(256), 'the byte cap stops before a character that would pass it');
 });
 
 test('a 2 MiB PermissionRequest payload is read whole and still writes its record', async () => {
