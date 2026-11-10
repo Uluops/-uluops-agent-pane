@@ -323,3 +323,11 @@ sat between a new guard and the code beside it.
 - `fstat` and `close` can no longer throw out of `poll`, which leaked a descriptor and lost records.
 - A session folder that doesn't exist yet, behind a linked root, no longer reads as refused when it
   arrives. A refused guess says so.
+
+From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 2026-11-10).
+
+- `hooks install` and `hooks uninstall` no longer replace a dangling `settings.json` link with a
+  plain file. `real(path) ?? path` fell back to the link's own path when its target was missing, and
+  the rename that followed swapped a regular file in for the link, which the docstring and §5.3 both
+  say a write must not do. A link to a missing file is now refused (exit 2, "settings.json is a link
+  to a missing file; nothing was changed"), and the link is left as it was.

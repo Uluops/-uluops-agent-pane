@@ -14,6 +14,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   statSync,
@@ -304,6 +305,21 @@ test('settings.json behind a symlink stays a symlink, its target written, mode k
   assert.ok(lstatSync(w.settings).isSymbolicLink());
   assert.equal(statSync(target).mode & 0o777, 0o640);
   assert.equal(settingsOf(target).hooks.SessionEnd.filter(isOurs).length, 1);
+});
+
+test('settings.json as a dangling link is refused: the link stays a link, nothing is written', () => {
+  const w = world();
+  const missing = join(w.root, 'dotfiles', 'gone.json');
+  symlinkSync(missing, w.settings);
+  for (const what of ['install', 'uninstall']) {
+    const r = w.run(['hooks', what]);
+    assert.equal(r.status, 2, `${what}: ${r.stderr}`);
+    assert.match(r.stderr, /settings\.json is a link to a missing file; nothing was changed/);
+    assert.ok(lstatSync(w.settings).isSymbolicLink(), `${what} left the link`);
+    assert.equal(readlinkSync(w.settings), missing);
+  }
+  assert.equal(existsSync(missing), false);
+  assert.deepEqual(readSettings(w.settings), { ok: false, reason: 'dangling_link' });
 });
 
 test('an unparseable settings file is refused and left as it was', () => {

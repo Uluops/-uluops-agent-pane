@@ -4741,6 +4741,12 @@ const cacheText`,
   },
   {
     file: INSTALL,
+    name: `a dangling settings link is written over`,
+    from: `if (resolved === undefined && statOf(path)?.isSymbolicLink() === true) return { ok: false, reason: 'dangling_link' };`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
     name: `any package passes for the global one`,
     from: `if (pkg !== expected) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');`,
     to: ``,

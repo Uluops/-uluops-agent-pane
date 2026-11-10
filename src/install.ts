@@ -26,6 +26,7 @@ import {
   type Stats,
 } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
+import { statOf } from './safe_open.js';
 
 export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
 const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
@@ -224,7 +225,7 @@ export function withOurs(settings: Json, command: string): Json {
 
 export type SettingsRead =
   | { readonly ok: true; readonly path: string; readonly value: Json; readonly text: string | undefined; readonly mode: number | undefined }
-  | { readonly ok: false; readonly reason: 'unparseable' | 'not_object' | 'unreadable' };
+  | { readonly ok: false; readonly reason: 'unparseable' | 'not_object' | 'unreadable' | 'dangling_link' };
 
 export function settingsPath(env: NodeJS.ProcessEnv, home: string): string {
   return join(env['CLAUDE_CONFIG_DIR'] || join(home, '.claude'), 'settings.json');
@@ -232,7 +233,10 @@ export function settingsPath(env: NodeJS.ProcessEnv, home: string): string {
 
 /** Read through its link (D98's one exception). `path` is the file the link points at, so a write keeps the link. */
 export function readSettings(path: string): SettingsRead {
-  const target = real(path) ?? path;
+  const resolved = real(path);
+  // A link whose target is missing: writing "through" it would rename a plain file over the link (§5.3).
+  if (resolved === undefined && statOf(path)?.isSymbolicLink() === true) return { ok: false, reason: 'dangling_link' };
+  const target = resolved ?? path;
   let text: string;
   try {
     text = readFileSync(target, 'utf8');

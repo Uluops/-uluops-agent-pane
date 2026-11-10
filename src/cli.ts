@@ -68,6 +68,7 @@ const SETTINGS_REFUSED = {
   unparseable: 'settings.json is not valid JSON; nothing was changed',
   not_object: 'settings.json is not a JSON object; nothing was changed',
   unreadable: 'settings.json cannot be read; nothing was changed',
+  dangling_link: 'settings.json is a link to a missing file; nothing was changed',
 } as const;
 
 /** The package this code runs from: `dist/cli.js`'s parent folder. */
