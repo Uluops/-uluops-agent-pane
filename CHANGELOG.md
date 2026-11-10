@@ -351,3 +351,9 @@ From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 202
   "settings.json changed while installing; run it again". This narrows the window to the gap between
   that read and the rename; it does not close it, because a rename cannot be made conditional on
   the old bytes. `uninstall` takes the same re-check.
+- The hook no longer appends through a hard link, or into a folder it does not own. `appendSpool`
+  opened the spool with `O_NOFOLLOW`, which refuses a symlink and says nothing of a hard link, so a
+  second name for another of your files, planted at `spool.jsonl`, took the line into that file
+  (probed). After the open it now requires one name (`nlink` 1) and its own uid on the file, and
+  the data root and session folder it finds already present must be its own and not writable by
+  group or others. A refusal writes nothing, and the hook still prints nothing and exits 0 (§5.2).

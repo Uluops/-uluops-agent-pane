@@ -69,7 +69,11 @@ export function spoolRecord(payload: unknown, tRecvMs: number): string | undefin
   return `${JSON.stringify({ event, t_recv: tRecvMs / 1000, payload: kept })}\n`;
 }
 
-/** A real directory, made `0700` if it isn't there. False for a link or anything else in its place. */
+/**
+ * A real directory of ours, made `0700` if it isn't there. False for a link or anything else in its
+ * place, for one owned by someone else, and for one others can write to: a line appended under it
+ * could land where another user chose (§5.3, P1).
+ */
 function ensureDir(path: string): boolean {
   try {
     mkdirSync(path, { mode: 0o700 });
@@ -77,7 +81,8 @@ function ensureDir(path: string): boolean {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return false;
   }
   try {
-    return lstatSync(path).isDirectory();
+    const stat = lstatSync(path);
+    return stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o022) === 0;
   } catch {
     return false;
   }
@@ -103,7 +108,9 @@ export function appendSpool(panes: string, sessionId: string, line: string): boo
     return false; // ELOOP on a symlinked spool, ENXIO on a FIFO with no reader.
   }
   try {
-    if (!fstatSync(fd).isFile()) return false;
+    // One name, ours: a hard link planted at the spool name would take the append into the linked file.
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid?.()) return false;
     const bytes = Buffer.from(line, 'utf8');
     return writeSync(fd, bytes) === bytes.length; // One write, so O_APPEND keeps the line whole.
   } catch {

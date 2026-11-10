@@ -31,7 +31,7 @@ import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { readAll, takePayload } from '../src/hook.js';
 import { commandOf, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageDigest, packageKey, parseCommand, provenance, readSettings, Refused, serialize, withOurs, withoutOurs, workTreeOf, writeSettings } from '../src/install.js';
-import { appendSpool, dataRoot, NAME_CELLS, panesRoot, RETENTION_MS, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
+import { appendSpool, dataRoot, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
 import { cells } from '../src/cells.js';
 
 const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -163,6 +163,41 @@ test('a symlink at the data root, the session folder or the spool is refused; a 
   mkdirSync(join(dataRoot(panesRoot(d)), SID), { recursive: true });
   execFileSync('mkfifo', [spoolPath(panesRoot(d), SID) as string]);
   assert.equal(appendSpool(panesRoot(d), SID, line), false);
+});
+
+test('a hard link at the spool name is refused: the append never reaches the linked file (P1)', () => {
+  const line = spoolRecord(permission(), 1) as string;
+  const home = tmp('hook');
+  const victim = join(tmp('elsewhere'), 'victim');
+  writeFileSync(victim, 'theirs\n', { mode: 0o600 });
+  mkdirSync(join(dataRoot(panesRoot(home)), SID), { recursive: true, mode: 0o700 });
+  linkSync(victim, spoolPath(panesRoot(home), SID) as string);
+  assert.equal(appendSpool(panesRoot(home), SID, line), false);
+  assert.equal(readFileSync(victim, 'utf8'), 'theirs\n');
+  // The control: one name, appended to.
+  const fine = tmp('hook');
+  assert.equal(appendSpool(panesRoot(fine), SID, line), true);
+  assert.equal(appendSpool(panesRoot(fine), SID, line), true);
+  assert.equal(spoolLines(fine).length, 2);
+});
+
+test('a session folder others can write to is refused; one of ours at 0700 is not (P1)', () => {
+  const line = spoolRecord(permission(), 1) as string;
+  for (const open of [0o777, 0o770, 0o707]) {
+    const home = tmp('hook');
+    const dir = join(dataRoot(panesRoot(home)), SID);
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, open);
+    assert.equal(appendSpool(panesRoot(home), SID, line), false, open.toString(8));
+    assert.equal(existsSync(join(dir, SPOOL_FILE)), false);
+  }
+  const home = tmp('hook');
+  const root = dataRoot(panesRoot(home));
+  mkdirSync(root, { recursive: true });
+  chmodSync(root, 0o777);
+  assert.equal(appendSpool(panesRoot(home), SID, line), false, 'the data root too');
+  chmodSync(root, 0o700);
+  assert.equal(appendSpool(panesRoot(home), SID, line), true);
 });
 
 test('a dotfile-managed ~/.uluops/panes is followed once, at the root', () => {
