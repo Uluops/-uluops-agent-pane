@@ -563,6 +563,34 @@ test('the watch: none, ok, then drift on a changed package byte, a changed mode,
   assert.equal(new HookWatch(w.settings).state(), 'none');
 });
 
+/** The `/1` format, as the first release wrote it (D154). Built by hand, not by `commandOf`, so it stays the old shape. */
+function legacyCommand(t: { node: string; script: string; packageDir: string }): string {
+  const digests = `pkg=${'a'.repeat(64)} node=${'b'.repeat(64)} uid=501 smode=755 nmode=755`;
+  return `[ -f "${t.script}" ] && "${t.node}" "${t.script}" hook; exit 0 # agent-pane-hook/1 ${digests}`;
+}
+
+test('a /1 entry reads outdated, not drift; install replaces it, uninstall removes it (D154)', () => {
+  const w = world();
+  const t = { node: w.node, script: w.cli, packageDir: w.pkg };
+  writeFileSync(w.settings, serialize(withOurs(THEIRS, legacyCommand(t))));
+  const watch = new HookWatch(w.settings);
+  assert.equal(watch.state(), 'outdated');
+  // Install replaces it in place: one group per event, ours, in the new format, theirs untouched.
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  for (const event of ['PermissionRequest', 'SessionEnd']) {
+    const ours = settingsOf(w.settings).hooks[event].filter(isOurs);
+    assert.equal(ours.length, 1, event);
+    assert.ok(ours[0].hooks[0].command.includes(' # agent-pane-hook/2 '), event);
+    assert.ok(!ours[0].hooks[0].command.includes('agent-pane-hook/1'), event);
+  }
+  assert.equal(watch.state(), 'ok');
+  // Uninstall removes either mark.
+  writeFileSync(w.settings, serialize(withOurs(THEIRS, legacyCommand(t))));
+  assert.equal(w.run(['hooks', 'uninstall']).status, 0);
+  assert.equal(serialize(settingsOf(w.settings)), serialize(THEIRS));
+  assert.equal(new HookWatch(w.settings).state(), 'none');
+});
+
 test('one event installed alone reads as none: both hooks or the view says no hooks', () => {
   const w = world();
   assert.equal(w.run(['hooks', 'install']).status, 0);

@@ -33,8 +33,10 @@ import { closeQuietly, safeOpen, statOf } from './safe_open.js';
 export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
 const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
 /** The ownership signature: in the command, after `exit 0`, so the shell reads it as a comment. */
-const MARK = ' # agent-pane-hook/1 ';
-const SIGNATURE = / # agent-pane-hook\/1 pkg=([0-9a-f]{64}) node=([0-9a-f]{64}) uid=(\d+) smode=([0-7]+) nmode=([0-7]+)$/;
+const MARK = ' # agent-pane-hook/2 ';
+/** D154: the previous format. Still ours (install replaces it, uninstall removes it); the watch reads it as `outdated`. */
+const LEGACY_MARK = ' # agent-pane-hook/1 ';
+const SIGNATURE = / # agent-pane-hook\/2 pkg=([0-9a-f]{64}) node=([0-9a-f]{64}) uid=(\d+) smode=([0-7]+) nmode=([0-7]+)$/;
 /** Inside double quotes these are literal. Anything else, `$`, a backtick, `"`, `\`, `!`, a newline, is refused. */
 const SAFE_PATH = /^[A-Za-z0-9 _./@+,:=~-]+$/;
 
@@ -192,6 +194,8 @@ export function commandOf(target: Target, sig: Signature): string {
 }
 
 export interface Parsed {
+  /** An entry in the `/1` format (D154): ours, and out of date. Its other fields are empty. */
+  readonly legacy?: true;
   readonly node: string;
   readonly script: string;
   readonly signature: Signature;
@@ -216,7 +220,8 @@ type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isOurEntry = (hook: unknown): boolean => isObject(hook) && typeof hook['command'] === 'string' && hook['command'].includes(MARK);
+const isOurEntry = (hook: unknown): boolean =>
+  isObject(hook) && typeof hook['command'] === 'string' && (hook['command'].includes(MARK) || hook['command'].includes(LEGACY_MARK));
 
 /** A matcher group holds one of ours when any command in it carries the mark. */
 export function isOurs(group: unknown): boolean {
@@ -358,7 +363,7 @@ export function writeSettings(read: Extract<SettingsRead, { ok: true }>, next: J
 }
 
 /** What a view knows of the install (§5.3): nothing, a live entry, a dead one, or one whose bytes moved. */
-export type HookState = 'none' | 'ok' | 'dead' | 'drift';
+export type HookState = 'none' | 'ok' | 'dead' | 'drift' | 'outdated';
 
 function statKey(path: string): string | undefined {
   try {
@@ -391,6 +396,7 @@ export class HookWatch {
     if (this.refused) return 'drift';
     if (this.entries.length < EVENTS.length) return 'none';
     const [first] = this.entries as [Parsed, ...Parsed[]];
+    if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.
     if (this.entries.some((e) => e.node === '')) return 'drift'; // Ours, but not as install wrote it.
     // Both events' entries must name the same target: an edit to one is drift on its own.
     if (this.entries.some((e) => e.node !== first.node || e.script !== first.script || !sameSignature(e.signature, first.signature))) return 'drift';
@@ -460,7 +466,12 @@ function oursIn(settings: Json): Parsed[] {
     const ours = groups.filter(isOurs);
     if (ours.length === 0) continue;
     const commands = ours.flatMap((g) => ((g as Json)['hooks'] as unknown[]).filter(isObject).map((h) => h['command']));
-    const parsed = commands.length === 1 && typeof commands[0] === 'string' ? parseCommand(commands[0]) : undefined;
+    const only = commands.length === 1 && typeof commands[0] === 'string' ? commands[0] : undefined;
+    if (only !== undefined && only.includes(LEGACY_MARK) && !only.includes(MARK)) {
+      found.push({ legacy: true, node: '', script: '', signature: { pkg: '', node: '', uid: -1, smode: -1, nmode: -1 } });
+      continue;
+    }
+    const parsed = only === undefined ? undefined : parseCommand(only);
     // Two groups, or a command edited out of shape: not what install wrote.
     found.push(parsed ?? { node: '', script: '', signature: { pkg: '', node: '', uid: -1, smode: -1, nmode: -1 } });
   }

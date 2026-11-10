@@ -216,6 +216,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The hook entry's mark goes to `agent-pane-hook/2` (D154), ahead of a change to the entry's format
+  (D150, D153). An entry in the old `/1` format reads `hooks outdated: run agent-pane hooks install`,
+  information and not a drift warning, because it still runs. Without this the new format would
+  raise `hooks changed since install` on every existing install, and a notice that cries wolf once
+  teaches people to reinstall without looking. Install replaces a `/1` entry in place and uninstall
+  removes either mark. A `/1` entry that was edited by hand reads `outdated` too, not drift, since
+  its mark is all the follower trusts of it; install replaces it either way.
 - `health.skipped` is a `Map`, and `Ingest.skipped` is gone. Agent ids may be `constructor` or
   `__proto__`, which a plain object answers for.
 - `ingest` drops every line `normalize` wouldn't read. `normalize` had been the filter, so records

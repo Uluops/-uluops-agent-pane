@@ -38,6 +38,8 @@ const ARCHETYPES: ReadonlyMap<unknown, Theme> = new Map([['default', { theme_id:
 const NO_HOOKS: ViewNotice = { kind: 'hooks', text: 'no hooks' };
 /** D112: the bytes a hook runs are not the ones install checked. A fault: it runs outside the sandbox. */
 const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed since install' };
+/** D154: an entry in the old format. Information, like `no hooks`: it still runs. */
+const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run agent-pane hooks install' };
 /** How long the notice slot holds one notice before it turns to the next (D131). */
 export const TURN_MS = 4000;
 
@@ -184,8 +186,8 @@ export class Follower {
     const { tokens, skipped, lostBlocks } = this.ingest.health;
     const all = new Map<string, number>();
     for (const part of [skipped, this.facts.skipped, this.failed]) add(all, part);
-    // A drifted hook still runs, so its records still say waits. A dead one is the same as none.
-    const hooks = this.hookState === 'ok' || this.hookState === 'drift';
+    // A drifted hook still runs, so its records still say waits; so does one in the old format. A dead one is the same as none.
+    const hooks = this.hookState === 'ok' || this.hookState === 'drift' || this.hookState === 'outdated';
     return { tokens, hooks, skipped: all, lostBlocks, versions: new Map() };
   }
 
@@ -197,6 +199,7 @@ export class Follower {
       ...(failed > 0 ? [{ kind: 'skipped', text: `${failed} records failed to read` }] : []),
       // Information, not a fault, and only once there is an agent it would have spoken for (§7.5).
       ...(this.hookState === 'drift' ? [HOOK_DRIFT] : []),
+      ...(this.hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       ...(this.facts.instances.size > 0 && (this.hookState === 'none' || this.hookState === 'dead') ? [NO_HOOKS] : []),
     ];
   }

@@ -681,7 +681,7 @@ const spoolOf = (home: string, ...lines: (object | string)[]) => {
   return path;
 };
 const sec = (s: number) => Date.UTC(2026, 10, 7, 0, 0, s) / 1000;
-const hooksAre = (state: 'none' | 'ok' | 'dead' | 'drift') => ({ state: () => state });
+const hooksAre = (state: 'none' | 'ok' | 'dead' | 'drift' | 'outdated') => ({ state: () => state });
 const settle = (f: Follower) => {
   for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
 };
@@ -728,6 +728,7 @@ test('the hook state speaks: none and dead say no hooks; drift is a fault that o
     ['dead', false, 'no hooks'],
     ['ok', true, undefined],
     ['drift', true, 'hooks changed since install'],
+    ['outdated', true, 'hooks outdated: run agent-pane hooks install'],
   ] as const) {
     const f = follower(session(), { hooks: hooksAre(state) });
     f.step();

@@ -48,7 +48,9 @@ terminal. `⚠` on the view line is something to look at; with more than one,
 the slot turns every four seconds and says which it shows, `(2/3)`. `no hooks`, without `⚠`, is
 information: `BLOCKED` and the session's end can't show until `agent-pane hooks install` (below).
 `⚠ hooks changed since install` means the code the hooks run is not what install checked: after an
-upgrade, run `agent-pane hooks install` again; otherwise find out what changed it. It exits 0, 2 on a refusal or a usage error, 1 on an internal failure, which it prints, and
+upgrade, run `agent-pane hooks install` again; otherwise find out what changed it. `hooks outdated: run
+agent-pane hooks install` is information, not a warning: the entry is in an older format, still runs, and
+is replaced by running install again. It exits 0, 2 on a refusal or a usage error, 1 on an internal failure, which it prints, and
 128+n on signal n. With no `--session`, a follower that a session started itself binds to that
 session, by the `CLAUDE_CODE_SESSION_ID` Claude Code sets in every process it starts. The variable
 also lives on in anything that outlasts the session, such as a tmux or screen server started from
