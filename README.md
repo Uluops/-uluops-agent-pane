@@ -80,7 +80,10 @@ leaves every other entry in `settings.json` as it was (agent-metrics, autosave, 
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
 account or API key is needed. Spools untouched for seven days go when a follower starts. Panes are
 for subagents, so a prompt in the main thread has none: while one stands, the view line shows
-`main ⏸ BLOCKED 20s` ahead of anything else it says. Installed hooks reach sessions already running.
+`main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: the asking
+call's line arriving (it lands a few seconds after the answer, so `BLOCKED` can stand that long), a result,
+an interrupt, a new request, or the session's end. An unanswered call from an earlier message, still
+running and stamped within 5 s, can clear a prompt early. Installed hooks reach sessions already running.
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
 entry runs. It names the `node` that ran install and this package by absolute path, so nothing on

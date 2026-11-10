@@ -5180,14 +5180,23 @@ const cacheText`,
   { file: DERIVE, name: `one result closes every main prompt`, from: `      left.splice(at, 1);
       continue;`, to: `      continue;` },
   { file: DERIVE, name: `main prompts in arrival order`, from: `for (const block of [...blocks].sort((a, b) => a - b)) {`, to: `for (const block of [...blocks]) {` },
-  { file: DERIVE, name: `main results in arrival order`, from: `const left = [...results].sort((a, b) => a - b);`, to: `const left = [...results];` },
-  { file: DERIVE, name: `no result ends a main prompt`, from: `const left = [...results].sort((a, b) => a - b);`, to: `const left: number[] = [];` },
+  { file: DERIVE, name: `main results in arrival order`, from: `const left = [...results].sort((a, b) => a.t - b.t);`, to: `const left = [...results];` },
+  { file: DERIVE, name: `no result ends a main prompt`, from: `const left = [...results].sort((a, b) => a.t - b.t);`, to: `const left: MainResult[] = [];` },
   { file: DERIVE, name: `an interrupt ends no main prompt`, from: `interrupts.some((t) => t > block) || `, to: `` },
   { file: DERIVE, name: `an interrupt from before ends the prompt`, from: `interrupts.some((t) => t > block)`, to: `interrupts.some((t) => t >= 0)` },
   { file: INGEST, name: `a repeat line of one message is a new request`, from: `if (!this.mainMessages.has(message['id'])) {`, to: `if (true) {` },
   // D147's rule, put back: only a result a person's source is on answers, so a No or an Esc leaves it.
-  { file: INGEST, name: `only a sourced result answers (the D147 rule)`, from: `if (block['type'] === 'tool_result') this.mainResults.push(t);`, to: `if (block['type'] === 'tool_result' && line['permissionDecision'] !== undefined) this.mainResults.push(t);` },
-  { file: INGEST, name: `a main result is never kept`, from: `if (block['type'] === 'tool_result') this.mainResults.push(t);`, to: `` },
+  { file: INGEST, name: `only a sourced result answers (the D147 rule)`, from: `if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });`, to: `if (block['type'] === 'tool_result' && line['permissionDecision'] !== undefined) this.mainResults.push({ id: null, t });` },
+  { file: INGEST, name: `a main result is never kept`, from: `if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });`, to: `` },
+  // D152.
+  { file: DERIVE, name: `the call window is ignored`, from: `c.t >= block - CALL_WINDOW_MS && `, to: `` },
+  { file: DERIVE, name: `a call and its result each close a prompt`, from: `      used.add(asked.id);
+      continue;`, to: `      continue;` },
+  { file: DERIVE, name: `an earlier call with its result before the prompt closes it`, from: ` && !results.some((r) => r.id === c.id && r.t < block)`, to: `` },
+  { file: DERIVE, name: `a call after the prompt closes it`, from: `&& c.t <= block `, to: `` },
+  { file: INGEST, name: `a main call is never kept`, from: `if (block['type'] === 'tool_use' && typeof block['id'] === 'string') this.mainCalls.push({ id: block['id'], t });`, to: `` },
+  { file: INGEST, name: `a restarted main transcript keeps its calls`, from: `    this.mainCalls = [];
+`, to: `` },
   { file: INGEST, name: `the interrupt marker is never kept`, from: `    if (interrupted(blocks)) this.mainInterrupts.push(t);
 `, to: `` },
   { file: INGEST, name: `the interrupt marker never passes the filter`, from: ` && !text.includes('[Request interrupted')) return;`, to: `) return;` },

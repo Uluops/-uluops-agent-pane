@@ -99,12 +99,30 @@ export function blockState({ blocks, life, tools }: AgentFacts): BlockState {
   return { open, waited_ms: waited, inferred: ended };
 }
 
-/** What the main transcript and the spool say of the main thread's prompts (D147, D149). Times in ms. */
+/** A main-thread `tool_use` the transcript holds, with the time of the line that carries it (D152). */
+export interface MainCall {
+  readonly id: string;
+  readonly t: number;
+}
+
+/** A main-thread `tool_result`: the call it answers, or null when the line names none (D152). */
+export interface MainResult {
+  readonly id: string | null;
+  readonly t: number;
+}
+
+/** How long before its prompt the asking call's line may be stamped (D152): the hook's own start-up
+ *  under load, which dependency-archaeologist D1 measured at 35 to 46 ms idle. */
+export const CALL_WINDOW_MS = 5000;
+
+/** What the main transcript and the spool say of the main thread's prompts (D147, D149, D152). Times in ms. */
 export interface MainFacts {
   /** A `PermissionRequest` with no `agent_id`: the main thread's prompt. */
   readonly blocks: readonly number[];
+  /** Each main `tool_use`, by id: the call a prompt asked about (D152). */
+  readonly calls: readonly MainCall[];
   /** Each main `tool_result`, whoever or whatever produced it: approved, rejected, or run. */
-  readonly results: readonly number[];
+  readonly results: readonly MainResult[];
   /** Each `[Request interrupted ...]` marker on the main thread: Esc, and the line after a No. */
   readonly interrupts: readonly number[];
   /** Each new assistant message: a new request, so any prompt before it is over. */
@@ -113,25 +131,41 @@ export interface MainFacts {
 }
 
 /**
- * The oldest standing main-thread prompt's start, or null. Each result closes one prompt, oldest
- * first; an interrupt, a new request or the session's end closes every prompt before it.
+ * The oldest standing main-thread prompt's start, or null. Oldest first, each prompt closes on the first of:
+ * (a) the call it asked about landing (D152): an unused call stamped no more than 5 s before the prompt,
+ * and not after it, with no result stamped before the prompt, the nearest such call first; it uses up
+ * that id. (b) a result after it: the oldest unused result, whose id no earlier prompt used up (a result
+ * naming no id is its own); it uses up its id. (c) an interrupt, a new request or the session's end.
+ * A call and its own result share an id, so together they close one prompt, never two.
  *
  * Read from the transcript as it is on disk, which is not the order things happened (D149, measured
  * live on Claude Code 2.1.316, 2026-11-09): while a main prompt is pending, the assistant line that
  * carries its `tool_use` is not written. It lands after the answer, stamped tens of ms before the
- * spool's `PermissionRequest`. So "is a call open?" has no answer while the prompt stands, and D147's
- * guard on it hid every main prompt. Nor is the person's answer always marked: a Yes carries
- * `permissionDecision.source`, but a No or an Esc writes an `is_error` result with none, then the
- * interrupt marker, and no new message. Hence any result, and the marker, close a prompt here.
+ * spool's `PermissionRequest`. D152 reads that as the answer: P-W2 (PROBE-RESULTS §14), an approved 30 s
+ * Bash, had its call stamped 36 ms before the prompt and landing 3.8 s after the Yes, 27 s before the
+ * result, and D149 alone kept `BLOCKED` up for the whole run. Nor is the person's answer always marked: a
+ * Yes carries `permissionDecision.source`, but a No or an Esc writes an `is_error` result with none, then
+ * the interrupt marker, and no new message. Hence any result, and the marker, close a prompt here too.
+ * Limits: `BLOCKED` stands for the seconds the call takes to land, and an unanswered call from an earlier
+ * message, still running and stamped within 5 s, can close a prompt early.
  */
-export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
-  const left = [...results].sort((a, b) => a - b);
+export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
+  const left = [...results].sort((a, b) => a.t - b.t);
+  const used = new Set<string>(); // Ids a prompt already used up, by their call or by their result.
   const over = (block: number) =>
     interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
   for (const block of [...blocks].sort((a, b) => a - b)) {
-    const at = left.findIndex((t) => t > block);
+    const asked = calls
+      .filter((c) => !used.has(c.id) && c.t >= block - CALL_WINDOW_MS && c.t <= block && !results.some((r) => r.id === c.id && r.t < block))
+      .sort((a, b) => b.t - a.t)[0];
+    if (asked !== undefined) {
+      used.add(asked.id);
+      continue;
+    }
+    const at = left.findIndex((r) => r.t > block && (r.id === null || !used.has(r.id)));
     if (at !== -1) {
-      left.splice(at, 1);
+      const [answer] = left.splice(at, 1) as [MainResult];
+      if (answer.id !== null) used.add(answer.id);
       continue;
     }
     if (over(block)) continue;

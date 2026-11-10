@@ -795,13 +795,63 @@ test('a main-thread prompt shows with its call not yet on disk, and goes when a 
   const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
   settle(f);
   assert.ok(head(f, 9).includes('main ⏸ BLOCKED 6s'), head(f, 9));
-  // The call lands late, stamped before the prompt: the message that asked is no new request.
-  mainSays(home, mainCall(2, 'mA', 'w1'));
+  // Still no line of the call, and it stands: a result is what answers it here (the call is D152's case, below).
   f.step();
   assert.ok(head(f, 10).includes('main ⏸ BLOCKED 7s'), head(f, 10));
   mainSays(home, mainResult(12, 'w1', 'user_temporary'));
   f.step();
   assert.ok(!head(f, 13).includes('BLOCKED'), head(f, 13));
+});
+
+/** The call's line, stamped at a millisecond offset into the minute: P-W2 had it 36 ms before the prompt. */
+const mainCallMs = (ms: number, msg: string, id: string) => ({
+  ...mainCall(0, msg, id),
+  uuid: `mc${ms}${id}`,
+  timestamp: new Date(Date.UTC(2026, 10, 7, 0, 0, 0, ms)).toISOString(),
+});
+
+test('the asking call landing closes a main prompt: the call stamped 36 ms before, landing long after the Yes (D152, P-W2)', () => {
+  const home = session();
+  const f = follower(home, { spool: spoolOf(home, mainPrompt(3)), plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  assert.ok(head(f, 9).includes('main ⏸ BLOCKED 6s'), head(f, 9));
+  // The measured order: the call arrives 3.8 s after the answer, stamped before the prompt, and before any result.
+  mainSays(home, mainCallMs(2964, 'mA', 'w1'));
+  f.step();
+  assert.ok(!head(f, 10).includes('BLOCKED'), `cleared before any result: ${head(f, 10)}`);
+  // The result 57 s on closes nothing more, and the prompt does not come back.
+  mainSays(home, mainResult(60, 'w1', 'user_temporary'));
+  f.step();
+  assert.ok(!head(f, 61).includes('BLOCKED'), head(f, 61));
+});
+
+test('a call and its own result close one prompt, not two (D152)', () => {
+  const home = session();
+  // Prompt A at 3, whose call lands stamped 36 ms before; prompt B at 50, with no call yet; w1's result at 60.
+  const f = follower(home, { spool: spoolOf(home, mainPrompt(3), mainPrompt(50)), plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  mainSays(home, mainCallMs(2964, 'mA', 'w1'), mainResult(60, 'w1', 'user_temporary'));
+  f.step();
+  assert.ok(head(f, 61).includes('main ⏸ BLOCKED 11s'), `B stands: w1 answered A only: ${head(f, 61)}`);
+  // B's own call and result then close it.
+  mainSays(home, mainCallMs(49970, 'mB', 'w2'), mainResult(70, 'w2', 'user_temporary'));
+  f.step();
+  assert.ok(!head(f, 71).includes('BLOCKED'), head(f, 71));
+});
+
+test('a call stamped 6 s before the prompt, or one already answered before it, closes nothing (D152)', () => {
+  const early = session();
+  const f1 = follower(early, { spool: spoolOf(early, mainPrompt(9)), plain: true, hooks: hooksAre('ok') });
+  settle(f1);
+  mainSays(early, mainCall(3, 'mA', 'w1')); // An earlier message's call, 6 s before the prompt.
+  f1.step();
+  assert.ok(head(f1, 10).includes('main ⏸ BLOCKED'), head(f1, 10));
+  const answered = session();
+  const f2 = follower(answered, { spool: spoolOf(answered, mainPrompt(4)), plain: true, hooks: hooksAre('ok') });
+  settle(f2);
+  mainSays(answered, mainCallMs(2000, 'mA', 'w1'), mainResult(3, 'w1', 'user_temporary')); // Within 5 s, but its result came first.
+  f2.step();
+  assert.ok(head(f2, 5).includes('main ⏸ BLOCKED'), head(f2, 5));
 });
 
 test('a No or an Esc ends a main prompt: no source on the result, then the marker (D149)', () => {
@@ -888,9 +938,16 @@ test('a main transcript or spool that starts over forgets the main prompt it hel
   f.step();
   assert.ok(head(f, 7).includes('main ⏸ BLOCKED'), head(f, 7));
   // The main transcript replaced: the answers it held are gone, so the prompts go with them.
+  mainSays(home, mainCall(7, 'm1', 'w9')); // A line of a message already seen, after the prompt at 6: no new request, closes nothing yet.
+  f.step();
+  assert.ok(head(f, 7).includes('main ⏸ BLOCKED'), head(f, 7));
   writeFileSync(mainFile(home), `${JSON.stringify({ type: 'user', uuid: 'm0', timestamp: at(0), message: { content: 'go' } })}\n`);
   f.step();
   assert.ok(!head(f, 8).includes('BLOCKED'), head(f, 8));
+  // The calls it held went too (D152): a stale one, stamped within 5 s of a later prompt, must not close it.
+  appendFileSync(spool, `${JSON.stringify(mainPrompt(8))}\n`);
+  f.step();
+  assert.ok(head(f, 9).includes('main ⏸ BLOCKED'), head(f, 9));
 });
 
 test('a broken main line with no tool in it stops no source: only tool lines are gated (D147)', () => {

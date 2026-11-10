@@ -332,13 +332,16 @@ test('a killed session\'s sub-agent reads done, not stalled (MS-3)', () => {
 
 // --- D147, D149: the main thread's prompt, on the view line -----------------------------------
 
-const main = (over: Partial<MainFacts> = {}): MainFacts => ({ blocks: [100], results: [], interrupts: [], ticks: [], ended: null, ...over });
+const main = (over: Partial<MainFacts> = {}): MainFacts => ({ blocks: [100], calls: [], results: [], interrupts: [], ticks: [], ended: null, ...over });
+/** A result, naming the call it answers or not; a call, by id. */
+const res = (t: number, id: string | null = null) => ({ id, t });
+const asked = (t: number, id: string) => ({ id, t });
 
 test('a main-thread prompt stands until a result, an interrupt, a new request or the end (D147, D149)', () => {
   assert.equal(mainBlock(main()), 100);
-  assert.equal(mainBlock(main({ results: [150] })), null, 'a result: a Yes, or the is_error result of a No or an Esc');
-  assert.equal(mainBlock(main({ results: [50] })), 100, 'a result from before the prompt answers something else');
-  assert.equal(mainBlock(main({ results: [100] })), 100, 'nor does one at the same instant');
+  assert.equal(mainBlock(main({ results: [res(150)] })), null, 'a result: a Yes, or the is_error result of a No or an Esc');
+  assert.equal(mainBlock(main({ results: [res(50)] })), 100, 'a result from before the prompt answers something else');
+  assert.equal(mainBlock(main({ results: [res(100)] })), 100, 'nor does one at the same instant');
   assert.equal(mainBlock(main({ interrupts: [150] })), null, 'the marker a No or an Esc leaves');
   assert.equal(mainBlock(main({ interrupts: [50] })), 100, 'an interrupt from before it stopped something else');
   assert.equal(mainBlock(main({ interrupts: [100] })), 100, 'nor does one at the same instant');
@@ -357,11 +360,38 @@ test('a main prompt stands with no call on disk: the call is written only once i
 });
 
 test('each result closes one main prompt, oldest first; an interrupt closes all before it (D149)', () => {
-  assert.equal(mainBlock(main({ blocks: [300, 100], results: [150] })), 300);
-  assert.equal(mainBlock(main({ blocks: [100, 200], results: [250] })), 200, 'one result, two prompts: the newer stands');
-  assert.equal(mainBlock(main({ blocks: [100, 200], results: [250, 260] })), null);
-  assert.equal(mainBlock(main({ blocks: [100, 200], results: [250, 150] })), null, 'results in time order, whatever the arrival order');
+  assert.equal(mainBlock(main({ blocks: [300, 100], results: [res(150)] })), 300);
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [res(250)] })), 200, 'one result, two prompts: the newer stands');
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [res(250), res(260)] })), null);
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [res(250), res(150)] })), null, 'results in time order, whatever the arrival order');
   assert.equal(mainBlock(main({ blocks: [200, 100] })), 100, 'the oldest, whatever the arrival order');
   assert.equal(mainBlock(main({ blocks: [100, 200], interrupts: [250] })), null, 'an interrupt ends the turn, and every prompt in it');
   assert.equal(mainBlock(main({ blocks: [100, 300], interrupts: [250] })), 300, 'but not a prompt raised after it');
+});
+
+// --- D152: the asking call landing closes a main prompt ----------------------------------------
+
+test('an unused call stamped up to 5 s before the prompt, and not after it, closes it (D152)', () => {
+  const at = (callT: number) => mainBlock(main({ blocks: [10_000], calls: [asked(callT, 'w')] }));
+  assert.equal(at(9_964), null, 'P-W2: 36 ms before');
+  assert.equal(at(10_000), null, 'at the same instant');
+  assert.equal(at(5_000), null, 'exactly 5 s before: inside');
+  assert.equal(at(4_999), 10_000, 'a ms past 5 s: an earlier message');
+  assert.equal(at(10_001), 10_000, 'after the prompt is the asking message of a later prompt, not this one');
+});
+
+test('a call whose result was stamped before the prompt answered something earlier (D152)', () => {
+  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'w')], results: [res(9_500, 'w')] })), 10_000);
+  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'w')], results: [res(10_500, 'w')] })), null, 'a result after it does not undo the call');
+  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'w')], results: [res(9_500, 'other')] })), null, 'another call\'s result is no reason');
+});
+
+test('a call and its own result close one prompt; each call closes the nearest prompt after it, oldest prompt first (D152)', () => {
+  assert.equal(mainBlock(main({ blocks: [100, 200], calls: [asked(90, 'w')], results: [res(300, 'w')] })), 200, 'the result of a used call answers nothing');
+  assert.equal(mainBlock(main({ blocks: [100, 200], calls: [asked(90, 'w'), asked(190, 'v')], results: [res(300, 'w')] })), null, 'two calls, two prompts');
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [res(300, 'w')] })), 200, 'a result alone still closes one');
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [res(250, 'w'), res(300, 'w')] })), 200, 'one id, one prompt');
+  assert.equal(mainBlock(main({ blocks: [10_000, 10_100], calls: [asked(9_990, 'a'), asked(10_050, 'b')] })), null, 'the call after the first prompt is for the second');
+  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'a'), asked(9_990, 'b')], results: [res(10_500, 'a')] })), null);
+  assert.equal(mainBlock(main({ blocks: [10_000, 10_010], calls: [asked(9_000, 'a'), asked(9_990, 'b')] })), null, 'the nearest call first; the other serves the next prompt');
 });

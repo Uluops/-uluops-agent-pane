@@ -8,7 +8,7 @@ import { readdirSync, readSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
-import type { MainFacts } from './derive.js';
+import type { MainCall, MainFacts, MainResult } from './derive.js';
 import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, type Doc, type Source } from './gate.js';
 import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
@@ -117,7 +117,8 @@ export class Ingest {
   /** D147: the main thread's prompts and what ends them. Rebuilt when a file restarts. */
   private mainBlocks: number[] = [];
   private mainEnded: number | null = null;
-  private mainResults: number[] = [];
+  private mainCalls: MainCall[] = [];
+  private mainResults: MainResult[] = [];
   private mainInterrupts: number[] = [];
   private mainTicks: number[] = [];
   private readonly mainMessages = new Set<string>();
@@ -269,14 +270,15 @@ export class Ingest {
 
   /** The main thread's state, for the view line's prompt (D147). */
   get mainThread(): MainFacts {
-    const { mainBlocks: blocks, mainResults: results, mainInterrupts: interrupts, mainTicks: ticks, mainEnded: ended } = this;
-    return { blocks, results, interrupts, ticks, ended };
+    const { mainBlocks: blocks, mainCalls: calls, mainResults: results, mainInterrupts: interrupts, mainTicks: ticks, mainEnded: ended } = this;
+    return { blocks, calls, results, interrupts, ticks, ended };
   }
 
   /** A main transcript that starts over took the answers with it, so the prompts they answered go
    *  too; otherwise each would stand again until the next request (D149). */
   private resetMain(): void {
     this.mainBlocks = [];
+    this.mainCalls = [];
     this.mainResults = [];
     this.mainInterrupts = [];
     this.mainTicks = [];
@@ -295,9 +297,17 @@ export class Ingest {
         this.mainTicks.push(t);
       }
     }
+    // D152: a call is kept by id, with its line's time; the asking call is the one stamped just before its prompt.
+    if (line['type'] === 'assistant') {
+      for (const block of blocksOf(line)) {
+        if (block['type'] === 'tool_use' && typeof block['id'] === 'string') this.mainCalls.push({ id: block['id'], t });
+      }
+    }
     if (line['type'] !== 'user') return;
     const blocks = blocksOf(line);
-    for (const block of blocks) if (block['type'] === 'tool_result') this.mainResults.push(t);
+    for (const block of blocks) {
+      if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });
+    }
     if (interrupted(blocks)) this.mainInterrupts.push(t);
   }
 

@@ -264,6 +264,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hid the notice in exactly the session that most needs it: a main-thread prompt with no hooks and no
   subagent showed nothing at all, and read as a quiet session. What changes: a follower started on a
   session with no subagent now says `no hooks` from its first draw.
+- The asking call landing closes a main-thread prompt (D152, amending D149's ending rules). Measured
+  live on Claude Code 2.1.316 (PROBE-RESULTS §14, P-W2) with an approved 30 s Bash: the asking
+  message's `tool_use` line, stamped 36 ms before the spool's `PermissionRequest`, arrived 3.8 s
+  after the Yes and 27 s before the result, so under D149 `main ⏸ BLOCKED` stood for the whole run,
+  the false `BLOCKED` D149 said couldn't happen. A prompt now also closes when a main `tool_use`
+  line is read that is stamped no more than 5 s before it, not after it, whose id has no result
+  stamped before the prompt, and that no earlier prompt used. A call and its own result close one
+  prompt, not two: each prompt uses up the id it closed on. `MainFacts` gains `calls` and its
+  `results` are `{id, t}`. Limits, stated: `BLOCKED` still stands for the seconds the call takes
+  to land (3.8 s in P-W2), and an unanswered call from an earlier message, still running and stamped
+  within 5 s, can close a prompt early (D149's parallel-call limit, widened a little). D149's "never
+  a false one" is withdrawn: what can remain is a missing `BLOCKED` for at most 5 s of skew. When
+  several calls qualify the nearest one before the prompt is taken (the rule doesn't say; the
+  asking call is stamped tens of ms before).
 
 ### Fixed
 
