@@ -36,7 +36,9 @@ const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
 const MARK = ' # agent-pane-hook/2 ';
 /** D154: the previous format. Still ours (install replaces it, uninstall removes it); the watch reads it as `outdated`. */
 const LEGACY_MARK = ' # agent-pane-hook/1 ';
-const SIGNATURE = / # agent-pane-hook\/2 pkg=([0-9a-f]{64}) node=([0-9a-f]{64}) uid=(\d+) smode=([0-7]+) nmode=([0-7]+)$/;
+const SIGNATURE = / # agent-pane-hook\/2 pin=([0-9a-f]{64}) node=([0-9a-f]{64}) uid=(\d+) smode=([0-7]+) nmode=([0-7]+) ver=([0-9A-Za-z.+-]{1,64})$/;
+/** `package.json`'s `version`, as the signature may carry it: nothing a shell comment could end on. */
+const VERSION = /^[0-9A-Za-z.+-]{1,64}$/;
 /** Inside double quotes these are literal. Anything else, `$`, a backtick, `"`, `\`, `!`, a newline, is refused. */
 const SAFE_PATH = /^[A-Za-z0-9 _./@+,:=~-]+$/;
 
@@ -137,26 +139,45 @@ function statRegular(path: string): Stats {
   }
 }
 
-/** Every `.js` under the package's `dist`, by sorted relative name: the code a hook can load. A link is
- *  hashed as its name only, so a planted link changes the digest without being followed. */
-export function packageDigest(packageDir: string): string {
+/**
+ * D150: the pin the entry checks before it runs anything. sha256 over `package.json`, then every `.js`
+ * directly under `dist` in sorted order, each framed as `name\0<byteLength>\0<bytes>` (`dist/` is flat:
+ * 32 files). `package.json` is in it because its `type` decides how `dist` loads: a flip killed the hook
+ * while the old digest read `ok` (falsification H4a). The inline `CHECK` below recomputes exactly this;
+ * a test runs the real entry against it. Read through `safeOpen`, so a link or a FIFO is `Refused`.
+ */
+export function pinOf(packageDir: string): string {
   const hash = createHash('sha256');
-  let seen = 0;
-  const walk = (rel: string): void => {
-    const names = readdirSync(join(packageDir, rel)).sort();
-    for (const name of names) {
-      if ((seen += 1) > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
-      const path = join(packageDir, rel, name);
-      const stat = lstatSync(path);
-      if (stat.isDirectory()) walk(join(rel, name));
-      else if (name.endsWith('.js')) {
-        hash.update(`${join(rel, name)}\0${stat.isSymbolicLink() ? 'link' : 'file'}\0`);
-        if (stat.isFile()) hashFile(hash, path);
-      }
+  const add = (name: string, path: string): void => {
+    const fd = openRegular(path);
+    try {
+      const bytes = readFileSync(fd);
+      hash.update(`${name}\0${bytes.length}\0`);
+      hash.update(bytes);
+    } finally {
+      closeQuietly(fd);
     }
   };
-  walk('dist');
+  add('package.json', join(packageDir, 'package.json'));
+  const names = readdirSync(join(packageDir, 'dist')).sort();
+  if (names.length > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
+  for (const name of names) if (name.endsWith('.js')) add(`dist/${name}`, join(packageDir, 'dist', name));
   return hash.digest('hex');
+}
+
+/** `package.json`'s `version`: what re-pin compares (D150). `Refused` for one the signature can't carry. */
+export function versionOf(packageDir: string): string {
+  const fd = openRegular(join(packageDir, 'package.json'));
+  let version: unknown;
+  try {
+    version = (JSON.parse(readFileSync(fd, 'utf8')) as { version?: unknown }).version;
+  } catch {
+    throw new Refused('package_json');
+  } finally {
+    closeQuietly(fd);
+  }
+  if (typeof version !== 'string' || !VERSION.test(version)) throw new Refused('version');
+  return version;
 }
 
 export function fileDigest(path: string): string {
@@ -166,11 +187,12 @@ export function fileDigest(path: string): string {
 }
 
 export interface Signature {
-  readonly pkg: string;
+  readonly pin: string;
   readonly node: string;
   readonly uid: number;
   readonly smode: number;
   readonly nmode: number;
+  readonly ver: string;
 }
 
 const mode = (stat: Stats) => stat.mode & 0o7777;
@@ -178,11 +200,12 @@ const mode = (stat: Stats) => stat.mode & 0o7777;
 export function signatureOf(target: Target): Signature {
   const script = statRegular(target.script);
   return {
-    pkg: packageDigest(target.packageDir),
+    pin: pinOf(target.packageDir),
     node: fileDigest(target.node),
     uid: script.uid,
     smode: mode(script),
     nmode: mode(statRegular(target.node)),
+    ver: versionOf(target.packageDir),
   };
 }
 
@@ -194,11 +217,21 @@ export function signatureOf(target: Target): Signature {
  */
 const ENV = '/usr/bin/env -i HOME="$HOME"';
 
-/** The spec's guarded entry (§5.2): absolute paths, an empty environment, no output, a removed package exits 0, then the signature. */
+/**
+ * D150: the module the entry runs with `node --input-type=module -e`. It lives in `settings.json`, not in
+ * `dist`, so a write to `npm root -g` can't change what checks it. `node -e` leaves the first argument at
+ * `process.argv[1]`: the package folder, then the pin install computed. It hashes what `pinOf` hashes and
+ * imports `dist/cli.js` as `hook` only when the two are equal; any failure is silent. One line, and no
+ * single quote, `$` or backtick, so it is literal inside the entry's single quotes (a test asserts it).
+ * macOS's `shasum` is Perl, which a project's `PERL5OPT` could reach; node under `env -i` reads nothing.
+ */
+export const CHECK = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l}from"node:fs";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)};f("package.json");for(const n of l(d+"/dist").sort())if(n.endsWith(".js"))f("dist/"+n);if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{}`;
+
+/** The spec's entry (§5.2): absolute paths, an empty environment, the pin checked, no output, then the signature. */
 export function commandOf(target: Target, sig: Signature): string {
-  const { node, script } = target;
-  const tail = `pkg=${sig.pkg} node=${sig.node} uid=${sig.uid} smode=${sig.smode.toString(8)} nmode=${sig.nmode.toString(8)}`;
-  return `[ -f "${script}" ] && ${ENV} "${node}" "${script}" hook >/dev/null 2>&1; exit 0${MARK}${tail}`;
+  const { node, packageDir } = target;
+  const tail = `pin=${sig.pin} node=${sig.node} uid=${sig.uid} smode=${sig.smode.toString(8)} nmode=${sig.nmode.toString(8)} ver=${sig.ver}`;
+  return `${ENV} "${node}" --input-type=module -e '${CHECK}' "${packageDir}" ${sig.pin} >/dev/null 2>&1; exit 0${MARK}${tail}`;
 }
 
 export interface Parsed {
@@ -209,18 +242,21 @@ export interface Parsed {
   readonly signature: Signature;
 }
 
-const ENTRY = /^\[ -f "([^"]+)" \] && \/usr\/bin\/env -i HOME="\$HOME" "([^"]+)" "([^"]+)" hook >\/dev\/null 2>&1; exit 0 # /;
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ENTRY = new RegExp(
+  `^${escaped(ENV)} "([^"]+)" --input-type=module -e '${escaped(CHECK)}' "([^"]+)" ([0-9a-f]{64}) >/dev/null 2>&1; exit 0 # `,
+);
 
 /** Reads one of our commands back. Undefined for anyone else's, or one of ours edited out of shape. */
 export function parseCommand(command: string): Parsed | undefined {
   const entry = ENTRY.exec(command);
   const sig = SIGNATURE.exec(command);
-  if (entry === null || sig === null || entry[1] !== entry[3]) return undefined;
-  const [, pkg, node, uid, smode, nmode] = sig as unknown as [string, string, string, string, string, string];
+  if (entry === null || sig === null || entry[3] !== sig[1]) return undefined; // The pin argument is the pin recorded.
+  const [, pin, node, uid, smode, nmode, ver] = sig as unknown as [string, string, string, string, string, string, string];
   return {
-    node: entry[2] as string,
-    script: entry[1] as string,
-    signature: { pkg, node, uid: Number(uid), smode: parseInt(smode, 8), nmode: parseInt(nmode, 8) },
+    node: entry[1] as string,
+    script: join(entry[2] as string, 'dist', 'cli.js'),
+    signature: { pin, node, uid: Number(uid), smode: parseInt(smode, 8), nmode: parseInt(nmode, 8), ver },
   };
 }
 
@@ -371,7 +407,13 @@ export function writeSettings(read: Extract<SettingsRead, { ok: true }>, next: J
 }
 
 /** What a view knows of the install (§5.3): nothing, a live entry, a dead one, or one whose bytes moved. */
-export type HookState = 'none' | 'ok' | 'dead' | 'drift' | 'outdated';
+export type HookState =
+  | 'none'
+  | 'ok'
+  | 'dead'
+  | 'drift' // `node`'s digest, owner or mode moved, or a file the watch reads is refused by `safeOpen`
+  | 'outdated' // an entry in the `/1` format (D154)
+  | 'refused'; // the package's pin no longer matches: under D150 the entry doesn't run (D151)
 
 function statKey(path: string): string | undefined {
   try {
@@ -411,7 +453,7 @@ export class HookWatch {
     const packageDir = dirname(dirname(first.script));
     let keys: (string | undefined)[];
     try {
-      keys = [statKey(first.node), statKey(first.script), packageKey(packageDir)];
+      keys = [statKey(first.node), statKey(first.script), statKey(join(packageDir, 'package.json')), packageKey(packageDir)];
     } catch (error) {
       if (error instanceof Refused) return 'drift';
       throw error;
@@ -424,7 +466,7 @@ export class HookWatch {
 }
 
 function sameSignature(a: Signature, b: Signature): boolean {
-  return a.pkg === b.pkg && a.node === b.node && a.uid === b.uid && a.smode === b.smode && a.nmode === b.nmode;
+  return a.pin === b.pin && a.node === b.node && a.uid === b.uid && a.smode === b.smode && a.nmode === b.nmode && a.ver === b.ver;
 }
 
 /**
@@ -456,11 +498,23 @@ export function packageKey(packageDir: string): string | undefined {
 
 function verify(entry: Parsed, packageDir: string): HookState {
   try {
+    // The pin first: a package that moved is not run at all (D150), whatever else changed.
+    if (pinOf(packageDir) !== entry.signature.pin) return 'refused';
     const now = signatureOf({ node: entry.node, script: entry.script, packageDir });
     return sameSignature(now, entry.signature) ? 'ok' : 'drift';
   } catch (error) {
     return error instanceof Refused ? 'drift' : 'dead';
   }
+}
+
+/**
+ * D150 re-pin: `hooks install` over an entry of ours whose pin is not the pin now, with the version the
+ * same, is refused. Something changed the hook's code without a release; re-pinning would bless it. A
+ * different version, or the same pin, is an install as usual. Entries in the `/1` format, or ones edited
+ * out of shape, carry no pin to compare.
+ */
+export function repinRefused(settings: Json, now: Signature): boolean {
+  return oursIn(settings).some((e) => e.legacy !== true && e.node !== '' && e.signature.ver === now.ver && e.signature.pin !== now.pin);
 }
 
 /** Our parsed entries, one per event that has one. An entry of ours that won't parse reads as drift. */
@@ -476,12 +530,12 @@ function oursIn(settings: Json): Parsed[] {
     const commands = ours.flatMap((g) => ((g as Json)['hooks'] as unknown[]).filter(isObject).map((h) => h['command']));
     const only = commands.length === 1 && typeof commands[0] === 'string' ? commands[0] : undefined;
     if (only !== undefined && only.includes(LEGACY_MARK) && !only.includes(MARK)) {
-      found.push({ legacy: true, node: '', script: '', signature: { pkg: '', node: '', uid: -1, smode: -1, nmode: -1 } });
+      found.push({ legacy: true, node: '', script: '', signature: { pin: '', node: '', uid: -1, smode: -1, nmode: -1, ver: '' } });
       continue;
     }
     const parsed = only === undefined ? undefined : parseCommand(only);
     // Two groups, or a command edited out of shape: not what install wrote.
-    found.push(parsed ?? { node: '', script: '', signature: { pkg: '', node: '', uid: -1, smode: -1, nmode: -1 } });
+    found.push(parsed ?? { node: '', script: '', signature: { pin: '', node: '', uid: -1, smode: -1, nmode: -1, ver: '' } });
   }
   return found;
 }

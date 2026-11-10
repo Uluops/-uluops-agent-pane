@@ -417,3 +417,22 @@ From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 202
   `NODE_PATH`, `DYLD_*` and whatever node adds next. What breaks: a hook that relied on an inherited
   variable (a `PATH` lookup, a proxy) gets none; this one needs none. Existing `/2` entries from
   before this change run as they did until `hooks install` is run again.
+- The hook entry checks the hook's code before it runs it (D150, amending D80's entry and D112's
+  after-the-fact digest). The command is now `/usr/bin/env -i HOME="$HOME" "<node>" --input-type=module
+  -e '<check>' "<package>" <hex> >/dev/null 2>&1; exit 0`, and `<check>` is a one-line inline module
+  in `settings.json`, not in `dist`. It hashes `package.json`, then each `.js` directly under `dist` in
+  sorted order (`name\0<bytes length>\0<bytes>`), and imports `dist/cli.js` as `hook` only when the
+  result is `<hex>`. Before this, the entry ran whatever `dist` held and the follower noticed
+  afterwards, if a person had `follow` open: a write to `npm root -g` ran. Now it makes the hook
+  refuse, and the view says `hooks refused: code changed since install` (D151). `package.json` is in
+  the pin because its `type` decides how `dist` loads: a flip killed the hook while the old digest read
+  `ok` (falsification H4a). The check is in node because macOS's `shasum` is Perl, which a project's
+  `PERL5OPT` can reach. The signature's `pkg=` becomes `pin=` and gains `ver=`. **Re-pin:** `hooks
+  install` over an entry of ours re-pins only when the package version changed since the last pin; the
+  same version with a different pin exits 2 with "the hook's code changed but its version didn't;
+  reinstall the package or look at what changed it", and writes nothing. What breaks: anyone who
+  edited a file in the global install by hand now has a hook that refuses; and `dist` is now pinned
+  as a flat folder (a `.js` in a subfolder is not hashed, there are none). Limits, stated: `node`
+  itself is not hashed per prompt (the follower's stat and digest watch covers it); a writer that
+  also bumps `package.json`'s version can still re-pin, which is the same-user writer the spec
+  concedes; the hash read and node's later read are two reads.

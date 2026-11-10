@@ -4799,10 +4799,10 @@ const cacheText`,
   },
   {
     file: INSTALL,
-    name: `packageDigest hashes any number of entries`,
-    from: `      if ((seen += 1) > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
-      const path = join(packageDir, rel, name);`,
-    to: `      const path = join(packageDir, rel, name);`,
+    name: `pinOf hashes any number of entries`,
+    from: `  if (names.length > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
+`,
+    to: ``,
   },
   {
     file: INSTALL,
@@ -4961,15 +4961,14 @@ const cacheText`,
   {
     file: INSTALL,
     name: `a node change is no drift`,
-    from: `return a.pkg === b.pkg && a.node === b.node`,
-    to: `return a.pkg === b.pkg`,
+    from: `return a.pin === b.pin && a.node === b.node`,
+    to: `return a.pin === b.pin`,
   },
-  {
-    file: INSTALL,
-    name: `the entry has no guard`,
-    from: `return \`[ -f "\${script}" ] && "\${node}" "\${script}" hook; exit 0\${MARK}\${tail}\`;`,
-    to: `return \`"\${node}" "\${script}" hook; exit 0\${MARK}\${tail}\`;`,
-  },
+  // D150: the guard `[ -f script ] &&` is gone; the inline check is the guard. These three are the check's.
+  { file: INSTALL, name: `the check is skipped: the import runs unconditionally`, from: `if(h.digest("hex")===x){`, to: `if(true){` },
+  { file: INSTALL, name: `package.json is left out of the pin`, from: `  add('package.json', join(packageDir, 'package.json'));
+`, to: `` },
+  { file: INSTALL, name: `a re-pin is allowed at the same version`, from: `e.signature.ver === now.ver && e.signature.pin !== now.pin`, to: `e.signature.ver !== now.ver && e.signature.pin !== now.pin` },
   {
     file: INSTALL,
     name: `install drops others' groups`,

@@ -31,7 +31,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { readAll, takePayload } from '../src/hook.js';
-import { commandOf, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageDigest, packageKey, parseCommand, provenance, readSettings, Refused, serialize, withOurs, withoutOurs, workTreeOf, writeSettings } from '../src/install.js';
+import { CHECK, commandOf, repinRefused, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, provenance, readSettings, Refused, serialize, withOurs, withoutOurs, workTreeOf, writeSettings } from '../src/install.js';
 import { appendSpool, dataRoot, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
 import { cells } from '../src/cells.js';
 
@@ -455,6 +455,120 @@ test('the entry runs in an empty environment: a NODE_OPTIONS import never runs, 
   assert.equal(spoolLines(w.home).length, 1, 'the hook still wrote its line');
 });
 
+/** Fires the installed entry for one permission prompt, as the harness would: /bin/sh, the payload on stdin. */
+function fire(w: ReturnType<typeof world>, command = ourCommand(w.settings), env: Record<string, string> = {}) {
+  return spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify(permission()), env: { HOME: w.home, PATH: '/usr/bin:/bin', ...env }, encoding: 'utf8' });
+}
+
+test('the entry checks the pin: a matching install writes its line; one byte in any dist file, or package.json type flipped, runs nothing (D150)', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const command = ourCommand(w.settings);
+  assert.equal(fire(w, command).status, 0);
+  assert.equal(spoolLines(w.home).length, 1, 'a matching install appends its line');
+  const watch = new HookWatch(w.settings);
+  assert.equal(watch.state(), 'ok');
+  const dist = readdirSync(join(w.pkg, 'dist')).filter((n) => n.endsWith('.js'));
+  assert.ok(dist.length > 20, 'the real dist, not a stub');
+  let before = 1;
+  for (const name of dist) {
+    const path = join(w.pkg, 'dist', name);
+    const bytes = readFileSync(path);
+    appendFileSync(path, '\n');
+    const r = fire(w, command);
+    assert.equal(r.status, 0, name);
+    assert.equal(r.stdout + r.stderr, '', name);
+    assert.equal(spoolLines(w.home).length, before, `${name}: a changed byte ran nothing`);
+    assert.equal(watch.state(), 'refused', name);
+    writeFileSync(path, bytes);
+  }
+  assert.equal(watch.state(), 'ok');
+  // `type` decides how dist loads (H4a): flipped, the old digest read ok while the hook died.
+  const manifest = join(w.pkg, 'package.json');
+  const original = readFileSync(manifest, 'utf8');
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(original), type: 'commonjs' }, null, 2));
+  fire(w, command);
+  assert.equal(spoolLines(w.home).length, before, 'a flipped type ran nothing');
+  assert.equal(watch.state(), 'refused', 'and the follower says so');
+  writeFileSync(manifest, original);
+  fire(w, command);
+  before += 1;
+  assert.equal(spoolLines(w.home).length, before, 'restored, it runs again');
+});
+
+test('the inline check hashes what pinOf hashes: odd names, empty and binary files, a non-js file (D150)', () => {
+  const root = tmp('pin');
+  const pkg = join(root, 'pkg');
+  mkdirSync(join(pkg, 'dist'), { recursive: true });
+  const marker = join(root, 'ran');
+  writeFileSync(join(pkg, 'package.json'), '{"type":"module","version":"1.0.0"}\n');
+  writeFileSync(join(pkg, 'dist', 'cli.js'), `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, process.argv.slice(2).join(','));\n`);
+  writeFileSync(join(pkg, 'dist', 'B.js'), 'x');
+  writeFileSync(join(pkg, 'dist', 'a.js'), '');
+  writeFileSync(join(pkg, 'dist', '\u00e9.js'), 'caf\u00e9');
+  writeFileSync(join(pkg, 'dist', 'z.js'), Buffer.from([0, 255, 0, 10, 13, 0xe2, 0x80]));
+  writeFileSync(join(pkg, 'dist', 'cli.js.map'), 'not js: not hashed');
+  const run = (pin: string) => spawnSync(process.execPath, ['--input-type=module', '-e', CHECK, pkg, pin], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
+  const pin = pinOf(pkg);
+  const r = run(pin);
+  assert.equal(r.status, 0);
+  assert.equal(readFileSync(marker, 'utf8'), 'hook', 'the check imported cli.js with argv ending in `hook`');
+  rmSync(marker);
+  assert.equal(run('0'.repeat(64)).status, 0);
+  assert.equal(existsSync(marker), false, 'another pin: nothing imported, exit 0');
+  writeFileSync(join(pkg, 'dist', 'cli.js.map'), 'changed');
+  assert.equal(pinOf(pkg), pin, 'a non-js file is outside the pin');
+  run(pin);
+  assert.equal(existsSync(marker), true, 'and outside the check: the same pin still matches');
+});
+
+test('the check is literal inside single quotes: no quote, dollar, backtick or newline (D150)', () => {
+  assert.ok(CHECK.length > 100 && CHECK.length < 1000, String(CHECK.length));
+  for (const bad of ["'", '$', '`', '\n', '\r']) assert.ok(!CHECK.includes(bad), JSON.stringify(bad));
+  // Through a real shell: the argument node receives is the check, byte for byte.
+  const echoed = spawnSync('/bin/sh', ['-c', `printf %s '${CHECK}'`], { encoding: 'utf8' }).stdout;
+  assert.equal(echoed, CHECK);
+});
+
+test('install over an entry of ours re-pins only when the version changed; same version, a different pin, is refused (D150)', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const installed = readFileSync(w.settings, 'utf8');
+  // The same pin: install as usual.
+  const again = w.run(['hooks', 'install']);
+  assert.equal(again.status, 0);
+  assert.match(again.stdout, /hooks already installed/);
+  // Code changed, version not: refused, fixed text, nothing written.
+  const spoolJs = join(w.pkg, 'dist', 'spool.js');
+  appendFileSync(spoolJs, '\n// changed without a release\n');
+  const refused = w.run(['hooks', 'install']);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /the hook's code changed but its version didn't; reinstall the package or look at what changed it/);
+  assert.equal(readFileSync(w.settings, 'utf8'), installed, 'nothing was written');
+  // A different version: the package was reinstalled, so the new pin is the one to take.
+  const manifest = join(w.pkg, 'package.json');
+  const meta = JSON.parse(readFileSync(manifest, 'utf8'));
+  writeFileSync(manifest, JSON.stringify({ ...meta, version: '9.9.9' }, null, 2));
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  assert.match(ourCommand(w.settings), / ver=9\.9\.9$/);
+  assert.equal(new HookWatch(w.settings).state(), 'ok');
+  // And with no entry of ours at all there is nothing to compare: a first install is never refused.
+  assert.equal(w.run(['hooks', 'uninstall']).status, 0);
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+});
+
+test('repinRefused: our /2 entry with another pin and this version; not a /1, a hand edit, another version or the same pin (D150)', () => {
+  const now = { ...sig, pin: 'd'.repeat(64) };
+  const withEntry = (command: string) => withOurs({}, command);
+  assert.equal(repinRefused(withEntry(commandOf(target, sig)), now), true);
+  assert.equal(repinRefused(withEntry(commandOf(target, sig)), { ...now, ver: '2.0.0' }), false, 'another version');
+  assert.equal(repinRefused(withEntry(commandOf(target, sig)), sig), false, 'the same pin');
+  assert.equal(repinRefused(withEntry(legacyCommand(target)), now), false, 'a /1 entry carries no pin');
+  assert.equal(repinRefused(withEntry(commandOf(target, sig).replace(' --input-type=module', ' --x')), now), false, 'out of shape');
+  assert.equal(repinRefused({}, now), false);
+  assert.equal(repinRefused(THEIRS, now), false);
+});
+
 test('with the script removed, the hook still exits 0 and writes nothing', () => {
   const w = world();
   assert.equal(w.run(['hooks', 'install']).status, 0);
@@ -566,7 +680,7 @@ test('the watch: none, ok, then drift on a changed package byte, a changed mode,
   const spoolJs = join(w.pkg, 'dist', 'spool.js');
   const before = readFileSync(spoolJs);
   appendFileSync(spoolJs, '\n// planted\n');
-  assert.equal(watch.state(), 'drift');
+  assert.equal(watch.state(), 'refused', 'a changed package is not run (D150), so it reads refused, not drift');
   writeFileSync(spoolJs, before);
   assert.equal(watch.state(), 'ok', 'restored bytes read as installed');
   const cliMode = statSync(w.cli).mode & 0o7777;
@@ -576,7 +690,7 @@ test('the watch: none, ok, then drift on a changed package byte, a changed mode,
   assert.equal(watch.state(), 'ok');
   // An entry of ours edited by hand: the command no longer what install wrote.
   const text = readFileSync(w.settings, 'utf8');
-  writeFileSync(w.settings, text.replaceAll(' hook >/dev/null', ' hook --x >/dev/null')); // Both entries, alike.
+  writeFileSync(w.settings, text.replaceAll(' --input-type=module', ' --input-type=commonjs')); // Both entries, alike.
   assert.equal(new HookWatch(w.settings).state(), 'drift');
   writeFileSync(w.settings, text);
   renameSync(w.cli, `${w.cli}.gone`);
@@ -626,7 +740,7 @@ test('one event installed alone reads as none: both hooks or the view says no ho
 // --- the same, in process: the CLI tests spawn the built binary, which a mutant never reaches --------
 
 const target = { node: '/n/bin/node', script: '/n/lib/node_modules/@uluops/agent-pane/dist/cli.js', packageDir: '/n/lib/node_modules/@uluops/agent-pane' };
-const sig = { pkg: 'a'.repeat(64), node: 'b'.repeat(64), uid: 501, smode: 0o755, nmode: 0o755 };
+const sig = { pin: 'a'.repeat(64), node: 'b'.repeat(64), uid: 501, smode: 0o755, nmode: 0o755, ver: '1.2.3' };
 
 test('withOurs twice: one group per event, after theirs, theirs untouched; withoutOurs gives the original back', () => {
   const command = commandOf(target, sig);
@@ -647,7 +761,9 @@ test('withOurs twice: one group per event, after theirs, theirs untouched; witho
 test('the command reads back, and its guard exits 0 with the script gone', () => {
   const command = commandOf(target, sig);
   assert.deepEqual(parseCommand(command), { node: target.node, script: target.script, signature: sig });
-  assert.equal(parseCommand(command.replace(' hook >', ' hook --x >')), undefined);
+  assert.equal(parseCommand(command.replace(' --input-type=module', ' --input-type=commonjs')), undefined);
+  assert.equal(parseCommand(command.replace(`' "${target.packageDir}" ${sig.pin} `, `' "${target.packageDir}" ${'c'.repeat(64)} `)), undefined, 'the pin argument is the pin recorded');
+  assert.equal(parseCommand(command.replace(CHECK, `${CHECK};`)), undefined, 'an edited check is not ours as written');
   assert.equal(parseCommand('node /x/agent-metrics/dist/hook.js'), undefined);
   const r = spawnSync('/bin/sh', ['-c', command], { input: '{}' });
   assert.equal(r.status, 0);
@@ -776,12 +892,13 @@ test('packageKey refuses the root, the home folder and a dist of thousands: a wa
   }
   const pkg = join(tmp('big'), 'pkg');
   mkdirSync(join(pkg, 'dist'), { recursive: true });
+  writeFileSync(join(pkg, 'package.json'), '{"version":"1.0.0"}');
   for (let n = 0; n < PACKAGE_ENTRY_CAP; n += 1) writeFileSync(join(pkg, 'dist', `f${n}.js`), '');
   assert.equal(typeof packageKey(pkg), 'string', 'at the cap it still walks');
-  assert.equal(typeof packageDigest(pkg), 'string');
+  assert.equal(typeof pinOf(pkg), 'string');
   writeFileSync(join(pkg, 'dist', 'one-more.js'), '');
   assert.throws(() => packageKey(pkg), Refused);
-  assert.throws(() => packageDigest(pkg), Refused);
+  assert.throws(() => pinOf(pkg), Refused);
 });
 
 test('an entry whose script names the root as its package reads as drift, not dead', () => {

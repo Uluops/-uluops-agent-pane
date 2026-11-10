@@ -47,8 +47,10 @@ no hooks a long build and an agent waiting on a prompt look alike. `■ done` is
 terminal. `⚠` on the view line is something to look at; with more than one,
 the slot turns every four seconds and says which it shows, `(2/3)`. `no hooks`, without `⚠`, is
 information: `BLOCKED` and the session's end can't show until `agent-pane hooks install` (below).
-`⚠ hooks changed since install` means the code the hooks run is not what install checked: after an
-upgrade, run `agent-pane hooks install` again; otherwise find out what changed it. `hooks outdated: run
+`⚠ hooks refused: code changed since install` means the package no longer matches what install pinned,
+so the hooks do nothing: after an upgrade, run `agent-pane hooks install` again; otherwise find out what
+changed it. `⚠ hooks changed since install` means `node`'s digest, owner or mode moved, or a file the check
+reads is not a plain file. `hooks outdated: run
 agent-pane hooks install` is information, not a warning: the entry is in an older format, still runs, and
 is replaced by running install again. It exits 0, 2 on a refusal or a usage error, 1 on an internal failure, which it prints, and
 128+n on signal n. With no `--session`, a follower that a session started itself binds to that
@@ -80,17 +82,24 @@ for subagents, so a prompt in the main thread has none: while one stands, the vi
 `main ⏸ BLOCKED 20s` ahead of anything else it says. Installed hooks reach sessions already running.
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
-entry runs. It names the `node` that ran install and this package's `dist/cli.js` by absolute path,
-so nothing on `PATH` is consulted, and a removed package exits 0. It runs under `env -i`, with only
-`HOME`, so a project's `env` setting (a `NODE_OPTIONS` that loads a file) never reaches the hook, and its
-output goes to `/dev/null`. It refuses unless the package is
+entry runs. It names the `node` that ran install and this package by absolute path, so nothing on
+`PATH` is consulted. It runs under `env -i`, with only `HOME`, so a project's `env` setting (a
+`NODE_OPTIONS` that loads a file) never reaches the hook, and its output goes to `/dev/null`. The entry
+carries a short check of its own, in `settings.json`, that hashes the package's `package.json` and every
+`.js` under `dist` and runs `dist/cli.js` only when the hash is the one install recorded: a write to the
+global install makes the hook do nothing, and the view says `⚠ hooks refused: code changed since install`.
+A removed package does nothing too, and exits 0. It refuses unless the package is
 that `node`'s own global install, by real path. So run it from a global install
 (`npm install -g @uluops/agent-pane`, then `agent-pane hooks install`), not from `npx`, a linked
 checkout or a project's `node_modules`. A distro's own `node` is refused too, and says why: Debian's
 `/usr/bin/node` comes with an npm that installs globals under `/usr/local`, so the copy isn't that
 `node`'s. Point npm's prefix at the folder holding `node`'s `bin` and install again, or use a `node`
 from nvm or nodejs.org. It also refuses when `node` or the package sits inside the git work tree you
-run it from. And it records a digest of the package and of `node`, which the view checks. Under
+run it from. It also records a digest of `node` (about 119 MB, so checked by the view, not at every
+prompt), which the view checks.
+Running install again over our entry re-pins only when the package's version changed since the last pin;
+the same version with different code is refused (`the hook's code changed but its version didn't`),
+since re-pinning would bless whatever changed it. Under
 `auto`, Claude Code may refuse to run `hooks install` for an agent, as self-modification: run it
 yourself, or approve it.
 

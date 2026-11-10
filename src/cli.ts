@@ -64,6 +64,9 @@ const NOT_INSTALLED: Readonly<Record<ProvenanceRefusal, string>> = {
   unsafe_path: 'the install path holds a shell metacharacter',
 };
 
+/** Fixed text (D150): the entry's pin differs and its version doesn't, so something changed the code without a release. */
+const REPIN_REFUSED = "the hook's code changed but its version didn't; reinstall the package or look at what changed it";
+
 const SETTINGS_REFUSED = {
   unparseable: 'settings.json is not valid JSON; nothing was changed',
   not_object: 'settings.json is not a JSON object; nothing was changed',
@@ -121,9 +124,14 @@ async function hooksRun(args: readonly string[]): Promise<number> {
   }
   // Signing hashes `node` (~119 MB), so settings are read after it: an edit made meanwhile is read,
   // not overwritten. What is left is the gap writeSettings re-checks.
-  const command = install.commandOf(checked.target, install.signatureOf(checked.target));
+  const signature = install.signatureOf(checked.target);
+  const command = install.commandOf(checked.target, signature);
   const read = install.readSettings(path);
   if (!read.ok) return refuseRead(read);
+  if (install.repinRefused(read.value, signature)) {
+    process.stderr.write(`agent-pane: not installed: ${REPIN_REFUSED}\n`);
+    return 2;
+  }
   const change = install.writeSettings(read, install.withOurs(read.value, command));
   if (change === 'conflict') {
     process.stderr.write(`agent-pane: ${SETTINGS_CHANGED}\n`);
