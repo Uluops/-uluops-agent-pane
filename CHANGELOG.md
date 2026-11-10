@@ -364,3 +364,10 @@ From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 202
   marks took 4.3 s inside a hook the harness waits on. Each character is now measured once, and the
   cut stops at 128 cells or 512 UTF-8 bytes, whichever comes first, at a whole character. Ordinary
   names are unchanged; 50,000 marks now give 512 bytes in well under a millisecond.
+- `hooks uninstall` (and the removal inside `install`) no longer drops a whole matcher group that
+  also holds a command of yours. A group was ours when any command in it carried the mark, and
+  uninstall removed the group, so `{matcher, hooks: [ours, /usr/local/bin/my-guard]}` lost your
+  guard with ours: a hook that blocks something, silently gone. Only our entries now leave a
+  group's `hooks`, and the group goes only when nothing else is left in it. An empty container
+  that was already there before install is still not told apart from one we emptied, and is
+  removed with ours (backlog).

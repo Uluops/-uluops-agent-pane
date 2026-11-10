@@ -759,3 +759,36 @@ test('writeSettings refuses when the file appeared after it was read absent, or 
   assert.equal(writeSettings(present, withOurs(present.value, commandOf(target, sig))), 'conflict');
   assert.equal(existsSync(path), false);
 });
+
+// --- uninstall takes our entry, not the group it shares (S4) --------------------------------------
+
+test('a group holding our entry and a command of theirs keeps theirs: only ours leaves it', () => {
+  const guard = { type: 'command', command: '/usr/local/bin/my-guard', timeout: 5 };
+  const ours = { type: 'command', command: commandOf(target, sig), async: true };
+  const shared = { matcher: 'Bash', hooks: [guard, ours] };
+  const alone = { hooks: [ours] };
+  const settings = { model: 'opus', hooks: { PermissionRequest: [shared, alone], SessionEnd: [{ hooks: [ours, guard] }] } };
+  const out = withoutOurs(settings) as { hooks: Record<string, unknown[]> };
+  assert.deepEqual(out.hooks['PermissionRequest'], [{ matcher: 'Bash', hooks: [guard] }], 'the shared group stays, ours gone; the group that held only ours goes');
+  assert.deepEqual(out.hooks['SessionEnd'], [{ hooks: [guard] }]);
+  assert.equal(JSON.stringify(settings).includes('agent-pane-hook'), true, 'the input was not touched');
+  assert.equal(JSON.stringify(out).includes('agent-pane-hook'), false);
+  // And install over it: ours is added once, theirs untouched.
+  const again = withOurs(settings, commandOf(target, sig)) as { hooks: Record<string, { hooks: unknown[] }[]> };
+  assert.deepEqual(again.hooks['PermissionRequest']?.[0], { matcher: 'Bash', hooks: [guard] });
+  assert.equal(again.hooks['PermissionRequest']?.filter(isOurs).length, 1);
+});
+
+test('uninstall through the binary leaves the user command that shared a group with ours', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const s = settingsOf(w.settings);
+  const guard = { type: 'command', command: '/usr/local/bin/my-guard' };
+  s.hooks.PermissionRequest[s.hooks.PermissionRequest.length - 1].hooks.push(guard);
+  writeFileSync(w.settings, serialize(s));
+  const removed = w.run(['hooks', 'uninstall']);
+  assert.equal(removed.status, 0, removed.stderr);
+  const after = settingsOf(w.settings);
+  assert.deepEqual(after.hooks.PermissionRequest, [{ hooks: [guard] }]);
+  assert.equal(after.hooks.SessionEnd, undefined);
+});

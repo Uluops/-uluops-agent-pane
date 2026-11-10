@@ -216,13 +216,15 @@ type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** A matcher group is ours when any command in it carries the mark: ours are never shared with others'. */
+const isOurEntry = (hook: unknown): boolean => isObject(hook) && typeof hook['command'] === 'string' && hook['command'].includes(MARK);
+
+/** A matcher group holds one of ours when any command in it carries the mark. */
 export function isOurs(group: unknown): boolean {
   if (!isObject(group) || !Array.isArray(group['hooks'])) return false;
-  return group['hooks'].some((h) => isObject(h) && typeof h['command'] === 'string' && h['command'].includes(MARK));
+  return group['hooks'].some(isOurEntry);
 }
 
-/** Our groups out, every other entry left as it was, in its place. Empty containers we emptied go. */
+/** Our entries out, every other entry left as it was, in its place. A group goes only when it held nothing else; empty containers we emptied go. */
 export function withoutOurs(settings: Json): Json {
   const hooks = settings['hooks'];
   if (!isObject(hooks)) return settings;
@@ -234,7 +236,12 @@ export function withoutOurs(settings: Json): Json {
       continue;
     }
     changed = true;
-    const kept = groups.filter((g) => !isOurs(g));
+    // A group someone else added a command to is theirs: our entry leaves it, the rest stays.
+    const kept = groups.flatMap((group: unknown): unknown[] => {
+      if (!isOurs(group)) return [group];
+      const rest = ((group as Json)['hooks'] as unknown[]).filter((h) => !isOurEntry(h));
+      return rest.length > 0 ? [{ ...(group as Json), hooks: rest }] : [];
+    });
     if (kept.length > 0) next[event] = kept;
   }
   if (!changed) return settings;

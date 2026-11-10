@@ -4871,6 +4871,12 @@ const cacheText`,
   },
   {
     file: INSTALL,
+    name: `uninstall drops a shared group whole`,
+    from: `      const rest = ((group as Json)['hooks'] as unknown[]).filter((h) => !isOurEntry(h));`,
+    to: `      const rest: unknown[] = [];`,
+  },
+  {
+    file: INSTALL,
     name: `any package passes for the global one`,
     from: `if (pkg !== expected) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');`,
     to: ``,
