@@ -76,7 +76,20 @@ const SETTINGS_CHANGED = 'settings.json changed while installing; run it again';
 /** The package this code runs from: `dist/cli.js`'s parent folder. */
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
+/** Fixed text: a failed read or write carries the path it failed on, and none of it is echoed (§7.4). */
+const HOOKS_IO_FAILED =
+  'hooks not changed: a file this needs could not be read or written; check that the folder holding settings.json exists and is yours to write';
+
 async function hooksCommand(args: readonly string[]): Promise<number> {
+  try {
+    return await hooksRun(args);
+  } catch {
+    process.stderr.write(`agent-pane: ${HOOKS_IO_FAILED}\n`);
+    return 2;
+  }
+}
+
+async function hooksRun(args: readonly string[]): Promise<number> {
   const [what] = args;
   if (args.length !== 1 || (what !== 'install' && what !== 'uninstall')) {
     process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
@@ -243,8 +256,29 @@ process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   process.exit(0);
 });
 
-void Promise.resolve(main(process.argv.slice(2))).then((code) => {
+function finish(code: number): void {
   process.exitCode = code;
   // A view holds stdin open; once it has ended there is nothing left to wait for.
   if (process.argv[2] === 'follow') process.exit(code);
-});
+}
+
+/**
+ * The last resort: whatever got here is an internal failure, and can carry a path, so it is printed
+ * the way `follow`'s is: through `clean`, capped, one line, exit 1. A `hook` prints nothing and exits
+ * 0 whatever happens (§5.2).
+ */
+async function failed(error: unknown): Promise<number> {
+  if (process.argv[2] === 'hook') return 0;
+  let text = 'internal failure';
+  try {
+    const { clean } = await import('./sanitize.js');
+    text = clean(String(error), FAILURE_CAP);
+  } catch {
+    // The fixed text stands.
+  }
+  process.stderr.write(`agent-pane: failed: ${text}\n`);
+  return 1;
+}
+
+// An async wrapper, so a throw before `main` returns is a rejection too.
+void (async () => main(process.argv.slice(2)))().then(finish, (error: unknown) => failed(error).then(finish, () => finish(1)));

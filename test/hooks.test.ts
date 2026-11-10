@@ -792,3 +792,43 @@ test('uninstall through the binary leaves the user command that shared a group w
   assert.deepEqual(after.hooks.PermissionRequest, [{ hooks: [guard] }]);
   assert.equal(after.hooks.SessionEnd, undefined);
 });
+
+// --- a failure in the CLI is fixed text or one capped line, never a stack (CA AF-001) --------------
+
+test('hooks install into a missing config folder exits 2 with fixed text: no stack, no path', () => {
+  const w = world();
+  const missing = join(w.root, 'no-such-folder', 'claude');
+  for (const what of ['install', 'uninstall']) {
+    const r = w.run(['hooks', what], w.home, { CLAUDE_CONFIG_DIR: missing });
+    if (what === 'uninstall') {
+      assert.equal(r.status, 0, 'nothing to remove is not a failure');
+      continue;
+    }
+    assert.equal(r.status, 2, r.stderr);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /^agent-pane: hooks not changed: a file this needs could not be read or written; check that the folder holding settings\.json exists and is yours to write\n$/);
+    assert.ok(!r.stderr.includes(w.root), 'no path');
+    assert.ok(!/ENOENT|\n\s+at /.test(r.stderr), 'no errno, no stack');
+  }
+  assert.equal(existsSync(missing), false);
+});
+
+/** The built CLI in a folder of its own, with one module taken out: an import that fails is a rejection. */
+function brokenCli(without: string) {
+  const root = tmp('broken');
+  mkdirSync(join(root, 'dist'));
+  cpSync(join(BUILT, 'dist'), join(root, 'dist'), { recursive: true });
+  copyFileSync(join(BUILT, 'package.json'), join(root, 'package.json'));
+  unlinkSync(join(root, 'dist', without));
+  return (...args: string[]) => spawnSync(process.execPath, [join(root, 'dist', 'cli.js'), ...args], { encoding: 'utf8', input: '{}', env: { PATH: '/usr/bin:/bin' } });
+}
+
+test('an internal failure ends as one capped, cleaned line and exit 1; a hook stays silent and exits 0', () => {
+  const sessions = brokenCli('sessions.js')('sessions');
+  assert.equal(sessions.status, 1, sessions.stderr);
+  assert.match(sessions.stderr, /^agent-pane: failed: [^\n]+\n$/, 'one line');
+  assert.ok(!/\n\s+at /.test(sessions.stderr), 'no stack');
+  assert.ok(sessions.stderr.length <= 'agent-pane: failed: '.length + 400 + 1, `capped: ${sessions.stderr.length}`);
+  const hook = brokenCli('spool.js')('hook');
+  assert.deepEqual([hook.status, hook.stdout, hook.stderr], [0, '', ''], 'the hook never fails its caller (§5.2)');
+});

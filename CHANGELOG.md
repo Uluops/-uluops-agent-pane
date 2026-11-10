@@ -371,3 +371,13 @@ From the D116 review of U17 (tracker runs #5 and #6; Alex approved the batch 202
   group's `hooks`, and the group goes only when nothing else is left in it. An empty container
   that was already there before install is still not told apart from one we emptied, and is
   removed with ours (backlog).
+- A failure inside the CLI no longer prints a raw stack with the path it failed on. `hooks install`
+  into a config folder that doesn't exist threw from the write (`ENOENT … open '<path>'`), and
+  `main`'s promise had no `catch`, so Node printed the stack and exited 1 with nothing from §7.4
+  applied. `hooks` now answers any read or write failure with fixed text that echoes no external
+  string ("hooks not changed: a file this needs could not be read or written; check that the folder
+  holding settings.json exists and is yours to write") and exit 2. A terminal `catch` on `main` is
+  the net under everything else: one line, `agent-pane: failed: <message>`, passed through `clean`
+  and capped at 400 characters as `follow`'s is, exit 1. `agent-pane hook` stays the exception: it
+  prints nothing and exits 0 whatever happens (§5.2), including when its own modules won't load.
+  No mutant covers this: the mutant runner doesn't reach `dist/cli.js`, which these tests spawn.
