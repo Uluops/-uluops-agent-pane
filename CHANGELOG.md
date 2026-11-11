@@ -213,6 +213,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `prefix_mismatch`, and says how to fix it (D148). Debian's `nodejs` puts `node` in `/usr/bin` and
   npm's globals under `/usr/local`; the old text told the person to `npm install -g`, which they had
   just done. A copy outside any `lib/node_modules` still reads as not a global install.
+- Themes load (spec unit U18, §8.4.2). The follower reads `*.theme.json` directly in
+  `~/.uluops/panes/` once at start, then the package's own `themes/` (none ship until U20). Each file
+  is opened through `safe_open`, so a symlink, a FIFO or a folder named like a theme is refused; a
+  file in the person's folder must be theirs; at most 64 files, read in name order, and 256 KiB each;
+  it must be UTF-8 JSON; and it must pass the validator. A file that fails is skipped and the view
+  line names it with the rule it broke, `theme skipped: x.theme.json (symlink)`, ranked after a
+  refused session folder; past three, one notice counts the rest. A theme bound by `agent.name`
+  draws its text only (D156): the title, the epigraph, the `working` and `done` words, the captions
+  and closing line where a tier carries voice, and the one-cell glyph. Its palette, ground and sprite
+  stay undrawn until mockups rule (D139, D140). Binding by `agent.profile` waits for `profiles.json`
+  (U20).
+- The theme validator (`src/validate.ts`, D157, moved from U19). The closed shape of
+  `theme-0.3.schema.json`, written out by hand because the package has no runtime dependency and
+  held to ajv over a planted corpus in the suite, plus what a schema can't say: every emblem
+  character in the legend and a transparent one, a glyph of one visible character in one cell, no
+  URL, script, control or bidi character in any value or key, the `working` and `done` words, and
+  the contrast floor at truecolor, 256 and 16 colours. It refuses more than the reviewed
+  `validate_0_3.py` in three ways: `in tool`, `interrupted` and `session ended` are spec-owned words
+  now (D136, D137), so `done: interrupted` would draw every clean hand-back as a cut one; a glyph
+  may not be one of the state's own, which sit beside it; and JavaScript's `\b` is ASCII, so a URL
+  behind a non-ASCII letter is caught. A glyph with a combining mark (`e` + U+0301) is refused, as
+  Python's length check already refused it: the differential against Python
+  (`pipeline-0.1/differential/validate_node.mjs`) found the first draft accepting one. `working`
+  and `done` words still prove nothing (D88).
+- The version label (D74). A pane prints a version only when agent-metrics' spawn record
+  (`~/.claude/agent-metrics-spawns.jsonl`, read through `safe_open`) joined by agent id, never by
+  name, names a definition whose real path is under `~/.claude/agents`. A repo agent named like a
+  shipped one prints nothing, even after the shipped one ran; `~/.claude/agents-old` doesn't pass;
+  two records for one id that disagree print nothing; the version is cleaned and cut to 24
+  characters. Without agent-metrics no pane prints one. Paths are under the home folder whatever
+  `CLAUDE_CONFIG_DIR` says, because agent-metrics writes there.
 
 ### Changed
 

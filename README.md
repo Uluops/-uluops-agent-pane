@@ -5,8 +5,9 @@ it has read and written, and what it is doing now.
 
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
 rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only
-the state coloured. `agent-pane hooks install` adds `BLOCKED` and the session's end. Not yet: themes,
-`--host-surface`, and the `init`, `validate` and `preview` commands. Not published: it will go out restricted and unlicensed until it is polished
+the state coloured. A theme you put in `~/.uluops/panes/` sets an agent's title, words and glyph, not
+its colours yet. `agent-pane hooks install` adds `BLOCKED` and the session's end. Not yet: shipped
+themes, `--host-surface`, and the `init`, `validate` and `preview` commands. Not published: it will go out restricted and unlicensed until it is polished
 (spec D85). Claude Code on macOS and Linux only.
 
 ## Use
@@ -163,6 +164,30 @@ One line a session, newest first: the id's first eight characters, age, agent co
 it launched from. It reads `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set,
 and only names and file times, never a transcript's content. `--version` and `--help` do what they
 say.
+
+### Themes
+
+A theme gives one agent its own title, epigraph, status words for `working` and `done`, captions,
+and a one-cell glyph. It can't move or hide a fact, or change a state: `BLOCKED`, `STALLED` and
+`ERROR` are the pane's, not the theme's. Its colours and sprite are in the file but not drawn yet.
+
+Put a `*.theme.json` directly in `~/.uluops/panes/` and bind it to the name Claude Code reports for
+the agent:
+
+```json
+"agent": { "name": "my-reviewer" }
+```
+
+The four in the spec's `theme-0.3/` are worked examples. Themes load once, when `follow` starts. A
+file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
+over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't one visible cell or
+copies a state's glyph, a URL or control character anywhere, a `working` or `done` word that spells
+a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the contrast
+floor. At most 64 files are read. Binding by `agent.profile` waits for the shipped profile map.
+
+A pane prints a definition's version only where agent-metrics is installed and its spawn record says
+the file that ran is under `~/.claude/agents`. A repo's own agent, even one named like yours, prints
+none.
 
 ## Contracts
 

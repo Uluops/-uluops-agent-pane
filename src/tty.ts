@@ -18,7 +18,7 @@ import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.
 import type { ReportView } from './paint.js';
 import type { ViewHealth } from './project.js';
 import { locatorPath, measure, readBody, type Source } from './report.js';
-import type { Theme } from './resolve.js';
+import type { Candidate, Theme } from './resolve.js';
 import { statOf } from './safe_open.js';
 import { clean, cleanBody } from './sanitize.js';
 import { screenRows, type Depth } from './style.js';
@@ -58,6 +58,12 @@ export interface FollowOptions {
   readonly spool?: string;
   /** What the install looks like now: read from the signature in settings, never from an empty spool (§5.3). */
   readonly hooks?: { state(): HookState; installedAt?(): number | undefined };
+  /** Themes loaded at start (§8.4.2), user ones first in `resolve`'s order. Absent, every agent takes its archetype. */
+  readonly themes?: readonly Candidate[];
+  /** What loading skipped, already worded (§7.5). */
+  readonly themeNotices?: readonly ViewNotice[];
+  /** The version label's source (D74). Absent, no pane prints a version. */
+  readonly versions?: { poll(): void; versionOf(id: string): string | null };
 }
 
 function add(into: Map<string, number>, from: ReadonlyMap<string, number>): void {
@@ -95,6 +101,8 @@ export class Follower {
   private last: Frame | null = null;
   private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined } | undefined;
   private hookState: HookState = 'none';
+  private readonly themeNotices: readonly ViewNotice[];
+  private readonly versions: FollowOptions['versions'];
 
   constructor(
     private readonly binding: Binding,
@@ -106,7 +114,9 @@ export class Follower {
     this.label = options.label === undefined ? binding.label : clean(options.label, LABEL_CAP);
     this.depth = options.depth ?? 'none';
     this.folder = binding.transcript.slice(0, -'.jsonl'.length);
-    this.looks = { layout: options.plain === true ? { ...DEFAULT_LAYOUT, voice: false } : DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES };
+    this.looks = { layout: options.plain === true ? { ...DEFAULT_LAYOUT, voice: false } : DEFAULT_LAYOUT, themes: options.themes ?? [], archetypes: ARCHETYPES };
+    this.themeNotices = options.themeNotices ?? [];
+    this.versions = options.versions;
   }
 
   get replaying(): boolean {
@@ -116,6 +126,7 @@ export class Follower {
   /** One poll. `more` says to poll again at once; `changed`, that something arrived. */
   step(): { readonly more: boolean; readonly changed: boolean } {
     if (this.hookWatch !== undefined) this.hookState = this.hookWatch.state();
+    this.versions?.poll();
     const { records, more } = this.ingest.poll();
     const events: PaneEvent[] = [];
     for (const record of records) {
@@ -192,13 +203,19 @@ export class Follower {
     for (const part of [skipped, this.facts.skipped, this.failed]) add(all, part);
     // A drifted hook still runs, so its records still say waits; so does one in the old format. A dead one is the same as none.
     const hooks = this.hookState === 'ok' || this.hookState === 'drift' || this.hookState === 'outdated';
-    return { tokens, hooks, skipped: all, lostBlocks, versions: new Map() };
+    const versions = new Map<string, string>();
+    for (const id of this.facts.instances.keys()) {
+      const version = this.versions?.versionOf(id) ?? null;
+      if (version !== null) versions.set(id, version);
+    }
+    return { tokens, hooks, skipped: all, lostBlocks, versions };
   }
 
   notices(now: number): ViewNotice[] {
     const failed = [...this.failed.values()].reduce((sum, n) => sum + n, 0);
     return [
       ...this.bindNotices,
+      ...this.themeNotices,
       ...this.ingest.notices(now),
       ...(failed > 0 ? [{ kind: 'skipped', text: `${failed} records failed to read` }] : []),
       // Information, not a fault. Shown whenever no signature is installed, with or without an agent

@@ -168,6 +168,9 @@ const STATE: Readonly<Record<Signal, { readonly glyph: string; readonly tone: To
   error: { glyph: '✖', tone: 'alert', word: 'ERROR' },
 };
 
+/** The state's glyphs, which a theme's glyph may not copy (validator, aca98dfe). */
+export const STATE_GLYPHS: readonly string[] = Object.values(STATE).map(({ glyph }) => glyph);
+
 /** How a stop came about, when it wasn't the agent handing back: said at every tier (D137). */
 const STOPPED: ReadonlyMap<unknown, string> = new Map([
   ['interrupt', 'interrupted'],

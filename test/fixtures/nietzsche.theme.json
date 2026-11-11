@@ -1,0 +1,69 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "nietzsche",
+  "theme_version": "1.0.0",
+  "agent": {
+    "profile": "nietzsche"
+  },
+  "display": {
+    "title": "Nietzsche",
+    "epigraph": "Philosophizing with a hammer."
+  },
+  "voice": {
+    "labels": {
+      "file_ledger": "SOURCES",
+      "findings": "GENEALOGIES",
+      "report": "THE VERDICT"
+    },
+    "closing": "There are no facts, only interpretations."
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#16121a",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#ece4ea",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#cf5668",
+      "ansi256": 168,
+      "ansi16": "magenta"
+    },
+    "alert": {
+      "truecolor": "#f0a640",
+      "ansi256": 215,
+      "ansi16": "bright_yellow"
+    },
+    "muted": {
+      "truecolor": "#7a6f80",
+      "ansi256": 243,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "~",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted",
+      "x": "alert"
+    },
+    "emblem": [
+      "......",
+      "......",
+      "aaaaaa",
+      "aa..aa",
+      "a....a",
+      "......"
+    ]
+  },
+  "status_words": {
+    "working": "philosophizing",
+    "done": "revaluation complete"
+  }
+}

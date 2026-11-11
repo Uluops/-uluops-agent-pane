@@ -36,6 +36,9 @@ const INSTALL = 'src/install.ts';
 const INGEST = 'src/ingest.ts';
 const BINDING = 'src/binding.ts';
 const ANCESTRY = 'src/ancestry.ts';
+const VALIDATE = 'src/validate.ts';
+const THEMES = 'src/themes.ts';
+const VERSIONS = 'src/versions.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -2968,7 +2971,6 @@ const cacheText`,
     name: `plain is ignored`,
     from: `options.plain === true ? { ...DEFAULT_LAYOUT, voice: false } : DEFAULT_LAYOUT`,
     to: `DEFAULT_LAYOUT`,
-    equivalent: `no theme loads until U18, and \`row\` and \`tile\` draw no captions, so voice off changes nothing they show; U13 and U18 make it observable`,
   },
   {
     file: TTY,
@@ -3460,14 +3462,14 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `skipped ranks last`,
-    from: `['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks']`,
-    to: `['source', 'drift', 'bind', 'ended', 'session', 'file', 'report', 'hooks', 'skipped']`,
+    from: `['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks']`,
+    to: `['source', 'drift', 'bind', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'skipped']`,
   },
   {
     file: VIEW_LINE,
     name: `hooks ranks second`,
-    from: `['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'file', 'report', 'hooks']`,
-    to: `['source', 'hooks', 'drift', 'bind', 'skipped', 'ended', 'session', 'file', 'report']`,
+    from: `['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks']`,
+    to: `['source', 'hooks', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report']`,
     equivalent: `D135: information never competes with a fault, and \`hooks\` is the only information, so where it ranks decides nothing on screen`,
   },
   {
@@ -5230,4 +5232,69 @@ const cacheText`,
   { file: INSTALL, name: `the watch knows no install time`, from: `return this.changedMs;`, to: `return undefined;` },
   { file: INSTALL, name: `a /1 entry reads as drift`, from: `if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.`, to: `if (this.entries.some((e) => e.legacy === true)) return 'drift';` },
   { file: FRAME, name: `frame drops the main prompt`, from: `mainBlocked: status.mainBlocked ?? null,`, to: `mainBlocked: null,` },
+  // U18: the validator (D157), the loader (§8.4.2) and the version label (D74).
+  { file: VALIDATE, name: `lengths count UTF-16 units`, from: `const length = (text: string): number => Array.from(text).length;`, to: `const length = (text: string): number => text.length;` },
+  { file: VALIDATE, name: `an unknown key passes`, from: `if (check === undefined) schema(out, \`\${at}/\${key}\`, 'is not a key this schema has');`, to: `if (check === undefined) {}` },
+  { file: VALIDATE, name: `a required key may be missing`, from: `for (const key of required) if (!Object.hasOwn(value, key)) schema(out, at, \`needs \${key}\`);`, to: `` },
+  { file: VALIDATE, name: `a string may run long`, from: `if (n > max) schema(out, at, \`must be at most \${max} characters\`);`, to: `` },
+  { file: VALIDATE, name: `a string may run short`, from: `if (n < min) schema(out, at, \`must be at least \${min} characters\`);`, to: `` },
+  { file: VALIDATE, name: `a pattern is never tested`, from: `if (pattern !== undefined && !pattern.test(value))`, to: `if (false)` },
+  { file: VALIDATE, name: `an integer may be fractional`, from: `|| !Number.isInteger(value)) return schema(out, at, 'must be an integer');`, to: `) return schema(out, at, 'must be an integer');` },
+  { file: VALIDATE, name: `an integer may leave its range`, from: `if (value < min || value > max) schema(out, at, \`must be \${min} to \${max}\`);`, to: `` },
+  { file: VALIDATE, name: `an enum takes anything`, from: `if (!values.includes(value)) schema(out, at, 'is not one of the allowed values');`, to: `` },
+  { file: VALIDATE, name: `an agent may bind to nothing`, from: `if (!Object.hasOwn(agent, 'name') && !Object.hasOwn(agent, 'profile')) schema(out, at, 'needs name or profile');`, to: `` },
+  { file: VALIDATE, name: `a legend of one character passes`, from: `if (entries.length < 2)`, to: `if (entries.length < 1)` },
+  { file: VALIDATE, name: `a legend key may be long`, from: `if (length(key) !== 1) schema(`, to: `if (false) schema(` },
+  { file: VALIDATE, name: `an emblem takes any number of rows`, from: `if (value.length !== 6) schema(out, at, 'must have 6 rows');`, to: `` },
+  { file: VALIDATE, name: `a hole in the emblem is skipped`, from: `for (let index = 0; index < value.length; index += 1) text(6, 6)(value[index], \`\${at}/\${index}\`, out);`, to: `value.forEach((row, index) => text(6, 6)(row, \`\${at}/\${index}\`, out));` },
+  { file: VALIDATE, name: `no transparent character is needed`, from: `if (!Object.values(keys).includes('transparent')) out.push(`, to: `if (false) out.push(` },
+  { file: VALIDATE, name: `an emblem may use any character`, from: `for (const char of row) if (!Object.hasOwn(keys, char)) out.push(`, to: `for (const char of row) if (false) out.push(` },
+  { file: VALIDATE, name: `a glyph may take two cells`, from: `if (cells(glyph) !== 1 || !VISIBLE.test(glyph))`, to: `if (!VISIBLE.test(glyph))` },
+  { file: VALIDATE, name: `a glyph may be invisible`, from: `if (cells(glyph) !== 1 || !VISIBLE.test(glyph))`, to: `if (cells(glyph) !== 1)` },
+  { file: VALIDATE, name: `a glyph may carry a mark`, from: String.raw`const VISIBLE = /^[\p{L}\p{N}\p{P}\p{S}]$/u;`, to: String.raw`const VISIBLE = /^[\p{L}\p{N}\p{P}\p{S}][\p{Mn}\p{Me}]?$/u;` },
+  { file: VALIDATE, name: `a glyph may be a state's`, from: `else if (STATE_GLYPHS.includes(glyph.normalize('NFC')))`, to: `else if (false)` },
+  { file: VALIDATE, name: `status words are never read`, from: `if (typeof word === 'string' && SPEC_WORDS.test(word))`, to: `if (false)` },
+  { file: VALIDATE, name: `the D136 and D137 words are a theme's`, from: String.raw`|failing|interrupted|in\s+tool|session\s+ended)\b/i;`, to: String.raw`|failing)\b/i;` },
+  { file: VALIDATE, name: `keys are never checked as data`, from: `      yield [\`\${at}/<key>\`, key];
+`, to: `` },
+  { file: VALIDATE, name: `data-only is never checked`, from: `if (NOT_DATA.test(found)) out.push(`, to: `if (false) out.push(` },
+  { file: VALIDATE, name: `bidi and direction marks are data`, from: String.raw`\u007f-\u009f\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069])/i;`, to: String.raw`\u007f-\u009f])/i;` },
+  { file: VALIDATE, name: `the floor is never enforced`, from: `if (ratio < FLOOR[role]) out.push(`, to: `if (false) out.push(` },
+  { file: VALIDATE, name: `the floor is checked at truecolor only`, from: `export const DEPTHS = ['truecolor', 'ansi256', 'ansi16'] as const;`, to: `export const DEPTHS = ['truecolor'] as const;` },
+  { file: VALIDATE, name: `the grey ramp is off by one`, from: `const grey = 8 + 10 * (n - 232);`, to: `const grey = 8 + 10 * (n - 231);` },
+  { file: VALIDATE, name: `the sixteen read as 256`, from: `: (XTERM16[ANSI16.indexOf(c.ansi16)] as string);`, to: `: xterm256(ANSI16.indexOf(c.ansi16) + 1);` },
+  { file: THEMES, name: `a symlink reads as unreadable`, from: `    if (opened.refusal === 'symlink') return { rule: 'symlink' };
+`, to: `` },
+  { file: THEMES, name: `anyone's file loads`, from: `if (uid !== undefined && stat.uid !== uid)`, to: `if (false)` },
+  { file: THEMES, name: `the byte cap is one short`, from: `const buffer = Buffer.alloc(THEME_BYTES + 1);`, to: `const buffer = Buffer.alloc(THEME_BYTES);` },
+  {
+    file: THEMES,
+    name: `fstat's size is not checked`,
+    from: `    if (stat.size > THEME_BYTES) return { rule: 'over 256 KiB' };
+`,
+    to: ``,
+    equivalent: `the read stops one byte past the cap and refuses the same file: fstat only saves reading it`,
+  },
+  { file: THEMES, name: `65 files load`, from: `if (index >= THEME_FILES)`, to: `if (index > THEME_FILES)` },
+  { file: THEMES, name: `bad UTF-8 is replaced`, from: `JSON.parse(STRICT.decode(bytes))`, to: `JSON.parse(bytes.toString('utf8'))` },
+  { file: THEMES, name: `a bad theme loads`, from: `if (first !== undefined) skipped.push({ file, rule: first.rule });
+    else themes.push`, to: `themes.push` },
+  { file: THEMES, name: `a file's name is shown raw`, from: `const file = clean(name, NAME_CAP);`, to: `const file = name;` },
+  { file: THEMES, name: `every skip takes a notice`, from: `skipped.length > NAMED ?`, to: `false ?` },
+  { file: THEMES, name: `every file in the folder is read`, from: `      .filter((name) => name.endsWith(SUFFIX))
+`, to: `` },
+  { file: VERSIONS, name: `agents-old passes for agents`, from: `!real.startsWith(this.root + sep)`, to: `!real.startsWith(this.root)` },
+  { file: VERSIONS, name: `the definition's path is not resolved`, from: `const real = realpathOf(path);`, to: `const real: string | undefined = realpathOf(path) === undefined ? undefined : path;` },
+  { file: VERSIONS, name: `the agents root is not resolved`, from: `this.root = realpathOf(root);`, to: `this.root = root;` },
+  { file: VERSIONS, name: `a relative path passes`, from: `if (this.root === undefined || !isAbsolute(path)) return null;`, to: `if (this.root === undefined) return null;` },
+  { file: VERSIONS, name: `a disagreeing record is believed`, from: `held.path === read.claim.path && held.version === read.claim.version;`, to: `true;` },
+  { file: VERSIONS, name: `no record is decided as none`, from: `if (claim === undefined) return null; // A record`, to: `if (claim === undefined) { this.decided.set(id, null); return null; } // A record` },
+  { file: VERSIONS, name: `a version is not cleaned`, from: `const label = clean(version.trim(), VERSION_CAP);`, to: `const label = version.trim();` },
+  { file: TTY, name: `loaded themes never reach resolve`, from: `themes: options.themes ?? [],`, to: `themes: [],` },
+  { file: TTY, name: `skipped themes say nothing`, from: `      ...this.themeNotices,
+`, to: `` },
+  { file: TTY, name: `the spawn record is never polled`, from: `    this.versions?.poll();
+`, to: `` },
+  { file: TTY, name: `a version never reaches the view`, from: `if (version !== null) versions.set(id, version);`, to: `` },
+  { file: VIEW_LINE, name: `a skipped theme ranks with unknowns`, from: `'session', 'theme', 'file'`, to: `'session', 'file'` },
 ];

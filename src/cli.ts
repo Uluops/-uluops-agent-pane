@@ -173,7 +173,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices }, { clean }, { resolveRoots }, { depthOf }, { descriptorScreen, Follower, run }, { HookWatch, settingsPath }, spool] =
+  const [{ bind, bindingNotices }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { HookWatch, settingsPath }, spool, themes, versions] =
     await Promise.all([
       import('./binding.js'),
       import('./sanitize.js'),
@@ -182,6 +182,8 @@ async function follow(args: readonly string[]): Promise<number> {
       import('./tty.js'),
       import('./install.js'),
       import('./spool.js'),
+      import('./themes.js'),
+      import('./versions.js'),
     ]);
   const engineSession = process.env['CLAUDE_CODE_SESSION_ID'];
   // The ancestry is read only when there is a variable to vouch for (D146), and never under `--session`.
@@ -203,12 +205,19 @@ async function follow(args: readonly string[]): Promise<number> {
   const panes = spool.panesRoot(homedir());
   spool.sweepSpools(panes, Date.now()); // Retention runs at follower start (§5.3).
   const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
+  // Themes load once, here (§8.4.2): the person's own, which must be theirs, then the package's.
+  const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
+  const shipped = themes.loadThemes(realpathOrSelf(fileURLToPath(new URL('../themes/', import.meta.url))), { source: 'shipped' });
+  const skipped = [...own.skipped, ...shipped.skipped];
   const options: import('./tty.js').FollowOptions = {
     ...(label === undefined ? {} : { label }),
     ...(given.has('--plain') ? { plain: true } : {}),
     depth: depthOf(process.env),
     ...(spoolPath === undefined ? {} : { spool: spoolPath }),
     hooks: new HookWatch(settingsPath(process.env, homedir())),
+    themes: [...own.themes, ...shipped.themes],
+    themeNotices: themes.themeNotices(skipped),
+    versions: new versions.SpawnVersions(versions.spawnsPath(homedir()), versions.agentsRoot(homedir())),
   };
   // Frames go through a non-blocking descriptor on the terminal, so a hung-up terminal fails a write
   // instead of freezing the process (see `descriptorScreen`). No terminal to open: stdout, as before.

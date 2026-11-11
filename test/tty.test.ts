@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { appendFileSync, mkdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
@@ -1142,4 +1142,39 @@ test('a subagent answer is paired with its own agent prompt, never the main thre
   const f3 = follower(unsourced, { spool: spoolOf(unsourced), plain: true, hooks: hooksAre('ok') });
   settle(f3);
   assert.equal(silentAt(f3, 600).length, 0);
+});
+
+// U18: a theme a person made reaches a pane, by the harness's name for the agent (§8.4.4), and only
+// its text draws (D156). The version comes from the shell's source, never the transcript (D74).
+const SCOUT = JSON.parse(readFileSync(new URL('../../test/fixtures/socrates.theme.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+const scoutTheme = { ...SCOUT, theme_id: 'scout', agent: { name: 'scout' }, display: { title: 'Scout Prime', epigraph: 'Look before you leap.' }, status_words: { working: 'scouting', done: 'scouted' } };
+
+test('a theme bound by name draws its title, epigraph and working word, and a version prints from its source (U18)', () => {
+  // The source answers only once polled, so a follower that never polls it prints nothing.
+  let polled = false;
+  const versions = { poll: () => void (polled = true), versionOf: (id: string) => (polled && id === AGENT ? '1.2.0' : null) };
+  const f = follower(session(), { themes: [{ source: 'user', theme: scoutTheme }], versions });
+  for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
+  const screen = f.draw({ cols: 80, rows: 24 }, Date.UTC(2026, 10, 7, 0, 0, 3)).join('\n');
+  // The full header sets the status word in capitals.
+  for (const want of ['? Scout Prime 1.2.0', 'Look before you leap.', 'SCOUTING']) assert.ok(screen.includes(want), `${want}\n${screen}`);
+  assert.equal(f.health().versions.get(AGENT), '1.2.0');
+  // Voice off: plain words, the theme's title still names it.
+  const plain = follower(session(), { themes: [{ source: 'user', theme: scoutTheme }], plain: true });
+  for (let n = 0; n < 10 && plain.replaying; n += 1) plain.step();
+  const plainScreen = plain.draw({ cols: 80, rows: 24 }, Date.UTC(2026, 10, 7, 0, 0, 3)).join('\n');
+  assert.ok(plainScreen.includes('Scout Prime') && !/scouting/i.test(plainScreen), plainScreen);
+  assert.ok(!plainScreen.includes('1.2.0'), 'no version source, no version');
+});
+
+test('a theme bound to another name changes nothing, and a skipped theme is on the view line', () => {
+  const other = { ...scoutTheme, agent: { name: 'not-scout' } };
+  const notice = { kind: 'theme', text: 'theme skipped: x.theme.json (symlink)' };
+  const f = follower(session(), { themes: [{ source: 'user', theme: other }], themeNotices: [notice] });
+  for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
+  const rows = f.draw({ cols: 120, rows: 24 }, Date.UTC(2026, 10, 7, 0, 0, 3));
+  assert.ok(!rows.join('\n').includes('Scout Prime'));
+  assert.ok(f.notices(0).some((n) => n.text === notice.text));
+  // The only fault, so it takes the slot with ⚠.
+  assert.ok(rows[0]?.includes('⚠ theme skipped: x.theme.json (symlink)'), rows[0]);
 });
