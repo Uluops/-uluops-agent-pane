@@ -170,6 +170,13 @@ const STATE: Readonly<Record<Signal, { readonly glyph: string; readonly tone: To
 
 /** The state's glyphs, which a theme's glyph may not copy (validator, aca98dfe). */
 export const STATE_GLYPHS: readonly string[] = Object.values(STATE).map(({ glyph }) => glyph);
+/** Every mark the pane draws with a fixed meaning, which a theme's glyph may not copy (D162): the
+ *  states, severity, `~` estimated and `—` unknown (D76, D103), `›` the latest action, and `✔`, which
+ *  the layout's floor keeps from ever meaning done. Derived where the code holds the mark; the
+ *  literals are the ones `paint` and `applyLayout` write inline. */
+export const SPEC_MARKS: readonly string[] = [
+  ...new Set([...STATE_GLYPHS, ...SEVERITY.values(), UNRATED, '~', '—', '›', '✔']),
+];
 
 /** How a stop came about, when it wasn't the agent handing back: said at every tier (D137). */
 const STOPPED: ReadonlyMap<unknown, string> = new Map([

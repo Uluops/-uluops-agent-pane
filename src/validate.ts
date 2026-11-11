@@ -6,7 +6,7 @@
 // cell for the glyph, data-only strings, honest words, and the contrast floor at three depths.
 // It reads values and returns problems. Nothing here prints: `at` and `detail` can carry a file's own
 // keys, so a caller that shows them cleans them first, and a notice names only the rule.
-import { STATE_GLYPHS } from './apply_layout.js';
+import { SPEC_MARKS } from './apply_layout.js';
 import { cells } from './cells.js';
 import { ANSI16, STATE_STYLE, type Colour } from './style.js';
 
@@ -67,7 +67,8 @@ function closed(properties: Readonly<Record<string, Check>>, required: readonly 
   };
 }
 
-const ROLES = ['ink', 'accent', 'alert', 'muted', 'transparent'] as const;
+/** An emblem cell's role. No `alert`: that hue is the body's error mood only (§8.6, D161). */
+const ROLES = ['ink', 'accent', 'muted', 'transparent'] as const;
 
 const colour = closed(
   { truecolor: text(0, Infinity, /^#[0-9a-fA-F]{6}$/), ansi256: integer(0, 255), ansi16: oneOf(ANSI16) },
@@ -106,7 +107,8 @@ const THEME = closed(
       [],
       (value, at, out) => {
         const agent = value as Doc;
-        if (!Object.hasOwn(agent, 'name') && !Object.hasOwn(agent, 'profile')) schema(out, at, 'needs name or profile');
+        const has = [Object.hasOwn(agent, 'name'), Object.hasOwn(agent, 'profile')].filter(Boolean).length;
+        if (has !== 1) schema(out, at, has === 0 ? 'needs name or profile' : 'names both a name and a profile (D160)');
       },
     ),
     display: closed({ title: text(0, 32), epigraph: text(0, 60) }, ['title']),
@@ -235,7 +237,7 @@ export function validateTheme(value: unknown): Problem[] {
   if (typeof glyph === 'string' && glyph !== '') {
     if (cells(glyph) !== 1 || !VISIBLE.test(glyph)) out.push({ rule: 'glyph', at: '/sprite/glyph', detail: 'must be exactly one visible cell' });
     // The glyph sits beside the state's own: one of the state's glyphs would read as a state (aca98dfe).
-    else if (STATE_GLYPHS.includes(glyph.normalize('NFC'))) out.push({ rule: 'glyph', at: '/sprite/glyph', detail: 'is a state glyph' });
+    else if (SPEC_MARKS.includes(glyph.normalize('NFC'))) out.push({ rule: 'glyph', at: '/sprite/glyph', detail: 'is a mark the spec owns (D162)' });
   }
   const words = isDoc(value['status_words']) ? value['status_words'] : {};
   for (const key of ['working', 'done']) {

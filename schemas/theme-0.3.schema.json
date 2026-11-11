@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://uluops.ai/schemas/agent-pane/theme/0.3.json",
   "title": "AgentPaneTheme",
-  "description": "Identity for an agent pane, and nothing else. Data only: no code, no URLs, no executable content. The pane grid (region order, meter, ledger, findings and report presentation, visibility) belongs to the layout layer (agent-pane-layout/0.1) and is the same for every pane in a view; a theme cannot change it. A theme supplies: what it binds to (a definition name, a profile key, or both), a title and epigraph, a palette used across the pane as identity, never to carry state (D38), a sprite (archetype body + emblem), and status words. Legibility floor: every theme must pass the contrast check at truecolor, 256 and 16 colours, read as a single static frame, and read with no sprite (glyph only); see validate_0_3.py. State is painted in a spec-owned cell, so no ground can hide it (spec \u00a78.8).",
+  "description": "Identity for an agent pane, and nothing else. Data only: no code, no URLs, no executable content. The pane grid (region order, meter, ledger, findings and report presentation, visibility) belongs to the layout layer (agent-pane-layout/0.1) and is the same for every pane in a view; a theme cannot change it. A theme supplies: what it binds to (a definition name, a profile key, or both), a title and epigraph, a palette used across the pane as identity, never to carry state (D38), a sprite (archetype body + emblem), and status words. Legibility floor: every theme must pass the contrast check at truecolor, 256 and 16 colours, read as a single static frame, and read with no sprite (glyph only). This schema is the shape; the package's validator (src/validate.ts, exported as ./validate at U19) adds what a schema can't say: emblem cells in the legend and a transparent one, a glyph of one visible cell that isn't a spec-owned mark, data-only text, the spec-owned words, and the contrast floor (spec \u00a78.8, D157, D158). State is painted in a spec-owned cell, so no ground can hide it (spec \u00a78.8).",
   "type": "object",
   "required": [
     "spec",
@@ -30,8 +30,8 @@
     },
     "agent": {
       "type": "object",
-      "description": "What this theme binds to. At least one of name and profile. An exact name wins over a profile (spec \u00a78.4).",
-      "anyOf": [
+      "description": "What this theme binds to: one definition by name, or every agent of a profile, never both (D160). A profile is derived from the name, so naming both never narrows the match; it only spread one agent's title to its family. An exact name wins over a profile (spec \u00a78.4).",
+      "oneOf": [
         {
           "required": [
             "name"
@@ -240,10 +240,10 @@
       "additionalProperties": false
     },
     "roleT": {
+      "description": "An emblem cell's role. No alert: that hue belongs to the body's error mood only (spec \u00a78.6, D161).",
       "enum": [
         "ink",
         "accent",
-        "alert",
         "muted",
         "transparent"
       ]
