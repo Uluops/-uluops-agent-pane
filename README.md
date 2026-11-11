@@ -169,7 +169,8 @@ say.
 
 A theme gives one agent its own title, epigraph, status words for `working` and `done`, captions,
 and a one-cell glyph. It can't move or hide a fact, or change a state: `BLOCKED`, `STALLED` and
-`ERROR` are the pane's, not the theme's. Its colours and sprite are in the file but not drawn yet.
+`ERROR` are the pane's, not the theme's. Its colours and sprite are in the file but not drawn yet. A
+colour gives `truecolor` and `ansi16`; `ansi256` can be left out, and is then derived from the hex.
 
 Put a `*.theme.json` directly in `~/.uluops/panes/` and bind it to the name Claude Code reports for
 the agent:
@@ -180,8 +181,8 @@ the agent:
 
 The four in the spec's `theme-0.3/` are worked examples. Themes load once, when `follow` starts. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
-over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't one visible cell or
-copies a state's glyph, a URL or control character anywhere, a `working` or `done` word that spells
+over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't one letter, digit or
+ASCII mark other than `~`, a URL or control character anywhere, a `working` or `done` word that spells
 a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the contrast
 floor. At most 64 files are read. Binding by `agent.profile` waits for the shipped profile map.
 

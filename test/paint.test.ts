@@ -445,9 +445,15 @@ test('a body reads as prose at 72 cells, under its label, and a pane with no rep
 });
 
 test('captions come from the theme only where the tier carries voice', () => {
-  const look: Look = { labels: { token_meter: 'WORDS SPENT' }, closing: null };
+  const look: Look = { labels: { findings: 'WORDS SPENT' }, closing: null };
   assert.ok(at(view, 'focus', 60, socrates, look).some((line) => line.startsWith('WORDS SPENT')), 'focus carries voice');
   assert.ok(!at(view, 'card', 60, socrates, look).some((line) => line.includes('WORDS SPENT')), 'card does not');
+});
+
+test('the meter takes no caption, even from a hand-built look (D163)', () => {
+  const look = { labels: { token_meter: 'WORDS SPENT' }, closing: null } as unknown as Look;
+  const lines = at(view, 'focus', 60, socrates, look);
+  assert.ok(lines.length > 0 && !lines.some((line) => line.includes('WORDS SPENT')), lines.join('\n'));
 });
 
 test('an estimated tally marks its calls and its counts', () => {

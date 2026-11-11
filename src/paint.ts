@@ -51,9 +51,14 @@ const PROSE = 72;
 /** The theme's words for a view: captions over data regions, and the report's closing line. Only
  *  `paint` reads them, so the tree stays profile-blind (D18). Plain until themes load (U18). */
 export interface Look {
-  readonly labels: Readonly<Partial<Record<RegionNode['region'], string>>>;
+  readonly labels: Readonly<Partial<Record<Captioned, string>>>;
   readonly closing: string | null;
 }
+
+/** The regions a theme may caption. Not the meter: it is the region made of numbers, and a persona
+ *  caption over it decorates the one place a reader goes to count (D163). Nor the header, which has none. */
+export type Captioned = 'file_ledger' | 'findings' | 'counters' | 'report';
+const CAPTIONED: ReadonlySet<string> = new Set<Captioned>(['file_ledger', 'findings', 'counters', 'report']);
 
 export const PLAIN_LOOK: Look = { labels: {}, closing: null };
 
@@ -153,7 +158,8 @@ function countersLines(counters: CountersNode, width: number, spare: boolean): s
 
 /** A theme's caption where the tier carries voice, else the layout's label. */
 function caption(tree: PaneTree, look: Look, region: RegionNode & { readonly label: string }): string {
-  return (tree.voice ? look.labels[region.region] : undefined) ?? region.label;
+  const own = tree.voice && CAPTIONED.has(region.region) ? look.labels[region.region as Captioned] : undefined;
+  return own ?? region.label;
 }
 
 /** The parts that fit, in order, each whole: the first is kept if anything is, the rest drop from the end. */
