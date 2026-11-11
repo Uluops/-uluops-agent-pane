@@ -1167,6 +1167,26 @@ test('a theme bound by name draws its title, epigraph and working word, and a ve
   assert.ok(!plainScreen.includes('1.2.0'), 'no version source, no version');
 });
 
+test("a bound theme's captions replace the plain ones where a tier carries voice, and --plain keeps them plain (D156)", () => {
+  const LABELS = { file_ledger: 'SCROLLS', findings: 'VERDICTS', counters: 'DOINGS', report: 'TESTIMONY' } as const;
+  const PLAIN = { file_ledger: 'FILES', findings: 'FINDINGS', counters: 'ACTIVITY', report: 'REPORT' } as const;
+  const theme = { ...scoutTheme, voice: { labels: LABELS, closing: 'So it was seen.' } };
+  const screenOf = (plain: boolean) => {
+    const f = follower(session(), { themes: [{ source: 'user', theme }], plain });
+    for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
+    return f.draw({ cols: 80, rows: 24 }, Date.UTC(2026, 10, 7, 0, 0, 3)).join('\n');
+  };
+  const voiced = screenOf(false);
+  const plain = screenOf(true);
+  // Whichever labelled regions this frame shows, each carries the theme's caption, never the plain one.
+  const shown = (Object.keys(PLAIN) as (keyof typeof PLAIN)[]).filter((k) => plain.includes(PLAIN[k]));
+  assert.ok(shown.length > 0, `no labelled region on screen\n${plain}`);
+  for (const k of shown) {
+    assert.ok(voiced.includes(LABELS[k]) && !voiced.includes(PLAIN[k]), `${k}\n${voiced}`);
+    assert.ok(!plain.includes(LABELS[k]), `--plain drew ${LABELS[k]}`);
+  }
+});
+
 test('a theme bound to another name changes nothing, and a skipped theme is on the view line', () => {
   const other = { ...scoutTheme, agent: { name: 'not-scout' } };
   const notice = { kind: 'theme', text: 'theme skipped: x.theme.json (symlink)' };

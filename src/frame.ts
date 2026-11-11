@@ -7,7 +7,7 @@ import { composeCanvas, inner, textOf, type Canvas, type PaintedPane, type Viewp
 import { atEnd, derive, finished, standingEnd, stoppedAt, type Signals } from './derive.js';
 import type { AgentFacts, Facts } from './fold.js';
 import type { Ui } from './interact.js';
-import { paintStyled, type ReportView } from './paint.js';
+import { paintStyled, PLAIN_LOOK, type Look, type ReportView } from './paint.js';
 import { project, type PaneView, type ViewHealth } from './project.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
 import { viewLine, type ViewNotice } from './view_line.js';
@@ -47,6 +47,20 @@ export interface Frame {
   readonly cursor: string | null;
 }
 
+/** A theme's captions and closing line, for `paint` (D156). A loaded theme passed the validator, so the
+ *  shape is checked here only against a hand-built one: anything else reads as plain. `paint` uses them
+ *  only where the tier carries voice, so `--plain` stays plain. */
+export function lookOf(theme: Theme): Look {
+  const voice = theme['voice'];
+  if (voice === null || typeof voice !== 'object') return PLAIN_LOOK;
+  const { labels, closing } = voice as { labels?: unknown; closing?: unknown };
+  const words: Record<string, string> = {};
+  if (labels !== null && typeof labels === 'object') {
+    for (const [region, text] of Object.entries(labels)) if (typeof text === 'string') words[region] = text;
+  }
+  return { labels: words, closing: typeof closing === 'string' ? closing : null };
+}
+
 export function frame(
   facts: Facts,
   health: ViewHealth,
@@ -75,7 +89,7 @@ export function frame(
       const theme = resolve(agent.identity, looks.themes, looks.archetypes);
       const tree = applyLayout(looks.layout, view, theme, { tier: placement.tier, ordinal: numbers.get(placement.id) ?? null });
       const body = bodies.get(placement.id);
-      const lines = paintStyled(tree, body === undefined ? inner(placement) : { ...inner(placement), report: body });
+      const lines = paintStyled(tree, body === undefined ? inner(placement) : { ...inner(placement), report: body }, lookOf(theme));
       return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans) };
     } catch {
       const name = agent.identity['name'];
