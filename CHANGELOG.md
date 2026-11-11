@@ -247,6 +247,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `schemas/` is now the one copy of the event 0.3, theme 0.3 and layout 0.1 schemas (spec D158). The
+  spec drafts' copies are deleted, and their prototypes read these. `theme_id` is capped at 64 characters
+  and `theme_version` at 32, in the schema and in `validate.ts`. The cap is so the registry's theme
+  store (spec §8.5.1, D159) can hold every valid value in a bounded column. No shipped or worked theme
+  comes near it (the longest `theme_id` is 9). A theme with a longer id or version, valid until now,
+  is refused as `schema`. The schema's `$id` is unchanged, because 0.3 isn't frozen (D62).
+
 - The hook entry's mark goes to `agent-pane-hook/2` (D154), ahead of a change to the entry's format
   (D150, D153). An entry in the old `/1` format reads `hooks outdated: run agent-pane hooks install`,
   information and not a drift warning, because it still runs. Without this the new format would

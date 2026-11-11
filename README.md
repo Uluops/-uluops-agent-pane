@@ -197,7 +197,8 @@ none.
 | `schemas/theme-0.3.schema.json` | `https://uluops.ai/schemas/agent-pane/theme/0.3.json` | a theme (data only) |
 | `schemas/layout-0.1.schema.json` | `https://uluops.ai/schemas/agent-pane/layout/0.1.json` | a layout |
 
-All three are drafts. Themes freeze at the public release, not before (D62, D106).
+All three are drafts. Themes freeze at the public release, not before (D62, D106). These files are the
+only copy: the spec's prototypes read them, and an edit to a contract starts here (spec D158).
 
 ## Develop
 

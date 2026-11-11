@@ -19,11 +19,14 @@
     },
     "theme_id": {
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "maxLength": 64,
+      "description": "The theme's name, unique within an org's store (spec \u00a78.5, D159). Bounded so a store column can hold every valid value."
     },
     "theme_version": {
       "type": "string",
-      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "maxLength": 32
     },
     "agent": {
       "type": "object",

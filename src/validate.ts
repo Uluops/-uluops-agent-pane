@@ -96,8 +96,8 @@ const label = text(1, 20);
 const THEME = closed(
   {
     spec: oneOf(['agent-pane-theme/0.3']),
-    theme_id: text(0, Infinity, /^[a-z0-9][a-z0-9._-]*$/),
-    theme_version: text(0, Infinity, /^\d+\.\d+\.\d+$/),
+    theme_id: text(0, 64, /^[a-z0-9][a-z0-9._-]*$/),
+    theme_version: text(0, 32, /^\d+\.\d+\.\d+$/),
     agent: closed(
       {
         name: text(0, 128, /^[A-Za-z0-9][A-Za-z0-9_-]*(:[A-Za-z0-9][A-Za-z0-9_-]*)?$/),

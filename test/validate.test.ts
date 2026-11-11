@@ -61,8 +61,8 @@ function corpus(): Doc[] {
     ];
     for (const [path, max] of strings) for (const value of lengths(max)) out.push(at(theme, path, value));
     for (const value of lengths(1)) out.push(at(theme, ['sprite', 'emblem', 0], value.padEnd(6, value || '.')));
-    for (const value of ['abc', 'Abc', '1x', 'x.y', '-x', 'x x', 'x\n', '__proto__']) out.push(at(theme, ['theme_id'], value));
-    for (const value of ['1.0.0', '1.0', '1.0.0.0', 'v1.0.0', '1.0.0\n', '١.٠.٠']) out.push(at(theme, ['theme_version'], value));
+    for (const value of ['abc', 'Abc', '1x', 'x.y', '-x', 'x x', 'x\n', '__proto__', 'a'.repeat(64), 'a'.repeat(65)]) out.push(at(theme, ['theme_id'], value));
+    for (const value of ['1.0.0', '1.0', '1.0.0.0', 'v1.0.0', '1.0.0\n', '١.٠.٠', `1.0.${'0'.repeat(28)}`, `1.0.${'0'.repeat(29)}`]) out.push(at(theme, ['theme_version'], value));
     for (const value of ['a', 'plugin:agent', 'a:b:c', ':a', 'a:', 'A_b-c', 'a b']) out.push(at(theme, ['agent', 'name'], value));
     for (const value of ['ab', 'a-b', 'a--b', 'A', 'a-', '1a']) out.push(at(theme, ['agent', 'profile'], value));
     for (const value of ['#00ff00', '#00FF00', '#00ff0', '00ff00', '#00ff000', '#gg0000']) out.push(at(theme, ['palette', 'ink', 'truecolor'], value));
@@ -126,6 +126,8 @@ test("each of the prototype's planted themes is caught by the rule it breaks", (
     ['two-character glyph', at(SOCRATES, ['sprite', 'glyph'], 'ab'), 'glyph'],
     ['a state glyph', at(SOCRATES, ['sprite', 'glyph'], '⏸'), 'glyph'],
     ['the done glyph', at(SOCRATES, ['sprite', 'glyph'], '■'), 'glyph'],
+    ['a theme_id past the store column (D159)', at(SOCRATES, ['theme_id'], 'a'.repeat(65)), 'schema'],
+    ['a theme_version past the store column (D159)', at(SOCRATES, ['theme_version'], `1.0.${'0'.repeat(29)}`), 'schema'],
     ['a glyph with a mark on it (§8.8.2)', at(SOCRATES, ['sprite', 'glyph'], 'e\u0301'), 'glyph'],
     ['ink on its own ground', at(SOCRATES, ['palette', 'ink'], (SOCRATES['palette'] as Doc)['ground']), 'legibility'],
   ];
@@ -139,6 +141,8 @@ test('harmless words pass: data, terror, errorless, a precomposed glyph', () => 
     at(SOCRATES, ['status_words', 'done'], 'errorless'),
     at(SOCRATES, ['status_words', 'done'], 'in toolkit'),
     at(SOCRATES, ['sprite', 'glyph'], '\u00e9'),
+    at(SOCRATES, ['theme_id'], 'a'.repeat(64)),
+    at(SOCRATES, ['theme_version'], `1.0.${'0'.repeat(28)}`),
     at(SOCRATES, ['sprite', 'glyph'], '§'),
   ];
   for (const theme of harmless) assert.deepEqual(validateTheme(theme), [], JSON.stringify(theme['status_words']));
