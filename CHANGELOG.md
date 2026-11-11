@@ -337,6 +337,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A loaded theme's captions and closing line now reach the screen (D156). U18 (`1aadce2`) loaded and
+  validated them, but `frame` called `paint` without a `Look`, so every pane drew the plain labels.
+  This entry's U18 "Added" text said they were drawn. The U18 test checked the title, epigraph,
+  working word and glyph, and never a caption. `frame.lookOf` now builds the `Look` from the bound
+  theme, keeping only string values. `--plain`, and any tier without voice, stays plain, because
+  `paint` gates captions on the tier as before. Found by dieter-rams-analyst (tracker run #10, H3).
+  A tty test fails without the fix: the plain `ACTIVITY` and `REPORT` showed under a theme that
+  renamed them.
+
 - `agent-pane follow` no longer outlives its terminal. Found in the D150 live check on 2026-11-10:
   killing a tmux server left every follower in it running under launchd, holding a dead tty (four
   were found, idle). Once a terminal hangs up, the next write to a TTY `process.stdout`, which Node

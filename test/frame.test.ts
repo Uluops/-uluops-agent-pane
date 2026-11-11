@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { cells } from '../src/cells.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import { foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
-import { frame, type Looks, type Status } from '../src/frame.js';
+import { frame, lookOf, type Looks, type Status } from '../src/frame.js';
+import { PLAIN_LOOK } from '../src/paint.js';
 import type { PaneEvent } from '../src/normalize.js';
 import type { ViewHealth } from '../src/project.js';
 import type { Theme } from '../src/resolve.js';
@@ -114,4 +115,14 @@ test('a pane that fails names itself Agent when its name is not a string', () =>
   const broken: Looks = { ...LOOKS, archetypes: new Map() };
   const { rows } = draw({ cols: 200, rows: 40 }, {}, odd, broken);
   assert.ok(rows.some((row) => row.includes('Agent  pane failed')), rows.join('\n'));
+});
+
+test("lookOf carries a theme's captions and closing line, and reads anything else as plain (D156)", () => {
+  const theme = { theme_id: 't', voice: { labels: { report: 'TESTIMONY', findings: 'VERDICTS' }, closing: 'So it was seen.' } };
+  assert.deepEqual(lookOf(theme), { labels: { report: 'TESTIMONY', findings: 'VERDICTS' }, closing: 'So it was seen.' });
+  assert.equal(lookOf({ theme_id: 't' }), PLAIN_LOOK);
+  assert.equal(lookOf({ theme_id: 't', voice: null }), PLAIN_LOOK);
+  // A hand-built theme with the wrong shapes: nothing that isn't a string reaches paint.
+  assert.deepEqual(lookOf({ theme_id: 't', voice: { labels: { report: 5, findings: 'OK' }, closing: 7 } }), { labels: { findings: 'OK' }, closing: null });
+  assert.deepEqual(lookOf({ theme_id: 't', voice: { labels: 'x' } }), { labels: {}, closing: null });
 });
