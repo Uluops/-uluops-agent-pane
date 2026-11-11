@@ -36,6 +36,66 @@ export interface Colour {
   readonly ansi16: Ansi16;
 }
 
+/** A palette colour as a theme file writes it: `ansi256` may be left out and is derived (D166). `ansi16`
+ *  may not, because the sixteen are a judgement no distance makes: by any metric a dark or muted hue's
+ *  nearest of the sixteen is grey, which is how three of the four worked themes would lose their accent. */
+export interface WrittenColour {
+  readonly truecolor: string;
+  readonly ansi256?: number;
+  readonly ansi16: Ansi16;
+}
+
+/** xterm's defaults for the sixteen, the values every check reads them as. Terminal themes remap them. */
+export const XTERM16: readonly string[] = ['#000000', '#cd0000', '#00cd00', '#cdcd00', '#0000ee', '#cd00cd', '#00cdcd', '#e5e5e5', '#7f7f7f', '#ff0000', '#00ff00', '#ffff00', '#5c5cff', '#ff00ff', '#00ffff', '#ffffff'];
+const LEVELS = [0, 95, 135, 175, 215, 255];
+const hex2 = (n: number): string => n.toString(16).padStart(2, '0');
+
+/** The colour an xterm-256 index draws: the sixteen, the 6×6×6 cube, then the grey ramp. */
+export function xterm256(n: number): string {
+  if (n < 16) return XTERM16[n] as string;
+  if (n >= 232) {
+    const grey = 8 + 10 * (n - 232);
+    return `#${hex2(grey)}${hex2(grey)}${hex2(grey)}`;
+  }
+  const at = n - 16;
+  return `#${hex2(LEVELS[Math.floor(at / 36)] as number)}${hex2(LEVELS[Math.floor(at / 6) % 6] as number)}${hex2(LEVELS[at % 6] as number)}`;
+}
+
+/** CIELAB (D65) from `#rrggbb`. Distance here is perceptual: in plain RGB a muted green's nearest index
+ *  is on the grey ramp (Confucius's accent, #2f6a4e, went to 239), in Lab it is a green (65). */
+function lab(hex: string): readonly [number, number, number] {
+  const linear = (at: number): number => {
+    const c = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const [r, g, b] = [linear(1), linear(3), linear(5)];
+  const x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
+  const y = 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
+  const z = (0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883;
+  const f = (t: number): number => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
+  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
+
+/** D166: the index nearest a hex colour, from 16 up. The sixteen are left out because terminal themes
+ *  remap them, so a derived value never lands where the terminal decides what it means. A tie keeps the
+ *  lower index, so the answer is the same in every implementation. */
+export function nearest256(hex: string): number {
+  const want = lab(hex);
+  let best = 16;
+  let least = Infinity;
+  for (let n = 16; n < 256; n += 1) {
+    const [l, a, b] = lab(xterm256(n));
+    const distance = (l - want[0]) ** 2 + (a - want[1]) ** 2 + (b - want[2]) ** 2;
+    if (distance < least) [best, least] = [n, distance];
+  }
+  return best;
+}
+
+/** A written colour at all three depths: a written `ansi256` is the author's, and wins (D166). */
+export function colourOf(written: WrittenColour): Colour {
+  return { truecolor: written.truecolor, ansi256: written.ansi256 ?? nearest256(written.truecolor), ansi16: written.ansi16 };
+}
+
 export interface Style {
   readonly fg?: Colour;
   readonly bg?: Colour;

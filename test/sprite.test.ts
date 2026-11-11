@@ -76,6 +76,11 @@ test('transparent and unmapped emblem characters leave the body as it is', () =>
   assert.equal(sprite(BLANK, absent, 'working').cells[1]?.[3]?.bottom, null, 'a character missing from the legend draws nothing');
 });
 
+test('an emblem cell in alert draws nothing, in every mood: alert is the error body only (D161)', () => {
+  const emblem: Emblem = { rows: Array.from({ length: 6 }, () => 'xxxxxx'), legend: { '.': 'transparent', x: 'alert' } };
+  for (const mood of ['working', 'done', 'waiting', 'error']) assert.equal(sprite(BLANK, emblem, mood).cells[2]?.[3]?.top, null, mood);
+});
+
 test('a malformed body or emblem loses pixels and never throws', () => {
   const big = Array.from({ length: 20 }, () => 'b'.repeat(20));
   const wide: Emblem = { rows: Array.from({ length: 9 }, () => 'a'.repeat(9)), legend: { a: 'accent' } };

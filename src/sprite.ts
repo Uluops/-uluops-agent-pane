@@ -21,7 +21,9 @@ const MOOD_ROLE: Readonly<Record<string, readonly Role[]>> = {
 const SIZE = 12;
 const EMBLEM_AT = 3;
 const EMBLEM_SIZE = 6;
-const ROLES: ReadonlySet<string> = new Set(['accent', 'alert', 'ink', 'muted']);
+/** The roles an emblem cell may paint. Not `alert`: that hue is the body's error mood only, and an emblem
+ *  shows in every mood (§8.6, D161). */
+const ROLES: ReadonlySet<string> = new Set(['accent', 'ink', 'muted']);
 
 export interface Emblem {
   readonly rows: readonly string[];

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { STATE_STYLE } from '../src/style.js';
+import { colourOf, nearest256, STATE_STYLE } from '../src/style.js';
 import { contrast, floorOf, toneProblems, validateTheme, xterm256, type Rule } from '../src/validate.js';
 
 type Doc = Record<string, unknown>;
@@ -57,7 +57,7 @@ function corpus(): Doc[] {
     const strings: [string[], number][] = [
       [['display', 'title'], 32], [['display', 'epigraph'], 60], [['agent', 'name'], 128], [['agent', 'profile'], 48],
       [['status_words', 'working'], 24], [['status_words', 'done'], 24], [['voice', 'closing'], 120],
-      [['voice', 'labels', 'findings'], 20], [['sprite', 'glyph'], 2],
+      [['voice', 'labels', 'findings'], 20], [['sprite', 'glyph'], 1],
     ];
     for (const [path, max] of strings) for (const value of lengths(max)) out.push(at(theme, path, value));
     for (const value of lengths(1)) out.push(at(theme, ['sprite', 'emblem', 0], value.padEnd(6, value || '.')));
@@ -125,7 +125,11 @@ test("each of the prototype's planted themes is caught by the rule it breaks", (
     ['byte-order glyph', at(SOCRATES, ['sprite', 'glyph'], '\ufeff'), 'glyph'],
     ['two-character glyph', at(SOCRATES, ['sprite', 'glyph'], 'ab'), 'glyph'],
     ['a state glyph', at(SOCRATES, ['sprite', 'glyph'], '⏸'), 'glyph'],
-    ...['~', '—', '▲', '○', '›', '✔'].map((mark): [string, Doc, Rule] => [`the spec mark ${mark} (D162)`, at(SOCRATES, ['sprite', 'glyph'], mark), 'glyph']),
+    // D162: outside the set, so refused without a list: the pane's marks, including two the first list
+    // missed (↓, …), and symbols no worked theme uses.
+    ...['~', '—', '▲', '○', '›', '✔', '↓', '…', '★', '§', '½', ' '].map((mark): [string, Doc, Rule] => [`the mark ${JSON.stringify(mark)} (D162)`, at(SOCRATES, ['sprite', 'glyph'], mark), 'glyph']),
+    ['an empty title (run #10)', at(SOCRATES, ['display', 'title'], ''), 'schema'],
+    ['an empty epigraph (run #10)', at(SOCRATES, ['display', 'epigraph'], ''), 'schema'],
     ['an emblem cell in alert (D161)', at(SOCRATES, ['sprite', 'legend'], { ...((SOCRATES['sprite'] as Doc)['legend'] as Doc), z: 'alert' }), 'schema'],
     ['a name and a profile (D160)', at(SOCRATES, ['agent'], { name: 'socrates-analyst', profile: 'socrates' }), 'schema'],
     ['the done glyph', at(SOCRATES, ['sprite', 'glyph'], '■'), 'glyph'],
@@ -146,7 +150,12 @@ test('harmless words pass: data, terror, errorless, a precomposed glyph', () => 
     at(SOCRATES, ['sprite', 'glyph'], '\u00e9'),
     at(SOCRATES, ['theme_id'], 'a'.repeat(64)),
     at(SOCRATES, ['theme_version'], `1.0.${'0'.repeat(28)}`),
-    at(SOCRATES, ['sprite', 'glyph'], '§'),
+    // D162's set: a letter (any script), a decimal digit, an ASCII mark other than ~.
+    ...['?', '#', 'o', 'Z', '7', '}', '!', 'λ', '٣'].map((glyph) => at(SOCRATES, ['sprite', 'glyph'], glyph)),
+    // Either status word alone: the other keeps the pane's own (run #10).
+    at(SOCRATES, ['status_words'], { working: 'pondering' }),
+    at(SOCRATES, ['status_words'], { done: 'examined' }),
+    at(SOCRATES, ['status_words'], {}),
   ];
   for (const theme of harmless) assert.deepEqual(validateTheme(theme), [], JSON.stringify(theme['status_words']));
 });
@@ -167,6 +176,47 @@ test('the floor matches the prototype summary for the four themes', () => {
     const id = String(theme['theme_id']);
     assert.deepEqual(worst, want[Object.keys(want).find((k) => id.includes(k)) as string], id);
   }
+});
+
+test('D166: ansi256 may be left out and is the nearest index in CIELAB; a written one wins; ansi16 may not be', () => {
+  // Computed by an independent implementation (Python, the spec's lab oracle), not by this one.
+  const want: Record<string, Record<string, number>> = {
+    confucius: { ground: 254, ink: 235, accent: 65, alert: 88, muted: 243 },
+    nietzsche: { ground: 233, ink: 254, accent: 167, alert: 215, muted: 243 },
+    rams: { ground: 254, ink: 234, accent: 166, alert: 88, muted: 242 },
+    socrates: { ground: 234, ink: 254, accent: 179, alert: 167, muted: 102 },
+  };
+  for (const theme of THEMES) {
+    const id = String(theme['theme_id']);
+    const palette = theme['palette'] as Record<string, { truecolor: string }>;
+    const derived = Object.fromEntries(Object.entries(palette).map(([role, c]) => [role, nearest256(c.truecolor)]));
+    assert.deepEqual(derived, want[Object.keys(want).find((k) => id.includes(k)) as string], id);
+  }
+  // The sixteen are never derived: black and white come from the cube, which terminals don't remap.
+  assert.equal(nearest256('#000000'), 16);
+  assert.equal(nearest256('#ffffff'), 231);
+  // In RGB, Confucius's muted green would go grey (239); a written 29 is still the author's.
+  const confucius = THEMES[0] as Doc;
+  assert.equal(colourOf({ truecolor: '#2f6a4e', ansi256: 29, ansi16: 'blue' }).ansi256, 29);
+  const accent = floorOf(confucius['palette']).find((f) => f.role === 'accent' && f.depth === 'ansi256');
+  assert.equal(accent?.ratio, contrast(xterm256(29), xterm256(254)));
+  assert.equal(accent?.derived, false);
+
+  // Every fallback left out: three of the four worked themes still clear the floor on derived values.
+  const strip = (theme: Doc): Doc => {
+    let out = theme;
+    for (const role of Object.keys(theme['palette'] as Doc)) out = at(out, ['palette', role, 'ansi256'], undefined);
+    return out;
+  };
+  for (const theme of THEMES.filter((t) => !String(t['theme_id']).includes('rams'))) assert.deepEqual(validateTheme(strip(theme)), [], String(theme['theme_id']));
+  // Rams's derived accent (166) misses by 0.01: refused, and the notice says writing one is the fix.
+  const rams = THEMES.find((t) => String(t['theme_id']).includes('rams')) as Doc;
+  const refused = validateTheme(strip(rams));
+  assert.deepEqual(refused.map((p) => [p.rule, p.at]), [['legibility', '/palette/accent']]);
+  assert.match(refused[0]?.detail ?? '', /^2\.99:1 on ground at ansi256 \(derived from truecolor: write an ansi256 to choose one, D166\)/);
+  assert.deepEqual(validateTheme(at(strip(rams), ['palette', 'accent', 'ansi256'], 130)), []);
+  // ansi16 is the author's: leaving it out is a schema problem, not a derivation.
+  assert.deepEqual(rules(at(SOCRATES, ['palette', 'accent', 'ansi16'], undefined)), ['schema']);
 });
 
 test('the state table clears the floor, and the check can fail', () => {

@@ -247,6 +247,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The theme 0.3 contract before its freeze (spec D160–D163, D167, D168; tracker runs #9 and #10). The
+  schema's `$id` is unchanged, because 0.3 isn't frozen (D62). Themes that were valid and are now
+  refused:
+  - `agent` names a `name` or a `profile`, not both (D160). A profile is derived from the name, so
+    naming both never narrowed the match. It only spread one agent's title to the agent's whole
+    profile family.
+  - An emblem cell can't be `alert` (D161). `sprite` no longer paints one either: the hue belongs to
+    the body's error mood, and an emblem shows in every mood. All four worked themes declared an
+    `alert` key and never drew one.
+  - The glyph is one letter, one decimal digit, or one ASCII mark other than `~` (D162). Before, it
+    was any visible character except the state's glyphs. The pane's other marks (`▲ ○ — › ↓ …`) and
+    `~` ("estimated") passed and read as facts, as did any symbol a later release might give a
+    meaning. The fixed set needs no list to keep current. It keeps `? # o Z` and costs `★ §`, which no
+    worked theme uses. The fixture Nietzsche's glyph moves from `~` to `Z`. The glyph's `maxLength`
+    is now 1, since only one character was ever accepted.
+  - `title` and `epigraph` can't be empty (D168). An empty string read as absent, which leaving the key
+    out already says.
+
+  Newly valid: `status_words` may give `working` alone or `done` alone (D168). A word left out keeps
+  the pane's own. No theme caption for `token_meter`, a rule the schema already enforced, now holds in
+  `paint` too, even for a hand-built look (D163). The draft key `agitated_emblem_shake_px` leaves the
+  archetype fixture: it belonged to a mood D87 removed.
+- A palette colour may leave out `ansi256` (spec D166). It is then the index from 16 to 255
+  nearest the `truecolor` value in CIELAB, the lower index on a tie, and a written value still wins.
+  The contrast floor is checked on the derived value, and a refusal says the index was derived and
+  that writing one fixes it. `ansi16` stays required: the nearest of the sixteen to a dark or muted
+  hue is grey, which would have turned three of the four worked themes' accent or alert grey. No
+  distance check between depths is added. A written `ansi16` that disagrees with the hex is the
+  author's choice.
+- The theme schema's `agent` description states the resolved precedence (spec D169): the source decides
+  first (your folder, then injected, then the package's), and an exact name wins over a profile only
+  within a source. The loader still ranks name over profile across sources; it follows D169 when that
+  unit is built.
 - `schemas/` is now the one copy of the event 0.3, theme 0.3 and layout 0.1 schemas (spec D158). The
   spec drafts' copies are deleted, and their prototypes read these. `theme_id` is capped at 64 characters
   and `theme_version` at 32, in the schema and in `validate.ts`. The cap is so the registry's theme
