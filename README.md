@@ -186,12 +186,14 @@ agent-pane validate ~/.uluops/panes/my-reviewer.theme.json
                                        # every problem; in a folder follow reads, what it overrides
                                        # and what overrides it; exits 0 when it loads, 2 when not
 agent-pane preview ~/.uluops/panes/my-reviewer.theme.json
-                                       # one frame of a sample run drawn with it; plain when piped
+                                       # one frame of a sample run drawn with it; plain when piped,
+                                       # and no keys offered, since none works in a printed frame
 ```
 
 `init` takes lower-case letters, digits, `_` and `-`, at most 64, since the name is both the theme's
 and the agent's. It writes the file 0600, makes the folder 0700 if it is missing, and never
-overwrites. The package's validator is also importable, `@uluops/agent-pane/validate`, with types.
+overwrites; if the write fails, it removes the file it made. A file that isn't JSON gets one more line
+from `validate`: empty, not UTF-8, or the parser's message. The package's validator is also importable, `@uluops/agent-pane/validate`, with types.
 
 The four in the spec's `theme-0.3/` are worked examples. Themes load once, when `follow` starts. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
@@ -199,7 +201,8 @@ over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't
 ASCII mark other than `~`, a URL or control character anywhere, a `working` or `done` word that spells
 a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the contrast
 floor. At most 64 files are read. A themes folder that is there but can't be listed is said on the
-view line too; a missing one says nothing. Binding by `agent.profile` waits for the shipped profile
+view line too, and `validate` exits 2 for a file in it, since nothing there loads; a missing one says
+nothing. Binding by `agent.profile` waits for the shipped profile
 map.
 
 When two of your files bind the same agent name, or the same profile, the first in name order wins,

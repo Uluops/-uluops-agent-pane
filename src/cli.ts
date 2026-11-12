@@ -133,13 +133,15 @@ async function validate(args: readonly string[]): Promise<number> {
 async function preview(args: readonly string[]): Promise<number> {
   const report = await checked(args);
   if (report === undefined) return 2;
-  if (report.checked === undefined || 'rule' in report.checked) {
-    process.stderr.write(`agent-pane: ${report.lines[0] ?? 'that theme does not load'}; agent-pane validate says why\n`);
+  const { loadedTheme } = await import('./check.js');
+  const theme = loadedTheme(report);
+  if (theme === undefined) {
+    process.stderr.write(`agent-pane: ${report.reason ?? 'that theme does not load'}; agent-pane validate says why\n`);
     return 2;
   }
   const { previewCols, previewDepth, previewRows } = await import('./preview.js');
   const tty = process.stdout.isTTY === true;
-  const rows = previewRows(report.checked.theme, previewCols(tty, process.stdout.columns), previewDepth(tty, process.env));
+  const rows = previewRows(theme, previewCols(tty, process.stdout.columns), previewDepth(tty, process.env));
   process.stdout.write(`${rows.join('\n')}\n`);
   return 0;
 }

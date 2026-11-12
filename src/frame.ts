@@ -21,6 +21,8 @@ export interface Status {
   readonly turn?: number;
   /** The main thread's open prompt, by age (D147). */
   readonly mainBlocked?: string | null;
+  /** False where no key works, as in `preview`'s printed frame (D170). */
+  readonly keys?: boolean;
 }
 
 export interface Looks {
@@ -110,6 +112,7 @@ export function frame(
       notices,
       turn: status.turn ?? 0,
       mainBlocked: status.mainBlocked ?? null,
+      keys: status.keys ?? true,
     },
     viewport.cols,
   );

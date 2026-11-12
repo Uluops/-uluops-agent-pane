@@ -1,13 +1,14 @@
 // `agent-pane validate <file>` (spec §8.4.4, §8.4.6): the load rules and the validator on one file, then,
 // when the file sits in a folder `follow` reads, what it overrides there and what overrides it (D169). The
-// folder is decided by real path, so a symlinked folder counts as itself (D91). Everything printed that
-// came from the file or its name passes `clean` (§7.4); the rest is fixed text.
-import { basename, dirname } from 'node:path';
-import { realpathOrSelf } from './sessions.js';
-import { statOf } from './safe_open.js';
+// folder and the file are known by device and inode, not by how the path is spelled: a symlinked folder
+// counts as itself (D91), and so does one reached in another case or Unicode form on a file system that
+// ignores both (run #16, F6). Everything printed that came from the file or its name passes `clean`
+// (§7.4); the rest is fixed text.
+import { lstatSync, readdirSync, statSync, type BigIntStats } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { clean } from './sanitize.js';
 import { checkFile, loadThemes, type Checked } from './themes.js';
-import type { Candidate } from './resolve.js';
+import type { Candidate, Theme } from './resolve.js';
 
 /** A file name is cut as a loaded one is on the view line. */
 const NAME_CAP = 128;
@@ -15,7 +16,8 @@ const NAME_CAP = 128;
 const PROBLEMS_SHOWN = 40;
 const SUFFIX = '.theme.json';
 
-/** The folders `follow` reads, by real path. The injected one has no path until P7 (D165). */
+/** The folders `follow` reads, as it reads them; a file is matched to one by device and inode. The injected
+ *  one has no path until P7 (D165). */
 export interface Folders {
   readonly user: string;
   readonly shipped: string;
@@ -28,6 +30,8 @@ export interface CheckReport {
   readonly lines: readonly string[];
   /** The file's theme when it loads, for `preview`. */
   readonly checked: Checked | undefined;
+  /** When it doesn't load, the line that says why, for `preview` to refuse with. */
+  readonly reason?: string;
 }
 
 const FOLDER_WORDS: Readonly<Record<Exclude<Candidate['source'], 'injected'>, string>> = {
@@ -35,17 +39,64 @@ const FOLDER_WORDS: Readonly<Record<Exclude<Candidate['source'], 'injected'>, st
   shipped: "the package's themes folder",
 };
 
+/** Why the file can't even be looked at, or undefined when it can. A path under a folder with no search
+ *  permission is not a missing file. */
+function absent(path: string): string | undefined {
+  try {
+    lstatSync(path);
+    return undefined;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? 'no such file' : "can't be read";
+  }
+}
+
+/** What the file system calls this path, following links, or undefined. Big, since an inode can pass
+ *  2^53 on some file systems and two that round alike are not one. */
+function idOf(path: string): BigIntStats | undefined {
+  try {
+    return statSync(path, { bigint: true, throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+}
+
+function same(a: BigIntStats | undefined, b: BigIntStats | undefined): boolean {
+  return a !== undefined && b !== undefined && a.dev === b.dev && a.ino === b.ino;
+}
+
+/** The file's name as its folder lists it, which is the name `loadThemes` reports: the name given when
+ *  the folder has it, else the listed name that is the same file, as `SCOUT.theme.json` is
+ *  `scout.theme.json` where case is ignored. The name given when neither is found. */
+function listedName(folder: string, raw: string, path: string): string {
+  let names: string[];
+  try {
+    names = readdirSync(folder);
+  } catch {
+    return raw;
+  }
+  if (names.includes(raw)) return raw;
+  const self = idOf(path);
+  return names.find((entry) => same(idOf(join(folder, entry)), self)) ?? raw;
+}
+
 export function checkTheme(path: string, folders: Folders): CheckReport {
-  const name = clean(basename(path), NAME_CAP);
-  if (statOf(path) === undefined) return { loads: false, lines: [`${name}: no such file`], checked: undefined };
-  const folder = realpathOrSelf(dirname(path));
-  const source = folder === folders.user ? 'user' : folder === folders.shipped ? 'shipped' : undefined;
+  const raw = basename(path);
+  const name = clean(raw, NAME_CAP);
+  const missing = absent(path);
+  if (missing !== undefined) {
+    const line = `${name}: ${missing}`;
+    return { loads: false, lines: [line], checked: undefined, reason: line };
+  }
+  const here = idOf(dirname(path));
+  const source = same(here, idOf(folders.user)) ? 'user' : same(here, idOf(folders.shipped)) ? 'shipped' : undefined;
   // The package's files are whoever installed it's; any other file is checked as one of the person's.
   const checked = checkFile(path, source === 'shipped' ? undefined : folders.uid);
   const lines: string[] = [];
-  let loads = !('rule' in checked);
+  const loads = !('rule' in checked);
   if ('rule' in checked) {
     lines.push(`${name}: does not load (${checked.rule})`);
+    if (checked.detail !== undefined) lines.push(`  ${clean(checked.detail)}`);
     for (const problem of checked.problems.slice(0, PROBLEMS_SHOWN)) {
       lines.push(`  ${problem.rule}: ${clean(problem.at, NAME_CAP)} ${clean(problem.detail)}`);
     }
@@ -54,30 +105,46 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
   } else {
     lines.push(`${name}: loads`);
   }
+  // A file that doesn't load says so on its first line.
+  const verdict = loads ? {} : { reason: lines[0] as string };
   if (source === undefined) {
     lines.push('not in a folder follow reads; checked alone');
-    return { loads, lines, checked };
+    return { loads, lines, checked, ...verdict };
   }
   const where = FOLDER_WORDS[source];
-  if (!basename(path).endsWith(SUFFIX)) {
-    lines.push(`in ${where}, but only *${SUFFIX} files load there`);
-    return { loads: false, lines, checked };
+  // From here the folder is read as follow reads it, under its own path, and the file goes by its listed name.
+  const folder = source === 'user' ? folders.user : folders.shipped;
+  const listed = listedName(folder, raw, path);
+  if (!listed.endsWith(SUFFIX)) {
+    const line = `in ${where}, but only *${SUFFIX} files load there`;
+    lines.push(line);
+    return { loads: false, lines, checked, reason: loads ? `${name}: ${line}` : (lines[0] as string) };
   }
   const load = loadThemes(folder, { source, ...(source === 'user' && folders.uid !== undefined ? { uid: folders.uid } : {}) });
+  // F7 (run #16): `follow` loads nothing from a folder it can't list (D172), so neither does this, as a
+  // file without the suffix doesn't load however valid. The file was still checked, above.
   if (load.unreadable !== undefined) {
-    lines.push(`in ${where}, which can't be read; checked alone`);
-    return { loads, lines, checked };
+    const line = `in ${where}, which can't be read, so follow loads nothing from it`;
+    lines.push(line);
+    return { loads: false, lines, checked, reason: loads ? `${name}: ${line}` : (lines[0] as string) };
   }
   lines.push(`in ${where}`);
-  const capped = load.skipped.find((skip) => skip.file === name && skip.rule === 'over 64 files');
+  // Matched on the names as listed: two names can clean to one string, and only one of them is this file.
+  const capped = load.skipped.find((skip) => skip.raw === listed && skip.rule === 'over 64 files');
   if (capped !== undefined) {
     lines.push('  not loaded: past the first 64 files in name order');
-    loads = false;
+    return { loads: false, lines, checked, reason: `${name}: not loaded, past the first 64 files in name order` };
   }
   // A refused or invalid file overrides nothing (§8.4.4), so only a loaded one has relations to name.
-  for (const { file, by } of load.overridden) {
-    if (file === name) lines.push(`  overridden by ${by}`);
-    if (by === name) lines.push(`  overrides ${file}`);
+  for (const { file, by, rawFile, rawBy } of load.overridden) {
+    if (rawFile === listed) lines.push(`  overridden by ${by}`);
+    if (rawBy === listed) lines.push(`  overrides ${file}`);
   }
-  return { loads, lines, checked };
+  return { loads, lines, checked, ...verdict };
+}
+
+/** D170: the theme `preview` may draw, or undefined. What wouldn't load isn't previewed, for any reason
+ *  `validate` gives, the folder's rules included: a valid file is not enough. */
+export function loadedTheme(report: CheckReport): Theme | undefined {
+  return report.loads && report.checked !== undefined && 'theme' in report.checked ? report.checked.theme : undefined;
 }

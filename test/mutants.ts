@@ -3536,13 +3536,13 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `keys always print`,
-    from: `const keys = KEYS.find((offer) => cells(text + offer) <= cols) ?? '';`,
+    from: `const keys = view.keys === false ? '' : (KEYS.find((offer) => cells(text + offer) <= cols) ?? '');`,
     to: `const keys = KEYS[0];`,
   },
   {
     file: VIEW_LINE,
     name: `keys never print`,
-    from: `const keys = KEYS.find((offer) => cells(text + offer) <= cols) ?? '';`,
+    from: `const keys = view.keys === false ? '' : (KEYS.find((offer) => cells(text + offer) <= cols) ?? '');`,
     to: `const keys = '';`,
   },
   {
@@ -5334,10 +5334,10 @@ const cacheText`,
     equivalent: `the read stops one byte past the cap and refuses the same file: fstat only saves reading it`,
   },
   { file: THEMES, name: `65 files load`, from: `if (index >= THEME_FILES)`, to: `if (index > THEME_FILES)` },
-  { file: THEMES, name: `bad UTF-8 is replaced`, from: `JSON.parse(STRICT.decode(bytes))`, to: `JSON.parse(bytes.toString('utf8'))` },
+  { file: THEMES, name: `bad UTF-8 is replaced`, from: `text = STRICT.decode(bytes);`, to: `text = bytes.toString('utf8');` },
   { file: THEMES, name: `a bad theme loads`, from: `  if (broken !== undefined) return { rule: broken.rule, problems };
 `, to: `` },
-  { file: THEMES, name: `a file's name is shown raw`, from: `const file = clean(name, NAME_CAP);`, to: `const file = name;` },
+  { file: THEMES, name: `a file's name is shown raw`, from: `const file = clean(raw, NAME_CAP);`, to: `const file = raw;` },
   { file: THEMES, name: `every skip takes a notice`, from: `skipped.length > NAMED ?`, to: `false ?` },
   { file: THEMES, name: `every file in the folder is read`, from: `readdirSync(folder).filter((name) => name.endsWith(SUFFIX))`, to: `readdirSync(folder)` },
   { file: THEMES, name: `names are not normalized`, from: `const [x, y] = [a.normalize('NFC'), b.normalize('NFC')];`, to: `const [x, y] = [a, b];` },
@@ -5355,7 +5355,7 @@ const cacheText`,
   { file: THEMES, name: `the raw name never breaks a tie`, from: `return a < b ? -1 : a > b ? 1 : 0;`, to: `return 0;` },
   { file: THEMES, name: `a folder's names are read unsorted`, from: `return [...names].sort(compareNames);`, to: `return [...names];` },
   { file: THEMES, name: `a folder's names are read backwards`, from: `return [...names].sort(compareNames);`, to: `return [...names].sort((a, b) => compareNames(b, a));` },
-  { file: THEMES, name: `an overridden file is not reported`, from: `if (by !== undefined) overridden.push({ file, by });`, to: `if (by !== undefined) void by;` },
+  { file: THEMES, name: `an overridden file is not reported`, from: `if (by !== undefined) overridden.push({ file, by: by.file, rawFile: raw, rawBy: by.raw });`, to: `if (by !== undefined) void by;` },
   { file: THEMES, name: `an overridden file is dropped`, from: `    themes.push({ source, theme });
 `, to: `    if (first.name.get(theme.agent?.name ?? '') === undefined && first.profile.get(theme.agent?.profile ?? '') === undefined) themes.push({ source, theme });
 ` },
@@ -5363,27 +5363,28 @@ const cacheText`,
     file: THEMES,
     name: `overriding keys on the value alone`,
     from: `    const by = first[key].get(bound);
-    if (by !== undefined) overridden.push({ file, by });
-    else first[key].set(bound, file);`,
+    if (by !== undefined) overridden.push({ file, by: by.file, rawFile: raw, rawBy: by.raw });
+    else first[key].set(bound, { file, raw });`,
     to: `    void key;
     const by = first.name.get(bound);
-    if (by !== undefined) overridden.push({ file, by });
-    else first.name.set(bound, file);`,
+    if (by !== undefined) overridden.push({ file, by: by.file, rawFile: raw, rawBy: by.raw });
+    else first.name.set(bound, { file, raw });`,
   },
   {
     file: THEMES,
     name: `a skipped file overrides`,
-    from: `      skipped.push({ file, rule: checked.rule });`,
-    to: `      skipped.push({ file, rule: checked.rule });
-      const g = read(join(folder, name), undefined);
-      const t = ('bytes' in g ? parse(g.bytes) : undefined) as Theme | undefined;
+    from: `      skipped.push({ file, raw, rule: checked.rule });`,
+    to: `      skipped.push({ file, raw, rule: checked.rule });
+      const g = read(join(folder, raw), undefined);
+      const p = 'bytes' in g ? parse(g.bytes) : undefined;
+      const t = (p !== undefined && 'value' in p ? p.value : undefined) as Theme | undefined;
       if (t?.agent !== undefined && t.agent !== null) {
         const k = t.agent.name !== undefined ? 'name' : 'profile';
         const v = t.agent.name ?? t.agent.profile ?? '';
-        if (!first[k].has(v)) first[k].set(v, file);
+        if (!first[k].has(v)) first[k].set(v, { file, raw });
       }`,
   },
-  { file: THEMES, name: `every override names the one before it`, from: `    else first[key].set(bound, file);`, to: `    first[key].set(bound, file);` },
+  { file: THEMES, name: `every override names the one before it`, from: `    else first[key].set(bound, { file, raw });`, to: `    first[key].set(bound, { file, raw });` },
   { file: THEMES, name: `one overridden theme reads as plural`, from: `n === 1 ? '1 theme overridden' : `, to: `` },
   { file: THEMES, name: `overrides are counted in one source only`, from: `overriddenNotices(loads.flatMap((l) => l.overridden))`, to: `overriddenNotices(loads[0]?.overridden ?? [])` },
   { file: THEMES, name: `overrides are never counted`, from: `, ...overriddenNotices(loads.flatMap((l) => l.overridden))]`, to: `]` },
@@ -5410,29 +5411,64 @@ const cacheText`,
   { file: INIT, name: `the starter binds by profile`, from: `    agent: { name },`, to: `    agent: { profile: name },` },
   { file: INIT, name: `a file where the folder goes reads as a theme there`, from: `    // EEXIST here is a file where the folder should be, not a theme: that is unwritable, not "exists".
     return 'unwritable';`, to: `    return 'exists';` },
-  { file: CHECK, name: `validate reads the folder as given`, from: `const folder = realpathOrSelf(dirname(path));`, to: `const folder = dirname(path);` },
+  { file: CHECK, name: `validate reads the folder as given`, from: `return statSync(path, { bigint: true, throwIfNoEntry: false });`, to: `return lstatSync(path, { bigint: true, throwIfNoEntry: false });` },
   { file: CHECK, name: `validate holds the package's files to the person's uid`, from: `checkFile(path, source === 'shipped' ? undefined : folders.uid)`, to: `checkFile(path, folders.uid)` },
-  { file: CHECK, name: `validate never says what overrides a file`, from: `    if (file === name) lines.push(\`  overridden by \${by}\`);
+  { file: CHECK, name: `validate never says what overrides a file`, from: `    if (rawFile === listed) lines.push(\`  overridden by \${by}\`);
 `, to: `` },
-  { file: CHECK, name: `validate never says what a file overrides`, from: `    if (by === name) lines.push(\`  overrides \${file}\`);
+  { file: CHECK, name: `validate never says what a file overrides`, from: `    if (rawBy === listed) lines.push(\`  overrides \${file}\`);
 `, to: `` },
-  { file: CHECK, name: `the 65th file loads in validate`, from: `    loads = false;
-  }`, to: `  }` },
-  { file: CHECK, name: `a file without the suffix loads in its folder`, from: `    return { loads: false, lines, checked };
-  }
-  const load`, to: `    return { loads, lines, checked };
-  }
-  const load` },
+  { file: CHECK, name: `the 65th file loads in validate`, from: `return { loads: false, lines, checked, reason: \`\${name}: not loaded`, to: `return { loads: true, lines, checked, reason: \`\${name}: not loaded` },
+  { file: CHECK, name: `a file without the suffix loads in its folder`, from: `files load there\`;
+    lines.push(line);
+    return { loads: false,`, to: `files load there\`;
+    lines.push(line);
+    return { loads,` },
   { file: CHECK, name: `every problem is printed`, from: `checked.problems.slice(0, PROBLEMS_SHOWN)`, to: `checked.problems` },
   { file: CHECK, name: `a problem's place prints raw`, from: `clean(problem.at, NAME_CAP)`, to: `problem.at` },
-  { file: CHECK, name: `the file's name prints raw`, from: `const name = clean(basename(path), NAME_CAP);`, to: `const name = basename(path);` },
+  { file: CHECK, name: `the file's name prints raw`, from: `const name = clean(raw, NAME_CAP);`, to: `const name = raw;` },
   { file: CHECK, name: `an unreadable folder goes unsaid in validate`, from: `  if (load.unreadable !== undefined) {`, to: `  if (false) {` },
   { file: PREVIEW, name: `preview binds by name only`, from: `  if (profile !== undefined) return { name: 'preview-agent', agent_type: 'analyst', profile };
 `, to: `` },
   { file: PREVIEW, name: `preview has no finished agent`, from: `    at(2500, 'p_done', 'agent_done', {}),
 `, to: `` },
   { file: PREVIEW, name: `preview colours a pipe`, from: `return tty ? depthOf(env) : 'none';`, to: `return depthOf(env);` },
-  { file: PREVIEW, name: `preview takes a pipe's width`, from: `return tty ? (columns ?? PREVIEW_COLS) : PREVIEW_COLS;`, to: `return columns ?? PREVIEW_COLS;` },
+  { file: PREVIEW, name: `preview takes a pipe's width`, from: `return tty && columns !== undefined && columns > 0 ? columns : PREVIEW_COLS;`, to: `return columns !== undefined && columns > 0 ? columns : PREVIEW_COLS;` },
+  // U19 audit, run #16: each puts back the behaviour a finding reported, or the hints and detail Alex ruled.
+  { file: PREVIEW, name: `a terminal with no size is 0 wide`, from: `return tty && columns !== undefined && columns > 0 ? columns : PREVIEW_COLS;`, to: `return tty ? (columns ?? PREVIEW_COLS) : PREVIEW_COLS;` },
+  { file: PREVIEW, name: `a printed frame offers keys`, from: `notices: [], keys: false };`, to: `notices: [] };` },
+  { file: FRAME, name: `the frame always offers keys`, from: `      keys: status.keys ?? true,`, to: `      keys: true,` },
+  { file: VIEW_LINE, name: `keys are offered where none works`, from: `const keys = view.keys === false ? '' :`, to: `const keys =` },
+  { file: CHECK, name: `preview draws what its folder refuses`, from: `return report.loads && report.checked !== undefined`, to: `return report.checked !== undefined` },
+  { file: CHECK, name: `the cap is matched on the printed name`, from: `skip.raw === listed && skip.rule`, to: `skip.file === name && skip.rule` },
+  { file: CHECK, name: `overridden-by is matched on the printed name`, from: `if (rawFile === listed) lines`, to: `if (file === name) lines` },
+  { file: CHECK, name: `overrides is matched on the printed name`, from: `if (rawBy === listed) lines`, to: `if (by === name) lines` },
+  { file: CHECK, name: `a search refusal reads as missing`, from: `return code === 'ENOENT' || code === 'ENOTDIR' ? 'no such file' : "can't be read";`, to: `return 'no such file';` },
+  { file: CHECK, name: `not JSON says nothing more`, from: `    if (checked.detail !== undefined) lines.push(\`  \${clean(checked.detail)}\`);
+`, to: `` },
+  { file: CHECK, name: `the parser's message prints raw`, from: `lines.push(\`  \${clean(checked.detail)}\`)`, to: `lines.push(\`  \${checked.detail}\`)` },
+  { file: CHECK, name: `a file that does not load gives preview no reason`, from: `const verdict = loads ? {} : { reason: lines[0] as string };`, to: `const verdict = {};` },
+  { file: THEMES, name: `an empty file gets the parser's word`, from: `  if (bytes.length === 0) return { detail: 'the file is empty' };
+`, to: `` },
+  { file: THEMES, name: `bad UTF-8 gets the parser's word`, from: `    return { detail: 'not UTF-8' };`, to: `    text = bytes.toString('utf8');` },
+  { file: CHECK, name: `a folder is matched by its spelling`, from: `same(here, idOf(folders.user)) ? 'user'`, to: `dirname(path) === folders.user ? 'user'` },
+  { file: CHECK, name: `a file goes by the name given`, from: `const listed = listedName(folder, raw, path);`, to: `const listed = raw;` },
+  { file: CHECK, name: `the listed name is never looked for`, from: `return names.find((entry) => same(idOf(join(folder, entry)), self)) ?? raw;`, to: `return raw;` },
+  { file: CHECK, name: `a file in an unlistable folder loads`, from: `so follow loads nothing from it\`;
+    lines.push(line);
+    return { loads: false,`, to: `so follow loads nothing from it\`;
+    lines.push(line);
+    return { loads,` },
+  { file: INIT, name: `a failed write leaves its file`, from: `    unlinkSync(path);
+`, to: `` },
+  { file: INIT, name: `a short write is taken as whole`, from: `for (let at = 0; at < bytes.length; ) at += writeSync(fd, bytes, at);`, to: `writeSync(fd, bytes);` },
+  { file: INIT, name: `a failed close throws`, from: `  try {
+    closeSync(fd);
+  } catch {`, to: `  closeSync(fd);
+  if (false) {` },
+  { file: INIT, name: `a failed close counts as written`, from: `    written = false;
+  }
+  if (written)`, to: `  }
+  if (written)` },
   { file: VERSIONS, name: `agents-old passes for agents`, from: `!real.startsWith(this.root + sep)`, to: `!real.startsWith(this.root)` },
   { file: VERSIONS, name: `the definition's path is not resolved`, from: `const real = realpathOf(path);`, to: `const real: string | undefined = realpathOf(path) === undefined ? undefined : path;` },
   { file: VERSIONS, name: `the agents root is not resolved`, from: `this.root = realpathOf(root);`, to: `this.root = root;` },

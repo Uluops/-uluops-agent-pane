@@ -1,9 +1,10 @@
 // `agent-pane init theme <name>` (D171): a starter that loads as written, bound to the agent `<name>`,
 // created without overwriting or following a link.
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
+import fs, { mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { syncBuiltinESMExports } from 'node:module';
+import { mock, test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { INIT_NAME_MAX, initName, initTheme, starterTheme } from '../src/init.js';
 import { loadThemes } from '../src/themes.js';
@@ -67,4 +68,47 @@ test('a bad name touches nothing; a folder that is a file is unwritable', () => 
   assert.equal(initTheme(panes, 'scout'), 'unwritable');
   mkdirSync(join(dir, 'ok'));
   assert.equal(initTheme(join(dir, 'ok'), 'scout'), 'written', 'an existing folder is used as it is');
+});
+
+/** Replaces one `node:fs` function for the length of `run`, reaching init.ts's named import too. */
+function withFs<K extends 'writeSync' | 'closeSync'>(name: K, fake: (typeof fs)[K], run: () => void): void {
+  mock.method(fs, name, fake);
+  syncBuiltinESMExports();
+  try {
+    run();
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+}
+
+test('a write that fails leaves no starter behind, so the next init is not told one is there', () => {
+  const dir = home();
+  const full = Object.assign(new Error('no space'), { code: 'ENOSPC' });
+  withFs('writeSync', (() => {
+    throw full;
+  }) as typeof fs.writeSync, () => assert.equal(initTheme(dir, 'scout'), 'unwritable'));
+  assert.ok(!existsSync(join(dir, 'scout.theme.json')), 'the empty file O_EXCL made is gone');
+  assert.equal(initTheme(dir, 'scout'), 'written');
+});
+
+test('a close that fails is a result, not a throw, and removes the file it may have cut short', () => {
+  const dir = home();
+  const close = fs.closeSync;
+  withFs('closeSync', ((fd: number) => {
+    close(fd);
+    throw Object.assign(new Error('io'), { code: 'EIO' });
+  }) as typeof fs.closeSync, () => assert.equal(initTheme(dir, 'scout'), 'unwritable'));
+  assert.ok(!existsSync(join(dir, 'scout.theme.json')));
+});
+
+test('a write that takes fewer bytes than offered is carried on until the starter is whole', () => {
+  const dir = home();
+  const write = fs.writeSync;
+  withFs('writeSync', ((fd: number, data: Buffer | string, offset?: number) => {
+    const bytes = typeof data === 'string' ? Buffer.from(data) : data;
+    const at = typeof offset === 'number' ? offset : 0;
+    return write(fd, bytes, at, Math.min(7, bytes.length - at));
+  }) as typeof fs.writeSync, () => assert.equal(initTheme(dir, 'scout'), 'written'));
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'scout.theme.json'), 'utf8')), starterTheme('scout'));
 });

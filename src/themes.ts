@@ -30,13 +30,18 @@ export type SkipRule = 'symlink' | 'not a file' | 'unreadable' | 'not yours' | '
 export interface Skip {
   /** The file's name, cleaned. Never a path: the folder is the person's own. */
   readonly file: string;
+  /** The name as listed, for matching only, never for printing: two names can clean to one string. */
+  readonly raw: string;
   readonly rule: SkipRule;
 }
 
-/** D169: a loaded file that an earlier one in its folder overrides, and the file that wins. Both cleaned. */
+/** D169: a loaded file that an earlier one in its folder overrides, and the file that wins. `file` and
+ *  `by` are cleaned for printing; `rawFile` and `rawBy` are the names as listed, for matching. */
 export interface Override {
   readonly file: string;
   readonly by: string;
+  readonly rawFile: string;
+  readonly rawBy: string;
 }
 
 export interface Loaded {
@@ -108,23 +113,35 @@ function read(path: string, uid: number | undefined): { readonly bytes: Buffer }
   }
 }
 
-function parse(bytes: Buffer): unknown {
+/** The value, or what stopped it, for `validate` to print under `not JSON`. The parser's message is the
+ *  engine's wording, which changes between Node versions, and can quote the file: clean it before showing. */
+function parse(bytes: Buffer): { readonly value: unknown } | { readonly detail: string } {
+  if (bytes.length === 0) return { detail: 'the file is empty' };
+  let text: string;
   try {
-    return JSON.parse(STRICT.decode(bytes)) as unknown;
+    text = STRICT.decode(bytes);
   } catch {
-    return undefined;
+    return { detail: 'not UTF-8' };
+  }
+  try {
+    return { value: JSON.parse(text) as unknown };
+  } catch (error) {
+    return { detail: error instanceof Error ? error.message : 'not JSON' };
   }
 }
 
 /** One file through the load rules after the cap, in §8.4.4's order: refusal, then JSON, then validation.
  *  Every problem is kept for `validate` to print; a notice names only the first rule. */
-export type Checked = { readonly rule: SkipRule; readonly problems: readonly Problem[] } | { readonly theme: Theme };
+export type Checked =
+  | { readonly rule: SkipRule; readonly problems: readonly Problem[]; readonly detail?: string }
+  | { readonly theme: Theme };
 
 export function checkFile(path: string, uid: number | undefined): Checked {
   const got = read(path, uid);
   if ('rule' in got) return { rule: got.rule, problems: [] };
-  const value = parse(got.bytes);
-  if (value === undefined) return { rule: 'not JSON', problems: [] };
+  const parsed = parse(got.bytes);
+  if ('detail' in parsed) return { rule: 'not JSON', problems: [], detail: parsed.detail };
+  const { value } = parsed;
   const problems = validateTheme(value);
   const [broken] = problems;
   if (broken !== undefined) return { rule: broken.rule, problems };
@@ -140,16 +157,16 @@ export function loadThemes(folder: string, { source, uid }: LoadOptions): Loaded
   const skipped: Skip[] = [];
   const overridden: Override[] = [];
   // The first loaded file per key and value. A name and a profile never override each other (D169).
-  const first = { name: new Map<string, string>(), profile: new Map<string, string>() };
-  for (const [index, name] of listed.entries()) {
-    const file = clean(name, NAME_CAP);
+  const first = { name: new Map<string, { file: string; raw: string }>(), profile: new Map<string, { file: string; raw: string }>() };
+  for (const [index, raw] of listed.entries()) {
+    const file = clean(raw, NAME_CAP);
     if (index >= THEME_FILES) {
-      skipped.push({ file, rule: 'over 64 files' });
+      skipped.push({ file, raw, rule: 'over 64 files' });
       continue;
     }
-    const checked = checkFile(join(folder, name), uid);
+    const checked = checkFile(join(folder, raw), uid);
     if ('rule' in checked) {
-      skipped.push({ file, rule: checked.rule });
+      skipped.push({ file, raw, rule: checked.rule });
       continue;
     }
     const { theme } = checked;
@@ -157,8 +174,8 @@ export function loadThemes(folder: string, { source, uid }: LoadOptions): Loaded
     // The validator holds exactly one key, a string (D160).
     const [key, bound] = theme.agent?.name !== undefined ? (['name', theme.agent.name] as const) : (['profile', theme.agent?.profile ?? ''] as const);
     const by = first[key].get(bound);
-    if (by !== undefined) overridden.push({ file, by });
-    else first[key].set(bound, file);
+    if (by !== undefined) overridden.push({ file, by: by.file, rawFile: raw, rawBy: by.raw });
+    else first[key].set(bound, { file, raw });
   }
   return { themes, skipped, overridden };
 }

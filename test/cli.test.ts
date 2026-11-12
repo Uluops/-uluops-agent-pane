@@ -161,3 +161,16 @@ test('preview prints one plain frame to a pipe, whatever the colour variables sa
   assert.equal(bad.stdout, '');
   assert.match(bad.stderr, /bad\.theme\.json: does not load \(schema\); agent-pane validate says why/);
 });
+
+test('preview refuses a valid theme that its folder would not load, as validate does (D170)', () => {
+  const home = tempDir('agent-pane-cli-preview-folder-');
+  const panes = join(home, '.uluops', 'panes');
+  mkdirSync(panes, { recursive: true, mode: 0o700 });
+  writeFileSync(join(panes, 'demo.json'), fixture('socrates'));
+  const checked = runIn(home, 'validate', join(panes, 'demo.json'));
+  assert.equal(checked.status, 2, checked.stdout);
+  const r = runIn(home, 'preview', join(panes, 'demo.json'));
+  assert.equal(r.status, 2, r.stdout);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /demo\.json: in your themes folder, but only \*\.theme\.json files load there; agent-pane validate says why/);
+});

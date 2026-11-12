@@ -61,6 +61,12 @@ test('the keys that work show when there is room, quitting alone when they won�
   assert.equal(viewLine(view, cells(text) + 8), text, 'one cell short of that');
 });
 
+test('where no key works, none is offered, however wide the line (D170)', () => {
+  const text = 'abcdef01 · 3 running · 40 finished · +37 off screen';
+  assert.equal(viewLine({ ...view, keys: false }, 200), text);
+  assert.equal(viewLine({ ...view, keys: true }, 200), `${text}   ←→ pane  ⏎ open  esc back  q quit`);
+});
+
 test('the session and the worst notice survive a narrow terminal, and further notices are counted', () => {
   const narrow = viewLine({ ...view, notices: [other, note] }, 60);
   assert.ok(narrow.startsWith('abcdef01 · ⚠ token meter unavailable for Claude Code'), narrow);

@@ -71,8 +71,9 @@ export function previewDepth(tty: boolean, env: Readonly<Record<string, string |
   return tty ? depthOf(env) : 'none';
 }
 
+/** A terminal with no size reports 0 columns (`docker exec -t`, an early `ssh -t`): that is unknown, not 0. */
 export function previewCols(tty: boolean, columns: number | undefined): number {
-  return tty ? (columns ?? PREVIEW_COLS) : PREVIEW_COLS;
+  return tty && columns !== undefined && columns > 0 ? columns : PREVIEW_COLS;
 }
 
 /** The frame as the screen would show it: plain text at `none`, coloured at any other depth. */
@@ -82,7 +83,8 @@ export function previewRows(theme: Theme, cols: number, depth: Depth): readonly 
   const now = T0 + 3000;
   const viewport: Viewport = { cols, rows: PREVIEW_ROWS };
   const health = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
-  const status = { session: SESSION, label: 'preview', replaying: false, notices: [] };
+  // No key works in a printed frame, so the view line offers none (§7.5).
+  const status = { session: SESSION, label: 'preview', replaying: false, notices: [], keys: false };
   const looks = { layout: DEFAULT_LAYOUT, themes: [{ source: 'user' as const, theme }], archetypes: ARCHETYPES };
   return screenRows(frame(facts, health, now, viewport, {}, status, looks).canvas, depth);
 }

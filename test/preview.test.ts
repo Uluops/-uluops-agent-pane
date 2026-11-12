@@ -46,4 +46,12 @@ test('colour and width are a terminal\'s only: a pipe is plain at 80 whatever th
   assert.equal(previewCols(false, 200), 80);
   assert.equal(previewCols(true, 200), 200);
   assert.equal(previewCols(true, undefined), 80);
+  assert.equal(previewCols(true, 0), 80, 'a terminal with no size is unknown, not 0 wide');
+});
+
+test('a printed frame offers no keys: none of them work in it (§7.5, D170)', () => {
+  for (const cols of [80, 132]) {
+    const line = previewRows(scout, cols, 'none').join('\n');
+    assert.ok(!line.includes('q quit') && !line.includes('esc back'), line);
+  }
 });

@@ -12,11 +12,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Theme tooling (spec unit U19; D170, D171, D172). `agent-pane init theme <name>` writes a starter
   bound to the agent `<name>`, which loads as written; the name takes lower-case letters, digits, `_`
   and `-`, at most 64, because it is both the theme's id and the agent's name. The file is created
-  0600 with `O_EXCL | O_NOFOLLOW` in a folder made 0700, so it never overwrites or follows a link.
+  0600 with `O_EXCL | O_NOFOLLOW` in a folder made 0700, so it never overwrites or follows a link; a
+  write or close that fails removes the file it made, so trying again isn't told a theme is there.
   `agent-pane validate <file>` prints every problem, cleaned, and, for a file in your folder or the
-  package's (by real path), what it overrides and what overrides it (D169); it exits 0 when the file
-  loads and 2 when it doesn't. `agent-pane preview <file>` prints one frame of a canned run (two
-  agents, one working, one finished with findings) drawn with the file, coloured only on a terminal.
+  package's, what it overrides and what overrides it (D169), matched on the names as listed, so two
+  names that print alike stay two. The folder and the file are known by device and inode, so one
+  reached through a link, or in another case where the file system ignores case, counts as itself. It
+  exits 0 when the file loads and 2 when it doesn't, which includes a valid file in a folder that
+  can't be listed, since `follow` loads nothing from it. A file that isn't JSON says what stopped it: empty, not UTF-8, or the parser's message,
+  whose wording is Node's. A path it can't search says `can't be read`, not `no such file`.
+  `agent-pane preview <file>` prints one frame of a canned run (two agents, one working, one finished
+  with findings) drawn with the file, coloured only on a terminal, at 80 columns when the terminal
+  reports none. It refuses what `validate` says won't load, a valid file its folder wouldn't load
+  included, and its view line offers no keys, since none works in a printed frame. The fixes after the
+  first build came from code-auditor run #16.
   The validator is exported as `@uluops/agent-pane/validate`, and the package now ships `.d.ts`
   files. The injected folder (P7) and the `profiles.json` warning (U20) aren't there yet.
 - Package scaffold (spec unit U1): the `agent-pane` entry with `--version` and `--help`, build,

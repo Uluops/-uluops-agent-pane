@@ -1,7 +1,7 @@
 // `agent-pane init theme <name>` (spec §8.4.6, D171): a starter that loads as written, bound to the
 // agent named `<name>`. The name is checked before anything is touched, so it is safe to put in a path,
 // and the file is created with `O_EXCL | O_NOFOLLOW`: it never overwrites and never follows a link (D80).
-import { closeSync, constants, mkdirSync, openSync, writeSync } from 'node:fs';
+import { closeSync, constants, mkdirSync, openSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
@@ -51,19 +51,36 @@ export function initTheme(folder: string, name: string): InitResult {
     // EEXIST here is a file where the folder should be, not a theme: that is unwritable, not "exists".
     return 'unwritable';
   }
+  const path = join(folder, `${name}.theme.json`);
   let fd: number;
   try {
-    fd = openSync(join(folder, `${name}.theme.json`), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   } catch (error) {
     // O_EXCL refuses a link too, file or dangling: whatever is there stays.
     return (error as NodeJS.ErrnoException).code === 'EEXIST' ? 'exists' : 'unwritable';
   }
+  let written = false;
   try {
-    writeSync(fd, `${JSON.stringify(starterTheme(name), null, 2)}\n`);
-    return 'written';
+    const bytes = Buffer.from(`${JSON.stringify(starterTheme(name), null, 2)}\n`);
+    // A write may take fewer bytes than offered; a starter cut short would be a file that doesn't load.
+    for (let at = 0; at < bytes.length; ) at += writeSync(fd, bytes, at);
+    written = true;
   } catch {
-    return 'unwritable';
-  } finally {
-    closeSync(fd);
+    // Reported below.
   }
+  try {
+    closeSync(fd);
+  } catch {
+    // A close can be where a full disk or a lost network mount first says so: the bytes may not be there.
+    written = false;
+  }
+  if (written) return 'written';
+  // O_EXCL made this file for this call, so removing it removes nothing of the person's, and a second
+  // `init` doesn't find a broken starter and call it theirs.
+  try {
+    unlinkSync(path);
+  } catch {
+    // Nothing more to do: the result already says nothing usable was written.
+  }
+  return 'unwritable';
 }

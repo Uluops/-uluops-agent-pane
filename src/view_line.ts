@@ -32,6 +32,8 @@ export interface ViewState {
   /** Which fault the slot shows, counting from the worst: the shell turns it every few seconds, so
    *  every fault can be read (D118, D131, D135). Taken modulo the count. */
   readonly turn?: number;
+  /** Whether any key works here. A printed frame takes none, so it offers none (§7.5, D170). */
+  readonly keys?: boolean;
 }
 
 function rank({ kind }: ViewNotice): number {
@@ -59,6 +61,6 @@ export function viewLine(view: ViewState, cols: number): string {
   parts.push(`${view.running} running · ${view.finished} finished`);
   if (view.hidden > 0) parts.push(`+${view.hidden} off screen`);
   const text = parts.join(' · ');
-  const keys = KEYS.find((offer) => cells(text + offer) <= cols) ?? '';
+  const keys = view.keys === false ? '' : (KEYS.find((offer) => cells(text + offer) <= cols) ?? '');
   return fit(text + keys, cols);
 }

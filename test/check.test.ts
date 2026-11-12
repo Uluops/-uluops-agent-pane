@@ -1,11 +1,11 @@
 // `agent-pane validate <file>` (spec §8.4.4, D169): the load rules on one file, then, in a folder
 // `follow` reads, what it overrides and what overrides it. Folders are compared by real path.
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { checkTheme, type Folders } from '../src/check.js';
+import { checkTheme, loadedTheme, type Folders } from '../src/check.js';
 import { starterTheme } from '../src/init.js';
 
 const uid = process.getuid?.() ?? 0;
@@ -92,12 +92,19 @@ test('a file in the folder without the suffix is never read there', () => {
   assert.equal(report.lines[1], 'in your themes folder, but only *.theme.json files load there');
 });
 
-test('a folder that cannot be listed is said once, and the file is still checked', { skip: uid === 0 ? 'root reads anything' : false }, () => {
+test('a folder that cannot be listed is said once; the file is still checked, and does not load (F7)', { skip: uid === 0 ? 'root reads anything' : false }, () => {
   const { folders, user } = setup();
   writeFileSync(join(user, 'scout.theme.json'), json(starterTheme('scout')));
+  writeFileSync(join(user, 'bad.theme.json'), '{}');
   chmodSync(user, 0o300);
   try {
-    assert.deepEqual(checkTheme(join(user, 'scout.theme.json'), folders).lines, ['scout.theme.json: loads', "in your themes folder, which can't be read; checked alone"]);
+    const report = checkTheme(join(user, 'scout.theme.json'), folders);
+    assert.deepEqual(report.lines, ['scout.theme.json: loads', "in your themes folder, which can't be read, so follow loads nothing from it"]);
+    assert.equal(report.loads, false, 'follow loads nothing from it, so neither does validate (D172)');
+    assert.equal(report.reason, "scout.theme.json: in your themes folder, which can't be read, so follow loads nothing from it");
+    const bad = checkTheme(join(user, 'bad.theme.json'), folders);
+    assert.equal(bad.lines[0], 'bad.theme.json: does not load (schema)', 'the file is still checked');
+    assert.equal(bad.reason, 'bad.theme.json: does not load (schema)', 'its own fault comes first');
   } finally {
     chmodSync(user, 0o700);
   }
@@ -105,7 +112,12 @@ test('a folder that cannot be listed is said once, and the file is still checked
 
 test('a missing file says so; a flood of problems is counted past forty', () => {
   const { folders, away } = setup();
-  assert.deepEqual(checkTheme(join(away, 'none.theme.json'), folders), { loads: false, lines: ['none.theme.json: no such file'], checked: undefined });
+  assert.deepEqual(checkTheme(join(away, 'none.theme.json'), folders), {
+    loads: false,
+    lines: ['none.theme.json: no such file'],
+    checked: undefined,
+    reason: 'none.theme.json: no such file',
+  });
   const flood: Record<string, number> = {};
   for (let n = 0; n < 50; n += 1) flood[`k${n}`] = n;
   writeFileSync(join(away, 'flood.theme.json'), json({ ...starterTheme('scout'), ...flood }));
@@ -127,4 +139,107 @@ test('a folder can hold a folder named like a theme; it is refused, never read a
   const { folders, user } = setup();
   mkdirSync(join(user, 'dir.theme.json'));
   assert.equal(checkTheme(join(user, 'dir.theme.json'), folders).lines[0], 'dir.theme.json: does not load (not a file)');
+});
+
+test('relations are matched on the names as listed, not as printed: two names that clean alike stay two', () => {
+  const { folders, user } = setup();
+  const [zwsp, zwnj] = [String.fromCharCode(0x200b), String.fromCharCode(0x200c)];
+  const [first, second] = [`a${zwsp}.theme.json`, `a${zwnj}.theme.json`];
+  for (const file of [first, second]) writeFileSync(join(user, file), json(starterTheme('scout')));
+  const winner = checkTheme(join(user, first), folders).lines;
+  assert.equal(winner.filter((l) => l.startsWith('  overrides ')).length, 1, winner.join('\n'));
+  assert.ok(!winner.some((l) => l.startsWith('  overridden by ')), 'the winner is not overridden by its own look-alike');
+  const loser = checkTheme(join(user, second), folders).lines;
+  assert.equal(loser.filter((l) => l.startsWith('  overridden by ')).length, 1, loser.join('\n'));
+  assert.ok(!loser.some((l) => l.startsWith('  overrides ')));
+});
+
+test('a long name that loads is not taken for the 65th file it shares 128 characters with', () => {
+  const { folders, user } = setup();
+  const long = 'b'.repeat(130);
+  for (let i = 0; i <= 64; i++) writeFileSync(join(user, `${long}${String(i).padStart(2, '0')}.theme.json`), json(byProfile(`p${i}`)));
+  const report = checkTheme(join(user, `${long}00.theme.json`), folders);
+  assert.equal(report.loads, true, report.lines.join('\n'));
+  assert.ok(!report.lines.some((l) => l.includes('past the first 64')));
+  assert.equal(checkTheme(join(user, `${long}64.theme.json`), folders).loads, false, 'the 65th is still past the cap');
+});
+
+test('a file that is not JSON says what stopped it: empty, not UTF-8, or where the parser stopped', () => {
+  const { folders, away } = setup();
+  const cases: Array<[string, string | Buffer, RegExp]> = [
+    ['empty.theme.json', '', /^  the file is empty$/],
+    ['latin.theme.json', Buffer.from([0x7b, 0xff, 0x7d]), /^  not UTF-8$/],
+    ['cut.theme.json', '{"spec": ', /^  \S/],
+  ];
+  for (const [file, bytes, detail] of cases) {
+    writeFileSync(join(away, file), bytes);
+    const report = checkTheme(join(away, file), folders);
+    assert.equal(report.loads, false);
+    assert.equal(report.lines[0], `${file}: does not load (not JSON)`);
+    assert.match(report.lines[1] ?? '', detail, `${file}: ${report.lines.join(' | ')}`);
+  }
+  // The parser's message can quote the file: it is cleaned like everything else from it (§7.4).
+  writeFileSync(join(away, 'esc.theme.json'), `x${ESC}[31m`);
+  assert.ok(!checkTheme(join(away, 'esc.theme.json'), folders).lines.join('\n').includes(ESC));
+});
+
+test('a file under a folder that cannot be searched is not called missing', { skip: uid === 0 ? 'root reads anything' : false }, () => {
+  const { folders, away } = setup();
+  const shut = join(away, 'shut');
+  mkdirSync(shut);
+  writeFileSync(join(shut, 'x.theme.json'), json(starterTheme('scout')));
+  chmodSync(shut, 0o000);
+  try {
+    const report = checkTheme(join(shut, 'x.theme.json'), folders);
+    assert.deepEqual(report.lines, ["x.theme.json: can't be read"]);
+    assert.equal(report.loads, false);
+  } finally {
+    chmodSync(shut, 0o700);
+  }
+  assert.deepEqual(checkTheme(join(away, 'gone.theme.json'), folders).lines, ['gone.theme.json: no such file']);
+});
+
+test('every way a file fails to load carries the reason preview refuses with', () => {
+  const { folders, user, away } = setup();
+  writeFileSync(join(user, 'demo.json'), json(starterTheme('demo')));
+  assert.equal(checkTheme(join(user, 'demo.json'), folders).reason, 'demo.json: in your themes folder, but only *.theme.json files load there');
+  writeFileSync(join(away, 'bad.theme.json'), '{}');
+  assert.equal(checkTheme(join(away, 'bad.theme.json'), folders).reason, 'bad.theme.json: does not load (schema)');
+  assert.equal(checkTheme(join(away, 'none.theme.json'), folders).reason, 'none.theme.json: no such file');
+  writeFileSync(join(away, 'ok.theme.json'), json(starterTheme('ok')));
+  assert.equal(checkTheme(join(away, 'ok.theme.json'), folders).reason, undefined);
+});
+
+test('preview draws only what would load: a valid file its folder refuses is not drawn (D170)', () => {
+  const { folders, user, away } = setup();
+  writeFileSync(join(user, 'demo.json'), json(starterTheme('demo')));
+  assert.equal(loadedTheme(checkTheme(join(user, 'demo.json'), folders)), undefined, 'no suffix in a themes folder');
+  for (let i = 0; i <= 64; i++) writeFileSync(join(user, `t${String(i).padStart(3, '0')}.theme.json`), json(byProfile(`p${i}`)));
+  assert.equal(loadedTheme(checkTheme(join(user, 't064.theme.json'), folders)), undefined, 'past the cap');
+  assert.equal(loadedTheme(checkTheme(join(user, 't000.theme.json'), folders))?.theme_id, 'p0');
+  writeFileSync(join(away, 'bad.theme.json'), '{}');
+  assert.equal(loadedTheme(checkTheme(join(away, 'bad.theme.json'), folders)), undefined, 'invalid');
+});
+
+// F6 (run #16): where the file system ignores case (APFS, NTFS by default), a folder or file reached by
+// another case is the same one. Where it doesn't, the other spelling is another path, so there is nothing to test.
+const foldsCase = (() => {
+  const probe = dir();
+  writeFileSync(join(probe, 'Case'), '');
+  return existsSync(join(probe, 'case'));
+})();
+
+test('a themes folder reached in another case is that folder', { skip: foldsCase ? false : 'this file system keeps case' }, () => {
+  const { folders, user } = setup();
+  for (const file of ['10-scout.theme.json', 'scout.theme.json']) writeFileSync(join(user, file), json(starterTheme('scout')));
+  const shouted = join(dirname(user), basename(user).toUpperCase(), 'scout.theme.json');
+  assert.deepEqual(checkTheme(shouted, folders).lines, ['scout.theme.json: loads', 'in your themes folder', '  overridden by 10-scout.theme.json']);
+});
+
+test('a file named in another case goes by the name its folder lists', { skip: foldsCase ? false : 'this file system keeps case' }, () => {
+  const { folders, user } = setup();
+  for (const file of ['10-scout.theme.json', 'scout.theme.json']) writeFileSync(join(user, file), json(starterTheme('scout')));
+  assert.deepEqual(checkTheme(join(user, 'SCOUT.THEME.JSON'), folders).lines, ['SCOUT.THEME.JSON: loads', 'in your themes folder', '  overridden by 10-scout.theme.json']);
+  for (let i = 0; i <= 64; i++) writeFileSync(join(user, `t${String(i).padStart(3, '0')}.theme.json`), json(byProfile(`p${i}`)));
+  assert.equal(checkTheme(join(user, 'T064.theme.json'), folders).loads, false, 'the cap finds it under its listed name too');
 });

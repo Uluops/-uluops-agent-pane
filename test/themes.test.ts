@@ -74,7 +74,7 @@ test('256 KiB loads and one byte more is refused', () => {
   writeFileSync(join(dir, 'over.theme.json'), SOCRATES.padEnd(THEME_BYTES + 1, ' '));
   const got = user(dir);
   assert.deepEqual(got.themes.length, 1);
-  assert.deepEqual(got.skipped, [{ file: 'over.theme.json', rule: 'over 256 KiB' }]);
+  assert.deepEqual(got.skipped, [{ file: 'over.theme.json', raw: 'over.theme.json', rule: 'over 256 KiB' }]);
 });
 
 test('64 files are read and the 65th is refused', () => {
@@ -82,7 +82,7 @@ test('64 files are read and the 65th is refused', () => {
   for (let n = 0; n <= THEME_FILES; n += 1) writeFileSync(join(dir, `t${String(n).padStart(3, '0')}.theme.json`), SOCRATES);
   const got = user(dir);
   assert.equal(got.themes.length, THEME_FILES);
-  assert.deepEqual(got.skipped, [{ file: 't064.theme.json', rule: 'over 64 files' }]);
+  assert.deepEqual(got.skipped, [{ file: 't064.theme.json', raw: 't064.theme.json', rule: 'over 64 files' }]);
 });
 
 test('a file that is not JSON, or not UTF-8, is refused as not JSON', () => {
@@ -116,7 +116,7 @@ test("a file's name reaches the view line cleaned", () => {
 });
 
 test('past three skipped, the rest share one notice', () => {
-  const skip = (n: number): Skip[] => Array.from({ length: n }, (_, i) => ({ file: `f${i}.theme.json`, rule: 'symlink' }));
+  const skip = (n: number): Skip[] => Array.from({ length: n }, (_, i) => ({ file: `f${i}.theme.json`, raw: `f${i}.theme.json`, rule: 'symlink' }));
   assert.equal(themeNotices(skip(3)).length, 3);
   assert.deepEqual(
     themeNotices(skip(5)).map((n) => n.text),
@@ -164,8 +164,8 @@ test('within a source the first of two themes binding one name or one profile wi
   const got = user(dir);
   assert.deepEqual(got.themes.map((c) => c.theme.theme_id), ['a', 'b', 'p1', 'p2'], 'an overridden file stays loaded');
   assert.deepEqual(got.overridden, [
-    { file: 'b.theme.json', by: '10-a.theme.json' },
-    { file: 'p2.theme.json', by: 'p1.theme.json' },
+    { file: 'b.theme.json', by: '10-a.theme.json', rawFile: 'b.theme.json', rawBy: '10-a.theme.json' },
+    { file: 'p2.theme.json', by: 'p1.theme.json', rawFile: 'p2.theme.json', rawBy: 'p1.theme.json' },
   ]);
 });
 
@@ -194,8 +194,8 @@ test('three files on one key give two pairs, each naming the first', () => {
   const dir = folder();
   for (const name of ['a', 'b', 'c']) writeFileSync(join(dir, `${name}.theme.json`), bound({ name: 'scout' }));
   assert.deepEqual(user(dir).overridden, [
-    { file: 'b.theme.json', by: 'a.theme.json' },
-    { file: 'c.theme.json', by: 'a.theme.json' },
+    { file: 'b.theme.json', by: 'a.theme.json', rawFile: 'b.theme.json', rawBy: 'a.theme.json' },
+    { file: 'c.theme.json', by: 'a.theme.json', rawFile: 'c.theme.json', rawBy: 'a.theme.json' },
   ]);
 });
 
@@ -206,7 +206,7 @@ test('65 copies of one theme load 64 and report 63 overridden', () => {
   assert.equal(got.themes.length, THEME_FILES);
   assert.equal(got.overridden.length, THEME_FILES - 1);
   assert.ok(got.overridden.every((o) => o.by === 't000.theme.json'));
-  assert.deepEqual(got.skipped, [{ file: 't064.theme.json', rule: 'over 64 files' }]);
+  assert.deepEqual(got.skipped, [{ file: 't064.theme.json', raw: 't064.theme.json', rule: 'over 64 files' }]);
 });
 
 test('nothing is overridden across sources: each folder is its own', () => {
@@ -226,9 +226,9 @@ test('the package\'s own folder overrides nothing, so no release puts the notice
 });
 
 test('every source\'s skips are named and its overrides counted together, skips first', () => {
-  const pair = { file: 'b.theme.json', by: 'a.theme.json' };
-  const mine = { themes: [], skipped: [{ file: 'x.theme.json', rule: 'symlink' as const }], overridden: [pair] };
-  const pkg = { themes: [], skipped: [{ file: 'y.theme.json', rule: 'not JSON' as const }], overridden: [pair] };
+  const pair = { file: 'b.theme.json', by: 'a.theme.json', rawFile: 'b.theme.json', rawBy: 'a.theme.json' };
+  const mine = { themes: [], skipped: [{ file: 'x.theme.json', raw: 'x.theme.json', rule: 'symlink' as const }], overridden: [pair] };
+  const pkg = { themes: [], skipped: [{ file: 'y.theme.json', raw: 'y.theme.json', rule: 'not JSON' as const }], overridden: [pair] };
   assert.deepEqual(noticesOf([mine, pkg]).map((n) => [n.kind, n.text]), [
     ['theme', 'theme skipped: x.theme.json (symlink)'],
     ['theme', 'theme skipped: y.theme.json (not JSON)'],
@@ -238,7 +238,7 @@ test('every source\'s skips are named and its overrides counted together, skips 
 });
 
 test('the overridden notice is a count, of kind overridden', () => {
-  const pair = { file: 'b.theme.json', by: 'a.theme.json' };
+  const pair = { file: 'b.theme.json', by: 'a.theme.json', rawFile: 'b.theme.json', rawBy: 'a.theme.json' };
   assert.deepEqual(overriddenNotices([]), []);
   assert.deepEqual(overriddenNotices([pair]), [{ kind: 'overridden', text: '1 theme overridden' }]);
   assert.deepEqual(overriddenNotices([pair, pair]), [{ kind: 'overridden', text: '2 themes overridden' }]);
@@ -252,7 +252,7 @@ test('a folder that is there but cannot be listed says so, as a fault ahead of t
   assert.equal(loadThemes(asFile, { source: 'shipped' }).unreadable, 'shipped');
   // Missing is not unreadable: most people have no folder, and nothing is said.
   assert.equal(user(join(dir, 'missing')).unreadable, undefined);
-  const skip = { file: 'x.theme.json', rule: 'symlink' as const };
+  const skip = { file: 'x.theme.json', raw: 'x.theme.json', rule: 'symlink' as const };
   assert.deepEqual(noticesOf([{ themes: [], skipped: [skip], overridden: [] }, user(asFile), loadThemes(asFile, { source: 'shipped' })]).map((n) => [n.kind, n.text]), [
     ['theme', "your themes folder can't be read"],
     ['theme', "the package's themes folder can't be read"],
@@ -278,7 +278,10 @@ test('checkFile applies the load rules in order and keeps every problem for vali
   const ok = checkFile(join(dir, 'ok.theme.json'), uid);
   assert.ok('theme' in ok && ok.theme.theme_id === 'socrates');
   writeFileSync(join(dir, 'text.theme.json'), 'not json');
-  assert.deepEqual(checkFile(join(dir, 'text.theme.json'), uid), { rule: 'not JSON', problems: [] });
+  const text = checkFile(join(dir, 'text.theme.json'), uid);
+  assert.ok('rule' in text && text.rule === 'not JSON' && text.problems.length === 0, JSON.stringify(text));
+  // The parser's wording is the engine's: that there is one is held, not what it says.
+  assert.ok(typeof text.detail === 'string' && text.detail.length > 0, JSON.stringify(text));
   const bad = JSON.parse(SOCRATES) as Record<string, unknown>;
   delete bad['theme_id'];
   (bad['display'] as Record<string, unknown>)['title'] = 'http://x.io';
