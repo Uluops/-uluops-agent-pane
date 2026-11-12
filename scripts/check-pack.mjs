@@ -8,6 +8,8 @@ import { join } from 'node:path';
 
 const REQUIRED = [
   'dist/cli.js',
+  'dist/validate.js',
+  'dist/validate.d.ts',
   'package.json',
   'README.md',
   'CHANGELOG.md',
@@ -42,6 +44,16 @@ try {
   }).trim();
   if (printed !== manifest.version) {
     throw new Error(`installed binary printed ${printed}, manifest says ${manifest.version}`);
+  }
+  // The `./validate` export resolves from the installed package and validates (spec §3, U19).
+  // An eval resolves a bare name from its cwd, so from `<prefix>/lib` it finds the global install.
+  const exported = execFileSync(
+    process.execPath,
+    ['--input-type=module', '-e', "const v = await import('@uluops/agent-pane/validate'); console.log(typeof v.validateTheme, v.validateTheme({}).length > 0)"],
+    { encoding: 'utf8', env, cwd: join(prefix, 'lib') },
+  ).trim();
+  if (exported !== 'function true') {
+    throw new Error(`the ./validate export printed ${exported}`);
   }
   console.log(`check:pack ok: ${files.length} files, installed binary printed ${printed}`);
 } finally {

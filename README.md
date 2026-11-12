@@ -6,8 +6,8 @@ it has read and written, and what it is doing now.
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
 rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only
 the state coloured. A theme you put in `~/.uluops/panes/` sets an agent's title, words and glyph, not
-its colours yet. `agent-pane hooks install` adds `BLOCKED` and the session's end. Not yet: shipped
-themes, `--host-surface`, and the `init`, `validate` and `preview` commands. Not published: it will go out restricted and unlicensed until it is polished
+its colours yet; `init`, `validate` and `preview` make, check and show one. `agent-pane hooks install`
+adds `BLOCKED` and the session's end. Not yet: shipped themes and `--host-surface`. Not published: it will go out restricted and unlicensed until it is polished
 (spec D85). Claude Code on macOS and Linux only.
 
 ## Use
@@ -180,12 +180,27 @@ the agent:
 "agent": { "name": "my-reviewer" }
 ```
 
+```bash
+agent-pane init theme my-reviewer      # a starter for the agent my-reviewer, which loads as written
+agent-pane validate ~/.uluops/panes/my-reviewer.theme.json
+                                       # every problem; in a folder follow reads, what it overrides
+                                       # and what overrides it; exits 0 when it loads, 2 when not
+agent-pane preview ~/.uluops/panes/my-reviewer.theme.json
+                                       # one frame of a sample run drawn with it; plain when piped
+```
+
+`init` takes lower-case letters, digits, `_` and `-`, at most 64, since the name is both the theme's
+and the agent's. It writes the file 0600, makes the folder 0700 if it is missing, and never
+overwrites. The package's validator is also importable, `@uluops/agent-pane/validate`, with types.
+
 The four in the spec's `theme-0.3/` are worked examples. Themes load once, when `follow` starts. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
 over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't one letter, digit or
 ASCII mark other than `~`, a URL or control character anywhere, a `working` or `done` word that spells
 a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the contrast
-floor. At most 64 files are read. Binding by `agent.profile` waits for the shipped profile map.
+floor. At most 64 files are read. A themes folder that is there but can't be listed is said on the
+view line too; a missing one says nothing. Binding by `agent.profile` waits for the shipped profile
+map.
 
 When two of your files bind the same agent name, or the same profile, the first in name order wins,
 so a prefix chooses: `10-socrates.theme.json` comes before `socrates.theme.json`. Use two digits, since

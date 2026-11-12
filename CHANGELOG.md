@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Theme tooling (spec unit U19; D170, D171, D172). `agent-pane init theme <name>` writes a starter
+  bound to the agent `<name>`, which loads as written; the name takes lower-case letters, digits, `_`
+  and `-`, at most 64, because it is both the theme's id and the agent's name. The file is created
+  0600 with `O_EXCL | O_NOFOLLOW` in a folder made 0700, so it never overwrites or follows a link.
+  `agent-pane validate <file>` prints every problem, cleaned, and, for a file in your folder or the
+  package's (by real path), what it overrides and what overrides it (D169); it exits 0 when the file
+  loads and 2 when it doesn't. `agent-pane preview <file>` prints one frame of a canned run (two
+  agents, one working, one finished with findings) drawn with the file, coloured only on a terminal.
+  The validator is exported as `@uluops/agent-pane/validate`, and the package now ships `.d.ts`
+  files. The injected folder (P7) and the `profiles.json` warning (U20) aren't there yet.
 - Package scaffold (spec unit U1): the `agent-pane` entry with `--version` and `--help`, build,
   tests, CI, and a check that packs, installs and runs the real tarball.
 - Session binding (spec unit U2): `--session` (a full id or a unique prefix), then the engine's
@@ -247,6 +257,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A themes folder that exists but can't be listed (a file in its place, no permission) is now a
+  fault on the view line, `your themes folder can't be read`, ahead of any skipped file (D172). It
+  loaded nothing and said nothing before, the same as an empty folder; a missing folder still says
+  nothing. `loadThemes` returns `unreadable` with the source, and `checkFile` runs one file through
+  the load rules for `validate`.
 - Theme precedence (spec D169, refining D19 and D135; tracker `6c1b1212`). The source decides first,
   then the key: a theme in `~/.uluops/panes/` now beats a shipped one even when yours binds a profile
   and the shipped one the agent's exact name. Until now an exact name won across sources. Nothing

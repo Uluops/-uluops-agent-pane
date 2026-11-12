@@ -33,7 +33,7 @@ export const DRAW_MS = 1000;
 const LABEL_CAP = 128;
 
 /** The archetype every unthemed agent binds to until the shipped set lands (U20). */
-const ARCHETYPES: ReadonlyMap<unknown, Theme> = new Map([['default', { theme_id: 'archetype/default', sprite: { glyph: 'o' } }]]);
+export const ARCHETYPES: ReadonlyMap<unknown, Theme> = new Map([['default', { theme_id: 'archetype/default', sprite: { glyph: 'o' } }]]);
 /** Short, so the counts and `+n off screen` still fit beside it at 80 columns (D132). */
 const NO_HOOKS: ViewNotice = { kind: 'hooks', text: 'no hooks' };
 /** D112: the bytes a hook runs are not the ones install checked. A fault: it runs outside the sandbox. */

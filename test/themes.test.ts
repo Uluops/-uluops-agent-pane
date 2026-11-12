@@ -2,12 +2,12 @@
 // reaches a pane.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { compareNames, inNameOrder, loadThemes, noticesOf, overriddenNotices, THEME_BYTES, THEME_FILES, themeNotices, type Skip } from '../src/themes.js';
+import { checkFile, compareNames, inNameOrder, loadThemes, noticesOf, overriddenNotices, THEME_BYTES, THEME_FILES, themeNotices, type Skip } from '../src/themes.js';
 
 const root = new URL('../../', import.meta.url);
 const SOCRATES = readFileSync(new URL('test/fixtures/socrates.theme.json', root), 'utf8');
@@ -242,4 +242,50 @@ test('the overridden notice is a count, of kind overridden', () => {
   assert.deepEqual(overriddenNotices([]), []);
   assert.deepEqual(overriddenNotices([pair]), [{ kind: 'overridden', text: '1 theme overridden' }]);
   assert.deepEqual(overriddenNotices([pair, pair]), [{ kind: 'overridden', text: '2 themes overridden' }]);
+});
+
+test('a folder that is there but cannot be listed says so, as a fault ahead of the skips (D172)', () => {
+  const dir = folder();
+  const asFile = join(dir, 'panes');
+  writeFileSync(asFile, 'a file where the folder should be');
+  assert.deepEqual(user(asFile), { unreadable: 'user', themes: [], skipped: [], overridden: [] });
+  assert.equal(loadThemes(asFile, { source: 'shipped' }).unreadable, 'shipped');
+  // Missing is not unreadable: most people have no folder, and nothing is said.
+  assert.equal(user(join(dir, 'missing')).unreadable, undefined);
+  const skip = { file: 'x.theme.json', rule: 'symlink' as const };
+  assert.deepEqual(noticesOf([{ themes: [], skipped: [skip], overridden: [] }, user(asFile), loadThemes(asFile, { source: 'shipped' })]).map((n) => [n.kind, n.text]), [
+    ['theme', "your themes folder can't be read"],
+    ['theme', "the package's themes folder can't be read"],
+    ['theme', 'theme skipped: x.theme.json (symlink)'],
+  ]);
+});
+
+test('a folder without read permission is unreadable, not empty (D172)', { skip: uid === 0 ? 'root reads anything' : false }, () => {
+  const dir = folder();
+  writeFileSync(join(dir, 'socrates.theme.json'), SOCRATES);
+  chmodSync(dir, 0o300);
+  try {
+    assert.equal(user(dir).unreadable, 'user');
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  assert.equal(user(dir).themes.length, 1, 'the same folder, readable again, loads');
+});
+
+test('checkFile applies the load rules in order and keeps every problem for validate', () => {
+  const dir = folder();
+  writeFileSync(join(dir, 'ok.theme.json'), SOCRATES);
+  const ok = checkFile(join(dir, 'ok.theme.json'), uid);
+  assert.ok('theme' in ok && ok.theme.theme_id === 'socrates');
+  writeFileSync(join(dir, 'text.theme.json'), 'not json');
+  assert.deepEqual(checkFile(join(dir, 'text.theme.json'), uid), { rule: 'not JSON', problems: [] });
+  const bad = JSON.parse(SOCRATES) as Record<string, unknown>;
+  delete bad['theme_id'];
+  (bad['display'] as Record<string, unknown>)['title'] = 'http://x.io';
+  writeFileSync(join(dir, 'bad.theme.json'), JSON.stringify(bad));
+  const got = checkFile(join(dir, 'bad.theme.json'), uid);
+  assert.ok('rule' in got);
+  assert.equal(got.rule, 'schema', 'the first problem names the rule');
+  assert.deepEqual([...new Set(got.problems.map((p) => p.rule))].sort(), ['data-only', 'schema']);
+  assert.deepEqual(checkFile(join(dir, 'ok.theme.json'), uid + 1), { rule: 'not yours', problems: [] });
 });

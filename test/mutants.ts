@@ -38,6 +38,9 @@ const BINDING = 'src/binding.ts';
 const ANCESTRY = 'src/ancestry.ts';
 const VALIDATE = 'src/validate.ts';
 const THEMES = 'src/themes.ts';
+const INIT = 'src/init.ts';
+const CHECK = 'src/check.ts';
+const PREVIEW = 'src/preview.ts';
 const VERSIONS = 'src/versions.ts';
 
 export const MUTANTS: readonly Mutant[] = [
@@ -5332,10 +5335,7 @@ const cacheText`,
   },
   { file: THEMES, name: `65 files load`, from: `if (index >= THEME_FILES)`, to: `if (index > THEME_FILES)` },
   { file: THEMES, name: `bad UTF-8 is replaced`, from: `JSON.parse(STRICT.decode(bytes))`, to: `JSON.parse(bytes.toString('utf8'))` },
-  { file: THEMES, name: `a bad theme loads`, from: `    if (broken !== undefined) {
-      skipped.push({ file, rule: broken.rule });
-      continue;
-    }
+  { file: THEMES, name: `a bad theme loads`, from: `  if (broken !== undefined) return { rule: broken.rule, problems };
 `, to: `` },
   { file: THEMES, name: `a file's name is shown raw`, from: `const file = clean(name, NAME_CAP);`, to: `const file = name;` },
   { file: THEMES, name: `every skip takes a notice`, from: `skipped.length > NAMED ?`, to: `false ?` },
@@ -5373,19 +5373,66 @@ const cacheText`,
   {
     file: THEMES,
     name: `a skipped file overrides`,
-    from: `    const [broken] = validateTheme(value);`,
-    to: `    {
-      const t = value as Theme;
-      const k = t.agent?.name !== undefined ? 'name' : 'profile';
-      const v = t.agent?.name ?? t.agent?.profile ?? '';
-      if (!first[k].has(v)) first[k].set(v, file);
-    }
-    const [broken] = validateTheme(value);`,
+    from: `      skipped.push({ file, rule: checked.rule });`,
+    to: `      skipped.push({ file, rule: checked.rule });
+      const g = read(join(folder, name), undefined);
+      const t = ('bytes' in g ? parse(g.bytes) : undefined) as Theme | undefined;
+      if (t?.agent !== undefined && t.agent !== null) {
+        const k = t.agent.name !== undefined ? 'name' : 'profile';
+        const v = t.agent.name ?? t.agent.profile ?? '';
+        if (!first[k].has(v)) first[k].set(v, file);
+      }`,
   },
   { file: THEMES, name: `every override names the one before it`, from: `    else first[key].set(bound, file);`, to: `    first[key].set(bound, file);` },
   { file: THEMES, name: `one overridden theme reads as plural`, from: `n === 1 ? '1 theme overridden' : `, to: `` },
   { file: THEMES, name: `overrides are counted in one source only`, from: `overriddenNotices(loads.flatMap((l) => l.overridden))`, to: `overriddenNotices(loads[0]?.overridden ?? [])` },
   { file: THEMES, name: `overrides are never counted`, from: `, ...overriddenNotices(loads.flatMap((l) => l.overridden))]`, to: `]` },
+  // U19: an unreadable folder (D172), init (D171), validate (§8.4.4) and preview (D170).
+  { file: THEMES, name: `a missing folder is unreadable`, from: `=== 'ENOENT' ? [] : 'unreadable'`, to: `=== 'ENOENT' ? 'unreadable' : 'unreadable'` },
+  { file: THEMES, name: `an unreadable folder is empty`, from: `=== 'ENOENT' ? [] : 'unreadable'`, to: `=== 'ENOENT' ? [] : []` },
+  { file: THEMES, name: `an unreadable folder says nothing`, from: `return [...folders, ...themeNotices(`, to: `return [...themeNotices(` },
+  { file: THEMES, name: `an unreadable folder ranks after the skips`, from: `[...folders, ...themeNotices(loads.flatMap((l) => l.skipped)),`, to: `[...themeNotices(loads.flatMap((l) => l.skipped)), ...folders,` },
+  { file: THEMES, name: `only the first problem is kept`, from: `return { rule: broken.rule, problems };`, to: `return { rule: broken.rule, problems: [broken] };` },
+  { file: INIT, name: `init overwrites`, from: `constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW`, to: `constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW` },
+  {
+    file: INIT,
+    name: `init follows a link`,
+    from: `constants.O_EXCL | constants.O_NOFOLLOW`,
+    to: `constants.O_EXCL`,
+    equivalent: `O_CREAT with O_EXCL already fails on any existing path, a link included, live or dangling; O_NOFOLLOW is kept as the spec's second statement of it (D80)`,
+  },
+  { file: INIT, name: `init takes a dot`, from: `/^[a-z0-9][a-z0-9_-]*$/`, to: `/^[a-z0-9][a-z0-9._-]*$/` },
+  { file: INIT, name: `init takes upper case`, from: `/^[a-z0-9][a-z0-9_-]*$/`, to: `/^[a-z0-9][a-z0-9_-]*$/i` },
+  { file: INIT, name: `init takes any length`, from: `name.length <= INIT_NAME_MAX && `, to: `` },
+  { file: INIT, name: `the themes folder is made open`, from: `mkdirSync(folder, { recursive: true, mode: 0o700 });`, to: `mkdirSync(folder, { recursive: true, mode: 0o755 });` },
+  { file: INIT, name: `the starter is made readable to all`, from: `constants.O_NOFOLLOW, 0o600);`, to: `constants.O_NOFOLLOW, 0o644);` },
+  { file: INIT, name: `the starter's title is not cut`, from: `display: { title: name.slice(0, TITLE_MAX) },`, to: `display: { title: name },` },
+  { file: INIT, name: `the starter binds by profile`, from: `    agent: { name },`, to: `    agent: { profile: name },` },
+  { file: INIT, name: `a file where the folder goes reads as a theme there`, from: `    // EEXIST here is a file where the folder should be, not a theme: that is unwritable, not "exists".
+    return 'unwritable';`, to: `    return 'exists';` },
+  { file: CHECK, name: `validate reads the folder as given`, from: `const folder = realpathOrSelf(dirname(path));`, to: `const folder = dirname(path);` },
+  { file: CHECK, name: `validate holds the package's files to the person's uid`, from: `checkFile(path, source === 'shipped' ? undefined : folders.uid)`, to: `checkFile(path, folders.uid)` },
+  { file: CHECK, name: `validate never says what overrides a file`, from: `    if (file === name) lines.push(\`  overridden by \${by}\`);
+`, to: `` },
+  { file: CHECK, name: `validate never says what a file overrides`, from: `    if (by === name) lines.push(\`  overrides \${file}\`);
+`, to: `` },
+  { file: CHECK, name: `the 65th file loads in validate`, from: `    loads = false;
+  }`, to: `  }` },
+  { file: CHECK, name: `a file without the suffix loads in its folder`, from: `    return { loads: false, lines, checked };
+  }
+  const load`, to: `    return { loads, lines, checked };
+  }
+  const load` },
+  { file: CHECK, name: `every problem is printed`, from: `checked.problems.slice(0, PROBLEMS_SHOWN)`, to: `checked.problems` },
+  { file: CHECK, name: `a problem's place prints raw`, from: `clean(problem.at, NAME_CAP)`, to: `problem.at` },
+  { file: CHECK, name: `the file's name prints raw`, from: `const name = clean(basename(path), NAME_CAP);`, to: `const name = basename(path);` },
+  { file: CHECK, name: `an unreadable folder goes unsaid in validate`, from: `  if (load.unreadable !== undefined) {`, to: `  if (false) {` },
+  { file: PREVIEW, name: `preview binds by name only`, from: `  if (profile !== undefined) return { name: 'preview-agent', agent_type: 'analyst', profile };
+`, to: `` },
+  { file: PREVIEW, name: `preview has no finished agent`, from: `    at(2500, 'p_done', 'agent_done', {}),
+`, to: `` },
+  { file: PREVIEW, name: `preview colours a pipe`, from: `return tty ? depthOf(env) : 'none';`, to: `return depthOf(env);` },
+  { file: PREVIEW, name: `preview takes a pipe's width`, from: `return tty ? (columns ?? PREVIEW_COLS) : PREVIEW_COLS;`, to: `return columns ?? PREVIEW_COLS;` },
   { file: VERSIONS, name: `agents-old passes for agents`, from: `!real.startsWith(this.root + sep)`, to: `!real.startsWith(this.root)` },
   { file: VERSIONS, name: `the definition's path is not resolved`, from: `const real = realpathOf(path);`, to: `const real: string | undefined = realpathOf(path) === undefined ? undefined : path;` },
   { file: VERSIONS, name: `the agents root is not resolved`, from: `this.root = realpathOf(root);`, to: `this.root = root;` },

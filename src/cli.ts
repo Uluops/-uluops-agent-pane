@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-// The `agent-pane` binary. `init`, `validate` and `preview` arrive with their units (spec §11). No
-// argument parser dependency: spec §3's package graph keeps this binary to `.` and `./validate`.
+// The `agent-pane` binary (spec §8.4.6). No argument parser dependency: spec §3's package graph keeps this binary to `.` and `./validate`.
 // Every command loads its modules when it runs, so `hook`, which the harness starts on every
 // permission prompt, loads the spool and nothing else.
 import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Refusal } from './binding.js';
 import type { ProvenanceRefusal } from './install.js';
@@ -16,6 +15,13 @@ const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--pla
        agent-pane sessions    list sessions, newest first: id, age, agents, folder
        agent-pane hooks install|uninstall
                               add or remove the two hooks that show BLOCKED and the session's end
+       agent-pane init theme <name>
+                              write a starter theme for the agent <name> into ~/.uluops/panes/
+       agent-pane validate <file>
+                              check a theme; in a folder follow reads, name what it overrides
+                              exits 0 when it loads, 2 when it doesn't
+       agent-pane preview <file>
+                              print one frame of a sample run drawn with the theme
        agent-pane -V, --version
        agent-pane -h, --help
 `;
@@ -78,6 +84,65 @@ const SETTINGS_CHANGED = 'settings.json changed while installing; run it again';
 
 /** The package this code runs from: `dist/cli.js`'s parent folder. */
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
+/** The package's own themes, beside `dist` (U20 ships them). */
+const SHIPPED_THEMES = join(PACKAGE_DIR, 'themes');
+
+/** Fixed text (D171): the name is never echoed. */
+const INIT_REFUSED = {
+  bad_name: 'a theme name is lower-case letters, digits, _ and -, starting with a letter or digit, at most 64 characters (it names the agent too)',
+  exists: 'a theme by that name is already there; nothing was written',
+  unwritable: 'the theme could not be written; check that ~/.uluops/panes is a folder and yours',
+} as const;
+
+async function init(args: readonly string[]): Promise<number> {
+  const [what, name] = args;
+  if (args.length !== 2 || what !== 'theme' || name === undefined) {
+    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    return 2;
+  }
+  const [{ initTheme }, { panesRoot }, { clean }] = await Promise.all([import('./init.js'), import('./spool.js'), import('./sanitize.js')]);
+  const folder = panesRoot(homedir());
+  const result = initTheme(folder, name);
+  if (result !== 'written') {
+    process.stderr.write(`agent-pane: ${INIT_REFUSED[result]}\n`);
+    return 2;
+  }
+  // The name passed the pattern; the folder is the person's own home, cleaned all the same.
+  const path = clean(join(folder, `${name}.theme.json`), FAILURE_CAP);
+  process.stdout.write(`wrote ${path}\ncheck it with: agent-pane validate ${path}\n`);
+  return 0;
+}
+
+/** `validate` and `preview` take one file, checked the same way. */
+async function checked(args: readonly string[]): Promise<import('./check.js').CheckReport | undefined> {
+  if (args.length !== 1 || (args[0] as string).startsWith('-')) {
+    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    return undefined;
+  }
+  const [{ checkTheme }, { panesRoot }, { realpathOrSelf }] = await Promise.all([import('./check.js'), import('./spool.js'), import('./sessions.js')]);
+  return checkTheme(args[0] as string, { user: panesRoot(homedir()), shipped: realpathOrSelf(SHIPPED_THEMES), uid: process.getuid?.() });
+}
+
+async function validate(args: readonly string[]): Promise<number> {
+  const report = await checked(args);
+  if (report === undefined) return 2;
+  process.stdout.write(`${report.lines.join('\n')}\n`);
+  return report.loads ? 0 : 2;
+}
+
+async function preview(args: readonly string[]): Promise<number> {
+  const report = await checked(args);
+  if (report === undefined) return 2;
+  if (report.checked === undefined || 'rule' in report.checked) {
+    process.stderr.write(`agent-pane: ${report.lines[0] ?? 'that theme does not load'}; agent-pane validate says why\n`);
+    return 2;
+  }
+  const { previewCols, previewDepth, previewRows } = await import('./preview.js');
+  const tty = process.stdout.isTTY === true;
+  const rows = previewRows(report.checked.theme, previewCols(tty, process.stdout.columns), previewDepth(tty, process.env));
+  process.stdout.write(`${rows.join('\n')}\n`);
+  return 0;
+}
 
 /** Fixed text: a failed read or write carries the path it failed on, and none of it is echoed (§7.4). */
 const HOOKS_IO_FAILED =
@@ -207,7 +272,7 @@ async function follow(args: readonly string[]): Promise<number> {
   const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
   // Themes load once, here (§8.4.2): the person's own, which must be theirs, then the package's.
   const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
-  const shipped = themes.loadThemes(realpathOrSelf(fileURLToPath(new URL('../themes/', import.meta.url))), { source: 'shipped' });
+  const shipped = themes.loadThemes(realpathOrSelf(SHIPPED_THEMES), { source: 'shipped' });
   const options: import('./tty.js').FollowOptions = {
     ...(label === undefined ? {} : { label }),
     ...(given.has('--plain') ? { plain: true } : {}),
@@ -263,14 +328,16 @@ function main(args: readonly string[]): number | Promise<number> {
   if (first === 'hook' && args.length === 1) return import('./hook.js').then(({ hook }) => hook(process.stdin));
   if (first === 'follow') return follow(args.slice(1));
   if (first === 'hooks') return hooksCommand(args.slice(1));
+  if (first === 'init') return init(args.slice(1));
+  if (first === 'validate') return validate(args.slice(1));
+  if (first === 'preview') return preview(args.slice(1));
   if (args.length === 1 && first === 'sessions') {
     return import('./sessions.js').then(({ formatSessions, listSessions, resolveRoots }) => {
       process.stdout.write(formatSessions(listSessions(resolveRoots(process.env, homedir())), Date.now()));
       return 0;
     });
   }
-  // The argument is not echoed: anything printed from outside passes `clean` (§7.4), and the CLI
-  // doesn't call it until U19.
+  // The argument is not echoed: nothing here needs it, and fixed text needs no `clean` (§7.4).
   process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
   return 2;
 }

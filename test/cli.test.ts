@@ -75,3 +75,89 @@ test('a flag where a value belongs is a usage error, not a value', () => {
     assert.match(r.stderr, /unknown arguments/);
   }
 });
+
+// U19: init, validate and preview, spawned, against a home of the test's own.
+const fixture = (name: string) => readFileSync(new URL(`../../test/fixtures/${name}.theme.json`, import.meta.url), 'utf8');
+const runIn = (home: string, ...args: string[]) =>
+  spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: { ...process.env, HOME: home, COLORTERM: 'truecolor', TERM: 'xterm-256color' } });
+
+test('init theme writes a starter that validate passes, and never twice', () => {
+  const home = tempDir('agent-pane-cli-init-');
+  const first = runIn(home, 'init', 'theme', 'scout');
+  assert.equal(first.status, 0, first.stderr);
+  const path = join(home, '.uluops', 'panes', 'scout.theme.json');
+  assert.ok(first.stdout.includes('scout.theme.json'), first.stdout);
+  const checked = runIn(home, 'validate', path);
+  assert.equal(checked.status, 0, checked.stdout);
+  assert.equal(checked.stdout, 'scout.theme.json: loads\nin your themes folder\n');
+  const again = runIn(home, 'init', 'theme', 'scout');
+  assert.equal(again.status, 2);
+  assert.match(again.stderr, /already there; nothing was written/);
+});
+
+test('init theme ../x is refused and not echoed; init needs exactly theme and a name', () => {
+  const home = tempDir('agent-pane-cli-init-');
+  const r = runIn(home, 'init', 'theme', '../planted');
+  assert.equal(r.status, 2);
+  assert.ok(!r.stderr.includes('planted') && r.stdout === '', r.stderr);
+  assert.deepEqual(readdirSync(home), [], 'nothing was written anywhere');
+  for (const args of [['init'], ['init', 'theme'], ['init', 'layout', 'x'], ['init', 'theme', 'a', 'b']]) assert.equal(runIn(home, ...args).status, 2, args.join(' '));
+});
+
+test("validate passes the four worked themes and rejects every one of the prototype's planted ones", () => {
+  const home = tempDir('agent-pane-cli-validate-');
+  for (const name of ['confucius', 'nietzsche', 'rams', 'socrates']) {
+    writeFileSync(join(home, `${name}.theme.json`), fixture(name));
+    const r = runIn(home, 'validate', join(home, `${name}.theme.json`));
+    assert.equal(r.status, 0, r.stdout);
+  }
+  // validate_0_3.py's control(): each plant breaks one rule, and the harmless word passes.
+  const base = () => JSON.parse(fixture('socrates')) as Record<string, Record<string, unknown>>;
+  const plants: [string, (t: Record<string, Record<string, unknown>>) => void, string][] = [
+    ['url in a word', (t) => void ((t['display'] as Record<string, unknown>)['title'] = 'http://x.io'), 'data-only'],
+    ['data uri', (t) => void ((t['display'] as Record<string, unknown>)['title'] = 'data:text/html,x'), 'data-only'],
+    ['working spells BLOCKED', (t) => void ((t['status_words'] as Record<string, unknown>)['working'] = 'BLOCKED'), 'status word'],
+    ['done spells ERROR', (t) => void ((t['status_words'] as Record<string, unknown>)['done'] = 'error here'), 'status word'],
+    ['mood_rules come back', (t) => void (t['mood_rules'] = [{ when: { signal: 'error' }, mood: 'calm' }] as unknown as Record<string, unknown>), 'schema'],
+    ['face comes back', (t) => void ((t['display'] as Record<string, unknown>)['face'] = { stack: ['Helvetica'] }), 'schema'],
+    ['icon comes back', (t) => void ((t['sprite'] as Record<string, unknown>)['icon'] = ['.'.repeat(24)]), 'schema'],
+    ['moments come back', (t) => void ((t['sprite'] as Record<string, unknown>)['moments'] = [{ on: { event: 'report_ready' } }]), 'schema'],
+  ];
+  for (const [name, plant, rule] of plants) {
+    const theme = base();
+    plant(theme);
+    writeFileSync(join(home, 'x.theme.json'), JSON.stringify(theme));
+    const r = runIn(home, 'validate', join(home, 'x.theme.json'));
+    assert.equal(r.status, 2, name);
+    assert.ok(r.stdout.startsWith(`x.theme.json: does not load (${rule})`), `${name}: ${r.stdout}`);
+  }
+  const harmless = base();
+  (harmless['display'] as Record<string, unknown>)['epigraph'] = 'Metadata: what the record says';
+  writeFileSync(join(home, 'x.theme.json'), JSON.stringify(harmless));
+  assert.equal(runIn(home, 'validate', join(home, 'x.theme.json')).status, 0, 'a caption with the word data passes');
+});
+
+test('validate takes one file; a flag-like or missing argument is a usage error', () => {
+  const home = tempDir('agent-pane-cli-validate-');
+  for (const args of [['validate'], ['validate', '-x'], ['validate', 'a', 'b'], ['preview']]) {
+    const r = runIn(home, ...args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /unknown arguments/);
+  }
+});
+
+test('preview prints one plain frame to a pipe, whatever the colour variables say, and refuses a bad theme', () => {
+  const home = tempDir('agent-pane-cli-preview-');
+  writeFileSync(join(home, 'socrates.theme.json'), fixture('socrates'));
+  const r = runIn(home, 'preview', join(home, 'socrates.theme.json'));
+  assert.equal(r.status, 0, r.stderr);
+  const rows = r.stdout.split('\n').filter((row) => row !== '');
+  assert.equal(rows.length, 24);
+  assert.ok(!r.stdout.includes(String.fromCharCode(27)), 'no escape reaches a pipe');
+  assert.ok(rows.every((row) => [...row].length <= 80));
+  writeFileSync(join(home, 'bad.theme.json'), '{}');
+  const bad = runIn(home, 'preview', join(home, 'bad.theme.json'));
+  assert.equal(bad.status, 2);
+  assert.equal(bad.stdout, '');
+  assert.match(bad.stderr, /bad\.theme\.json: does not load \(schema\); agent-pane validate says why/);
+});

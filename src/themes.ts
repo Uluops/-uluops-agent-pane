@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import type { Candidate, Theme } from './resolve.js';
 import { closeQuietly, safeOpen } from './safe_open.js';
 import { clean } from './sanitize.js';
-import { validateTheme, type Rule } from './validate.js';
+import { validateTheme, type Problem, type Rule } from './validate.js';
 import type { ViewNotice } from './view_line.js';
 
 /** §8.4.2: at most this many files load from one folder, and each is at most this many bytes. */
@@ -40,6 +40,8 @@ export interface Override {
 }
 
 export interface Loaded {
+  /** The folder exists and couldn't be listed (D172). A missing folder is not this: it says nothing. */
+  readonly unreadable?: Candidate['source'];
   readonly themes: readonly Candidate[];
   readonly skipped: readonly Skip[];
   /** In name order. Every overridden file is also in `themes`: this reports, it doesn't filter. */
@@ -69,11 +71,13 @@ export function inNameOrder(names: readonly string[]): string[] {
   return [...names].sort(compareNames);
 }
 
-function names(folder: string): string[] {
+/** The folder's theme files in name order, or why not. No folder is no themes, and says nothing: most
+ *  people have none. Any other failure (a file where the folder should be, no permission) is said (D172). */
+function names(folder: string): string[] | 'unreadable' {
   try {
     return inNameOrder(readdirSync(folder).filter((name) => name.endsWith(SUFFIX)));
-  } catch {
-    return []; // No folder is no themes, and says nothing: most people have none.
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? [] : 'unreadable';
   }
 }
 
@@ -112,35 +116,43 @@ function parse(bytes: Buffer): unknown {
   }
 }
 
-/** Never throws: a folder the follower can't read loads nothing, and one bad file costs only itself. */
+/** One file through the load rules after the cap, in §8.4.4's order: refusal, then JSON, then validation.
+ *  Every problem is kept for `validate` to print; a notice names only the first rule. */
+export type Checked = { readonly rule: SkipRule; readonly problems: readonly Problem[] } | { readonly theme: Theme };
+
+export function checkFile(path: string, uid: number | undefined): Checked {
+  const got = read(path, uid);
+  if ('rule' in got) return { rule: got.rule, problems: [] };
+  const value = parse(got.bytes);
+  if (value === undefined) return { rule: 'not JSON', problems: [] };
+  const problems = validateTheme(value);
+  const [broken] = problems;
+  if (broken !== undefined) return { rule: broken.rule, problems };
+  return { theme: value as Theme };
+}
+
+/** Never throws: a folder the follower can't read loads nothing and says so (D172), and one bad file
+ *  costs only itself. */
 export function loadThemes(folder: string, { source, uid }: LoadOptions): Loaded {
+  const listed = names(folder);
+  if (listed === 'unreadable') return { unreadable: source, themes: [], skipped: [], overridden: [] };
   const themes: Candidate[] = [];
   const skipped: Skip[] = [];
   const overridden: Override[] = [];
   // The first loaded file per key and value. A name and a profile never override each other (D169).
   const first = { name: new Map<string, string>(), profile: new Map<string, string>() };
-  for (const [index, name] of names(folder).entries()) {
+  for (const [index, name] of listed.entries()) {
     const file = clean(name, NAME_CAP);
     if (index >= THEME_FILES) {
       skipped.push({ file, rule: 'over 64 files' });
       continue;
     }
-    const got = read(join(folder, name), uid);
-    if ('rule' in got) {
-      skipped.push({ file, rule: got.rule });
+    const checked = checkFile(join(folder, name), uid);
+    if ('rule' in checked) {
+      skipped.push({ file, rule: checked.rule });
       continue;
     }
-    const value = parse(got.bytes);
-    if (value === undefined) {
-      skipped.push({ file, rule: 'not JSON' });
-      continue;
-    }
-    const [broken] = validateTheme(value);
-    if (broken !== undefined) {
-      skipped.push({ file, rule: broken.rule });
-      continue;
-    }
-    const theme = value as Theme;
+    const { theme } = checked;
     themes.push({ source, theme });
     // The validator holds exactly one key, a string (D160).
     const [key, bound] = theme.agent?.name !== undefined ? (['name', theme.agent.name] as const) : (['profile', theme.agent?.profile ?? ''] as const);
@@ -159,10 +171,18 @@ export function themeNotices(skipped: readonly Skip[]): ViewNotice[] {
   return rest > 0 ? [...notices, { kind: 'theme', text: `${rest} more themes skipped` }] : notices;
 }
 
-/** The view line's theme notices for every source loaded: the skipped files, then a count of the
- *  overridden ones across all of them (D169). */
+/** D172: whose folder couldn't be listed. Fixed text: no path is echoed. */
+const UNREADABLE: Readonly<Record<Candidate['source'], string>> = {
+  user: "your themes folder can't be read",
+  injected: "the injected themes folder can't be read",
+  shipped: "the package's themes folder can't be read",
+};
+
+/** The view line's theme notices for every source loaded: a folder that couldn't be read (D172), the
+ *  skipped files, then a count of the overridden ones across all of them (D169). */
 export function noticesOf(loads: readonly Loaded[]): ViewNotice[] {
-  return [...themeNotices(loads.flatMap((l) => l.skipped)), ...overriddenNotices(loads.flatMap((l) => l.overridden))];
+  const folders = loads.flatMap((l) => (l.unreadable === undefined ? [] : [{ kind: 'theme', text: UNREADABLE[l.unreadable] }]));
+  return [...folders, ...themeNotices(loads.flatMap((l) => l.skipped)), ...overriddenNotices(loads.flatMap((l) => l.overridden))];
 }
 
 /** D169: a count of every source's overridden files, as information (D135). Names are `validate`'s: two
