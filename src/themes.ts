@@ -4,6 +4,11 @@
 // bytes are capped; and every file is validated (D157) before `resolve` can bind it. A file that fails any
 // of these is skipped and named, with the rule it broke, on the view line. The folder itself is resolved
 // once by the caller, so a dotfile-managed `~/.uluops/panes` works (D91).
+//
+// Within one folder the first file in name order wins (D169, spec §8.4.4): the name is how the folder's
+// owner chooses, as in `conf.d`. A later loaded file that binds the same key and value is overridden. It
+// stays loaded, since `resolve` already takes the first, and is reported as a `{file, by}` pair, which the
+// view line counts as information, never a fault.
 import { readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Candidate, Theme } from './resolve.js';
@@ -28,9 +33,17 @@ export interface Skip {
   readonly rule: SkipRule;
 }
 
+/** D169: a loaded file that an earlier one in its folder overrides, and the file that wins. Both cleaned. */
+export interface Override {
+  readonly file: string;
+  readonly by: string;
+}
+
 export interface Loaded {
   readonly themes: readonly Candidate[];
   readonly skipped: readonly Skip[];
+  /** In name order. Every overridden file is also in `themes`: this reports, it doesn't filter. */
+  readonly overridden: readonly Override[];
 }
 
 export interface LoadOptions {
@@ -43,11 +56,22 @@ export interface LoadOptions {
 const SUFFIX = '.theme.json';
 const STRICT = new TextDecoder('utf-8', { fatal: true });
 
+/** D169: NFC, then UTF-16 code units, as JavaScript compares strings, and the raw name breaks a tie, so
+ *  a folder sorts the same on every machine whatever form its file system kept. Never the locale. */
+export function compareNames(a: string, b: string): number {
+  const [x, y] = [a.normalize('NFC'), b.normalize('NFC')];
+  if (x !== y) return x < y ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** The order a folder's files are read in, tested here rather than through what a file system lists. */
+export function inNameOrder(names: readonly string[]): string[] {
+  return [...names].sort(compareNames);
+}
+
 function names(folder: string): string[] {
   try {
-    return readdirSync(folder)
-      .filter((name) => name.endsWith(SUFFIX))
-      .sort();
+    return inNameOrder(readdirSync(folder).filter((name) => name.endsWith(SUFFIX)));
   } catch {
     return []; // No folder is no themes, and says nothing: most people have none.
   }
@@ -92,6 +116,9 @@ function parse(bytes: Buffer): unknown {
 export function loadThemes(folder: string, { source, uid }: LoadOptions): Loaded {
   const themes: Candidate[] = [];
   const skipped: Skip[] = [];
+  const overridden: Override[] = [];
+  // The first loaded file per key and value. A name and a profile never override each other (D169).
+  const first = { name: new Map<string, string>(), profile: new Map<string, string>() };
   for (const [index, name] of names(folder).entries()) {
     const file = clean(name, NAME_CAP);
     if (index >= THEME_FILES) {
@@ -108,11 +135,20 @@ export function loadThemes(folder: string, { source, uid }: LoadOptions): Loaded
       skipped.push({ file, rule: 'not JSON' });
       continue;
     }
-    const [first] = validateTheme(value);
-    if (first !== undefined) skipped.push({ file, rule: first.rule });
-    else themes.push({ source, theme: value as Theme });
+    const [broken] = validateTheme(value);
+    if (broken !== undefined) {
+      skipped.push({ file, rule: broken.rule });
+      continue;
+    }
+    const theme = value as Theme;
+    themes.push({ source, theme });
+    // The validator holds exactly one key, a string (D160).
+    const [key, bound] = theme.agent?.name !== undefined ? (['name', theme.agent.name] as const) : (['profile', theme.agent?.profile ?? ''] as const);
+    const by = first[key].get(bound);
+    if (by !== undefined) overridden.push({ file, by });
+    else first[key].set(bound, file);
   }
-  return { themes, skipped };
+  return { themes, skipped, overridden };
 }
 
 /** §7.5: a theme skipped, naming the file and the rule. Fixed text around a cleaned name. */
@@ -121,4 +157,18 @@ export function themeNotices(skipped: readonly Skip[]): ViewNotice[] {
   const notices = named.map(({ file, rule }) => ({ kind: 'theme', text: `theme skipped: ${file} (${rule})` }));
   const rest = skipped.length - named.length;
   return rest > 0 ? [...notices, { kind: 'theme', text: `${rest} more themes skipped` }] : notices;
+}
+
+/** The view line's theme notices for every source loaded: the skipped files, then a count of the
+ *  overridden ones across all of them (D169). */
+export function noticesOf(loads: readonly Loaded[]): ViewNotice[] {
+  return [...themeNotices(loads.flatMap((l) => l.skipped)), ...overriddenNotices(loads.flatMap((l) => l.overridden))];
+}
+
+/** D169: a count of every source's overridden files, as information (D135). Names are `validate`'s: two
+ *  would run past the room the counts need at 80 columns. */
+export function overriddenNotices(overridden: readonly Override[]): ViewNotice[] {
+  const n = overridden.length;
+  if (n === 0) return [];
+  return [{ kind: 'overridden', text: n === 1 ? '1 theme overridden' : `${n} themes overridden` }];
 }

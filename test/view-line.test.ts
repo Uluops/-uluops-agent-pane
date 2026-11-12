@@ -95,6 +95,32 @@ test('information never takes a fault\'s turn, and alone it shows without a warn
   assert.ok(!quiet.includes('⚠'), 'nothing is wrong, so nothing warns');
 });
 
+test('overridden themes are information: no warning, never a fault\'s turn, after no hooks (D169)', () => {
+  const hooks = { kind: 'hooks', text: 'no hooks' };
+  const overridden = { kind: 'overridden', text: '1 theme overridden' };
+  const bind = { kind: 'bind', text: 'bound by guess: proj' };
+  const alone = viewLine({ ...view, notices: [overridden] }, 200);
+  assert.ok(alone.startsWith('abcdef01 · 1 theme overridden · 3 running'), alone);
+  assert.ok(!alone.includes('⚠'), alone);
+  for (const turn of [0, 1, 2, 5]) {
+    const line = viewLine({ ...view, notices: [overridden, bind], turn }, 200);
+    assert.ok(line.includes('⚠ bound by guess: proj ·') && !line.includes('overridden'), `turn ${turn}: ${line}`);
+  }
+  // Listed second, so the rank, not the order given, puts `no hooks` first.
+  assert.ok(viewLine({ ...view, notices: [overridden, hooks], turn: 0 }, 200).includes('· no hooks (1/2) ·'));
+  const second = viewLine({ ...view, notices: [overridden, hooks], turn: 1 }, 200);
+  assert.ok(second.includes('· 1 theme overridden (2/2) ·') && !second.includes('⚠'), second);
+});
+
+test('at 80 columns with no label, the counts and the off-screen count survive the overridden notice', () => {
+  for (const text of ['1 theme overridden', '63 themes overridden']) {
+    for (const turn of [0, 1]) {
+      const line = viewLine({ ...view, notices: [{ kind: 'hooks', text: 'no hooks' }, { kind: 'overridden', text }], turn }, 80);
+      assert.ok(line.includes('3 running · 40 finished · +37 off screen'), line);
+    }
+  }
+});
+
 test('the worst fault leads, in the spec\'s order, and an unknown or missing kind is a fault ranked last', () => {
   // Faults only: information never outranks one (D135), and is tested on its own above.
   const faults = ['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'mystery'];

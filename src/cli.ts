@@ -208,7 +208,6 @@ async function follow(args: readonly string[]): Promise<number> {
   // Themes load once, here (§8.4.2): the person's own, which must be theirs, then the package's.
   const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
   const shipped = themes.loadThemes(realpathOrSelf(fileURLToPath(new URL('../themes/', import.meta.url))), { source: 'shipped' });
-  const skipped = [...own.skipped, ...shipped.skipped];
   const options: import('./tty.js').FollowOptions = {
     ...(label === undefined ? {} : { label }),
     ...(given.has('--plain') ? { plain: true } : {}),
@@ -216,7 +215,7 @@ async function follow(args: readonly string[]): Promise<number> {
     ...(spoolPath === undefined ? {} : { spool: spoolPath }),
     hooks: new HookWatch(settingsPath(process.env, homedir())),
     themes: [...own.themes, ...shipped.themes],
-    themeNotices: themes.themeNotices(skipped),
+    themeNotices: themes.noticesOf([own, shipped]),
     versions: new versions.SpawnVersions(versions.spawnsPath(homedir()), versions.agentsRoot(homedir())),
   };
   // Frames go through a non-blocking descriptor on the terminal, so a hung-up terminal fails a write

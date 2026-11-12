@@ -1809,22 +1809,49 @@ export function project(`,
   {
     file: RESOLVE,
     name: `resolve reads the task`,
-    from: `  const ranked = [...candidates.filter`,
+    from: `  for (const source of SOURCES) {`,
     to: `  void (arguments[0] as { task_summary?: unknown }).task_summary;
-  const ranked = [...candidates.filter`,
+  for (const source of SOURCES) {`,
   },
   {
     file: RESOLVE,
     name: `profile beats exact name`,
-    from: `  if (byName !== undefined) return byName.theme;
+    from: `    if (byName !== undefined) return byName.theme;
 `,
     to: ``,
   },
   {
     file: RESOLVE,
     name: `shipped beats user`,
-    from: `const ranked = [...candidates.filter((c) => c.source === 'user'), ...candidates.filter((c) => c.source !== 'user')];`,
-    to: `const ranked = [...candidates.filter((c) => c.source !== 'user'), ...candidates.filter((c) => c.source === 'user')];`,
+    from: `const SOURCES: readonly Candidate['source'][] = ['user', 'injected', 'shipped'];`,
+    to: `const SOURCES: readonly Candidate['source'][] = ['shipped', 'injected', 'user'];`,
+  },
+  {
+    file: RESOLVE,
+    name: `injected beats user`,
+    from: `const SOURCES: readonly Candidate['source'][] = ['user', 'injected', 'shipped'];`,
+    to: `const SOURCES: readonly Candidate['source'][] = ['injected', 'user', 'shipped'];`,
+  },
+  {
+    file: RESOLVE,
+    name: `shipped beats injected`,
+    from: `const SOURCES: readonly Candidate['source'][] = ['user', 'injected', 'shipped'];`,
+    to: `const SOURCES: readonly Candidate['source'][] = ['user', 'shipped', 'injected'];`,
+  },
+  {
+    file: RESOLVE,
+    name: `key before source`,
+    from: `  for (const source of SOURCES) {
+    const own = candidates.filter((c) => c.source === source);`,
+    to: `  for (const source of ['all']) {
+    void source;
+    const own = SOURCES.flatMap((s) => candidates.filter((c) => c.source === s));`,
+  },
+  {
+    file: RESOLVE,
+    name: `the last file in a source wins`,
+    from: `const own = candidates.filter((c) => c.source === source);`,
+    to: `const own = candidates.filter((c) => c.source === source).reverse();`,
   },
   {
     file: RESOLVE,
@@ -1841,7 +1868,7 @@ export function project(`,
   {
     file: RESOLVE,
     name: `a profile is never read`,
-    from: `  if (byProfile !== undefined) return byProfile.theme;
+    from: `    if (byProfile !== undefined) return byProfile.theme;
 `,
     to: ``,
   },
@@ -3292,8 +3319,8 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `hooks counts as a fault`,
-    from: `const INFO: readonly string[] = ['hooks'];`,
-    to: `const INFO: readonly string[] = [];`,
+    from: `const INFO: readonly string[] = ['hooks', 'overridden'];`,
+    to: `const INFO: readonly string[] = ['overridden'];`,
   },
   {
     file: VIEW_LINE,
@@ -3468,15 +3495,15 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `skipped ranks last`,
-    from: `['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks']`,
-    to: `['source', 'drift', 'bind', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'skipped']`,
+    from: `['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'overridden']`,
+    to: `['source', 'drift', 'bind', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'overridden', 'skipped']`,
   },
   {
     file: VIEW_LINE,
     name: `hooks ranks second`,
-    from: `['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks']`,
-    to: `['source', 'hooks', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report']`,
-    equivalent: `D135: information never competes with a fault, and \`hooks\` is the only information, so where it ranks decides nothing on screen`,
+    from: `['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'overridden']`,
+    to: `['source', 'hooks', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'overridden']`,
+    equivalent: `D135: information never competes with a fault, and \`hooks\` still ranks ahead of \`overridden\`, the other information (D169), so where it ranks among the faults decides nothing on screen`,
   },
   {
     file: VIEW_LINE,
@@ -5305,12 +5332,60 @@ const cacheText`,
   },
   { file: THEMES, name: `65 files load`, from: `if (index >= THEME_FILES)`, to: `if (index > THEME_FILES)` },
   { file: THEMES, name: `bad UTF-8 is replaced`, from: `JSON.parse(STRICT.decode(bytes))`, to: `JSON.parse(bytes.toString('utf8'))` },
-  { file: THEMES, name: `a bad theme loads`, from: `if (first !== undefined) skipped.push({ file, rule: first.rule });
-    else themes.push`, to: `themes.push` },
+  { file: THEMES, name: `a bad theme loads`, from: `    if (broken !== undefined) {
+      skipped.push({ file, rule: broken.rule });
+      continue;
+    }
+`, to: `` },
   { file: THEMES, name: `a file's name is shown raw`, from: `const file = clean(name, NAME_CAP);`, to: `const file = name;` },
   { file: THEMES, name: `every skip takes a notice`, from: `skipped.length > NAMED ?`, to: `false ?` },
-  { file: THEMES, name: `every file in the folder is read`, from: `      .filter((name) => name.endsWith(SUFFIX))
-`, to: `` },
+  { file: THEMES, name: `every file in the folder is read`, from: `readdirSync(folder).filter((name) => name.endsWith(SUFFIX))`, to: `readdirSync(folder)` },
+  { file: THEMES, name: `names are not normalized`, from: `const [x, y] = [a.normalize('NFC'), b.normalize('NFC')];`, to: `const [x, y] = [a, b];` },
+  { file: THEMES, name: `names sort by the locale`, from: `if (x !== y) return x < y ? -1 : 1;`, to: `if (x !== y) return x.localeCompare(y);` },
+  {
+    file: THEMES,
+    name: `names sort by code point`,
+    from: `if (x !== y) return x < y ? -1 : 1;`,
+    to: `if (x !== y) {
+    const [p, q] = [[...x].map((c) => c.codePointAt(0) ?? 0), [...y].map((c) => c.codePointAt(0) ?? 0)];
+    for (let i = 0; i < Math.min(p.length, q.length); i += 1) if (p[i] !== q[i]) return (p[i] ?? 0) - (q[i] ?? 0);
+    return p.length - q.length;
+  }`,
+  },
+  { file: THEMES, name: `the raw name never breaks a tie`, from: `return a < b ? -1 : a > b ? 1 : 0;`, to: `return 0;` },
+  { file: THEMES, name: `a folder's names are read unsorted`, from: `return [...names].sort(compareNames);`, to: `return [...names];` },
+  { file: THEMES, name: `a folder's names are read backwards`, from: `return [...names].sort(compareNames);`, to: `return [...names].sort((a, b) => compareNames(b, a));` },
+  { file: THEMES, name: `an overridden file is not reported`, from: `if (by !== undefined) overridden.push({ file, by });`, to: `if (by !== undefined) void by;` },
+  { file: THEMES, name: `an overridden file is dropped`, from: `    themes.push({ source, theme });
+`, to: `    if (first.name.get(theme.agent?.name ?? '') === undefined && first.profile.get(theme.agent?.profile ?? '') === undefined) themes.push({ source, theme });
+` },
+  {
+    file: THEMES,
+    name: `overriding keys on the value alone`,
+    from: `    const by = first[key].get(bound);
+    if (by !== undefined) overridden.push({ file, by });
+    else first[key].set(bound, file);`,
+    to: `    void key;
+    const by = first.name.get(bound);
+    if (by !== undefined) overridden.push({ file, by });
+    else first.name.set(bound, file);`,
+  },
+  {
+    file: THEMES,
+    name: `a skipped file overrides`,
+    from: `    const [broken] = validateTheme(value);`,
+    to: `    {
+      const t = value as Theme;
+      const k = t.agent?.name !== undefined ? 'name' : 'profile';
+      const v = t.agent?.name ?? t.agent?.profile ?? '';
+      if (!first[k].has(v)) first[k].set(v, file);
+    }
+    const [broken] = validateTheme(value);`,
+  },
+  { file: THEMES, name: `every override names the one before it`, from: `    else first[key].set(bound, file);`, to: `    first[key].set(bound, file);` },
+  { file: THEMES, name: `one overridden theme reads as plural`, from: `n === 1 ? '1 theme overridden' : `, to: `` },
+  { file: THEMES, name: `overrides are counted in one source only`, from: `overriddenNotices(loads.flatMap((l) => l.overridden))`, to: `overriddenNotices(loads[0]?.overridden ?? [])` },
+  { file: THEMES, name: `overrides are never counted`, from: `, ...overriddenNotices(loads.flatMap((l) => l.overridden))]`, to: `]` },
   { file: VERSIONS, name: `agents-old passes for agents`, from: `!real.startsWith(this.root + sep)`, to: `!real.startsWith(this.root)` },
   { file: VERSIONS, name: `the definition's path is not resolved`, from: `const real = realpathOf(path);`, to: `const real: string | undefined = realpathOf(path) === undefined ? undefined : path;` },
   { file: VERSIONS, name: `the agents root is not resolved`, from: `this.root = realpathOf(root);`, to: `this.root = root;` },
@@ -5325,4 +5400,6 @@ const cacheText`,
 `, to: `` },
   { file: TTY, name: `a version never reaches the view`, from: `if (version !== null) versions.set(id, version);`, to: `` },
   { file: VIEW_LINE, name: `a skipped theme ranks with unknowns`, from: `'session', 'theme', 'file'`, to: `'session', 'file'` },
+  { file: VIEW_LINE, name: `overridden themes are a fault`, from: `const INFO: readonly string[] = ['hooks', 'overridden'];`, to: `const INFO: readonly string[] = ['hooks'];` },
+  { file: VIEW_LINE, name: `overridden ranks ahead of no hooks`, from: `'report', 'hooks', 'overridden']`, to: `'report', 'overridden', 'hooks']` },
 ];

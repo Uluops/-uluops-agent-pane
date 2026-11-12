@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { loadThemes, THEME_BYTES, THEME_FILES, themeNotices, type Skip } from '../src/themes.js';
+import { compareNames, inNameOrder, loadThemes, noticesOf, overriddenNotices, THEME_BYTES, THEME_FILES, themeNotices, type Skip } from '../src/themes.js';
 
 const root = new URL('../../', import.meta.url);
 const SOCRATES = readFileSync(new URL('test/fixtures/socrates.theme.json', root), 'utf8');
@@ -29,7 +30,7 @@ test('a valid theme loads, as user or shipped, and nothing else in the folder is
 });
 
 test('no folder loads nothing and says nothing', () => {
-  assert.deepEqual(user(join(folder(), 'missing')), { themes: [], skipped: [] });
+  assert.deepEqual(user(join(folder(), 'missing')), { themes: [], skipped: [], overridden: [] });
 });
 
 test('a symlinked theme is refused and a notice names it (U18 exit)', () => {
@@ -129,4 +130,116 @@ test('two valid themes load in name order', () => {
   writeFileSync(join(dir, 'b.theme.json'), SOCRATES);
   writeFileSync(join(dir, 'a.theme.json'), RAMS);
   assert.deepEqual(user(dir).themes.map((c) => c.theme.theme_id), ['rams', 'socrates']);
+});
+
+// D169 (spec §8.4.4): the first file in name order wins within a source, and the rest are reported.
+const bound = (agent: object, id = 'socrates') => JSON.stringify({ ...(JSON.parse(SOCRATES) as object), theme_id: id, agent });
+const NFD_E = 'e\u0301';
+const NFC_E = '\u00e9';
+
+test('names compare NFC first, then by UTF-16 code unit, and the raw name breaks a tie', () => {
+  const order = (...names: string[]) => [...names].sort(compareNames);
+  assert.deepEqual(order('a', 'B'), ['B', 'a'], 'code units, not the locale');
+  assert.deepEqual(order(`${NFD_E}.theme.json`, 'f.theme.json'), ['f.theme.json', `${NFD_E}.theme.json`], 'normalized: an NFD \u00e9 is still \u00e9');
+  assert.deepEqual(order('\uff41', '\u{1f600}'), ['\u{1f600}', '\uff41'], 'UTF-16: a surrogate pair sorts before U+FF41');
+  for (const names of [[NFC_E, NFD_E], [NFD_E, NFC_E]]) assert.deepEqual(order(...names), [NFD_E, NFC_E], 'one NFC form: the raw name decides');
+  assert.equal(compareNames('x', 'x'), 0);
+  assert.ok(compareNames('10-socrates.theme.json', 'socrates.theme.json') < 0, 'a prefix puts a file first');
+});
+
+test('the order of a folder\'s names sorts them, whatever order they came in, and leaves the list alone', () => {
+  const given = ['socrates.theme.json', '9-x.theme.json', '10-x.theme.json', 'B.theme.json'];
+  const sorted = ['10-x.theme.json', '9-x.theme.json', 'B.theme.json', 'socrates.theme.json'];
+  assert.deepEqual(inNameOrder(given), sorted);
+  assert.deepEqual(inNameOrder([...given].reverse()), sorted);
+  assert.deepEqual(given[0], 'socrates.theme.json');
+});
+
+test('within a source the first of two themes binding one name or one profile wins, and the other is reported', () => {
+  const dir = folder();
+  writeFileSync(join(dir, 'b.theme.json'), bound({ name: 'scout' }, 'b'));
+  writeFileSync(join(dir, '10-a.theme.json'), bound({ name: 'scout' }, 'a'));
+  writeFileSync(join(dir, 'p2.theme.json'), bound({ profile: 'socrates' }, 'p2'));
+  writeFileSync(join(dir, 'p1.theme.json'), bound({ profile: 'socrates' }, 'p1'));
+  const got = user(dir);
+  assert.deepEqual(got.themes.map((c) => c.theme.theme_id), ['a', 'b', 'p1', 'p2'], 'an overridden file stays loaded');
+  assert.deepEqual(got.overridden, [
+    { file: 'b.theme.json', by: '10-a.theme.json' },
+    { file: 'p2.theme.json', by: 'p1.theme.json' },
+  ]);
+});
+
+test('a name and a profile on one value override nothing', () => {
+  const dir = folder();
+  writeFileSync(join(dir, 'a.theme.json'), bound({ name: 'socrates' }));
+  writeFileSync(join(dir, 'b.theme.json'), bound({ profile: 'socrates' }));
+  assert.deepEqual(user(dir).overridden, []);
+});
+
+test('an invalid or refused earlier file overrides nothing, so the next one wins', () => {
+  const dir = folder();
+  const invalid = { ...(JSON.parse(bound({ name: 'scout' })) as object), status_words: { working: 'BLOCKED' } };
+  writeFileSync(join(dir, 'a.theme.json'), JSON.stringify(invalid));
+  const elsewhere = folder();
+  writeFileSync(join(elsewhere, 'real.theme.json'), bound({ name: 'scout' }));
+  symlinkSync(join(elsewhere, 'real.theme.json'), join(dir, 'b.theme.json'));
+  writeFileSync(join(dir, 'c.theme.json'), bound({ name: 'scout' }, 'c'));
+  const got = user(dir);
+  assert.deepEqual(got.skipped.map((s) => s.rule), ['status word', 'symlink']);
+  assert.deepEqual(got.themes.map((c) => c.theme.theme_id), ['c']);
+  assert.deepEqual(got.overridden, []);
+});
+
+test('three files on one key give two pairs, each naming the first', () => {
+  const dir = folder();
+  for (const name of ['a', 'b', 'c']) writeFileSync(join(dir, `${name}.theme.json`), bound({ name: 'scout' }));
+  assert.deepEqual(user(dir).overridden, [
+    { file: 'b.theme.json', by: 'a.theme.json' },
+    { file: 'c.theme.json', by: 'a.theme.json' },
+  ]);
+});
+
+test('65 copies of one theme load 64 and report 63 overridden', () => {
+  const dir = folder();
+  for (let n = 0; n <= THEME_FILES; n += 1) writeFileSync(join(dir, `t${String(n).padStart(3, '0')}.theme.json`), SOCRATES);
+  const got = user(dir);
+  assert.equal(got.themes.length, THEME_FILES);
+  assert.equal(got.overridden.length, THEME_FILES - 1);
+  assert.ok(got.overridden.every((o) => o.by === 't000.theme.json'));
+  assert.deepEqual(got.skipped, [{ file: 't064.theme.json', rule: 'over 64 files' }]);
+});
+
+test('nothing is overridden across sources: each folder is its own', () => {
+  const mine = folder();
+  const pkg = folder();
+  writeFileSync(join(mine, 'socrates.theme.json'), SOCRATES);
+  writeFileSync(join(pkg, 'socrates.theme.json'), SOCRATES);
+  assert.deepEqual(user(mine).overridden, []);
+  assert.deepEqual(loadThemes(pkg, { source: 'shipped' }).overridden, []);
+});
+
+test('the package\'s own folder overrides nothing, so no release puts the notice on every screen', () => {
+  // Read where cli.ts reads it. The package ships no themes until U20, so this binds from then.
+  const shipped = loadThemes(fileURLToPath(new URL('themes/', root)), { source: 'shipped' });
+  assert.deepEqual(shipped.overridden, []);
+  assert.deepEqual(shipped.skipped, []);
+});
+
+test('every source\'s skips are named and its overrides counted together, skips first', () => {
+  const pair = { file: 'b.theme.json', by: 'a.theme.json' };
+  const mine = { themes: [], skipped: [{ file: 'x.theme.json', rule: 'symlink' as const }], overridden: [pair] };
+  const pkg = { themes: [], skipped: [{ file: 'y.theme.json', rule: 'not JSON' as const }], overridden: [pair] };
+  assert.deepEqual(noticesOf([mine, pkg]).map((n) => [n.kind, n.text]), [
+    ['theme', 'theme skipped: x.theme.json (symlink)'],
+    ['theme', 'theme skipped: y.theme.json (not JSON)'],
+    ['overridden', '2 themes overridden'],
+  ]);
+  assert.deepEqual(noticesOf([]), []);
+});
+
+test('the overridden notice is a count, of kind overridden', () => {
+  const pair = { file: 'b.theme.json', by: 'a.theme.json' };
+  assert.deepEqual(overriddenNotices([]), []);
+  assert.deepEqual(overriddenNotices([pair]), [{ kind: 'overridden', text: '1 theme overridden' }]);
+  assert.deepEqual(overriddenNotices([pair, pair]), [{ kind: 'overridden', text: '2 themes overridden' }]);
 });

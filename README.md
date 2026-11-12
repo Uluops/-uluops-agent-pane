@@ -46,8 +46,9 @@ read yet (`— reported` until the agent's report is) or nothing could record it
 no hooks a long build and an agent waiting on a prompt look alike. `■ done` is a clean stop;
 `■ interrupted` and `■ session ended` say how one wasn't. Stdin and stdout must both be a
 terminal. `⚠` on the view line is something to look at; with more than one,
-the slot turns every four seconds and says which it shows, `(2/3)`. `no hooks`, without `⚠`, is
-information: `BLOCKED` and the session's end can't show until `agent-pane hooks install` (below). It shows
+the slot turns every four seconds and says which it shows, `(2/3)`. Without `⚠`, `no hooks` and
+`n themes overridden` (see Themes) are information, shown only when nothing is wrong. `no hooks` means `BLOCKED` and the session's
+end can't show until `agent-pane hooks install` (below). It shows
 whenever no hook signature is installed, with or without a subagent: the hooks speak for the main thread too.
 `hooks silent: a prompt wasn't recorded` says a person answered a prompt (a transcript result carrying
 `permissionDecision.source: user_temporary`, a Yes, since the hooks were installed) and the spool holds no `PermissionRequest` at or before it, more
@@ -185,6 +186,14 @@ over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't
 ASCII mark other than `~`, a URL or control character anywhere, a `working` or `done` word that spells
 a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the contrast
 floor. At most 64 files are read. Binding by `agent.profile` waits for the shipped profile map.
+
+When two of your files bind the same agent name, or the same profile, the first in name order wins,
+so a prefix chooses: `10-socrates.theme.json` comes before `socrates.theme.json`. Use two digits, since
+`10-` sorts before `9-`. The order is by character code after Unicode normalization, never your locale,
+so `B` comes before `a` and a folder sorts the same on every machine. The other file still loads, and
+the view line counts it, `1 theme overridden`, without `⚠`. Your own themes come before any other
+source's, whichever key binds them: a profile theme of yours beats a shipped theme for one agent of
+that profile.
 
 A pane prints a definition's version only where agent-metrics is installed and its spawn record says
 the file that ran is under `~/.claude/agents`. A repo's own agent, even one named like yours, prints

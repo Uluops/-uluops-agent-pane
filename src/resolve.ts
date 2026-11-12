@@ -1,6 +1,9 @@
 // Stage 4: an agent's identity and the themes on offer in, one theme out (spec §8.4.4). It reads three
 // fields of the identity and nothing about what the agent did, so a look can't track behaviour.
-// Archetypes are a Map, so an agent called `__proto__` binds nothing.
+// Archetypes are a Map, so an agent called `__proto__` binds nothing. The source decides first, then the
+// key (D169): no theme from elsewhere beats one of the person's own, whichever key either binds, so D19's
+// "exact beats profile" holds within a source. Within one, candidates arrive in name order, so the first
+// match is the file the folder's owner put first.
 export interface Theme {
   readonly theme_id: string;
   readonly agent?: { readonly name?: string; readonly profile?: string };
@@ -12,7 +15,8 @@ export interface Theme {
 }
 
 export interface Candidate {
-  readonly source: 'user' | 'shipped';
+  /** `injected` is P7's folder (D165): no loader fills it yet. */
+  readonly source: 'user' | 'injected' | 'shipped';
   readonly theme: Theme;
 }
 
@@ -22,15 +26,20 @@ export interface IdentitySlice {
   readonly agent_type?: unknown;
 }
 
+/** D169, spec §8.4.4: the person's own, then injected, then the package's. */
+const SOURCES: readonly Candidate['source'][] = ['user', 'injected', 'shipped'];
+
 export function resolve(
   { name, profile, agent_type: agentType }: IdentitySlice,
   candidates: readonly Candidate[],
   archetypes: ReadonlyMap<unknown, Theme>,
 ): Theme {
-  const ranked = [...candidates.filter((c) => c.source === 'user'), ...candidates.filter((c) => c.source !== 'user')];
-  const byName = ranked.find(({ theme }) => Boolean(name) && theme.agent?.name === name);
-  if (byName !== undefined) return byName.theme;
-  const byProfile = ranked.find(({ theme }) => Boolean(profile) && theme.agent?.profile === profile);
-  if (byProfile !== undefined) return byProfile.theme;
+  for (const source of SOURCES) {
+    const own = candidates.filter((c) => c.source === source);
+    const byName = own.find(({ theme }) => Boolean(name) && theme.agent?.name === name);
+    if (byName !== undefined) return byName.theme;
+    const byProfile = own.find(({ theme }) => Boolean(profile) && theme.agent?.profile === profile);
+    if (byProfile !== undefined) return byProfile.theme;
+  }
   return archetypes.get(agentType) ?? (archetypes.get('default') as Theme);
 }

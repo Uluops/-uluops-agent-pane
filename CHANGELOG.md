@@ -247,6 +247,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Theme precedence (spec D169, refining D19 and D135; tracker `6c1b1212`). The source decides first,
+  then the key: a theme in `~/.uluops/panes/` now beats a shipped one even when yours binds a profile
+  and the shipped one the agent's exact name. Until now an exact name won across sources. Nothing
+  ships a theme yet, so no screen changes today; the rule matters once U20 ships themes and P7 adds
+  an injected folder, which `resolve` already ranks between the two. Within a folder the first file in
+  name order wins, as the loader already did without saying so. Names are now compared NFC-normalized,
+  by UTF-16 code unit, the raw name breaking a tie, so a folder sorts the same on every machine
+  (`themes.compareNames`, `themes.inNameOrder`). A later file binding the same name or the same
+  profile still loads, and `loadThemes` reports it in a new `overridden` field as `{ file, by }`. The
+  view line counts these as information, `1 theme overridden`, without `⚠`, after `no hooks` and taking
+  turns with it; a fault always takes the slot first. `themes.noticesOf` builds the theme notices for
+  every source the follower loaded.
 - The theme 0.3 contract before its freeze (spec D160–D163, D167, D168; tracker runs #9 and #10). The
   schema's `$id` is unchanged, because 0.3 isn't frozen (D62). Themes that were valid and are now
   refused:
