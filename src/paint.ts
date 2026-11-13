@@ -16,8 +16,9 @@ import type {
   ReportNode,
   TokenNode,
 } from './apply_layout.js';
-import { cells, fit, fitTail, wrap } from './cells.js';
+import { cells, fit, fitTail } from './cells.js';
 import type { Span, StyledLine } from './style.js';
+import { layoutBody } from './table.js';
 
 const GAP = '  ';
 const TITLE_FLOOR = 8;
@@ -61,6 +62,8 @@ const CAPTIONED: ReadonlySet<string> = new Set<Captioned>(['file_ledger', 'findi
 export const PLAIN_LOOK: Look = { labels: {}, closing: null };
 
 const METER_INDENT = 9;
+/** The bar's least width where the pane has room for it (layout §4.5, D26). */
+const BAR_FLOOR = 30;
 const INDENT = '  ';
 /** Spec layout §4.5: a block per token kind, so the bar reads without colour. */
 const BLOCKS: Readonly<Record<string, string>> = {
@@ -224,7 +227,13 @@ function meterLines(meter: TokenNode, cap: string, width: number): string[] {
   const indent = ' '.repeat(METER_INDENT);
   const head = `${cap.padEnd(METER_INDENT)}${meter.available ? whole([meter.total.text, `cache read ${meter.cache.text}`], width - Math.max(METER_INDENT, cap.length)) : meter.total.text}`;
   if (!meter.available) return [head];
-  return [head, indent + bar(meter.segments, Math.max(10, Math.min(40, width - 12))), ...legendLines(meter.segments, width)];
+  const legend = legendLines(meter.segments, width);
+  // As long as the legend's longest line, so the two end together (Alex 2026-11-13), and never under 30
+  // where the pane has room (§4.5): a longer bar is also a finer one. Never past the pane: the old 10-cell
+  // least drew past a narrow pane's edge, where the line was cut with `…`. Never under 0: under 9 columns
+  // the indent alone is wider than the pane, and a negative width throws.
+  const span = Math.max(BAR_FLOOR, ...legend.map((line) => cells(line.trimStart())));
+  return [head, indent + bar(meter.segments, Math.max(0, Math.min(width - METER_INDENT, span))), ...legend];
 }
 
 /** A section's header with its key after it, each part whole and the key dropping from its end first. */
@@ -264,7 +273,7 @@ function countersFull(counters: CountersNode, cap: string, width: number): strin
  *  path in two on any terminal). */
 function bodyLines(view: ReportView | undefined, width: number): string[] {
   if (view === undefined) return [];
-  return [...(view.label === null ? [] : [view.label]), ...view.lines.flatMap((line) => wrap(line, width))];
+  return [...(view.label === null ? [] : [view.label]), ...layoutBody(view.lines, width)];
 }
 
 function reportLines(report: ReportNode, cap: string, voiced: boolean, look: Look, body: ReportView | undefined, width: number): string[] {

@@ -266,6 +266,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A report's Markdown tables are laid out to the open pane (spec D176, Alex 2026-11-13). A table that
+  fits is padded into columns under a rule, aligned as its delimiter row says. One too wide wraps its
+  widest columns inside themselves, down to a common cap of no less than 16 cells, the narrow columns
+  kept whole, with a blank line between rows once any cell wraps. Where that cap would be under 16, or
+  a column narrower than its longest word (a path, a code span), each row becomes a record: its first
+  cell as a title, then each field beside its name, or over it when the name is longer than 16. Until
+  now a table's rows wrapped as prose, so a wide one read as pipes and fragments. Anything not plainly
+  a table prints as written: a row with more cells than its header, a delimiter that doesn't match,
+  one column, and anything inside a code fence. A `|` escaped or inside a code span stays in its cell.
+- The token bar is as long as the legend's longest line, at least 30 cells where the pane has room,
+  and never past the pane (spec D176, Alex 2026-11-13). It was 10 to 40 cells by width alone, so it
+  ended short of the legend under it, and under 19 columns the 9-cell indent and the 10-cell floor
+  drew past the pane's edge, where the line was cut with `…`.
+
 - Every glyph is keyed on screen (spec D175, Alex 2026-11-13). The token legend names each part,
   `█ input 12  ▓ cache write 41.2k  ▒ output 5.1k  ▚ thinking 4.7k`, on one line where it fits, else
   the prompt's side over the output's; the names go, all at once, only where two lines can't hold

@@ -42,6 +42,7 @@ const INIT = 'src/init.ts';
 const CHECK = 'src/check.ts';
 const PREVIEW = 'src/preview.ts';
 const VERSIONS = 'src/versions.ts';
+const TABLE = 'src/table.ts';
 
 export const MUTANTS: readonly Mutant[] = [
   {
@@ -3195,14 +3196,8 @@ const cacheText`,
   {
     file: PAINT,
     name: `the bar has no floor`,
-    from: `Math.max(10, Math.min(40, width - 12))`,
-    to: `Math.min(40, width - 12)`,
-  },
-  {
-    file: PAINT,
-    name: `the bar has no ceiling`,
-    from: `Math.max(10, Math.min(40, width - 12))`,
-    to: `Math.max(10, width - 12)`,
+    from: `Math.max(0, Math.min(width - METER_INDENT, span))`,
+    to: `Math.min(width - METER_INDENT, span)`,
   },
   {
     file: PAINT,
@@ -4523,8 +4518,8 @@ const cacheText`,
   {
     file: PAINT,
     name: `a body stops at 72 cells`,
-    from: `...view.lines.flatMap((line) => wrap(line, width))]`,
-    to: `...view.lines.flatMap((line) => wrap(line, Math.min(72, width)))]`,
+    from: `...layoutBody(view.lines, width)]`,
+    to: `...layoutBody(view.lines, Math.min(72, width))]`,
   },
   {
     file: PAINT,
@@ -5645,5 +5640,186 @@ const cacheText`,
     name: `a key's glyph goes unsaid in the files header`,
     from: `const key = ledger.key.map(({ glyph, word }) => \`\${glyph} \${word}\`);`,
     to: `const key = ledger.key.map(({ word }) => word);`,
+  },
+  // D176 (Alex 2026-11-13): a report's pipe tables laid out to the pane; the meter bar as long as its legend.
+  {
+    file: TABLE,
+    name: `an escaped pipe splits its cell`,
+    from: `if (char === '\\\\' && text[n + 1] === '|' && open === 0) {`,
+    to: `if (false) {`,
+  },
+  {
+    file: TABLE,
+    name: `a pipe in code splits its cell`,
+    from: `} else if (char === '|' && open === 0) {`,
+    to: `} else if (char === '|') {`,
+  },
+  {
+    file: TABLE,
+    name: `an open code span still makes a row`,
+    from: `if (open !== 0) return undefined;`,
+    to: ``,
+  },
+  {
+    file: TABLE,
+    name: `a code span closes on any run`,
+    from: `open = open === 0 ? run : open === run ? 0 : open;`,
+    to: `open = open === 0 ? run : 0;`,
+  },
+  {
+    file: TABLE,
+    name: `the trailing pipe makes a cell`,
+    from: `if (text.endsWith('|') && !text.endsWith('\\\\|')) text = text.slice(0, -1);`,
+    to: ``,
+  },
+  {
+    file: TABLE,
+    name: `right alignment reads as left`,
+    from: `return mark.endsWith(':') ? 'right' : 'left';`,
+    to: `return 'left';`,
+  },
+  {
+    file: TABLE,
+    name: `centred reads as right`,
+    from: `if (mark.startsWith(':') && mark.endsWith(':')) return 'center';`,
+    to: ``,
+  },
+  {
+    file: TABLE,
+    name: `centred pads one side`,
+    from: `if (align === 'center') return ' '.repeat(Math.floor(space / 2)) + text + ' '.repeat(Math.ceil(space / 2));`,
+    to: `if (align === 'center') return ' '.repeat(space) + text;`,
+  },
+  {
+    file: TABLE,
+    name: `a delimiter of another count makes a table`,
+    from: `if (marks === undefined || marks.length !== head.length) return undefined;`,
+    to: `if (marks === undefined) return undefined;`,
+  },
+  {
+    file: TABLE,
+    name: `a cell with nowhere to go is dropped`,
+    from: `if (row.length > head.length) return undefined;`,
+    to: ``,
+  },
+  {
+    file: TABLE,
+    name: `a short row is not padded`,
+    from: `rows.push([...row, ...Array<string>(head.length - row.length).fill('')]);`,
+    to: `rows.push(row);`,
+  },
+  {
+    file: TABLE,
+    name: `one column is a table`,
+    from: `const DELIMITER = /^\\s*\\|?\\s*:?-+:?\\s*(?:\\|\\s*:?-+:?\\s*)+\\|?\\s*$/;`,
+    to: `const DELIMITER = /^\\s*\\|?\\s*:?-+:?\\s*(?:\\|\\s*:?-+:?\\s*)*\\|?\\s*$/;`,
+  },
+  {
+    file: TABLE,
+    name: `a table inside a fence is laid out`,
+    from: `const found = fenced ? undefined : tableAt(lines, at);`,
+    to: `const found = tableAt(lines, at);`,
+  },
+  {
+    file: TABLE,
+    name: `a fence never closes`,
+    from: `if (FENCE.test(line)) fenced = !fenced;`,
+    to: `if (FENCE.test(line)) fenced = true;`,
+  },
+  {
+    file: TABLE,
+    name: `a table always fits`,
+    from: `if (sum(want) <= room) return want;`,
+    to: `return want;`,
+  },
+  {
+    file: TABLE,
+    name: `a column may go to 15 cells`,
+    from: `if (cap < MIN_COLUMN) return undefined;`,
+    to: `if (cap < MIN_COLUMN - 1) return undefined;`,
+  },
+  {
+    file: TABLE,
+    name: `the cells left over go nowhere`,
+    from: `for (let column = 0; column < widths.length && left > 0; column += 1) {`,
+    to: `for (let column = 0; column < 0; column += 1) {`,
+  },
+  {
+    file: TABLE,
+    name: `an empty column takes no cell`,
+    from: `const want = natural.map((width) => Math.max(1, width));`,
+    to: `const want = [...natural];`,
+  },
+  {
+    file: TABLE,
+    name: `a word longer than its column is cut`,
+    from: `return widths === undefined || widths.some(`,
+    to: `return widths === undefined || false && widths.some(`,
+  },
+  {
+    file: TABLE,
+    name: `wrapped rows run together`,
+    from: `...(wraps && n > 0 ? [''] : [])`,
+    to: `...([] as string[])`,
+  },
+  {
+    file: TABLE,
+    name: `every row gets a blank line`,
+    from: `...(wraps && n > 0 ? [''] : [])`,
+    to: `...(n > 0 ? [''] : [])`,
+  },
+  {
+    file: TABLE,
+    name: `columns keep trailing spaces`,
+    from: `.join(GAP).trimEnd(),`,
+    to: `.join(GAP),`,
+  },
+  {
+    file: TABLE,
+    name: `a record drops its title`,
+    from: `    ...wrap(row[0] as string, width),`,
+    to: ``,
+  },
+  {
+    file: TABLE,
+    name: `a long field name sits beside`,
+    from: `const beside = name <= NAME_BESIDE && width - label >= MIN_COLUMN;`,
+    to: `const beside = width - label >= MIN_COLUMN;`,
+  },
+  {
+    file: TABLE,
+    name: `a record value overruns the pane`,
+    from: `const [first = '', ...rest] = wrap(cell, width - label);`,
+    to: `const [first = '', ...rest] = wrap(cell, width);`,
+  },
+  {
+    file: PAINT,
+    name: `the bar keeps its 40-cell cap`,
+    from: `const span = Math.max(BAR_FLOOR, ...legend.map((line) => cells(line.trimStart())));`,
+    to: `const span = 40;`,
+  },
+  {
+    file: PAINT,
+    name: `the bar has no 30-cell floor`,
+    from: `const span = Math.max(BAR_FLOOR, `,
+    to: `const span = Math.max(0, `,
+  },
+  {
+    file: PAINT,
+    name: `the bar overruns the pane`,
+    from: `Math.max(0, Math.min(width - METER_INDENT, span))`,
+    to: `Math.max(0, span)`,
+  },
+  {
+    file: PAINT,
+    name: `the bar counts the legend indent`,
+    from: `cells(line.trimStart())`,
+    to: `cells(line)`,
+  },
+  {
+    file: PAINT,
+    name: `a report body is not laid out`,
+    from: `...layoutBody(view.lines, width)]`,
+    to: `...view.lines]`,
   },
 ];

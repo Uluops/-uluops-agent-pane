@@ -51,7 +51,7 @@ on every pane: at 16, 256 or truecolor by what `TERM` and `COLORTERM` say, and n
 `TERM=dumb`. Panes are rows or tiles by how many fit. A pane's size follows its width
 and height, never what it says. `~` marks a total known to be short, `—` a value that isn't known: not
 read yet (`— reported` until the agent's report is) or nothing could record it (a wait, with no hooks).
-`reported` says a count is the agent's own claim, read from its report's last JSON block once it stops; `500+` is a report cut at 500. Opening a stopped agent's pane shows its report; a stalled agent with no stop shows its last text, labelled `read with no stop`. `◷ in tool 3m` is a tool call open that long: with
+`reported` says a count is the agent's own claim, read from its report's last JSON block once it stops; `500+` is a report cut at 500. Opening a stopped agent's pane shows its report, its Markdown tables laid out as columns that fit the pane, or as a record per row where columns would be too narrow to read; a stalled agent with no stop shows its last text, labelled `read with no stop`. `◷ in tool 3m` is a tool call open that long: with
 no hooks a long build and an agent waiting on a prompt look alike. `■ done` is a clean stop;
 `■ interrupted` and `■ session ended` say how one wasn't. Stdin and stdout must both be a
 terminal. `⚠` on the view line is something to look at; with more than one,

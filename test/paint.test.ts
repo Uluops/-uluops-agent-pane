@@ -316,7 +316,7 @@ test('a standard pane is its header, then each region under its caption (U13a)',
     'o scout 1.3.5              ● WORKING',
     'Examine the auth design',
     'TOKENS   51.0k  cache read 93%',
-    '         ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒▒▚▚',
+    '         ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒▒▚▚',
     '  █ input 12  ▓ cache write 41.2k',
     '  ▒ output 5.1k  ▚ thinking 4.7k',
     'FINDINGS  2 reported  ▲ 1 high',
@@ -379,26 +379,30 @@ test('no number and no reported count is cut mid-token at any width or expanded 
   }
 });
 
-test('the meter bar is exactly its width, shared by largest remainder', () => {
-  const barOf = (shown: string[]) => (shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 1] ?? '').trimStart();
-  for (const width of [19, 30, 52, 80]) {
-    const bar = barOf(at(view, 'focus', width));
-    assert.equal(cells(bar), Math.max(10, Math.min(40, width - 12)), `${width}`);
-  }
-  const even = tweak({ tokens: { uncached_input: 1, cache_creation: 1, output: 2, thinking: 1, total_effective: 3 } });
-  assert.equal(barOf(at(even, 'focus', 22)), '███▓▓▓▒▒▚▚', 'four equal shares of 10 cells: the remainder goes to the first two');
-  const off = at(tweak({ tokens: { available: false } }), 'focus', 60);
-  const from = off.findIndex((line) => line.startsWith('TOKENS'));
-  assert.equal(off[from], 'TOKENS   —', 'a stopped meter has no bar and no legend');
-  assert.ok(off[from + 1]?.startsWith('FINDINGS'));
-});
-
 /** The lines between the bar and the next region. */
 const legendOf = (v: PaneView, width: number): string[] => {
   const shown = at(v, 'focus', width);
   const from = shown.findIndex((line) => line.startsWith('TOKENS')) + 2;
   return shown.slice(from, shown.findIndex((line, n) => n >= from && line.startsWith('FINDINGS')));
 };
+
+test('the meter bar is as long as the legend, at least 30 where it fits, shared by largest remainder', () => {
+  const barOf = (shown: string[]) => (shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 1] ?? '').trimStart();
+  // 9 to 30: the pane's room, whatever is left after the indent; 52: the longer of two legend lines, 31; 80 and 200: the legend's one line, 63.
+  assert.deepEqual([9, 15, 19, 30, 52, 80, 200].map((width) => cells(barOf(at(view, 'focus', width)))), [0, 6, 10, 21, 31, 63, 63]);
+  assert.ok(!(at(view, 'focus', 15).find((line) => line.includes('▓')) ?? '').includes('…'), 'a narrow pane draws a short bar, never a cut one');
+  const legend = legendOf(view, 80)[0] as string;
+  assert.equal(cells(barOf(at(view, 'focus', 80))), cells(legend.trimStart()), 'the bar and the legend end together');
+  const short = tweak({ tokens: { uncached_input: 0, cache_creation: 0, thinking: 0 } });
+  assert.equal(cells(barOf(at(short, 'focus', 80))), 30, 'a one-part legend still gets a 30-cell bar');
+  const even = tweak({ tokens: { uncached_input: 1, cache_creation: 1, output: 2, thinking: 1, total_effective: 3 } });
+  assert.equal(barOf(at(even, 'focus', 19)), '███▓▓▓▒▒▚▚', 'four equal shares of 10 cells: the remainder goes to the first two');
+  const off = at(tweak({ tokens: { available: false } }), 'focus', 60);
+  const from = off.findIndex((line) => line.startsWith('TOKENS'));
+  assert.equal(off[from], 'TOKENS   —', 'a stopped meter has no bar and no legend');
+  assert.ok(off[from + 1]?.startsWith('FINDINGS'));
+});
+
 
 test('the legend names each part: one line, else prompt over output, under the bar, then at the indent (D175)', () => {
   assert.deepEqual(legendOf(view, 72), ['         █ input 12  ▓ cache write 41.2k  ▒ output 5.1k  ▚ thinking 4.7k'], 'exactly its width');
@@ -533,4 +537,11 @@ test('the findings header counts each severity after the total, least severe dro
   const from = rows.findIndex((line) => line.startsWith('FINDINGS')) + 1;
   assert.deepEqual(rows.slice(from, from + 3), ['  ▲ t1', '  ▲ t3', '  ▲ t6'], 'most severe first');
   assert.equal(at(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 'focus', 100).find((line) => line.startsWith('FINDINGS')), 'FINDINGS  — reported');
+});
+
+test('a table in a report body is laid out to the pane, and a body with none wraps as before (D176)', () => {
+  const lines = ['Findings:', '| Agent | Score |', '|---|--:|', '| docs-validator | 83 |', '| laozi | 7 |', 'done'];
+  const shown = at(view, 'focus', 60, plain, undefined, { report: { label: null, lines } });
+  const from = shown.indexOf('Findings:');
+  assert.deepEqual(shown.slice(from, from + 6), ['Findings:', 'Agent           Score', '──────────────  ─────', 'docs-validator     83', 'laozi               7', 'done']);
 });
