@@ -266,6 +266,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A report's body wraps to the open pane's width instead of 72 characters (spec D174, Alex 2026-11-12),
+  so a wider terminal shows more of each line and a path is cut less often.
+
 - A themes folder that exists but can't be listed (a file in its place, no permission) is now a
   fault on the view line, `your themes folder can't be read`, ahead of any skipped file (D172). It
   loaded nothing and said nothing before, the same as an empty folder; a missing folder still says
@@ -406,6 +409,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keys no longer show one to three seconds late, and a frame no longer arrives line by line (found by
+  Alex 2026-11-12). A non-blocking write to a real terminal takes about 1 KB and then says EAGAIN,
+  which happened on 20 of 20 frames of about 2.6 KB; the rest waited for the next draw (a key or the
+  once-a-second tick), and the frame that draw made was dropped. The rest is now written again 2 ms
+  later, and the newest frame waits whole behind it. Only a try that writes nothing waits longer, up to
+  250 ms for a terminal that has stopped reading: backing off on every held frame, the first version of
+  this fix slowed the longer keys came on a terminal that drains steadily but slowly (iTerm at 190×40).
+  Drawing itself takes 5 to 10 ms and was never the cause. A write that takes 0 bytes now counts as
+  stuck instead of being tried in a loop.
+- `q` behind an unfinished frame now gives the terminal back. The escape that leaves the alternate
+  screen and shows the cursor was dropped with the frame, so the terminal could be left without a
+  cursor.
+- In an open pane, `→` and `←` follow the list below it: agents needing attention first, then finished
+  ones newest first (spec D173). They walked spawn order, so from one row `→` could open an agent several
+  rows away.
 - A loaded theme's captions and closing line now reach the screen (D156). U18 (`1aadce2`) loaded and
   validated them, but `frame` called `paint` without a `Look`, so every pane drew the plain labels.
   This entry's U18 "Added" text said they were drawn. The U18 test checked the title, epigraph,

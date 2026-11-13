@@ -2,7 +2,7 @@
 // reading, timing and writing. A pane that fails to draw shows its title and `pane failed`, alone; it
 // is past `fold`, so it isn't counted as skipped (spec §5.3).
 import { applyLayout, type Layout } from './apply_layout.js';
-import { arrange, ordinals, spawnOrder, type Plan } from './arrange.js';
+import { arrange, listOrder, ordinals, spawnOrder, type Plan } from './arrange.js';
 import { composeCanvas, inner, textOf, type Canvas, type PaintedPane, type Viewport } from './compose.js';
 import { atEnd, derive, finished, standingEnd, stoppedAt, type Signals } from './derive.js';
 import type { AgentFacts, Facts } from './fold.js';
@@ -47,6 +47,8 @@ export interface Frame {
   readonly painted: ReadonlyMap<string, number>;
   /** The cursor as drawn: the asked-for pane if it is drawn, else the first, else none (D82). */
   readonly cursor: string | null;
+  /** Every agent in the order a list reads, which an open pane walks (D173). */
+  readonly order: readonly string[];
 }
 
 /** A theme's captions and closing line, for `paint` (D156). A loaded theme passed the validator, so the
@@ -125,5 +127,6 @@ export function frame(
     canvas,
     painted: new Map(placed.map(({ id, lines }) => [id, lines.length])),
     cursor,
+    order: listOrder(panes),
   };
 }

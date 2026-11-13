@@ -45,8 +45,6 @@ export interface ReportView {
   readonly lines: readonly string[];
 }
 
-/** A report reads as prose (spec §7.1): 72 cells, or the pane's width if narrower. */
-const PROSE = 72;
 
 /** The theme's words for a view: captions over data regions, and the report's closing line. Only
  *  `paint` reads them, so the tree stays profile-blind (D18). Plain until themes load (U18). */
@@ -228,11 +226,12 @@ function countersFull(counters: CountersNode, cap: string, width: number): strin
   return [head, ...(cells(tally) + INDENT.length <= width ? [`${INDENT}${tally}`] : []), `${INDENT}${doing(counters, width - INDENT.length)}`];
 }
 
-/** The body as prose, under its label: never a blank pane when something was asked for (§7.1). */
+/** The body under its label: never a blank pane when something was asked for (§7.1). It fills the pane's
+ *  width, so a wider terminal shows more of each line (Alex 2026-11-12; §7.1's 72 cells until then cut a
+ *  path in two on any terminal). */
 function bodyLines(view: ReportView | undefined, width: number): string[] {
   if (view === undefined) return [];
-  const room = Math.min(PROSE, width);
-  return [...(view.label === null ? [] : [view.label]), ...view.lines.flatMap((line) => wrap(line, room))];
+  return [...(view.label === null ? [] : [view.label]), ...view.lines.flatMap((line) => wrap(line, width))];
 }
 
 function reportLines(report: ReportNode, cap: string, voiced: boolean, look: Look, body: ReportView | undefined, width: number): string[] {

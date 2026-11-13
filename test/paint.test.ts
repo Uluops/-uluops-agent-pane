@@ -427,14 +427,15 @@ test('the report says ready, its size and id, its verdict, and then the body the
   assert.equal(none.at(-1), 'REPORT  —');
 });
 
-test('a body reads as prose at 72 cells, under its label, and a pane with no report can still show one', () => {
+test('a body fills the pane’s width, under its label, and a pane with no report can still show one', () => {
   const words = Array.from({ length: 40 }, (_, n) => `word${n}`).join(' ');
   const body = { label: 'no report: transcript tail', lines: [words, '', '  - an item that is long enough to wrap onto a second line of its own here'] };
   const wide = at(view, 'focus', 120, socrates, undefined, { report: body });
   const from = wide.indexOf('no report: transcript tail');
   assert.ok(from > 0, wide.join(' | '));
   const prose = wide.slice(from + 1);
-  assert.ok(prose.every((line) => cells(line) <= 72), 'no line past 72 cells, at 120 wide');
+  assert.ok(prose.every((line) => cells(line) <= 120), 'no line past the pane, at 120 wide');
+  assert.ok(prose.some((line) => cells(line) > 72), 'and a wide pane is used: lines run past the 72 cells of before (Alex 2026-11-12)');
   assert.ok(prose.length > 3 && prose.includes(''), 'wrapped, and the blank line kept');
   assert.ok(prose.at(-1)?.startsWith('  '), 'a list item keeps its indent where it wraps');
   assert.deepEqual(prose.join(' ').split(/\s+/).filter((w) => w.startsWith('word')).length, 40, 'every word, once');

@@ -23,7 +23,7 @@ NO_COLOR=1 agent-pane follow           # no colour at all
 
 | Key | Does |
 |---|---|
-| `→` `←` | move the cursor over the panes drawn; in an open pane, go to the next agent, off-screen ones too |
+| `→` `←` | move the cursor over the panes drawn; in an open pane, go to the next agent in the list's order (needing attention first, then finished newest first), off-screen ones too |
 | `⏎` | open the cursor's pane at the full width, the others as rows below it |
 | `esc` | back to the grid |
 | `↑` `↓`, `PgUp` `PgDn` or space | scroll an open pane; `↓ 12 more` on its bottom edge says what is below |

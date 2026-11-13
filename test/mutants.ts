@@ -3005,7 +3005,7 @@ const cacheText`,
   {
     file: TTY,
     name: `the terminal is never given back`,
-    from: `    attempt(() => screen.write(LEAVE));
+    from: `      screen.write(LEAVE);
 `,
     to: ``,
   },
@@ -4182,7 +4182,7 @@ const cacheText`,
   {
     file: TTY,
     name: `an open pane walks only drawn panes`,
-    from: `const ids = opened ? spawnOrder(this.facts.instances) : drawn;`,
+    from: `const ids = opened ? last.order : drawn;`,
     to: `const ids = drawn;`,
   },
   {
@@ -4526,9 +4526,9 @@ const cacheText`,
   },
   {
     file: PAINT,
-    name: `a body runs the full width`,
-    from: `const room = Math.min(PROSE, width);`,
-    to: `const room = width;`,
+    name: `a body stops at 72 cells`,
+    from: `...view.lines.flatMap((line) => wrap(line, width))]`,
+    to: `...view.lines.flatMap((line) => wrap(line, Math.min(72, width)))]`,
   },
   {
     file: PAINT,
@@ -5255,8 +5255,28 @@ const cacheText`,
   { file: INSTALL, name: `every work tree is nvm's clone`, from: `return lstatSync(join(tree, 'nvm.sh'), { throwIfNoEntry: false }) !== undefined;`, to: `return true;` },
   // D151 part 2.
   { file: TTY, name: `a hung-up terminal is a failure`, from: `      if (terminalGone(error)) {`, to: `      if (false) {` },
-  { file: TTY, name: `a frame starts before the last one is out`, from: `      if (!flush()) return false; // The last frame`, to: `      flush(); // The last frame` },
-  { file: TTY, name: `a frame the terminal couldn't take is dropped`, from: `        if ((error as { code?: unknown }).code === 'EAGAIN') return false;`, to: `        if ((error as { code?: unknown }).code === 'EAGAIN') { rest = undefined; return false; }` },
+  { file: TTY, name: `a frame starts before the last one is out`, from: `      if (rest !== undefined && rest.length > 0) next = bytes;
+      else rest = bytes;`, to: `      rest = bytes;` },
+  // 2026-11-12 (Alex): keys showed late and frames finished line by line; and the open pane's walk order (D173).
+  { file: TTY, name: `a frame behind an unfinished one is dropped`, from: `      if (rest !== undefined && rest.length > 0) next = bytes;`, to: `      if (rest !== undefined && rest.length > 0) return false;` },
+  { file: TTY, name: `the frame waiting is never written`, from: `      rest = next;
+      next = undefined;`, to: `      rest = undefined;
+      next = undefined;` },
+  { file: TTY, name: `what the terminal could not take waits for the next draw`, from: `    if (flushing === undefined && screen.flush !== undefined && screen.flush() !== 'done') flushing = io.later(guarded(settle(FLUSH_MS * 2)), FLUSH_MS);`, to: `` },
+  { file: TTY, name: `a terminal that drains slowly backs off anyway`, from: `    if (did === 'moved') flushing = io.later(guarded(settle(FLUSH_MS * 2)), FLUSH_MS);`, to: `    if (did === 'moved') flushing = io.later(guarded(settle(Math.min(wait * 2, POLL_MS))), wait);` },
+  { file: TTY, name: `a frame the terminal took part of is never tried again`, from: `    if (did === 'moved') flushing = io.later(guarded(settle(FLUSH_MS * 2)), FLUSH_MS);
+`, to: `` },
+  { file: TTY, name: `a write that takes nothing is tried at once again`, from: `        if (wrote <= 0) return moved ? 'moved' : 'stuck';
+`, to: `` },
+  { file: TTY, name: `a stuck terminal is tried as often forever`, from: `guarded(settle(Math.min(wait * 2, POLL_MS)))`, to: `guarded(settle(wait))` },
+  { file: TTY, name: `a stuck terminal is tried ever more rarely`, from: `guarded(settle(Math.min(wait * 2, POLL_MS)))`, to: `guarded(settle(wait * 2))` },
+  { file: TTY, name: `the way out waits behind a held frame`, from: `      for (let n = 0; n < LEAVE_TRIES && screen.flush !== undefined && screen.flush() !== 'done'; n++);
+`, to: `` },
+  { file: FRAME, name: `an open pane walks spawn order`, from: `    order: listOrder(panes),`, to: `    order: panes.map((pane) => pane.id),` },
+  { file: ARRANGE, name: `the walk keeps finished panes in spawn order`, from: `...newest(panes.filter((p) => p.signal === 'done'))].map((p) => p.id);`, to: `...panes.filter((p) => p.signal === 'done')].map((p) => p.id);` },
+  { file: ARRANGE, name: `the walk forgets attention`, from: `  return [...attentionFirst(panes.filter((p) => p.signal !== 'done')), ...newest(`, to: `  return [...panes.filter((p) => p.signal !== 'done'), ...newest(` },
+  { file: ARRANGE, name: `the walk puts finished panes first`, from: `  return [...attentionFirst(panes.filter((p) => p.signal !== 'done')), ...newest(panes.filter((p) => p.signal === 'done'))].map((p) => p.id);`, to: `  return [...newest(panes.filter((p) => p.signal === 'done')), ...attentionFirst(panes.filter((p) => p.signal !== 'done'))].map((p) => p.id);` },
+  { file: TTY, name: `a frame the terminal couldn't take is dropped`, from: `          if ((error as { code?: unknown }).code === 'EAGAIN') return moved ? 'moved' : 'stuck';`, to: `          if ((error as { code?: unknown }).code === 'EAGAIN') { rest = undefined; return moved ? 'moved' : 'stuck'; }` },
   { file: TTY, name: `a terminal that goes away keeps the view`, from: `    keyboard.on('end', onGone);
 `, to: `` },
   { file: TTY, name: `a terminal read error keeps the view`, from: `    keyboard.on('error', onGone);

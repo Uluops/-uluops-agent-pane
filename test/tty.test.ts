@@ -7,7 +7,7 @@ import { tempDir } from './tmp.js';
 import { bind, bindingNotices } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
 import type { Action } from '../src/interact.js';
-import { descriptorScreen, DRAW_MS, Follower, paintScreen, POLL_MS, run, terminalGone, type Io } from '../src/tty.js';
+import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, paintScreen, POLL_MS, run, terminalGone, type Io } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
 
@@ -193,7 +193,7 @@ test('a write to a hung-up terminal ends the view as SIGHUP does: 129, and no fa
   assert.equal(terminalGone(Object.assign(new Error('x'), { code: 'EACCES' })), false);
 });
 
-test('the descriptor screen keeps what the terminal could not take yet, finishes it first, and drops a frame whole meanwhile', () => {
+test('the descriptor screen keeps what the terminal could not take yet and finishes it first; the newest frame goes next', () => {
   const out: string[] = [];
   let room = Number.POSITIVE_INFINITY;
   const put = (_fd: number, bytes: Buffer, at: number) => {
@@ -213,6 +213,119 @@ test('the descriptor screen keeps what the terminal could not take yet, finishes
   room = Number.POSITIVE_INFINITY;
   assert.equal(s.write('frame-three'), true);
   assert.equal(out.join(''), 'frame-oneframe-three', 'frame one finished before frame three; frame two never started');
+});
+
+/** A terminal that takes `room` bytes, then says EAGAIN until it is given more, as a real one does with a
+ *  frame over about 1 KB (2026-11-12). With `drip`, each EAGAIN is followed by that much room, as if it had
+ *  drained meanwhile; `drain` makes it take everything from then on. */
+function slowTerminal(room: number) {
+  const out: string[] = [];
+  const state = { room, drip: 0, gone: undefined as string | undefined };
+  const put = (_fd: number, bytes: Buffer, at: number) => {
+    if (state.gone !== undefined) throw Object.assign(new Error(state.gone), { code: state.gone });
+    if (state.room === 0) {
+      state.room = state.drip; // What it drains before the next try.
+      throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' });
+    }
+    const take = Math.min(state.room, bytes.length - at);
+    out.push(bytes.subarray(at, at + take).toString('utf8'));
+    state.room -= take;
+    return take;
+  };
+  return { out, state, put, text: () => out.join(''), drain: () => void (state.room = Number.POSITIVE_INFINITY) };
+}
+
+function slowView(room: number) {
+  const fake = fakeIo();
+  const term = slowTerminal(room);
+  const io = { ...fake.io, screen: descriptorScreen(fake.screen, 3, term.put) };
+  const view = run(io, follower(session()));
+  // The poll tick is the only other thing scheduled: set it aside, so what is left are retries.
+  for (const item of fake.queue) if (item.ms !== FLUSH_MS) item.live = false;
+  const retries = () => fake.queue.filter((item) => item.live);
+  /** Runs the one retry waiting, as its timer would. */
+  const fire = () => {
+    const [retry] = retries();
+    if (retry === undefined) return undefined;
+    retry.live = false;
+    retry.run();
+    return retry.ms;
+  };
+  return { ...fake, term, view, retries, fire };
+}
+
+test('a frame the terminal could not take whole is finished within milliseconds, with no key and no tick (2026-11-12)', () => {
+  const { term, retries, fire } = slowView(40);
+  assert.ok(!term.text().endsWith('\u001b[J'), 'the first frame is cut where the terminal stopped taking it');
+  term.drain();
+  assert.equal(fire(), FLUSH_MS, 'the rest is tried again in milliseconds, not at the next draw');
+  assert.ok(term.text().endsWith('\u001b[J'), 'the frame is out whole');
+  assert.equal(retries().length, 0, 'and nothing more is scheduled');
+});
+
+test('a terminal that has stopped reading is tried less often, down to a poll apart', () => {
+  const { fire } = slowView(40);
+  const waits: (number | undefined)[] = [];
+  for (let n = 0; n < 10; n++) waits.push(fire());
+  assert.deepEqual(waits, [2, 4, 8, 16, 32, 64, 128, 250, 250, 250]);
+});
+
+test('a terminal that drains, however slowly, is tried again at once; only one that took nothing waits longer', () => {
+  // Alex, 2026-11-12, iTerm at 190×40: the first version backed off whenever a frame was still held, so a
+  // terminal taking a little on every try fell to a chunk every 250 ms while keys came, further behind
+  // the longer they came.
+  const { term, fire, screen } = slowView(40);
+  term.state.drip = 16;
+  const waits: (number | undefined)[] = [];
+  for (let n = 0; n < 8; n++) {
+    screen.emit('resize'); // a new frame keeps arriving, as keys do
+    waits.push(fire());
+  }
+  assert.deepEqual(waits, Array(8).fill(FLUSH_MS), 'every try wrote something, so none waited longer');
+  term.state.drip = 0;
+  term.state.room = 0; // and what it had drained already is spent
+  const stuck = [fire(), fire(), fire()];
+  assert.deepEqual(stuck, [FLUSH_MS, 4, 8], 'a terminal that took nothing is tried less often from there');
+});
+
+test('a frame that arrives behind an unfinished one waits whole and goes next; an older one waiting is dropped', () => {
+  const term = slowTerminal(4);
+  const source = Object.assign(new EventEmitter(), { isTTY: true, columns: 80, rows: 24 });
+  const s = descriptorScreen(source, 3, term.put);
+  assert.equal(s.write('frame-one'), false);
+  assert.equal(s.write('frame-two'), false);
+  assert.equal(s.write('frame-three'), false);
+  assert.equal(term.text(), 'fram');
+  term.drain();
+  assert.equal(s.flush?.(), 'done', 'flush alone finishes what is held, with no new frame');
+  assert.equal(term.text(), 'frame-oneframe-three', 'frame one whole, then the newest; frame two never started');
+  assert.equal(s.flush?.(), 'done', 'and nothing is left');
+  // A terminal whose write takes nothing, without EAGAIN, is stuck: said once, not tried in a loop.
+  let calls = 0;
+  const none = descriptorScreen(source, 3, () => (calls += 1, 0));
+  assert.equal(none.write('frame'), false);
+  assert.equal(none.flush?.(), 'stuck');
+  assert.equal(calls, 2, 'one try per write or flush');
+});
+
+test('q behind an unfinished frame still gives the terminal back: the frame, then the way out', async () => {
+  const { term, keyboard, view } = slowView(40);
+  assert.ok(!term.text().endsWith('\u001b[J'), 'a frame is held');
+  // From here the terminal drains a little between tries, as a real one does.
+  term.state.drip = 64;
+  keyboard.emit('data', 'q');
+  assert.equal(await view.done, 0);
+  const text = term.text();
+  assert.ok(text.endsWith('\u001b[?25h\u001b[?1049l'), 'the cursor and the main screen are given back');
+  assert.ok(text.slice(0, -'\u001b[?25h\u001b[?1049l'.length).endsWith('\u001b[J'), 'after the held frame, whole');
+});
+
+test('a hang-up met while finishing a frame ends the view as SIGHUP does', async () => {
+  const { term, view, fire } = slowView(40);
+  term.state.gone = 'EIO';
+  fire();
+  assert.equal(await view.done, 129);
+  assert.equal(view.failure(), undefined);
 });
 
 test('ctrl-c quits, and stop gives the terminal back once however often it is called', async () => {
@@ -736,6 +849,32 @@ test('an off-screen agent’s report is reached by keys alone (D84)', () => {
     if (!reached) f.press('page_down');
   }
   assert.ok(reached, 'paging the open pane reached its report');
+});
+
+test('an open pane walks the list’s order: working agents first, then finished ones newest first (D173)', () => {
+  // Alex, 2026-11-12: from dx-validator, next opened wittgenstein, which sat two rows further down. The walk
+  // went by spawn order while the list below the pane reads attention first and finished newest first.
+  const { home, ids } = fleet(6);
+  const dir = join(home, 'projects', '-w', SID, 'subagents');
+  // Finished out of spawn order: the third at 5 s, the second at 7 s, the fifth at 9 s.
+  for (const [k, s] of [[2, 5], [1, 7], [4, 9]] as const) {
+    appendFileSync(join(dir, `agent-${ids[k]}.jsonl`), handedBack(s, 'done').map((l) => `${JSON.stringify(l)}\n`).join(''));
+  }
+  const f = replayed(home);
+  const size = { cols: 80, rows: 24 };
+  f.draw(size, WALL + 60_000);
+  f.press('open');
+  const walked: string[] = [];
+  for (let k = 0; k < ids.length; k += 1) {
+    f.draw(size, WALL + 60_000);
+    walked.push(f.selection.selected as string);
+    f.press('next');
+  }
+  // Working ones in spawn order, where equal times go by id (the session's own agent ends `b06`, after `003`
+  // and `005`); then the finished ones newest first: the fifth, the second, the third.
+  const expected = [ids[3], ids[5], ids[0], ids[4], ids[1], ids[2]] as string[];
+  const start = expected.indexOf(walked[0] as string);
+  assert.deepEqual(walked, [...expected.slice(start), ...expected.slice(0, start)], 'the list’s order, from wherever it opened');
 });
 
 // --- U17: the spool, and what the install looks like -------------------------------------------

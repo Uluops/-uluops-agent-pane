@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { arrange, ordinals, spawnOrder, type PaneRef, type Placement, type Tier } from '../src/arrange.js';
+import { arrange, listOrder, ordinals, spawnOrder, type PaneRef, type Placement, type Tier } from '../src/arrange.js';
 import type { Signal } from '../src/derive.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';
 import type { PaneEvent } from '../src/normalize.js';
@@ -201,4 +201,16 @@ test('spawn order is by source time, whichever arrived first, and ties go by id'
 test('agents sharing a definition are numbered from the second, in spawn order', () => {
   const facts = foldAll(NO_FACTS, [spawned('c', 3, 'x'), spawned('a', 1, 'x'), spawned('b', 2, 'y'), spawned('d', 4, 'x')]);
   assert.deepEqual([...ordinals(facts.instances)], [['a', null], ['b', null], ['c', 2], ['d', 3]]);
+});
+
+test('the list order: attention first, then the rest working in spawn order, then finished newest first (D173)', () => {
+  const panes: PaneRef[] = [
+    { id: 'early-done', signal: 'done', finished_at: 5 },
+    { id: 'working', signal: 'working', finished_at: null },
+    { id: 'late-done', signal: 'done', finished_at: 9 },
+    { id: 'stalled', signal: 'stalled', finished_at: null },
+    { id: 'mid-done', signal: 'done', finished_at: 7 },
+  ];
+  assert.deepEqual(listOrder(panes), ['stalled', 'working', 'late-done', 'mid-done', 'early-done']);
+  assert.deepEqual(listOrder([]), []);
 });

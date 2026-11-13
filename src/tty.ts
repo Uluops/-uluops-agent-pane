@@ -3,7 +3,6 @@
 // read whole and folded by `interact` against the frame last drawn (U14, D82). Colour is drawn at the depth the CLI read from the environment, and
 // only the state cell is coloured (D140); `none` draws plain text.
 import { age } from './apply_layout.js';
-import { spawnOrder } from './arrange.js';
 import type { Binding, Notice } from './binding.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
@@ -239,15 +238,15 @@ export class Follower {
   }
 
   /** A key against the last frame. The grid's cursor walks the panes drawn; an open pane walks every
-   *  agent, off-screen ones too, and scrolls no further than `paint` drew (D82). Before any frame, a
-   *  key has nothing to act on. */
+   *  agent, off-screen ones too, in the list's order, so `→` goes to the row below it (D82, D173), and
+   *  scrolls no further than `paint` drew. Before any frame, a key has nothing to act on. */
   press(action: Action): void {
     const last = this.last;
     if (last === null) return;
     const selected = this.ui.selected;
     const opened = selected !== undefined && selected !== null && this.facts.instances.has(selected);
     const drawn = last.plan.placements.map((p) => p.id);
-    const ids = opened ? spawnOrder(this.facts.instances) : drawn;
+    const ids = opened ? last.order : drawn;
     // Only the open pane, or a lone agent, scrolls: `arrange` gives that placement a scroll.
     const open = last.plan.placements.find((p) => p.scroll !== undefined);
     const lines = open === undefined ? 0 : (last.painted.get(open.id) ?? 0);
@@ -272,9 +271,16 @@ export interface Screen {
   readonly columns: number;
   readonly rows: number;
   write(text: string): unknown;
+  /** A screen that can be left holding part of a frame says so: this writes what it holds, and says
+   *  whether all of it is out, some of it went, or the terminal took nothing. A screen without it writes
+   *  everything at once. */
+  flush?(): Flushed;
   on(event: 'resize', listener: () => void): unknown;
   off(event: 'resize', listener: () => void): unknown;
 }
+
+/** What a flush did: all out; some written, more held; nothing written. */
+export type Flushed = 'done' | 'moved' | 'stuck';
 
 export interface Keyboard {
   readonly isTTY: boolean;
@@ -305,25 +311,44 @@ export const terminalGone = (error: unknown): boolean =>
  * `process.stdout`, which Node makes synchronous, blocks for good. The event loop stops, so the SIGHUP
  * that does arrive never runs its handler, and the follower outlives its terminal (four were found
  * under launchd holding dead ttys). Through a non-blocking descriptor the same write fails at once
- * with EIO, and the SIGHUP handler runs. A write the terminal can't take yet (EAGAIN) keeps the rest
- * and finishes it before the next one: a frame is a whole repaint, so one that arrives while the last
- * is unfinished is dropped, and nothing is cut mid-sequence.
+ * with EIO, and the SIGHUP handler runs.
+ *
+ * A write the terminal can't take yet (EAGAIN) keeps the rest, and `flush` writes it; `run` calls it again
+ * a few milliseconds on until it is out. Measured 2026-11-12 in a real terminal: a 2.5 KB frame met
+ * EAGAIN in 20 of 20 writes, about 1 KB taken per write, and the terminal drained the rest in under a
+ * millisecond. Before, the rest waited for the next draw, a key or the once-a-second tick, and the frame
+ * that draw made was dropped: a frame took two or three seconds to finish, and keys showed late, line by
+ * line (Alex 2026-11-12). A frame is a whole repaint, so one is never cut mid-sequence: the newest that
+ * arrives while one is unfinished waits whole and goes next, and any older one waiting is dropped.
+ *
+ * The retry waits longer only when a try wrote nothing. Backing off whenever a frame was still held,
+ * the first version made a terminal that drains steadily but slower than one frame per try wait 250 ms a
+ * chunk while keys came, and fall further behind the longer they came (Alex 2026-11-12, iTerm at 190×40):
+ * in a pty read at 1 KB every 5 ms, output ran on 14 s after the last of 300 keys.
  */
-export function descriptorScreen(source: Omit<Screen, 'write'>, fd: number, put: (fd: number, bytes: Buffer, at: number) => number): Screen {
+export function descriptorScreen(source: Omit<Screen, 'write' | 'flush'>, fd: number, put: (fd: number, bytes: Buffer, at: number) => number): Screen {
   let rest: Buffer | undefined;
-  const flush = (): boolean => {
-    while (rest !== undefined && rest.length > 0) {
-      let wrote: number;
-      try {
-        wrote = put(fd, rest, 0);
-      } catch (error) {
-        if ((error as { code?: unknown }).code === 'EAGAIN') return false;
-        throw error;
+  let next: Buffer | undefined;
+  const flush = (): Flushed => {
+    let moved = false;
+    for (;;) {
+      while (rest !== undefined && rest.length > 0) {
+        let wrote: number;
+        try {
+          wrote = put(fd, rest, 0);
+        } catch (error) {
+          if ((error as { code?: unknown }).code === 'EAGAIN') return moved ? 'moved' : 'stuck';
+          throw error;
+        }
+        // A write that took nothing is a terminal that took nothing: said so, rather than tried forever here.
+        if (wrote <= 0) return moved ? 'moved' : 'stuck';
+        moved = true;
+        rest = rest.subarray(wrote);
       }
-      rest = rest.subarray(wrote);
+      rest = next;
+      next = undefined;
+      if (rest === undefined) return 'done';
     }
-    rest = undefined;
-    return true;
   };
   return {
     get isTTY() {
@@ -338,12 +363,22 @@ export function descriptorScreen(source: Omit<Screen, 'write'>, fd: number, put:
     on: (event, listener) => source.on(event, listener),
     off: (event, listener) => source.off(event, listener),
     write(text: string) {
-      if (!flush()) return false; // The last frame isn't out yet: this one is dropped whole.
-      rest = Buffer.from(text, 'utf8');
-      return flush();
+      const bytes = Buffer.from(text, 'utf8');
+      // The last frame isn't out yet: this one waits whole behind it, in place of any older one waiting.
+      if (rest !== undefined && rest.length > 0) next = bytes;
+      else rest = bytes;
+      return flush() === 'done';
     },
+    flush,
   };
 }
+
+/** A frame the terminal couldn't take whole is written again this soon. A try that wrote nothing waits
+ *  twice as long next time, up to a poll's wait, so a terminal that has stopped reading costs a few wakes
+ *  a second; a try that wrote anything starts again from here. */
+export const FLUSH_MS = 2;
+/** At the end, the terminal is given back even behind a frame it hasn't taken: tried this many times. */
+const LEAVE_TRIES = 10_000;
 
 const ENTER = '\u001b[?1049h\u001b[?25l';
 const LEAVE = '\u001b[?25h\u001b[?1049l';
@@ -367,6 +402,7 @@ export function run(io: Io, follower: Follower): Running {
   let lastDraw = Number.NEGATIVE_INFINITY;
   let wasReplaying = true;
   let pending: { cancel: () => void } | undefined;
+  let flushing: { cancel: () => void } | undefined;
   let finish: (code: number) => void = () => undefined;
   const done = new Promise<number>((settle) => {
     finish = settle;
@@ -374,9 +410,18 @@ export function run(io: Io, follower: Follower): Running {
   let over = false;
   let failure: unknown;
 
+  /** What the terminal couldn't take is written again shortly, so a frame is out in milliseconds, not at
+   *  the next draw (see `descriptorScreen`). Guarded like every draw: a hang-up here ends the view too. */
+  const settle = (wait: number) => () => {
+    flushing = undefined;
+    const did = screen.flush?.();
+    if (did === 'moved') flushing = io.later(guarded(settle(FLUSH_MS * 2)), FLUSH_MS);
+    if (did === 'stuck') flushing = io.later(guarded(settle(Math.min(wait * 2, POLL_MS))), wait);
+  };
   const draw = () => {
     lastDraw = io.now();
     screen.write(paintScreen(follower.draw({ cols: screen.columns, rows: screen.rows }, lastDraw)));
+    if (flushing === undefined && screen.flush !== undefined && screen.flush() !== 'done') flushing = io.later(guarded(settle(FLUSH_MS * 2)), FLUSH_MS);
   };
   /** Giving the terminal back must finish whatever throws: each step is tried on its own. */
   const attempt = (step: () => unknown) => {
@@ -426,13 +471,19 @@ export function run(io: Io, follower: Follower): Running {
     if (over) return;
     over = true;
     attempt(() => pending?.cancel());
+    attempt(() => flushing?.cancel());
     attempt(() => keyboard.off('data', onKey));
     attempt(() => keyboard.off('end', onGone));
     attempt(() => keyboard.off('error', onGone));
     attempt(() => screen.off('resize', onResize));
     if (keyboard.isTTY) attempt(() => keyboard.setRawMode(false));
     attempt(() => keyboard.pause());
-    attempt(() => screen.write(LEAVE));
+    // Behind a frame the terminal hasn't taken, the way back would wait for a draw that never comes, and
+    // leave the terminal on the alternate screen with no cursor: finish the frame, then leave, here.
+    attempt(() => {
+      screen.write(LEAVE);
+      for (let n = 0; n < LEAVE_TRIES && screen.flush !== undefined && screen.flush() !== 'done'; n++);
+    });
     finish(code);
   }
 

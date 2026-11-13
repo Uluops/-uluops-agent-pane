@@ -112,6 +112,13 @@ export function arrange(panes: readonly PaneRef[], viewport: Viewport, ui: Selec
   return { placements: strip(everyone.slice(0, fits), 0, cols, row), overflow: everyone.length - fits };
 }
 
+/** The order a list of panes reads in (layout §5.1): attention first, then the rest still working, in
+ *  spawn order, then finished panes newest first. An open pane walks it, over every agent, so `→` lands on
+ *  the row below where that pane sits in the list (D173). */
+export function listOrder(panes: readonly PaneRef[]): string[] {
+  return [...attentionFirst(panes.filter((p) => p.signal !== 'done')), ...newest(panes.filter((p) => p.signal === 'done'))].map((p) => p.id);
+}
+
 /** Ids by when each agent first appeared, by source time, so no arrival order shows in the grid. */
 export function spawnOrder(instances: ReadonlyMap<string, AgentFacts>): string[] {
   const born = (id: string) => instances.get(id)?.life.born_t ?? 0;
