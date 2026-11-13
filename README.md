@@ -36,6 +36,15 @@ dd2dec1b -Users-me-project · no hooks · 0 running · 17 finished   q quit
   o docs-validator  ■ done  ~79.5k  cache 79%  — reported
 ```
 
+Each region names its glyphs on its own header line. All of them:
+
+| Glyph | Where | Means |
+|---|---|---|
+| `█` `▓` `▒` `▚` | token bar | input, cache write, output, thinking; `cache read 93%` beside the total is the share of the prompt read from cache |
+| `▲` `●` `○` | findings | critical or high, medium, low or info or unrated; rows run most severe first, and the header counts each severity over every finding |
+| `·` `∘` `∗` `▪` `█` | a file's tape | read, search, glob, edit, write, oldest first; `⚠` is eight or more edits and writes to one file |
+| `●` `◷` `■` `⏸` `◌` `✖` | state | working, in a long tool call, done, blocked, stalled, error |
+
 It reads the session's transcripts and draws in the terminal's alternate screen; `q` or ctrl-c
 gives the terminal back. The state is the one coloured thing, from a fixed table, so it reads the same
 on every pane: at 16, 256 or truecolor by what `TERM` and `COLORTERM` say, and none with `NO_COLOR` or

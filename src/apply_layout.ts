@@ -10,6 +10,7 @@ import type { Tier } from './arrange.js';
 import type { Signal, StopCause } from './derive.js';
 import type { FindingsState, PaneView } from './project.js';
 import type { Theme } from './resolve.js';
+import { TAPE } from './tape.js';
 
 type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report';
 type Labelled = Exclude<Region, 'header'>;
@@ -87,6 +88,14 @@ export interface FilesNode {
   readonly count: number;
   readonly rows: PaneView['files'];
   readonly more: number;
+  /** The marks the shown rows use, each with its word, in a fixed order: the header's key (D175). */
+  readonly key: readonly Key[];
+}
+
+/** A glyph and what it stands for, printed together so nobody has to guess (D175). */
+export interface Key {
+  readonly glyph: string;
+  readonly word: string;
 }
 
 export interface FindingsNode {
@@ -97,6 +106,12 @@ export interface FindingsNode {
   readonly count: number;
   readonly text: string;
   readonly trust: PaneView['findings']['trust'];
+  /** The count is a floor, so each severity's is too. */
+  readonly cut: boolean;
+  /** Every finding, counted by severity, most severe first, leaving out what has none: the header's key,
+   *  and what the rows a tier cuts off were (D175). */
+  readonly tally: readonly (Key & { readonly count: number })[];
+  /** Most severe first, the report's order kept within a severity (D175). */
   readonly rows: readonly { readonly glyph: string; readonly severity: unknown; readonly title: string }[];
 }
 
@@ -154,6 +169,13 @@ const SEVERITY: ReadonlyMap<unknown, string> = new Map([
   ['info', '○'],
 ]);
 const UNRATED = '○';
+/** Most severe first. A report's word that isn't one of these is unrated, and goes last (D175). */
+const RANKS: readonly string[] = ['critical', 'high', 'medium', 'low', 'info', 'unrated'];
+const rank = (severity: unknown): number => {
+  const at = RANKS.indexOf(severity as string);
+  return at === -1 ? RANKS.length - 1 : at;
+};
+const THRASHING: Key = { glyph: '⚠', word: 'thrashing' };
 
 /** Spec-owned (D38, §8.2): no theme key reaches this. `done` means stopped, and nothing here can say
  *  an agent succeeded, because no source can (D57). */
@@ -269,18 +291,28 @@ function tokens(entry: RegionEntry, layout: Layout, t: PaneView['tokens']): Toke
 
 function files(entry: RegionEntry, layout: Layout, rows: PaneView['files']): FilesNode {
   const limit = entry.limit ?? rows.length;
+  const shown = rows.slice(0, limit);
+  const marks = Object.entries(TAPE).filter(([, glyph]) => shown.some(({ tape }) => tape.includes(glyph)));
   return {
     region: 'file_ledger',
     mode: entry.mode ?? 'full',
     label: label(layout, 'file_ledger'),
     count: rows.length,
-    rows: rows.slice(0, limit),
+    rows: shown,
     more: Math.max(0, rows.length - limit),
+    key: [...marks.map(([word, glyph]) => ({ glyph, word })), ...(shown.some(({ thrashing }) => thrashing) ? [THRASHING] : [])],
   };
 }
 
 function findings(entry: RegionEntry, layout: Layout, f: PaneView['findings']): FindingsNode {
   const limit = entry.limit ?? f.items.length;
+  // A stable sort, so findings of one severity keep the order the report gave them.
+  const sorted = [...f.items].sort((a, b) => rank(a.severity) - rank(b.severity));
+  const tally = RANKS.map((word, at) => ({
+    glyph: SEVERITY.get(word) ?? UNRATED,
+    word,
+    count: sorted.filter(({ severity }) => rank(severity) === at).length,
+  })).filter(({ count }) => count > 0);
   return {
     region: 'findings',
     mode: entry.mode ?? 'full',
@@ -291,7 +323,9 @@ function findings(entry: RegionEntry, layout: Layout, f: PaneView['findings']): 
     // is the trust mark: it says who claims this at every tier, with no key to remove it.
     text: f.state === 'known' ? `${f.count}${f.cut ? '+' : ''} reported` : '— reported',
     trust: f.trust,
-    rows: f.items.slice(0, limit).map(({ severity, title }) => ({ glyph: SEVERITY.get(severity) ?? UNRATED, severity, title })),
+    cut: f.cut === true,
+    tally,
+    rows: sorted.slice(0, limit).map(({ severity, title }) => ({ glyph: SEVERITY.get(severity) ?? UNRATED, severity, title })),
   };
 }
 

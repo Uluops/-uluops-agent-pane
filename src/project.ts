@@ -6,8 +6,8 @@
 import { blockState, finished, stopCause, type Signal, type Signals, type StopCause } from './derive.js';
 import type { AgentFacts, FileFact, ReportFact, TokenFacts } from './fold.js';
 import type { Doc } from './gate.js';
+import { TAPE } from './tape.js';
 
-const TAPE: Readonly<Record<string, string>> = { read: '·', search: '∘', glob: '∗', edit: '▪', write: '█' };
 const READ_OPS: readonly string[] = ['read', 'search', 'glob'];
 const WRITE_OPS: readonly string[] = ['edit', 'write'];
 const TAPE_CELLS = 16;

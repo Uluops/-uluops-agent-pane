@@ -70,6 +70,14 @@ const BLOCKS: Readonly<Record<string, string>> = {
   thinking: '▚',
   cache_read: '░',
 };
+/** What each block is, beside it in the legend (D175). `cache write` is what `▓` adds; the head's share is
+ *  `cache read`, so the two can't be read as one. */
+const NAMES: Readonly<Record<string, string>> = {
+  uncached_input: 'input',
+  cache_creation: 'cache write',
+  output: 'output',
+  thinking: 'thinking',
+};
 
 /** The state cell: glyph, word and age. Too narrow for the age, it goes whole and the state stays. */
 function state({ status }: HeaderNode, upper: boolean, width = Number.POSITIVE_INFINITY): string {
@@ -194,16 +202,40 @@ function bar(segments: TokenNode['segments'], width: number): string {
   return segments.map((s, n) => (BLOCKS[s.component] ?? '?').repeat(got[n] as number)).join('');
 }
 
-function meterLines(meter: TokenNode, cap: string, width: number): string[] {
-  const indent = ' '.repeat(METER_INDENT);
-  const head = `${cap.padEnd(METER_INDENT)}${meter.available ? whole([meter.total.text, `cache ${meter.cache.text}`], width - Math.max(METER_INDENT, cap.length)) : meter.total.text}`;
-  if (!meter.available) return [head];
-  const legend = meter.segments.filter((s) => s.value > 0).map((s) => `${BLOCKS[s.component] ?? '?'} ${s.text}`);
-  return [head, indent + bar(meter.segments, Math.max(10, Math.min(40, width - 12))), indent + whole(legend, width - METER_INDENT)];
+/** The prompt's side of the meter, which a two-line legend puts on its first line and output on its second. */
+const PROMPT_SIDE: ReadonlySet<string> = new Set(['uncached_input', 'cache_creation']);
+
+/** Every part named (D175): on one line under the bar, else the prompt's side over the output's, under the
+ *  bar or, narrower, at the regions' indent. Only where that can't fit do the names go, all at once, and the
+ *  parts drop whole from the end, so a glyph is never named on one part and left bare on the next. */
+function legendLines(segments: TokenNode['segments'], width: number): string[] {
+  const parts = segments.filter((s) => s.value > 0);
+  const glyph = (s: TokenNode['segments'][number]) => BLOCKS[s.component] ?? '?';
+  const named = (side: typeof parts) => side.map((s) => `${glyph(s)} ${NAMES[s.component] ?? s.component} ${s.text}`).join(GAP);
+  const under = ' '.repeat(METER_INDENT);
+  const one = named(parts);
+  if (cells(one) <= width - METER_INDENT) return [under + one];
+  const sides = [named(parts.filter((s) => PROMPT_SIDE.has(s.component))), named(parts.filter((s) => !PROMPT_SIDE.has(s.component)))].filter((line) => line !== '');
+  for (const pad of [under, INDENT]) if (sides.every((line) => cells(pad + line) <= width)) return sides.map((line) => pad + line);
+  return [under + whole(parts.map((s) => `${glyph(s)} ${s.text}`), width - METER_INDENT)];
 }
 
+function meterLines(meter: TokenNode, cap: string, width: number): string[] {
+  const indent = ' '.repeat(METER_INDENT);
+  const head = `${cap.padEnd(METER_INDENT)}${meter.available ? whole([meter.total.text, `cache read ${meter.cache.text}`], width - Math.max(METER_INDENT, cap.length)) : meter.total.text}`;
+  if (!meter.available) return [head];
+  return [head, indent + bar(meter.segments, Math.max(10, Math.min(40, width - 12))), ...legendLines(meter.segments, width)];
+}
+
+/** A section's header with its key after it, each part whole and the key dropping from its end first. */
+function keyed(cap: string, first: string, key: readonly string[], width: number): string {
+  return whole([cap, first, ...key], width) || whole([first, ...key], width);
+}
+
+/** The count, then each severity's, most severe first, so a narrow pane loses the least severe (D175). */
 function findingsLines(found: FindingsNode, cap: string, width: number): string[] {
-  return [whole([cap, found.text], width) || whole([found.text], width), ...found.rows.map((row) => `${INDENT}${row.glyph} ${row.title}`)];
+  const key = found.tally.map(({ glyph, word, count }) => `${glyph} ${count}${found.cut ? '+' : ''} ${word}`);
+  return [keyed(cap, found.text, key, width), ...found.rows.map((row) => `${INDENT}${row.glyph} ${row.title}`)];
 }
 
 /** Each path keeps its end, which names the file; its tape of operations prints whole or not at all. */
@@ -214,7 +246,8 @@ function ledgerLines(ledger: FilesNode, cap: string, width: number): string[] {
     return room >= 8 ? `${INDENT}${fitTail(path, room)}${GAP}${marks}` : `${INDENT}${fitTail(path, width - INDENT.length)}`;
   });
   const more = ledger.more > 0 ? [`${INDENT}+${ledger.more} more`] : [];
-  return [whole([cap, String(ledger.count)], width) || whole([String(ledger.count)], width), ...rows, ...more];
+  const key = ledger.key.map(({ glyph, word }) => `${glyph} ${word}`);
+  return [keyed(cap, String(ledger.count), key, width), ...rows, ...more];
 }
 
 /** Calls and wait, then the tally on a line of its own, whole or not at all (D128), then the action. */

@@ -95,6 +95,11 @@ test('the same input gives the same tree, in any key order, and nothing given is
     assert.equal(dump(first), dump(tree(reversed(view), tier, reversed(socrates), reversed(layout))), `${tier}: key order`);
     assert.deepEqual({ layout, view, socrates }, before, `${tier}: mutated an input`);
   }
+  // The sample's findings are already in severity order, so sorting them in place would change nothing there.
+  const unsorted = tweak({ findings: { count: 2, items: [{ severity: 'low', title: 'a' }, { severity: 'high', title: 'b' }] } });
+  const kept = structuredClone(unsorted);
+  for (const tier of TIERS) tree(unsorted, tier);
+  assert.deepEqual(unsorted, kept, 'putting findings in severity order sorted the view');
 });
 
 test('each tier shows the default grid, and takes no width', () => {
@@ -320,6 +325,49 @@ test('limits cut rows, the ledger says how many it left, and the counts stay who
   const open: Layout = { tiers: [{ id: 'one', min: { cols: 1, rows: 1 }, regions: [{ region: 'file_ledger' }, { region: 'findings' }] }] };
   assert.equal(region<FilesNode>(tree({ ...view, files: many(30) }, 'one', socrates, open), 'file_ledger').rows.length, 30, 'no limit shows all');
   assert.equal(region<FindingsNode>(tree(six, 'one', socrates, open), 'findings').rows.length, 6, 'no limit shows all');
+});
+
+// D175 (Alex 2026-11-13): the rows a tier keeps are the most severe, and the header can say what the
+// rest were.
+const mixed = [
+  { severity: 'low', title: 'a' },
+  { severity: 'critical', title: 'b' },
+  { severity: 'medium', title: 'c' },
+  { severity: 'high', title: 'd' },
+  { severity: 'info', title: 'e' },
+  { severity: 'warning', title: 'f' },
+  { severity: 'high', title: 'g' },
+  { severity: undefined, title: 'h' },
+];
+
+test('finding rows run most severe first, the report order kept within a severity (D175)', () => {
+  const all = tweak({ findings: { count: mixed.length, items: mixed } });
+  const open: Layout = { tiers: [{ id: 'one', min: { cols: 1, rows: 1 }, regions: [{ region: 'findings' }] }] };
+  const titles = region<FindingsNode>(tree(all, 'one', socrates, open), 'findings').rows.map(({ title }) => title);
+  assert.deepEqual(titles, ['b', 'd', 'g', 'c', 'a', 'e', 'f', 'h'], 'two highs stay as the report gave them; unrated go last, in order');
+  const kept = region<FindingsNode>(tree(all, 'standard'), 'findings');
+  assert.deepEqual(kept.rows.map(({ title }) => title), ['b', 'd', 'g', 'c'], 'a limit cuts the least severe');
+  assert.equal(found(all, 'tile').rows[0]?.title, 'b', 'a tier showing one finding shows the worst');
+});
+
+test('findings are counted by severity over every finding, not the rows shown (D175)', () => {
+  const all = tweak({ findings: { count: mixed.length, items: mixed } });
+  const counts = (v: PaneView, tier = 'standard') => found(v, tier).tally.map(({ glyph, word, count }) => `${glyph} ${count} ${word}`);
+  assert.deepEqual(counts(all), ['▲ 1 critical', '▲ 2 high', '● 1 medium', '○ 1 low', '○ 1 info', '○ 2 unrated']);
+  assert.equal(found(all, 'standard').rows.length, 4, 'four rows shown, eight counted');
+  assert.deepEqual(counts(view), ['▲ 1 high', '● 1 medium'], 'a severity with none is left out');
+  assert.deepEqual(counts(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } })), []);
+  assert.deepEqual([found(all).cut, found(tweak({ findings: { cut: true } })).cut], [false, true]);
+});
+
+test('the ledger keys the marks its shown rows use, in tape order, and thrashing when shown (D175)', () => {
+  const key = (files: PaneView['files']) => region<FilesNode>(tree({ ...view, files }, 'standard'), 'file_ledger').key.map(({ glyph, word }) => `${glyph} ${word}`);
+  const row = (tape: string, thrashing = false) => ({ path: 'p', tape, thrashing });
+  assert.deepEqual(key([row('█▪'), row('∗·∘')]), ['· read', '∘ search', '∗ glob', '▪ edit', '█ write']);
+  assert.deepEqual(key([row('··'), row('·', true)]), ['· read', '⚠ thrashing']);
+  const hidden = [...Array.from({ length: 5 }, () => row('·')), row('█', true)];
+  assert.deepEqual(key(hidden), ['· read'], 'a row past the limit keys nothing');
+  assert.deepEqual(key([]), []);
 });
 
 test('the tally is one group: what falls together sits together (D83)', () => {

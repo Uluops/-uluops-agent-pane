@@ -315,13 +315,14 @@ test('a standard pane is its header, then each region under its caption (U13a)',
   assert.deepEqual(at(named('scout'), 'standard', 36), [
     'o scout 1.3.5              ● WORKING',
     'Examine the auth design',
-    'TOKENS   51.0k  cache 93%',
+    'TOKENS   51.0k  cache read 93%',
     '         ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒▒▚▚',
-    '         █ 12  ▓ 41.2k  ▒ 5.1k',
-    'FINDINGS  2 reported',
+    '  █ input 12  ▓ cache write 41.2k',
+    '  ▒ output 5.1k  ▚ thinking 4.7k',
+    'FINDINGS  2 reported  ▲ 1 high',
     '  ▲ token expiry depends on the ser…',
     '  ● refresh is assumed to always ex…',
-    'FILES  6',
+    'FILES  6  · read  ∘ search  ▪ edit',
     '  src/auth/session.ts  ··▪',
     '  docs/auth-design.md  ·',
     '  src/auth/index.ts  ·∘',
@@ -392,15 +393,35 @@ test('the meter bar is exactly its width, shared by largest remainder', () => {
   assert.ok(off[from + 1]?.startsWith('FINDINGS'));
 });
 
-test('the legend drops whole segments, never a cut number', () => {
-  const legend = (width: number) => {
-    const shown = at(view, 'focus', width);
-    return (shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 2] ?? '').trimStart();
-  };
-  assert.equal(legend(80), '█ 12  ▓ 41.2k  ▒ 5.1k  ▚ 4.7k');
-  assert.equal(legend(36), '█ 12  ▓ 41.2k  ▒ 5.1k');
-  assert.equal(legend(22), '█ 12  ▓ 41.2k');
-  assert.equal(legend(21), '█ 12', 'one cell short of the next segment');
+/** The lines between the bar and the next region. */
+const legendOf = (v: PaneView, width: number): string[] => {
+  const shown = at(v, 'focus', width);
+  const from = shown.findIndex((line) => line.startsWith('TOKENS')) + 2;
+  return shown.slice(from, shown.findIndex((line, n) => n >= from && line.startsWith('FINDINGS')));
+};
+
+test('the legend names each part: one line, else prompt over output, under the bar, then at the indent (D175)', () => {
+  assert.deepEqual(legendOf(view, 72), ['         █ input 12  ▓ cache write 41.2k  ▒ output 5.1k  ▚ thinking 4.7k'], 'exactly its width');
+  assert.deepEqual(legendOf(view, 71), ['         █ input 12  ▓ cache write 41.2k', '         ▒ output 5.1k  ▚ thinking 4.7k']);
+  assert.deepEqual(legendOf(view, 40), ['         █ input 12  ▓ cache write 41.2k', '         ▒ output 5.1k  ▚ thinking 4.7k'], 'exactly its width');
+  assert.deepEqual(legendOf(view, 39), ['  █ input 12  ▓ cache write 41.2k', '  ▒ output 5.1k  ▚ thinking 4.7k'], 'too narrow under the bar');
+  assert.deepEqual(legendOf(view, 33), ['  █ input 12  ▓ cache write 41.2k', '  ▒ output 5.1k  ▚ thinking 4.7k']);
+  const quiet = tweak({ tokens: { uncached_input: 0, cache_creation: 0 } });
+  assert.deepEqual(legendOf(quiet, 39), ['         ▒ output 5.1k  ▚ thinking 4.7k']);
+  assert.deepEqual(legendOf(quiet, 38), ['  ▒ output 5.1k  ▚ thinking 4.7k'], 'a side with nothing in it takes no line');
+});
+
+test('the legend drops its names all at once, then whole segments, never a cut number', () => {
+  assert.deepEqual(legendOf(view, 32), ['         █ 12  ▓ 41.2k  ▒ 5.1k'], 'one cell short of the indented pair');
+  assert.deepEqual(legendOf(view, 22), ['         █ 12  ▓ 41.2k']);
+  assert.deepEqual(legendOf(view, 21), ['         █ 12'], 'one cell short of the next segment');
+  // A glyph named on one part and bare on the next would read as two kinds of legend.
+  for (let width = 10; width <= 100; width += 1) {
+    const text = legendOf(view, width).join(' ');
+    const names = text.match(/input|cache write|output|thinking/g)?.length ?? 0;
+    const glyphs = text.match(/[█▓▒▚]/g)?.length ?? 0;
+    assert.ok(names === 0 || names === glyphs, `${width}: ${text}`);
+  }
 });
 
 test('a file keeps its name when its path is long, its tape whole, and thrashing marked', () => {
@@ -481,7 +502,7 @@ test('the report id prints whole or not at all', () => {
 test('the legend leaves out a part with nothing in it', () => {
   const shown = at(tweak({ tokens: { thinking: 0, output: 9800 } }), 'focus', 80);
   const legend = shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 2] ?? '';
-  assert.ok(legend.includes('▒ 9.8k') && !legend.includes('▚'), legend);
+  assert.ok(legend.includes('▒ output 9.8k') && !legend.includes('▚') && !legend.includes('thinking'), legend);
 });
 
 test('an action clips and keeps its age whole', () => {
@@ -498,4 +519,18 @@ test('an action sharing the tally line clips to the room left, keeping its age',
     const line = tile(v, width)[2] as string;
     assert.ok(line.startsWith('5 read · 1 written · +41 bash  › ') && line.endsWith(' 42s') && cells(line) <= width, `${width}: ${line}`);
   }
+});
+
+test('the findings header counts each severity after the total, least severe dropping first (D175)', () => {
+  const items = ['low', 'critical', 'medium', 'high', 'info', 'warning', 'high', undefined].map((severity, n) => ({ severity, title: `t${n}` }));
+  const head = (width: number, cut = false) =>
+    at(tweak({ findings: { count: items.length, cut, items } }), 'focus', width).find((line) => line.startsWith('FINDINGS'));
+  assert.equal(head(100), 'FINDINGS  8 reported  ▲ 1 critical  ▲ 2 high  ● 1 medium  ○ 1 low  ○ 1 info  ○ 2 unrated');
+  assert.equal(head(43), 'FINDINGS  8 reported  ▲ 1 critical', 'one cell short of the next count');
+  assert.equal(head(44), 'FINDINGS  8 reported  ▲ 1 critical  ▲ 2 high');
+  assert.equal(head(100, true), 'FINDINGS  8+ reported  ▲ 1+ critical  ▲ 2+ high  ● 1+ medium  ○ 1+ low  ○ 1+ info  ○ 2+ unrated', 'a floor is a floor in each count');
+  const rows = at(tweak({ findings: { count: items.length, items } }), 'focus', 100);
+  const from = rows.findIndex((line) => line.startsWith('FINDINGS')) + 1;
+  assert.deepEqual(rows.slice(from, from + 3), ['  ▲ t1', '  ▲ t3', '  ▲ t6'], 'most severe first');
+  assert.equal(at(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 'focus', 100).find((line) => line.startsWith('FINDINGS')), 'FINDINGS  — reported');
 });

@@ -266,6 +266,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Every glyph is keyed on screen (spec D175, Alex 2026-11-13). The token legend names each part,
+  `█ input 12  ▓ cache write 41.2k  ▒ output 5.1k  ▚ thinking 4.7k`, on one line where it fits, else
+  the prompt's side over the output's; the names go, all at once, only where two lines can't hold
+  them. The share above it reads `cache read 93%` (it was `cache 93%`, right above `▓`, which is cache
+  *write*); rows and tiles keep `cache 93%`. The findings header counts each severity after the total,
+  over every finding rather than the rows shown, `FINDINGS  13 reported  ▲ 1 critical  ▲ 4 high  ● 5
+  medium`, each with `+` when the total has one, the least severe dropping first on a narrow pane.
+  The files header names the marks its shown rows use, `FILES  6  · read  ∘ search  ▪ edit`, and
+  `⚠ thrashing` when a shown row has it. A standard or focus pane can draw one more line than before,
+  for the legend's second line.
+- Findings rows run most severe first: critical, high, medium, low, info, then unrated, keeping the
+  report's order within a severity (spec D175, Alex 2026-11-13). They ran in the report's order, so a
+  tier showing four could leave a critical out as the fifth, and a one-finding row showed whatever the
+  report listed first. The tree's findings node gains `tally` and `cut`, and the files node `key`.
+
 - A report's body wraps to the open pane's width instead of 72 characters (spec D174, Alex 2026-11-12),
   so a wider terminal shows more of each line and a path is cut less often.
 
