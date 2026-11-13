@@ -73,6 +73,12 @@ const SEQUENCES: Readonly<Record<string, Press>> = {
   '\u001b[6~': 'page_down',
 };
 
+/** Mouse reporting's SGR form (spec D177): `ESC [ < b ; x ; y M` on a press, `m` on a release. The wheel is
+ *  button 64 up and 65 down; 4, 8 and 16 add shift, meta and ctrl, so a modified wheel still scrolls. */
+const SGR_MOUSE = /^\u001b\[<(\d+);\d+;\d+([Mm])$/;
+const MODIFIERS = 4 | 8 | 16;
+const WHEEL: Readonly<Record<number, Press>> = { 64: 'up', 65: 'down' };
+
 const SINGLE: Readonly<Record<string, Press>> = {
   '\r': 'open',
   '\n': 'open',
@@ -96,6 +102,11 @@ function csiEnd(chunk: string, from: number): number {
  * skipped as one key, and its bytes can't be read as others: `ESC [ 1 ; 5 q` is ctrl-something, not a
  * quit. An `ESC` alone, or before another `ESC`, is `esc`; `ESC` before any other character is an alt
  * chord, skipped with that character. A pasted `q` still quits: it is a key like any other.
+ *
+ * A wheel turn is a line up or down, one per report, so a trackpad scrolls as far as it reports
+ * (spec D177). A click is a key this doesn't know. A terminal that takes mouse reporting but not its
+ * SGR form sends `ESC [ M` and three raw bytes, any of which can be a `q`; those are read with it, so a
+ * click never quits.
  */
 export function keys(chunk: string): Press[] {
   const out: Press[] = [];
@@ -114,9 +125,16 @@ export function keys(chunk: string): Press[] {
       n += 1;
       continue;
     }
+    if (next === '[' && chunk[n + 2] === 'M') {
+      const wheel = WHEEL[((chunk.charCodeAt(n + 3) - 32) & ~MODIFIERS)];
+      if (wheel !== undefined) out.push(wheel);
+      n = Math.min(chunk.length, n + 6);
+      continue;
+    }
     const end = next === '[' ? csiEnd(chunk, n + 2) : next === 'O' ? Math.min(chunk.length, n + 3) : n + 2;
     const sequence = chunk.slice(n, end);
-    const press = Object.hasOwn(SEQUENCES, sequence) ? SEQUENCES[sequence] : undefined;
+    const mouse = SGR_MOUSE.exec(sequence);
+    const press = mouse !== null ? (mouse[2] === 'M' ? WHEEL[Number(mouse[1]) & ~MODIFIERS] : undefined) : Object.hasOwn(SEQUENCES, sequence) ? SEQUENCES[sequence] : undefined;
     if (press !== undefined) out.push(press);
     n = end;
   }

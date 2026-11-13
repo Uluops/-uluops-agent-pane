@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import type { Refusal } from './binding.js';
 import type { ProvenanceRefusal } from './install.js';
 
-const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain]
-                              a pane per subagent of one session; q quits
+const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain] [--no-mouse]
+                              a pane per subagent of one session; q quits; the wheel scrolls
+                              an open pane, and --no-mouse leaves the mouse to the terminal
                               exits 0, 2 on a refusal, 1 on an internal failure, 128+n on signal n
        agent-pane sessions    list sessions, newest first: id, age, agents, folder
        agent-pane hooks install|uninstall
@@ -231,7 +232,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stdout.write(USAGE);
     return 0;
   }
-  const given = flags(args, ['--session', '--label'], ['--plain']);
+  const given = flags(args, ['--session', '--label'], ['--plain', '--no-mouse']);
   if (given === undefined) {
     process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
     return 2;
@@ -298,6 +299,7 @@ async function follow(args: readonly string[]): Promise<number> {
     {
       screen,
       keyboard: process.stdin,
+      mouse: !given.has('--no-mouse'),
       now: () => Date.now(),
       later: (next, ms) => {
         const timer = setTimeout(next, ms);

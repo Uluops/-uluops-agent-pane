@@ -158,6 +158,22 @@ test('the driver takes the terminal, and gives it back on q', async () => {
   assert.equal(keyboard.listenerCount('data'), 0);
 });
 
+test('with the mouse on, reporting starts after the alternate screen and ends before it is given back (D177)', async () => {
+  const { io, screen, keyboard } = fakeIo();
+  const view = run({ ...io, mouse: true }, follower(session()));
+  assert.equal(screen.written[0], '\u001b[?1049h\u001b[?25l\u001b[?1000h\u001b[?1006h');
+  keyboard.emit('data', '\u001b[<65;1;1M');
+  keyboard.emit('data', 'q');
+  assert.equal(await view.done, 0);
+  assert.equal(screen.written.at(-1), '\u001b[?1006l\u001b[?1000l\u001b[?25h\u001b[?1049l', 'off first, so the shell is sent no reports');
+  // Off, the default for a test's io and what `--no-mouse` gives: no reporting asked for, none ended.
+  const off = fakeIo();
+  const plain = run(off.io, follower(session()));
+  off.keyboard.emit('data', 'q');
+  await plain.done;
+  assert.ok(!off.screen.written.join('').includes('?1000'), 'no mouse');
+});
+
 test('the view ends when its terminal goes away: the keyboard ends or fails (exit 129, as SIGHUP)', async () => {
   // Live, 2026-11-10: a follower whose tmux server was killed outlived its terminal under launchd.
   for (const event of ['end', 'error'] as const) {

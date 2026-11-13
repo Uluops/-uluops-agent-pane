@@ -86,3 +86,22 @@ test('keys: an unknown sequence is one key, and its bytes never read as others',
   assert.deepEqual(keys('\u001bO'), [], 'a cut SS3');
   assert.deepEqual(keys('xyz\t'), []);
 });
+
+// D177: the wheel, as mouse reporting sends it. Probed 2026-11-13 (iTerm2; tmux, mouse off and on).
+const sgr = (button: number, end = 'M') => `\u001b[<${button};40;12${end}`;
+
+test('keys: a wheel turn is a line up or down, one per report, a modifier held or not', () => {
+  assert.deepEqual(keys(sgr(64) + sgr(65)), ['up', 'down']);
+  assert.deepEqual(keys(sgr(65).repeat(5)), Array<string>(5).fill('down'), 'a trackpad flick is as many lines as it reports');
+  assert.deepEqual(keys(sgr(64 + 4) + sgr(65 + 8) + sgr(64 + 16) + sgr(65 + 28)), ['up', 'down', 'up', 'down'], 'shift, meta, ctrl');
+  assert.deepEqual(keys(`${sgr(65)}q`), ['down', 'quit'], 'a key after it is read as one');
+});
+
+test('keys: a click, a release, a drag or a sideways wheel does nothing, and never reads as a key', () => {
+  assert.deepEqual(keys(sgr(0) + sgr(0, 'm') + sgr(2) + sgr(32) + sgr(96) + sgr(66) + sgr(67) + sgr(64, 'm')), []);
+  // The SGR form's digits can't be keys, but the old form's raw bytes can: x = 81 is `q`.
+  assert.deepEqual(keys('\u001b[M qq'), [], 'an old-form click at column 81 does not quit');
+  assert.deepEqual(keys('\u001b[M`!!\u001b[Ma!!'), ['up', 'down'], 'and its wheel scrolls');
+  assert.deepEqual(keys('\u001b[M qqq'), ['quit'], 'a q after the report is a q');
+  assert.deepEqual(keys('\u001b[M '), [], 'cut short, nothing');
+});

@@ -298,6 +298,8 @@ export interface Io {
   readonly keyboard: Keyboard;
   readonly now: () => number;
   readonly later: (run: () => void, ms: number) => { readonly cancel: () => void };
+  /** Mouse reporting on, for the wheel (D177). `follow` turns it on unless `--no-mouse`. */
+  readonly mouse?: boolean;
 }
 
 /** A write error that means the terminal is gone, not that something failed: the view ends as SIGHUP's. */
@@ -382,6 +384,12 @@ const LEAVE_TRIES = 10_000;
 
 const ENTER = '\u001b[?1049h\u001b[?25l';
 const LEAVE = '\u001b[?25h\u001b[?1049l';
+/** Mouse reporting, its SGR form (spec D177), so a wheel or trackpad scrolls the open pane. Probed
+ *  2026-11-13 in iTerm2 and in tmux with its mouse off and on: this reached the view in all three.
+ *  Alternate scroll (`?1007`, the wheel sent as arrow keys) reached it in iTerm2 only; tmux drops it.
+ *  Turned off before the main screen comes back, so the shell isn't sent reports after the view. */
+const MOUSE_ON = '\u001b[?1000h\u001b[?1006h';
+const MOUSE_OFF = '\u001b[?1006l\u001b[?1000l';
 
 /** Draws a frame over the last: home, each row cleared to its end, and everything below cleared. */
 export function paintScreen(rows: readonly string[]): string {
@@ -481,7 +489,7 @@ export function run(io: Io, follower: Follower): Running {
     // Behind a frame the terminal hasn't taken, the way back would wait for a draw that never comes, and
     // leave the terminal on the alternate screen with no cursor: finish the frame, then leave, here.
     attempt(() => {
-      screen.write(LEAVE);
+      screen.write(io.mouse === true ? MOUSE_OFF + LEAVE : LEAVE);
       for (let n = 0; n < LEAVE_TRIES && screen.flush !== undefined && screen.flush() !== 'done'; n++);
     });
     finish(code);
@@ -499,7 +507,7 @@ export function run(io: Io, follower: Follower): Running {
   });
 
   guarded(() => {
-    screen.write(ENTER);
+    screen.write(io.mouse === true ? ENTER + MOUSE_ON : ENTER);
     if (keyboard.isTTY) keyboard.setRawMode(true);
     keyboard.on('data', onKey);
     keyboard.on('end', onGone);

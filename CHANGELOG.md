@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A wheel or trackpad scrolls the open pane, a line per turn (spec D177, Alex 2026-11-13). `follow`
+  turns on mouse reporting in its SGR form after taking the alternate screen and off before giving it
+  back; `--no-mouse` leaves it off. Probed in iTerm2 and in tmux with its mouse off and on: alternate
+  scroll, the wheel sent as arrow keys, never reaches the view through tmux, so reporting is the mode
+  used. A click, a release, a drag and a sideways wheel do nothing. A click in the older report form,
+  `ESC [ M` and three raw bytes, is read whole, so a click at column 81, whose byte is `q`, doesn't
+  quit. While it runs, a plain drag no longer selects text: hold Option in iTerm2, or use `--no-mouse`.
 - Theme tooling (spec unit U19; D170, D171, D172). `agent-pane init theme <name>` writes a starter
   bound to the agent `<name>`, which loads as written; the name takes lower-case letters, digits, `_`
   and `-`, at most 64, because it is both the theme's id and the agent's name. The file is created

@@ -18,6 +18,7 @@ agent-pane follow                      # started from inside a session: that ses
 agent-pane follow --session 56a1c0de   # one session, by id or a unique prefix
 agent-pane follow --label auth-work    # the view line's name for it
 agent-pane follow --plain              # plain words everywhere
+agent-pane follow --no-mouse           # leave the mouse to the terminal: no wheel scrolling
 NO_COLOR=1 agent-pane follow           # no colour at all
 ```
 
@@ -26,8 +27,11 @@ NO_COLOR=1 agent-pane follow           # no colour at all
 | `→` `←` | move the cursor over the panes drawn; in an open pane, go to the next agent in the list's order (needing attention first, then finished newest first), off-screen ones too |
 | `⏎` | open the cursor's pane at the full width, the others as rows below it |
 | `esc` | back to the grid |
-| `↑` `↓`, `PgUp` `PgDn` or space | scroll an open pane; `↓ 12 more` on its bottom edge says what is below |
+| `↑` `↓`, the wheel, `PgUp` `PgDn` or space | scroll an open pane, the wheel a line per turn; `↓ 12 more` on its bottom edge says what is below |
 | `q`, ctrl-c | quit |
+
+The wheel reaches the view through mouse reporting, so a plain drag no longer selects text while it
+runs: in iTerm2 hold Option to select, or run with `--no-mouse`.
 
 ```text
 dd2dec1b -Users-me-project · no hooks · 0 running · 17 finished   q quit

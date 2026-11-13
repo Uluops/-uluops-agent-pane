@@ -76,6 +76,15 @@ test('a flag where a value belongs is a usage error, not a value', () => {
   }
 });
 
+test('follow takes --no-mouse (D177): off a terminal it refuses as any follow does, not as a stranger', () => {
+  const r = run('follow', '--no-mouse');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /draws to a terminal/);
+  assert.doesNotMatch(r.stderr, /unknown arguments/);
+  assert.match(run('follow', '--help').stdout, /--no-mouse/);
+  assert.match(run('follow', '--label', '--no-mouse').stderr, /unknown arguments/, 'and is a flag, not a value');
+});
+
 // U19: init, validate and preview, spawned, against a home of the test's own.
 const fixture = (name: string) => readFileSync(new URL(`../../test/fixtures/${name}.theme.json`, import.meta.url), 'utf8');
 const runIn = (home: string, ...args: string[]) =>
