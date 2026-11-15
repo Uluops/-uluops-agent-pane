@@ -4,7 +4,17 @@ import { chmodSync, mkdirSync, realpathSync, symlinkSync, utimesSync, writeFileS
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { agentCount, formatSessions, listSessions, resolveRoots } from '../src/sessions.js';
+import {
+  agentCount,
+  formatSessions,
+  listSessions,
+  parseSince,
+  resolveRoots,
+  selectSessions,
+  SESSIONS_SHOWN,
+  slugOf,
+  type Session,
+} from '../src/sessions.js';
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const B = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -95,4 +105,95 @@ test('a folder that lists but cannot be read into does not stop the listing', (t
   chmodSync(folder, 0o400);
   t.after(() => chmodSync(folder, 0o755));
   assert.deepEqual(listSessions(roots).map((s) => s.id), [B]);
+});
+
+// D178: --since, --folder, and the newest 20 unless --all.
+
+test('--since reads the age column\'s units and nothing else', () => {
+  assert.deepEqual(['1m', '30m', '2h', '3d', '99999d'].map(parseSince), [60_000, 1_800_000, 7_200_000, 259_200_000, 99_999 * 86_400_000]);
+  for (const bad of ['', '0m', '05m', '3', 'd', '3D', '3s', ' 3d', '3d ', '3dd', '-3d', '+3d', '1.5h', '100000d', '３d'])
+    assert.equal(parseSince(bad), undefined, JSON.stringify(bad));
+});
+
+test('a folder name is the path with everything but ASCII letters and digits turned to -', () => {
+  assert.equal(slugOf('/Users/me/work-himn'), '-Users-me-work-himn');
+  assert.equal(slugOf('/private/tmp/a.b_c/é'), '-private-tmp-a-b-c--');
+});
+
+function at(id: string, slug: string, mtimeMs: number): Session {
+  return { id, slug, transcript: `/x/${slug}/${id}.jsonl`, mtimeMs };
+}
+
+test('--folder matches the folder name exactly, never a part of it', () => {
+  const list = [at('a', '-Users-me-uluops', 3), at('b', '-private-tmp-x--Users-me-uluops-scratchpad', 2), at('c', '-Users-me-uluops-web', 1)];
+  assert.deepEqual(selectSessions(list, 10, { slug: '-Users-me-uluops' }).shown.map((s) => s.id), ['a']);
+  assert.deepEqual(selectSessions(list, 10, {}).shown.map((s) => s.id), ['a', 'b', 'c']);
+});
+
+test('--since keeps an age at its bound and drops one a millisecond past it; a future file has age 0', () => {
+  const now = 1_000_000;
+  const list = [at('future', '-f', now + 5), at('edge', '-f', now - 60_000), at('past', '-f', now - 60_001)];
+  assert.deepEqual(selectSessions(list, now, { sinceMs: 60_000 }).shown.map((s) => s.id), ['future', 'edge']);
+});
+
+test('the cut keeps the newest and counts what it left out after the filters, not before', () => {
+  const list = Array.from({ length: 25 }, (_, n) => at(`s${String(n).padStart(2, '0')}`, n % 5 === 0 ? '-other' : '-here', 100 - n));
+  const all = selectSessions(list, 100, { limit: SESSIONS_SHOWN });
+  assert.equal(SESSIONS_SHOWN, 20);
+  assert.deepEqual([all.shown.length, all.older, all.shown[0]?.id, all.shown[19]?.id], [20, 5, 's00', 's19']);
+  const here = selectSessions(list, 100, { slug: '-here', limit: SESSIONS_SHOWN });
+  assert.deepEqual([here.shown.length, here.older], [20, 0]);
+  const few = selectSessions(list, 100, { slug: '-here', limit: 3 });
+  assert.deepEqual([few.shown.map((s) => s.id), few.older], [['s01', 's02', 's03'], 17]);
+  assert.deepEqual([selectSessions(list, 100, {}).shown.length, selectSessions(list, 100, {}).older], [25, 0]);
+});
+
+function store(count: number) {
+  const claude = realpathSync(tempDir('agent-pane-sessions-cut-'));
+  const here = realpathSync(tempDir('agent-pane-sessions-here-'));
+  const projects = join(claude, 'projects');
+  const now = Date.now() / 1000;
+  for (let n = 0; n < count; n += 1) {
+    const slug = n === 0 ? slugOf(here) : `-elsewhere-${n}`;
+    mkdirSync(join(projects, slug), { recursive: true });
+    const file = join(projects, slug, `${String(n).padStart(8, '0')}-0000.jsonl`);
+    writeFileSync(file, '');
+    utimesSync(file, now - n * 3600, now - n * 3600); // n hours old
+  }
+  return { env: { ...process.env, CLAUDE_CONFIG_DIR: claude }, here };
+}
+
+test('`sessions` prints the newest 20 and says on stderr how many older it left; --all prints them', () => {
+  const { env } = store(23);
+  const cut = spawnSync(process.execPath, [cli, 'sessions'], { encoding: 'utf8', env });
+  assert.deepEqual([cut.status, cut.stdout.trim().split('\n').length, cut.stderr], [0, 20, '3 older: --all\n']);
+  assert.equal(cut.stdout.split('\n')[0]?.slice(0, 8), '00000000');
+  const all = spawnSync(process.execPath, [cli, 'sessions', '--all'], { encoding: 'utf8', env });
+  assert.deepEqual([all.status, all.stdout.trim().split('\n').length, all.stderr], [0, 23, '']);
+});
+
+test('`sessions --since 150m` keeps what is at most 150 minutes old', () => {
+  const { env } = store(5);
+  const r = spawnSync(process.execPath, [cli, 'sessions', '--since', '150m'], { encoding: 'utf8', env });
+  assert.deepEqual([r.status, r.stdout.trim().split('\n').map((l) => l.slice(0, 8))], [0, ['00000000', '00000001', '00000002']]);
+});
+
+test('`sessions --folder` takes a path, and . is the folder it runs in', () => {
+  const { env, here } = store(4);
+  const byPath = spawnSync(process.execPath, [cli, 'sessions', '--folder', here], { encoding: 'utf8', env });
+  assert.deepEqual([byPath.status, byPath.stdout.trim().split('\n').map((l) => l.slice(0, 8))], [0, ['00000000']]);
+  const dot = spawnSync(process.execPath, [cli, 'sessions', '--folder', '.'], { encoding: 'utf8', env, cwd: here });
+  assert.equal(dot.stdout, byPath.stdout);
+  const none = spawnSync(process.execPath, [cli, 'sessions', '--folder', join(here, 'absent')], { encoding: 'utf8', env });
+  assert.deepEqual([none.status, none.stdout, none.stderr], [0, '', '']);
+});
+
+test('`sessions` refuses a bad --since, a missing value and a repeated flag with 2, echoing nothing', () => {
+  const { env } = store(1);
+  for (const args of [['--since', '3x'], ['--since', '\u001b[31m3d'], ['--since'], ['--folder'], ['--all', '--all'], ['--since', '3d', '--since', '2d'], ['extra']]) {
+    const r = spawnSync(process.execPath, [cli, 'sessions', ...args], { encoding: 'utf8', env });
+    assert.equal(r.status, 2, args.join(' '));
+    assert.equal(r.stdout, '');
+    assert.ok(!r.stderr.includes('\u001b'), args.join(' '));
+  }
 });

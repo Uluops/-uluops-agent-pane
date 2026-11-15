@@ -35,6 +35,7 @@ const SPOOL = 'src/spool.ts';
 const INSTALL = 'src/install.ts';
 const INGEST = 'src/ingest.ts';
 const BINDING = 'src/binding.ts';
+const SESSIONS = 'src/sessions.ts';
 const ANCESTRY = 'src/ancestry.ts';
 const VALIDATE = 'src/validate.ts';
 const THEMES = 'src/themes.ts';
@@ -5905,5 +5906,89 @@ const cacheText`,
     name: `reporting without its SGR form`,
     from: `const MOUSE_ON = '\\u001b[?1000h\\u001b[?1006h';`,
     to: `const MOUSE_ON = '\\u001b[?1000h';`,
+  },
+  {
+    file: SESSIONS,
+    name: `--folder matches part of a folder name`,
+    from: `(slug === undefined || s.slug === slug)`,
+    to: `(slug === undefined || s.slug.includes(slug))`,
+  },
+  {
+    file: SESSIONS,
+    name: `--since drops an age at its bound`,
+    from: `nowMs - s.mtimeMs <= sinceMs`,
+    to: `nowMs - s.mtimeMs < sinceMs`,
+  },
+  {
+    file: SESSIONS,
+    name: `--since drops a file from the future`,
+    from: `nowMs - s.mtimeMs <= sinceMs`,
+    to: `nowMs - s.mtimeMs <= sinceMs && s.mtimeMs <= nowMs`,
+  },
+  {
+    file: SESSIONS,
+    name: `older counts what the filters left out`,
+    from: `older: kept.length - shown.length`,
+    to: `older: sessions.length - shown.length`,
+  },
+  {
+    file: SESSIONS,
+    name: `the cut keeps the oldest`,
+    from: `kept.slice(0, limit)`,
+    to: `kept.slice(-limit)`,
+  },
+  {
+    file: SESSIONS,
+    name: `sessions shows 21`,
+    from: `export const SESSIONS_SHOWN = 20;`,
+    to: `export const SESSIONS_SHOWN = 21;`,
+  },
+  {
+    file: SESSIONS,
+    name: `--since takes 0 or a leading zero`,
+    from: `/^([1-9][0-9]{0,4})([mhd])$/`,
+    to: `/^([0-9][0-9]{0,4})([mhd])$/`,
+  },
+  {
+    file: SESSIONS,
+    name: `--since takes six digits`,
+    from: `/^([1-9][0-9]{0,4})([mhd])$/`,
+    to: `/^([1-9][0-9]{0,5})([mhd])$/`,
+  },
+  {
+    file: SESSIONS,
+    name: `--since takes a trailing character`,
+    from: `/^([1-9][0-9]{0,4})([mhd])$/`,
+    to: `/^([1-9][0-9]{0,4})([mhd])/`,
+  },
+  {
+    file: SESSIONS,
+    name: `--since takes a leading character`,
+    from: `/^([1-9][0-9]{0,4})([mhd])$/`,
+    to: `/([1-9][0-9]{0,4})([mhd])$/`,
+  },
+  {
+    file: SESSIONS,
+    name: `--since reads an hour as a minute`,
+    from: `h: 3_600_000,`,
+    to: `h: 60_000,`,
+  },
+  {
+    file: SESSIONS,
+    name: `a folder name turns only its first character`,
+    from: `cwd.replace(/[^A-Za-z0-9]/g, '-')`,
+    to: `cwd.replace(/[^A-Za-z0-9]/, '-')`,
+  },
+  {
+    file: SESSIONS,
+    name: `a folder name keeps an underscore`,
+    from: `cwd.replace(/[^A-Za-z0-9]/g, '-')`,
+    to: `cwd.replace(/[^A-Za-z0-9_]/g, '-')`,
+  },
+  {
+    file: BINDING,
+    name: `the cwd guess files under the raw path`,
+    from: `const slug = slugOf(cwd);`,
+    to: `const slug = cwd;`,
   },
 ];

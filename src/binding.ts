@@ -14,6 +14,7 @@ import {
   sessionsIn,
   SESSION_ID,
   SLUG,
+  slugOf,
   type Roots,
   type Session,
 } from './sessions.js';
@@ -121,7 +122,7 @@ function bindEngine(roots: Roots, path: string): BindResult {
 }
 
 function bindGuess(roots: Roots, cwd: string): BindResult {
-  const slug = cwd.replace(/[^A-Za-z0-9]/g, '-');
+  const slug = slugOf(cwd);
   if (!isUnderRoot(roots, join(roots.projects, slug))) return refuse('outside_root');
   const [newest] = sessionsIn(roots, slug).sort(
     (a, b) => b.mtimeMs - a.mtimeMs || a.id.localeCompare(b.id),

@@ -166,7 +166,10 @@ What these rules do not cover:
   just never arrive.
 
 ```bash
-agent-pane sessions
+agent-pane sessions                         # the newest 20
+agent-pane sessions --all                   # every one
+agent-pane sessions --since 3d              # at most 3 days old: m, h or d, as the age column prints
+agent-pane sessions --folder ~/work/app     # launched from that folder exactly; --folder . is here
 ```
 
 ```text
@@ -175,7 +178,10 @@ agent-pane sessions
 ```
 
 One line a session, newest first: the id's first eight characters, age, agent count, and the folder
-it launched from. It reads `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set,
+it launched from. Without `--all` it prints the newest 20 that pass the filters and says on stderr
+how many older ones it left out (`31 older: --all`), so a pipe gets only the lines. `--folder`
+matches the whole folder name, never part of it: a scratchpad's folder name contains your home path,
+so a part match on a project's name would list every scratchpad too. It reads `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set,
 and only names and file times, never a transcript's content. `--version` and `--help` do what they
 say.
 

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `agent-pane sessions --since <age>`, `--folder <path>` and `--all` (spec D178, Alex 2026-11-15).
+  `--since` takes the age column's own units (`30m`, `2h`, `3d`) and keeps what is at most that old.
+  `--folder` takes a path, `.` for the current folder, resolves it through links, and keeps only
+  sessions filed under exactly that folder's name, made as `follow`'s guess makes it. A match on part
+  of the name was rejected: a scratchpad's folder name carries the home path, so on the store this
+  was built against, `uluops` would have matched about 300 scratchpad sessions. A bad `--since`, a
+  flag with no value or a repeated flag exits 2 and echoes nothing.
+
 - A wheel or trackpad scrolls the open pane, a line per turn (spec D177, Alex 2026-11-13). `follow`
   turns on mouse reporting in its SGR form after taking the alternate screen and off before giving it
   back; `--no-mouse` leaves it off. Probed in iTerm2 and in tmux with its mouse off and on: alternate
@@ -272,6 +280,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CLAUDE_CONFIG_DIR` says, because agent-metrics writes there.
 
 ### Changed
+
+- `agent-pane sessions` with no `--all` prints the newest 20, not every session, and says on stderr
+  how many older ones it left out (`408 older: --all`); stdout stays one line a session. A script
+  that read the whole list from a bare `sessions` now gets 20 lines: add `--all` (spec D178).
 
 - A report's Markdown tables are laid out to the open pane (spec D176, Alex 2026-11-13). A table that
   fits is padded into columns under a rule, aligned as its delimiter row says. One too wide wraps its

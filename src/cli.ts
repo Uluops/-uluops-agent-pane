@@ -4,7 +4,7 @@
 // permission prompt, loads the spool and nothing else.
 import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Refusal } from './binding.js';
 import type { ProvenanceRefusal } from './install.js';
@@ -13,7 +13,10 @@ const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--pla
                               a pane per subagent of one session; q quits; the wheel scrolls
                               an open pane, and --no-mouse leaves the mouse to the terminal
                               exits 0, 2 on a refusal, 1 on an internal failure, 128+n on signal n
-       agent-pane sessions    list sessions, newest first: id, age, agents, folder
+       agent-pane sessions [--since <age>] [--folder <path>] [--all]
+                              list sessions, newest first: id, age, agents, folder; the newest
+                              20 unless --all; --since 3d is the age column's units (m, h, d);
+                              --folder . is sessions launched from this folder
        agent-pane hooks install|uninstall
                               add or remove the two hooks that show BLOCKED and the session's end
        agent-pane init theme <name>
@@ -319,6 +322,34 @@ async function follow(args: readonly string[]): Promise<number> {
   return code;
 }
 
+/** D178. Lines go to stdout, one a session, so a pipe gets only those; what the cut left out is said on stderr. */
+async function sessions(args: readonly string[]): Promise<number> {
+  const given = flags(args, ['--since', '--folder'], ['--all']);
+  if (given === undefined) {
+    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    return 2;
+  }
+  const { formatSessions, listSessions, parseSince, realpathOrSelf, resolveRoots, selectSessions, SESSIONS_SHOWN, slugOf } = await import('./sessions.js');
+  const since = given.get('--since');
+  const sinceMs = since === undefined ? undefined : parseSince(since);
+  if (since !== undefined && sinceMs === undefined) {
+    process.stderr.write('agent-pane: --since takes a whole number and m, h or d, as the age column prints: 30m, 2h, 3d\n');
+    return 2;
+  }
+  const folder = given.get('--folder');
+  // Claude Code files a session under the launch folder's real path (`/tmp` is `-private-tmp-…`).
+  const slug = folder === undefined ? undefined : slugOf(realpathOrSelf(resolve(folder)));
+  const nowMs = Date.now();
+  const { shown, older } = selectSessions(listSessions(resolveRoots(process.env, homedir())), nowMs, {
+    ...(slug === undefined ? {} : { slug }),
+    ...(sinceMs === undefined ? {} : { sinceMs }),
+    ...(given.has('--all') ? {} : { limit: SESSIONS_SHOWN }),
+  });
+  process.stdout.write(formatSessions(shown, nowMs));
+  if (older > 0) process.stderr.write(`${older} older: --all\n`);
+  return 0;
+}
+
 function main(args: readonly string[]): number | Promise<number> {
   const [first] = args;
   if (args.length === 1 && (first === '--version' || first === '-V')) {
@@ -335,12 +366,7 @@ function main(args: readonly string[]): number | Promise<number> {
   if (first === 'init') return init(args.slice(1));
   if (first === 'validate') return validate(args.slice(1));
   if (first === 'preview') return preview(args.slice(1));
-  if (args.length === 1 && first === 'sessions') {
-    return import('./sessions.js').then(({ formatSessions, listSessions, resolveRoots }) => {
-      process.stdout.write(formatSessions(listSessions(resolveRoots(process.env, homedir())), Date.now()));
-      return 0;
-    });
-  }
+  if (first === 'sessions') return sessions(args.slice(1));
   // The argument is not echoed: nothing here needs it, and fixed text needs no `clean` (§7.4).
   process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
   return 2;

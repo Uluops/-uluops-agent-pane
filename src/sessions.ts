@@ -65,6 +65,49 @@ export function listSessions(roots: Roots): Session[] {
     .sort((a, b) => b.mtimeMs - a.mtimeMs || a.id.localeCompare(b.id));
 }
 
+/**
+ * The folder name Claude Code files a session under: the launch cwd with every character that isn't
+ * an ASCII letter or digit turned to `-` (298 of 298 sessions, spec §5.2). `follow`'s guess and
+ * `sessions --folder` both use it, so the two can't disagree on what a folder's sessions are.
+ */
+export function slugOf(cwd: string): string {
+  return cwd.replace(/[^A-Za-z0-9]/g, '-');
+}
+
+/** D178. `sessions` prints this many unless `--all`. */
+export const SESSIONS_SHOWN = 20;
+
+const AGE_UNIT: Readonly<Record<string, number>> = { m: 60_000, h: 3_600_000, d: 86_400_000 };
+
+/** D178. `--since` in the age column's own units: a whole number from 1, then `m`, `h` or `d`. Undefined for anything else. */
+export function parseSince(text: string): number | undefined {
+  const match = /^([1-9][0-9]{0,4})([mhd])$/.exec(text);
+  if (match === null) return undefined;
+  return Number(match[1]) * (AGE_UNIT[match[2] as string] as number);
+}
+
+export interface Selection {
+  /** Exact folder name; a substring would match every scratchpad under the same home. */
+  readonly slug?: string;
+  /** Keep a session whose age is at most this; a file from the future is negative, so it is kept. */
+  readonly sinceMs?: number;
+  /** Keep at most this many, newest first; undefined keeps all. */
+  readonly limit?: number;
+}
+
+/** D178. Filters a newest-first list, then cuts it; `older` counts what the cut left out, not what the filters did. */
+export function selectSessions(
+  sessions: readonly Session[],
+  nowMs: number,
+  { slug, sinceMs, limit }: Selection,
+): { readonly shown: readonly Session[]; readonly older: number } {
+  const kept = sessions.filter(
+    (s) => (slug === undefined || s.slug === slug) && (sinceMs === undefined || nowMs - s.mtimeMs <= sinceMs),
+  );
+  const shown = limit === undefined ? kept : kept.slice(0, limit);
+  return { shown, older: kept.length - shown.length };
+}
+
 export function agentCount(session: Session): number {
   const dir = join(session.transcript.slice(0, -'.jsonl'.length), 'subagents');
   return entries(dir).filter((e) => e.isFile() && AGENT_FILE.test(e.name)).length;
