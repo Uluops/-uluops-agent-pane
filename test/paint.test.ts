@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { applyLayout, type Layout } from '../src/apply_layout.js';
 import { cells } from '../src/cells.js';
 import type { Signal } from '../src/derive.js';
-import { paint, type Look } from '../src/paint.js';
+import { NAME_CAP, paint, paintStyled, rowColumns, rowHeading, type Look } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';
 import type { Theme } from '../src/resolve.js';
 
@@ -550,4 +550,84 @@ test('a table in a report body is laid out to the pane, and a body with none wra
   const shown = at(view, 'focus', 60, plain, undefined, { report: { label: null, lines } });
   const from = shown.indexOf('Findings:');
   assert.deepEqual(shown.slice(from, from + 6), ['Findings:', 'Agent           Score', '──────────────  ─────', 'docs-validator     83', 'laozi               7', 'done']);
+});
+
+// D180: the rows read as a table, columns measured over every agent in the view.
+
+const treeOf = (v: PaneView) => applyLayout(layout, v, plain, { tier: 'row' });
+const PENDING = { findings: { state: 'pending' as const, trust: null, count: 0, items: [] } };
+const fleet = [
+  named('code-optimizer', { ...PENDING, tokens: { total_effective: 51_500 } }),
+  named('perverse-outcome-detector', { status: { signal: 'done' }, tokens: { total_effective: 210_500 } }),
+  named('test-architect', { status: { signal: 'done' }, findings: { state: 'unavailable', trust: null, count: 0, items: [] }, tokens: { total_effective: 9_100 } }),
+];
+const table = (width: number, vs: readonly PaneView[] = fleet, all: readonly PaneView[] = vs) => {
+  const columns = rowColumns(all.map(treeOf));
+  return { columns, rows: vs.map((v) => paintStyled(treeOf(v), { width, columns })[0]!), heading: rowHeading(columns, width) };
+};
+const startOf = (line: string, part: string) => cells(line.slice(0, line.indexOf(part)));
+const endOf = (line: string, part: string) => startOf(line, part) + cells(part);
+
+test('table rows start each cell where every other row starts it, under a heading that names them (D180)', () => {
+  const { rows, heading } = table(100);
+  const texts = rows.map((r) => r.text);
+  assert.ok(heading.startsWith('agent  '), heading);
+  const status = startOf(heading, 'status');
+  for (const line of texts) assert.equal(startOf(line, line.includes('working') ? '● working' : '■ done'), status, line);
+  // Totals end where `tokens` ends; shares end where `cache` ends; findings start where `findings` does.
+  const totals = ['51.5k', '210.5k', '9.1k'];
+  texts.forEach((line, k) => assert.equal(endOf(line, totals[k] as string), endOf(heading, 'tokens'), line));
+  for (const line of texts) assert.equal(endOf(line, '93%'), endOf(heading, 'cache'), line);
+  assert.deepEqual(texts.map((line) => line.slice(line.indexOf('93%') + 5)), ['pending', '2 reported', 'not counted']);
+  for (const line of texts) assert.equal(startOf(line, line.slice(line.indexOf('93%') + 5)), startOf(heading, 'findings'), line);
+});
+
+test('under the heading a cell drops the words the heading says, and a count keeps `reported`', () => {
+  const [working, done] = table(100).rows.map((r) => r.text);
+  assert.ok(!working?.includes('cache 93%') && !working?.includes('findings pending'), working);
+  assert.ok(done?.endsWith('2 reported'), done);
+});
+
+test('the state cell is marked where its column starts', () => {
+  const { rows, heading } = table(100);
+  for (const r of rows) assert.deepEqual(r.spans.map((s) => s.at), [startOf(heading, 'status')], r.text);
+});
+
+test('widths come from every agent given, shown or not, and a name past the cap clips', () => {
+  const long = named('x'.repeat(60), { tokens: { total_effective: 1_234_000 } });
+  const shown = table(120, fleet.slice(0, 2), [...fleet, long]);
+  assert.equal(shown.columns.name, NAME_CAP);
+  assert.equal(shown.columns.total, cells('1.2M') > cells('tokens') ? cells('1.2M') : cells('tokens'));
+  assert.equal(startOf(shown.rows[0]!.text, '●'), NAME_CAP + 2, 'the off-screen name widened the column');
+  const clipped = table(120, [long]).rows[0]!.text;
+  assert.ok(clipped.startsWith('o ' + 'x'.repeat(NAME_CAP - 3) + '…'), clipped);
+});
+
+test('a narrow table drops the cache column first, then findings, from every row and the heading at once', () => {
+  // Status 9, totals 6, cache 5, findings 11, gaps 2: the name keeps 8 at 47 with all, 40 without cache, 28 with neither.
+  const shape = (w: number) => {
+    const { rows, heading } = table(w);
+    return [heading.includes('cache'), heading.includes('findings'), rows.every((r) => r.text.includes('%')), rows.some((r) => r.text.endsWith('reported'))];
+  };
+  assert.deepEqual([47, 46, 40, 39, 28].map(shape), [
+    [true, true, true, true],
+    [false, true, false, true],
+    [false, true, false, true],
+    [false, false, false, false],
+    [false, false, false, false],
+  ]);
+  for (const w of [100, 80, 70, 60, 50, 40, 30, 24]) {
+    const { rows, heading } = table(w);
+    for (const line of [heading, ...rows.map((r) => r.text)]) assert.ok(cells(line) <= w, `${w}: ${line}`);
+    const status = startOf(heading, 'status');
+    for (const r of rows) assert.equal(r.spans[0]?.at, status, `${w}: ${r.text}`);
+  }
+});
+
+test('a table cell is marked with its state\'s tone, and a heading word wider than every cell sets its column', () => {
+  const blocked = named('waiter', { status: { signal: 'blocked', block_s: 60 }, tokens: { total_effective: 9_100 } });
+  const { rows, heading } = table(100, [blocked]);
+  assert.equal(rows[0]?.spans[0]?.mark.state, 'attention');
+  // `9.1k` is narrower than `tokens`, so the column is the heading's and the total ends where it ends.
+  assert.equal(endOf(rows[0]!.text, '9.1k'), endOf(heading, 'tokens'));
 });

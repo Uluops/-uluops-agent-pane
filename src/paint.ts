@@ -33,6 +33,8 @@ const ACTION_FLOOR = 12;
 
 export interface Surface {
   readonly width: number;
+  /** A row's columns, measured over every agent in the view (D180). Absent, a row spaces its own cells. */
+  readonly columns?: RowColumns;
   /** Lines inside the border. Absent, nothing is spare, so the counters keep to one line. */
   readonly rows?: number;
   /** A report's body, read and sanitized by the shell for the open pane only (spec §7.1). */
@@ -123,6 +125,98 @@ function row(header: HeaderNode, meter: TokenNode | undefined, found: FindingsNo
   const title = width - cells(status) - GAP.length - (shown === '' ? 0 : cells(shown) + GAP.length);
   const name = who(header, title);
   return stated([name, status, shown].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name) + GAP.length, status, header);
+}
+
+/**
+ * D180 (Alex 2026-11-15). The rows under an open pane, or beside a grid, read as a table: each cell
+ * starts where the same cell starts on every other row, under a heading line that names the columns.
+ * Widths come from every agent in the view, shown or not, so columns hold still as agents finish,
+ * move or scroll; the name's is capped and a longer name clips. Under the heading the cells drop the
+ * words it already says (`79%`, `pending`); a count keeps `reported`, the mark of whose claim it is.
+ */
+export interface RowColumns {
+  readonly name: number;
+  readonly status: number;
+  readonly total: number;
+  readonly findings: number;
+}
+
+export const NAME_CAP = 32;
+export const HEADING = { name: 'agent', status: 'status', total: 'tokens', cache: 'cache', findings: 'findings' } as const;
+/** `cache` is the widest a share's cell gets: `100%` is four. */
+const CACHE_CELLS = HEADING.cache.length;
+
+interface RowCells {
+  readonly name: string;
+  readonly status: string;
+  readonly total: string;
+  readonly cache: string;
+  readonly findings: string;
+}
+
+function cellsOf(tree: PaneTree): RowCells {
+  const header = tree.regions[0] as HeaderNode;
+  const meter = tree.regions.find((r) => r.region === 'token_meter') as TokenNode | undefined;
+  const found = tree.regions.find((r) => r.region === 'findings') as FindingsNode | undefined;
+  return {
+    name: who(header, Number.POSITIVE_INFINITY),
+    status: state(header, false),
+    total: meter?.total.text ?? '',
+    cache: meter?.cache.text ?? '',
+    findings: found?.text ?? '',
+  };
+}
+
+/** Each column as wide as its widest cell or its heading, the name no wider than `NAME_CAP`. */
+export function rowColumns(trees: readonly PaneTree[]): RowColumns {
+  const widest = (key: keyof RowCells) => Math.max(cells(HEADING[key]), ...trees.map((tree) => cells(cellsOf(tree)[key])));
+  return { name: Math.min(NAME_CAP, widest('name')), status: widest('status'), total: widest('total'), findings: widest('findings') };
+}
+
+interface Shape {
+  readonly name: number;
+  readonly total: boolean;
+  readonly cache: boolean;
+  readonly findings: boolean;
+}
+
+/** What a width holds: the cache share goes first, then the findings, then the total, as on a row of its
+ *  own (D121), so the name keeps `TITLE_FLOOR`; status never goes. Every row takes the same answer, so a
+ *  column drops whole. */
+function layoutOf(c: RowColumns, width: number): Shape {
+  const tries: [boolean, boolean, boolean][] = [[true, true, true], [true, false, true], [true, false, false]];
+  for (const [total, cache, findings] of tries) {
+    const fixed = c.status + GAP.length + (total ? c.total + GAP.length : 0) + (cache ? CACHE_CELLS + GAP.length : 0) + (findings ? c.findings + GAP.length : 0);
+    const name = Math.min(c.name, width - fixed);
+    if (name >= TITLE_FLOOR) return { name, total, cache, findings };
+  }
+  return { name: Math.min(c.name, Math.max(0, width - c.status - GAP.length)), total: false, cache: false, findings: false };
+}
+
+const padEnd = (text: string, n: number) => text + ' '.repeat(Math.max(0, n - cells(text)));
+const padStart = (text: string, n: number) => ' '.repeat(Math.max(0, n - cells(text))) + text;
+
+function tableLine(parts: RowCells, c: RowColumns, width: number, name: string): string {
+  const shape = layoutOf(c, width);
+  const fields = [padEnd(name, shape.name), padEnd(parts.status, c.status)];
+  if (shape.total) fields.push(padStart(parts.total, c.total));
+  if (shape.cache) fields.push(padStart(parts.cache, CACHE_CELLS));
+  if (shape.findings) fields.push(parts.findings);
+  return fields.join(GAP).trimEnd();
+}
+
+/** The heading over a table of rows, its words over their columns. */
+export function rowHeading(c: RowColumns, width: number): string {
+  return tableLine(HEADING, c, width, HEADING.name);
+}
+
+function tableRow(tree: PaneTree, c: RowColumns, width: number): StyledLine {
+  const header = tree.regions[0] as HeaderNode;
+  const parts = cellsOf(tree);
+  const shape = layoutOf(c, width);
+  const name = who(header, shape.name);
+  const text = tableLine(parts, c, width, name);
+  return { text, spans: [{ at: shape.name + GAP.length, cells: cells(parts.status), mark: { state: header.status.tone } }] };
 }
 
 function headerLine(header: HeaderNode, width: number): StyledLine {
@@ -314,7 +408,10 @@ export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN
   const find = <T extends RegionNode>(kind: T['region']) => tree.regions.find((r) => r.region === kind) as T | undefined;
   const header = tree.regions[0] as HeaderNode;
   const found = find<FindingsNode>('findings');
-  if (header.mode === 'inline') return [fitLine(row(header, find<TokenNode>('token_meter'), found, width), width)];
+  if (header.mode === 'inline') {
+    const line = surface.columns === undefined ? row(header, find<TokenNode>('token_meter'), found, width) : tableRow(tree, surface.columns, width);
+    return [fitLine(line, width)];
+  }
   const inline = found?.mode === 'inline' ? found : undefined;
   const lines: (string | StyledLine)[] = [];
   for (const region of tree.regions) {

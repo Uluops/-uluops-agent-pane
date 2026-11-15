@@ -721,8 +721,9 @@ test('a page is the open pane’s inside, and a scroll left past a shrunken pane
   f.press('open');
   f.draw(wide, WALL);
   f.press('page_down');
-  // 7 rows below the view line; the other two agents take a strip of 2; the box keeps 5, so 3 inside.
-  assert.equal(f.selection.scroll, 3);
+  // 7 rows below the view line; the other two agents take a strip of 2 under its heading (D180); the
+  // box keeps 4, so 2 inside.
+  assert.equal(f.selection.scroll, 2);
   const endAt = (size: { cols: number; rows: number }) => {
     for (let k = 0; k < 50; k += 1) {
       f.press('page_down');

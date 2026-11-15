@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Rows read as a table (spec D180, Alex 2026-11-15). Under an open pane, beside a grid or as the
+  whole screen, rows stand under a heading line, `agent  status  tokens  cache  findings`, and each
+  cell starts where it starts on every other row. Widths come from every agent in the view, shown or
+  not, so columns hold still as agents finish or scroll; a name past 32 cells clips. Totals and
+  shares are right-aligned. Under the heading a cell drops the heading's words (`94%`, `not counted`);
+  a count keeps `reported`. A narrow table drops whole columns: share, then findings, then total. The
+  heading's line comes out of the open pane or the grid above, so an open pane is one line shorter
+  when there are rows; anything that measured the open pane's height or a row's text will see both
+  change.
 - A findings line with no count says why (spec D179, Alex 2026-11-15): `pending` until the agent's
   report is read, `not counted` once it is read with no JSON block the pane knows, which is every
   built-in agent's report (Explore, general-purpose) and any block that doesn't parse. On a card or a

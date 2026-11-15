@@ -147,8 +147,9 @@ test('with no room for tiles everyone is a row, attention first, and what falls 
   const panes: PaneRef[] = [...live(20), { id: 'stuck', signal: 'error', finished_at: null }, { id: 'd', signal: 'done', finished_at: 1 }];
   const plan = arrange(panes, { cols: 30, rows: 4 }, {}, tiers);
   assert.equal(plan.placements[0]?.id, 'stuck');
-  assert.deepEqual(plan.placements.map((p: Placement) => p.tier), ['row', 'row', 'row', 'row']);
-  assert.equal(plan.overflow, panes.length - 4);
+  // The first line names the columns (D180), so three rows fit under it.
+  assert.deepEqual([plan.heading, plan.placements.map((p: Placement) => [p.tier, p.y])], [0, [['row', 1], ['row', 2], ['row', 3]]]);
+  assert.equal(plan.overflow, panes.length - 3);
 });
 
 test('a stalled pane and an errored one need attention as a blocked one does', () => {

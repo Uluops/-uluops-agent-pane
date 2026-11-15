@@ -126,3 +126,31 @@ test("lookOf carries a theme's captions and closing line, and reads anything els
   assert.deepEqual(lookOf({ theme_id: 't', voice: { labels: { report: 5, findings: 'OK' }, closing: 7 } }), { labels: { findings: 'OK' }, closing: null });
   assert.deepEqual(lookOf({ theme_id: 't', voice: { labels: 'x' } }), { labels: {}, closing: null });
 });
+
+test('a strip of rows has a heading over it, and its columns line up (D180)', () => {
+  const first = [...facts.instances.keys()][0] as string;
+  const open = frame(facts, HEALTH, end, { cols: 100, rows: 24 }, { selected: first }, STATUS, LOOKS);
+  assert.ok(open.plan.heading !== undefined, 'an open pane with others has a strip');
+  const heading = open.rows[(open.plan.heading as number) + 1] as string;
+  assert.ok(heading.trimStart().startsWith('agent'), heading);
+  const strip = open.plan.placements.filter((p) => p.tier === 'row').map((p) => open.rows[p.y + 1] as string);
+  assert.ok(strip.length >= 2, 'more than one row to align');
+  const at = heading.indexOf('status');
+  for (const line of strip) assert.match(line.slice(at, at + 1), /[^ ]/, line);
+  assert.ok(!open.painted.has(''), 'the heading is not a pane');
+  const ys = open.plan.placements.filter((p) => p.tier === 'row').map((p) => p.y);
+  assert.equal(Math.min(...ys), (open.plan.heading as number) + 1, 'the rows start under the heading, none under it');
+});
+
+test('a strip\'s columns hold still when fewer of its rows fit: every agent in the view sizes them (D180)', () => {
+  for (const selected of facts.instances.keys()) {
+    const at = (rows: number) => {
+      const f = frame(facts, HEALTH, end, { cols: 100, rows }, { selected }, STATUS, LOOKS);
+      return { shown: f.plan.placements.length - 1, column: (f.rows[(f.plan.heading as number) + 1] as string).indexOf('status') };
+    };
+    const all = at(24);
+    const few = at(7);
+    assert.ok(few.shown < all.shown, `${selected}: the small view shows fewer rows`);
+    assert.equal(few.column, all.column, selected);
+  }
+});

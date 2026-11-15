@@ -35,10 +35,15 @@ runs: in iTerm2 hold Option to select, or run with `--no-mouse`.
 
 ```text
 dd2dec1b -Users-me-project · no hooks · 0 running · 17 finished   q quit
-  o workflow-synthesis #2  ■ done  148.9k  cache 94%  findings not counted
-  o circumvention-forecaster  ■ done  165.9k  cache 95%  findings not counted
-  o docs-validator  ■ done  ~79.5k  cache 79%  findings not counted
+  agent                       status  tokens  cache  findings
+  o workflow-synthesis #2     ■ done  148.9k    94%  not counted
+  o circumvention-forecaster  ■ done  165.9k    95%  not counted
+  o docs-validator            ■ done  ~79.5k    79%  8 reported
 ```
+
+Rows read as a table under a heading. Each column is as wide as its widest cell over every agent in
+the view, shown or not, so the columns hold still as agents finish and scroll; a name past 32 cells
+clips. A narrow terminal drops whole columns, the share first, then findings, then the total.
 
 Each region names its glyphs on its own header line. All of them:
 

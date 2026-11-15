@@ -7,7 +7,7 @@ import { composeCanvas, inner, textOf, type Canvas, type PaintedPane, type Viewp
 import { atEnd, derive, finished, standingEnd, stoppedAt, type Signals } from './derive.js';
 import type { AgentFacts, Facts } from './fold.js';
 import type { Ui } from './interact.js';
-import { paintStyled, PLAIN_LOOK, type Look, type ReportView } from './paint.js';
+import { paintStyled, PLAIN_LOOK, rowColumns, rowHeading, type Look, type ReportView, type RowColumns } from './paint.js';
 import { project, type PaneView, type ViewHealth } from './project.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
 import { viewLine, type ViewNotice } from './view_line.js';
@@ -87,19 +87,39 @@ export function frame(
   const panes = spawnOrder(facts.instances).map((id) => ({ id, signal: of(id).signals.signal, finished_at: stoppedAt(of(id).agent.life) }));
   const plan = arrange(panes, { cols: viewport.cols, rows: viewport.rows - 1 }, ui, looks.layout.tiers);
   const numbers = ordinals(facts.instances);
+  const rowTier = (looks.layout.tiers[0] as { id: string }).id;
+  const treeOf = (id: string, tier: string) => {
+    const { agent, view } = of(id);
+    return applyLayout(looks.layout, view, resolve(agent.identity, looks.themes, looks.archetypes), { tier, ordinal: numbers.get(id) ?? null });
+  };
+  // D180: a strip's columns are measured over every agent in the view, so they hold still as the strip changes.
+  const columns: RowColumns | undefined = plan.placements.some((p) => p.tier === rowTier)
+    ? rowColumns([...seen.keys()].flatMap((id) => {
+        try {
+          return [treeOf(id, rowTier)];
+        } catch {
+          return [];
+        }
+      }))
+    : undefined;
   const placed: PaintedPane[] = plan.placements.map((placement) => {
-    const { agent, view } = of(placement.id);
+    const { agent } = of(placement.id);
     try {
       const theme = resolve(agent.identity, looks.themes, looks.archetypes);
-      const tree = applyLayout(looks.layout, view, theme, { tier: placement.tier, ordinal: numbers.get(placement.id) ?? null });
+      const tree = treeOf(placement.id, placement.tier);
       const body = bodies.get(placement.id);
-      const lines = paintStyled(tree, body === undefined ? inner(placement) : { ...inner(placement), report: body }, lookOf(theme));
+      const space = placement.tier === rowTier && columns !== undefined ? { ...inner(placement), columns } : inner(placement);
+      const lines = paintStyled(tree, body === undefined ? space : { ...space, report: body }, lookOf(theme));
       return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans) };
     } catch {
       const name = agent.identity['name'];
       return { ...placement, lines: [`${typeof name === 'string' ? name : 'Agent'}  pane failed`] };
     }
   });
+  if (plan.heading !== undefined && columns !== undefined) {
+    // No id is ever the cursor's, so the heading takes the strip's two-cell indent and never its mark.
+    placed.push({ id: '', tier: 'heading', x: 0, y: plan.heading, w: viewport.cols, h: 1, lines: [rowHeading(columns, viewport.cols - 2)] });
+  }
   const stopped = [...seen.values()].filter(({ agent }) => finished(agent.life)).length;
   const gone = standingEnd(facts);
   const notices = [...status.notices, ...(gone === null ? [] : [{ kind: 'ended', text: `session ended: ${gone.reason}` }])];
@@ -125,7 +145,7 @@ export function frame(
     plan,
     rows: textOf(canvas),
     canvas,
-    painted: new Map(placed.map(({ id, lines }) => [id, lines.length])),
+    painted: new Map(placed.filter(({ id }) => id !== '').map(({ id, lines }) => [id, lines.length])),
     cursor,
     order: listOrder(panes),
   };

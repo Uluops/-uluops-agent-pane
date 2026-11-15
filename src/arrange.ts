@@ -41,7 +41,12 @@ export interface Placement {
 export interface Plan {
   readonly placements: readonly Placement[];
   readonly overflow: number;
+  /** D180. The line over a strip of rows that names its columns, when there is a strip. */
+  readonly heading?: number;
 }
+
+/** D180. A strip's heading takes a line only where what it comes out of keeps a box (3 lines). */
+const HEADED_FROM = 3;
 
 function attentionFirst(panes: readonly PaneRef[]): PaneRef[] {
   return [...panes.filter((p) => ATTENTION.includes(p.signal)), ...panes.filter((p) => !ATTENTION.includes(p.signal))];
@@ -88,28 +93,44 @@ export function arrange(panes: readonly PaneRef[], viewport: Viewport, ui: Selec
   if (panes.some((pane) => pane.id === chosen)) {
     const rest = panes.filter((pane) => pane.id !== chosen);
     const room = Math.min(rest.length, Math.floor(rows / 3));
-    const h = rows - room;
+    // The heading's line comes out of the open pane, not out of the rows (D180).
+    const headed = room > 0 && rows - room - 1 >= HEADED_FROM ? 1 : 0;
+    const h = rows - room - headed;
     const shown = [...attentionFirst(rest.filter((p) => p.signal !== 'done')), ...newest(rest.filter((p) => p.signal === 'done'))];
     // Selecting always gives the top tier, however small the space: the pane scrolls instead.
     const open: Placement = { id: chosen as string, tier: (tiers.at(-1) as Tier).id, x: 0, y: 0, w: cols, h, scroll: ui.scroll ?? 0 };
-    return { placements: [open, ...strip(shown.slice(0, room), h, cols, row)], overflow: rest.length - room };
+    return {
+      placements: [open, ...strip(shown.slice(0, room), h + headed, cols, row)],
+      overflow: rest.length - room,
+      ...(headed === 1 ? { heading: h } : {}),
+    };
   }
   const done = newest(panes.filter((pane) => pane.signal === 'done'));
   const live = panes.filter((pane) => pane.signal !== 'done');
   const whole = grid(panes, rows, cols, tiers);
   const room = Math.min(done.length, Math.floor(rows / 3));
-  const apart = grid(live, rows - room, cols, tiers);
+  const headed = room > 0 && rows - room - 1 >= HEADED_FROM ? 1 : 0;
+  const apart = grid(live, rows - room - headed, cols, tiers);
   // A finished pane keeps its space until a live pane would be smaller for it: that is where its
   // findings and verdict are, and findings only exist once an agent has finished.
   if (whole !== null && (live.length === 0 || (apart !== null && whole.tier === apart.tier))) {
     return { placements: whole.placements, overflow: 0 };
   }
   if (apart !== null) {
-    return { placements: [...apart.placements, ...strip(done.slice(0, room), rows - room, cols, row)], overflow: done.length - room };
+    return {
+      placements: [...apart.placements, ...strip(done.slice(0, room), rows - room, cols, row)],
+      overflow: done.length - room,
+      ...(headed === 1 ? { heading: rows - room - 1 } : {}),
+    };
   }
   const everyone = [...attentionFirst(live), ...done];
-  const fits = Math.min(everyone.length, rows);
-  return { placements: strip(everyone.slice(0, fits), 0, cols, row), overflow: everyone.length - fits };
+  const top = rows >= 2 && everyone.length > 0 ? 1 : 0;
+  const fits = Math.min(everyone.length, rows - top);
+  return {
+    placements: strip(everyone.slice(0, fits), top, cols, row),
+    overflow: everyone.length - fits,
+    ...(top === 1 ? { heading: 0 } : {}),
+  };
 }
 
 /** The order a list of panes reads in (layout §5.1): attention first, then the rest still working, in
