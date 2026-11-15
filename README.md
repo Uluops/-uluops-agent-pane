@@ -35,9 +35,9 @@ runs: in iTerm2 hold Option to select, or run with `--no-mouse`.
 
 ```text
 dd2dec1b -Users-me-project · no hooks · 0 running · 17 finished   q quit
-  o workflow-synthesis #2  ■ done  148.9k  cache 94%  — reported
-  o circumvention-forecaster  ■ done  165.9k  cache 95%  — reported
-  o docs-validator  ■ done  ~79.5k  cache 79%  — reported
+  o workflow-synthesis #2  ■ done  148.9k  cache 94%  findings not counted
+  o circumvention-forecaster  ■ done  165.9k  cache 95%  findings not counted
+  o docs-validator  ■ done  ~79.5k  cache 79%  findings not counted
 ```
 
 Each region names its glyphs on its own header line. All of them:
@@ -54,8 +54,9 @@ gives the terminal back. The state is the one coloured thing, from a fixed table
 on every pane: at 16, 256 or truecolor by what `TERM` and `COLORTERM` say, and none with `NO_COLOR` or
 `TERM=dumb`. Panes are rows or tiles by how many fit. A pane's size follows its width
 and height, never what it says. `~` marks a total known to be short, `—` a value that isn't known: not
-read yet (`— reported` until the agent's report is) or nothing could record it (a wait, with no hooks).
-`reported` says a count is the agent's own claim, read from its report's last JSON block once it stops; `500+` is a report cut at 500. Opening a stopped agent's pane shows its report, its Markdown tables laid out as columns that fit the pane, or as a record per row where columns would be too narrow to read; a stalled agent with no stop shows its last text, labelled `read with no stop`. `◷ in tool 3m` is a tool call open that long: with
+read yet or nothing could record it (a wait, with no hooks). Findings read `pending` until the agent's report
+is read and `not counted` when it has no JSON block the pane knows, which is every built-in agent's report
+(`findings pending` on a card or a row). `reported` says a count is the agent's own claim, read from its report's last JSON block once it stops; `500+` is a report cut at 500. Opening a stopped agent's pane shows its report, its Markdown tables laid out as columns that fit the pane, or as a record per row where columns would be too narrow to read; a stalled agent with no stop shows its last text, labelled `read with no stop`. `◷ in tool 3m` is a tool call open that long: with
 no hooks a long build and an agent waiting on a prompt look alike. `■ done` is a clean stop;
 `■ interrupted` and `■ session ended` say how one wasn't. Stdin and stdout must both be a
 terminal. `⚠` on the view line is something to look at; with more than one,
@@ -168,7 +169,7 @@ What these rules do not cover:
 ```bash
 agent-pane sessions                         # the newest 20
 agent-pane sessions --all                   # every one
-agent-pane sessions --since 3d              # at most 3 days old: m, h or d, as the age column prints
+agent-pane sessions --since 3d              # every row the age column prints as 3d or less: m, h or d
 agent-pane sessions --folder ~/work/app     # launched from that folder exactly; --folder . is here
 ```
 
@@ -181,7 +182,9 @@ One line a session, newest first: the id's first eight characters, age, agent co
 it launched from. Without `--all` it prints the newest 20 that pass the filters and says on stderr
 how many older ones it left out (`31 older: --all`), so a pipe gets only the lines. `--folder`
 matches the whole folder name, never part of it: a scratchpad's folder name contains your home path,
-so a part match on a project's name would list every scratchpad too. It reads `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set,
+so a part match on a project's name would list every scratchpad too. The path is resolved through
+links and to the case on disk, as Claude Code names the folder, and a folder since deleted still
+matches. It reads `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set,
 and only names and file times, never a transcript's content. `--version` and `--help` do what they
 say.
 

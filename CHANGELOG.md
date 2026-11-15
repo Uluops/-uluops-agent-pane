@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A findings line with no count says why (spec D179, Alex 2026-11-15): `pending` until the agent's
+  report is read, `not counted` once it is read with no JSON block the pane knows, which is every
+  built-in agent's report (Explore, general-purpose) and any block that doesn't parse. On a card or a
+  row, where no `FINDINGS` caption names the line, they read `findings pending` and `findings not
+  counted`. Both used to read `— reported`, which looked like "reported nothing". `reported` now
+  appears only beside a count, as the mark of whose claim it is. Same type, new words: anything that
+  matched `— reported` in the output no longer will.
 - `agent-pane sessions --since <age>`, `--folder <path>` and `--all` (spec D178, Alex 2026-11-15).
   `--since` takes the age column's own units (`30m`, `2h`, `3d`) and keeps what is at most that old.
   `--folder` takes a path, `.` for the current folder, resolves it through links, and keeps only
@@ -457,6 +464,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `agent-pane sessions` (D178, from code-auditor run #17). `--since 2h` dropped rows the age column
+  prints as `2h`, because the column rounds down and the filter compared exact time; it now keeps
+  every row printed 2h or less (Alex 2026-11-15). `--folder` resolves the path to the case on disk
+  (`--folder ~/Uluops` found nothing on macOS) and, for a deleted folder, through its longest existing
+  ancestor (a gone `/tmp` scratchpad named `-tmp-…` instead of `-private-tmp-…`). `--folder ""`
+  exits 2, so an unset variable no longer lists the current folder. A closed stderr pipe
+  (`sessions 2>&1 | head`) no longer exits 1 on the `N older` note.
 - Keys no longer show one to three seconds late, and a frame no longer arrives line by line (found by
   Alex 2026-11-12). A non-blocking write to a real terminal takes about 1 KB and then says EAGAIN,
   which happened on 20 of 20 frames of about 2.6 KB; the rest waited for the next draw (a key or the

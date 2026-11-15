@@ -117,7 +117,7 @@ function row(header: HeaderNode, meter: TokenNode | undefined, found: FindingsNo
   const shown = facts(
     meter?.total.text,
     width >= ROW_CACHE_FROM ? cacheText(meter) : undefined,
-    width >= ROW_FINDINGS_FROM ? found?.text : undefined,
+    width >= ROW_FINDINGS_FROM ? found?.brief : undefined,
     room,
   );
   const title = width - cells(status) - GAP.length - (shown === '' ? 0 : cells(shown) + GAP.length);
@@ -132,7 +132,7 @@ function headerLine(header: HeaderNode, width: number): StyledLine {
 }
 
 /** The count whole or not at all; the top finding gets what is left, its title clipping. */
-function findingsLine({ text, rows }: FindingsNode, width: number): string {
+function findingsLine({ brief: text, rows }: FindingsNode, width: number): string {
   if (cells(text) > width) return '';
   const [top] = rows;
   const room = width - cells(text) - GAP.length;
@@ -324,7 +324,7 @@ export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN
         lines.push(...(region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));
         break;
       case 'token_meter':
-        lines.push(...(region.mode === 'full' ? meterLines(region, cap, width) : [facts(region.total.text, cacheText(region), inline?.text, width)]));
+        lines.push(...(region.mode === 'full' ? meterLines(region, cap, width) : [facts(region.total.text, cacheText(region), inline?.brief, width)]));
         break;
       case 'findings':
         if (region.mode === 'full') lines.push(...findingsLines(region, cap, width));

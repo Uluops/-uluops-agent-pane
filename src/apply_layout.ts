@@ -104,7 +104,10 @@ export interface FindingsNode {
   readonly label: string;
   readonly state: FindingsState;
   readonly count: number;
+  /** Beside the `FINDINGS` caption: `2 reported`, `pending` or `not counted` (D179). */
   readonly text: string;
+  /** Where no caption names the line, a card or a row: a count as is, else `findings pending` (D179). */
+  readonly brief: string;
   readonly trust: PaneView['findings']['trust'];
   /** The count is a floor, so each severity's is too. */
   readonly cut: boolean;
@@ -313,6 +316,7 @@ function findings(entry: RegionEntry, layout: Layout, f: PaneView['findings']): 
     word,
     count: sorted.filter(({ severity }) => rank(severity) === at).length,
   })).filter(({ count }) => count > 0);
+  const text = f.state === 'known' ? `${f.count}${f.cut ? '+' : ''} reported` : f.state === 'pending' ? 'pending' : 'not counted';
   return {
     region: 'findings',
     mode: entry.mode ?? 'full',
@@ -320,8 +324,11 @@ function findings(entry: RegionEntry, layout: Layout, f: PaneView['findings']): 
     state: f.state,
     count: f.count,
     // Findings exist only once an agent reports, so until then there is no number to show. `reported`
-    // is the trust mark: it says who claims this at every tier, with no key to remove it.
-    text: f.state === 'known' ? `${f.count}${f.cut ? '+' : ''} reported` : '— reported',
+    // is the trust mark: it says who claims a count, at every tier, with no key to remove it. With no
+    // count there is no claim to mark, so the word says why there is none (D179): not read yet, or
+    // read with no block the pane knows, which is every built-in agent's report.
+    text,
+    brief: f.state === 'known' ? text : `findings ${text}`,
     trust: f.trust,
     cut: f.cut === true,
     tally,

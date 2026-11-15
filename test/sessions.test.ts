@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import {
   agentCount,
+  folderSlug,
   formatSessions,
   listSessions,
   parseSince,
@@ -109,8 +110,8 @@ test('a folder that lists but cannot be read into does not stop the listing', (t
 
 // D178: --since, --folder, and the newest 20 unless --all.
 
-test('--since reads the age column\'s units and nothing else', () => {
-  assert.deepEqual(['1m', '30m', '2h', '3d', '99999d'].map(parseSince), [60_000, 1_800_000, 7_200_000, 259_200_000, 99_999 * 86_400_000]);
+test('--since N is the first age the column prints past N, in its own units, and nothing else', () => {
+  assert.deepEqual(['1m', '30m', '2h', '3d', '99999d'].map(parseSince), [120_000, 1_860_000, 10_800_000, 345_600_000, 100_000 * 86_400_000]);
   for (const bad of ['', '0m', '05m', '3', 'd', '3D', '3s', ' 3d', '3d ', '3dd', '-3d', '+3d', '1.5h', '100000d', '３d'])
     assert.equal(parseSince(bad), undefined, JSON.stringify(bad));
 });
@@ -130,10 +131,14 @@ test('--folder matches the folder name exactly, never a part of it', () => {
   assert.deepEqual(selectSessions(list, 10, {}).shown.map((s) => s.id), ['a', 'b', 'c']);
 });
 
-test('--since keeps an age at its bound and drops one a millisecond past it; a future file has age 0', () => {
-  const now = 1_000_000;
-  const list = [at('future', '-f', now + 5), at('edge', '-f', now - 60_000), at('past', '-f', now - 60_001)];
-  assert.deepEqual(selectSessions(list, now, { sinceMs: 60_000 }).shown.map((s) => s.id), ['future', 'edge']);
+test('--since keeps every row the column prints as N or less, and a file from the future (D178, Alex 2026-11-15)', () => {
+  const now = 100 * 3_600_000;
+  const bound = parseSince('2h') as number;
+  const list = [at('future', '-f', now + 5), at('2h59m59s', '-f', now - bound + 1), at('3h', '-f', now - bound)];
+  assert.deepEqual(selectSessions(list, now, { sinceMs: bound }).shown.map((s) => s.id), ['future', '2h59m59s']);
+  // The rows it keeps are the rows the column prints as 2h or less.
+  const printed = (s: Session) => formatSessions([s], now).trim().split(/\s+/)[1];
+  assert.deepEqual(list.map(printed), ['0m', '2h', '3h']);
 });
 
 test('the cut keeps the newest and counts what it left out after the filters, not before', () => {
@@ -172,9 +177,9 @@ test('`sessions` prints the newest 20 and says on stderr how many older it left;
   assert.deepEqual([all.status, all.stdout.trim().split('\n').length, all.stderr], [0, 23, '']);
 });
 
-test('`sessions --since 150m` keeps what is at most 150 minutes old', () => {
+test('`sessions --since 2h` keeps the rows printed 2h or less', () => {
   const { env } = store(5);
-  const r = spawnSync(process.execPath, [cli, 'sessions', '--since', '150m'], { encoding: 'utf8', env });
+  const r = spawnSync(process.execPath, [cli, 'sessions', '--since', '2h'], { encoding: 'utf8', env });
   assert.deepEqual([r.status, r.stdout.trim().split('\n').map((l) => l.slice(0, 8))], [0, ['00000000', '00000001', '00000002']]);
 });
 
@@ -196,4 +201,28 @@ test('`sessions` refuses a bad --since, a missing value and a repeated flag with
     assert.equal(r.stdout, '');
     assert.ok(!r.stderr.includes('\u001b'), args.join(' '));
   }
+});
+
+test('a folder is matched by its real path: through a link, in the case on disk, and when it is gone', () => {
+  const root = realpathSync(tempDir('agent-pane-folder-'));
+  mkdirSync(join(root, 'Real', 'Sub'), { recursive: true });
+  symlinkSync(join(root, 'Real'), join(root, 'link'));
+  const real = slugOf(join(root, 'Real', 'Sub'));
+  assert.equal(folderSlug(join(root, 'link', 'Sub'), '/'), real, 'through a link');
+  assert.equal(folderSlug('Sub', join(root, 'link')), real, 'relative to the current folder');
+  assert.equal(folderSlug(join(root, 'link', 'Sub', 'gone', 'deeper'), '/'), slugOf(join(root, 'Real', 'Sub', 'gone', 'deeper')), 'gone, under a link');
+  // Only where the file system ignores case: elsewhere `real` is another folder.
+  if (existsSync(join(root, 'real'))) assert.equal(folderSlug(join(root, 'real', 'sub'), '/'), real, 'the case on disk');
+});
+
+test('`sessions` with stderr closed still exits 0 when it has a note to write', () => {
+  const { env } = store(23);
+  const r = spawnSync('bash', ['-c', '"$0" "$1" sessions 2>&1 >/dev/null | true; echo "${PIPESTATUS[0]}"', process.execPath, cli], { encoding: 'utf8', env });
+  assert.equal(r.stdout.trim(), '0');
+});
+
+test('`sessions --folder ""` is refused, so an unset variable is not this folder', () => {
+  const { env } = store(1);
+  const r = spawnSync(process.execPath, [cli, 'sessions', '--folder', ''], { encoding: 'utf8', env });
+  assert.deepEqual([r.status, r.stdout], [2, '']);
 });

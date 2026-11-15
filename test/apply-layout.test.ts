@@ -292,14 +292,15 @@ test('counts step at a thousand and a million, and ties round up', () => {
   assert.deepEqual([0, 0.125, 0.5, 1].map(share), ['0%', '13%', '50%', '100%']);
 });
 
-test('findings show no number until a report says one, and always say who claims it', () => {
+test('findings show no number until a report says one, say who claims a count, and say why there is none (D179)', () => {
   for (const tier of TIERS) {
     const pending = found(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), tier);
-    assert.deepEqual([pending.text, pending.state, pending.trust], ['— reported', 'pending', null]);
-    assert.equal(found(tweak({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), tier).text, '— reported');
+    assert.deepEqual([pending.text, pending.brief, pending.state, pending.trust], ['pending', 'findings pending', 'pending', null]);
+    const none = found(tweak({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), tier);
+    assert.deepEqual([none.text, none.brief], ['not counted', 'findings not counted']);
     assert.equal(found(tweak({ findings: { state: 'known', count: 0, items: [] } }), tier).text, '0 reported');
     const known = found(view, tier);
-    assert.deepEqual([known.text, known.state, known.trust, known.count], ['2 reported', 'known', 'agent-reported', 2]);
+    assert.deepEqual([known.text, known.brief, known.state, known.trust, known.count], ['2 reported', '2 reported', 'known', 'agent-reported', 2]);
   }
 });
 

@@ -797,7 +797,7 @@ test('a stopped agent’s report is read once the poll catches up: findings, ver
 test('a running agent’s text is never read as a report', () => {
   const f = replayed(session([say(3, { type: 'text', text: 'halfway there' })]));
   const text = f.draw(bigView, Date.UTC(2026, 10, 7, 0, 0, 4)).join('\n');
-  assert.ok(text.includes('— reported') && !text.includes('ready'), text);
+  assert.ok(/FINDINGS {2}pending|findings pending/.test(text) && !text.includes('ready'), text);
   assert.ok(!text.includes('halfway there'), 'no body for a working agent');
 });
 
@@ -807,7 +807,7 @@ test('a stalled agent with no stop opens to its final text, labelled, and makes 
   assert.ok(text.includes('STALLED'), text);
   assert.ok(text.includes('read with no stop: final text'), text);
   assert.ok(text.includes('last words before the silence'), text);
-  assert.ok(text.includes('REPORT  —') && text.includes('— reported'), 'no report_ready: findings still pending');
+  assert.ok(text.includes('REPORT  —') && /FINDINGS {2}pending|findings pending/.test(text), 'no report_ready: findings still pending');
 });
 
 test('a report is read again when the file grows after the stop, and the new one replaces it', () => {

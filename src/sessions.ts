@@ -2,7 +2,7 @@
 // transcript's content. A name failing its pattern is skipped, so everything this returns is
 // safe to print. `~/.claude` means $CLAUDE_CONFIG_DIR when set (spec §5.2).
 import { readdirSync, realpathSync, type Dirent } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { statOf } from './safe_open.js';
 
 /** §5.3. The same pattern guards the spool path and `--session`. */
@@ -79,17 +79,42 @@ export const SESSIONS_SHOWN = 20;
 
 const AGE_UNIT: Readonly<Record<string, number>> = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 
-/** D178. `--since` in the age column's own units: a whole number from 1, then `m`, `h` or `d`. Undefined for anything else. */
+/**
+ * D178. `--since` in the age column's own units: a whole number from 1, then `m`, `h` or `d`. The
+ * column rounds down, so a row printed `2h` is anywhere from 2h00m to 2h59m old; `--since 2h` keeps
+ * every row printed 2h or less (Alex 2026-11-15). This returns the first age it drops, N + 1 units.
+ * Undefined for anything else.
+ */
 export function parseSince(text: string): number | undefined {
   const match = /^([1-9][0-9]{0,4})([mhd])$/.exec(text);
   if (match === null) return undefined;
-  return Number(match[1]) * (AGE_UNIT[match[2] as string] as number);
+  return (Number(match[1]) + 1) * (AGE_UNIT[match[2] as string] as number);
+}
+
+/**
+ * D178. The folder name Claude Code files a session launched from `path` under. It files by the
+ * launch folder's real path in the case on disk, so the path goes through `realpathSync.native`,
+ * which also gives that case on macOS (the JS `realpathSync` keeps the case typed). A folder that no
+ * longer exists, a deleted scratchpad, resolves its longest existing ancestor and keeps the rest, so
+ * `/tmp/gone` still names `-private-tmp-gone`.
+ */
+export function folderSlug(path: string, cwd: string): string {
+  const whole = resolve(cwd, path);
+  const rest: string[] = [];
+  for (let head = whole; ; head = dirname(head)) {
+    try {
+      return slugOf(join(realpathSync.native(head), ...rest));
+    } catch {
+      if (dirname(head) === head) return slugOf(whole);
+      rest.unshift(basename(head));
+    }
+  }
 }
 
 export interface Selection {
   /** Exact folder name; a substring would match every scratchpad under the same home. */
   readonly slug?: string;
-  /** Keep a session whose age is at most this; a file from the future is negative, so it is kept. */
+  /** Keep a session younger than this, from `parseSince`; a file from the future is negative, so it is kept. */
   readonly sinceMs?: number;
   /** Keep at most this many, newest first; undefined keeps all. */
   readonly limit?: number;
@@ -102,7 +127,7 @@ export function selectSessions(
   { slug, sinceMs, limit }: Selection,
 ): { readonly shown: readonly Session[]; readonly older: number } {
   const kept = sessions.filter(
-    (s) => (slug === undefined || s.slug === slug) && (sinceMs === undefined || nowMs - s.mtimeMs <= sinceMs),
+    (s) => (slug === undefined || s.slug === slug) && (sinceMs === undefined || nowMs - s.mtimeMs < sinceMs),
   );
   const shown = limit === undefined ? kept : kept.slice(0, limit);
   return { shown, older: kept.length - shown.length };

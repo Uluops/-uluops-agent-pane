@@ -4,7 +4,7 @@
 // permission prompt, loads the spool and nothing else.
 import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Refusal } from './binding.js';
 import type { ProvenanceRefusal } from './install.js';
@@ -329,7 +329,7 @@ async function sessions(args: readonly string[]): Promise<number> {
     process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
     return 2;
   }
-  const { formatSessions, listSessions, parseSince, realpathOrSelf, resolveRoots, selectSessions, SESSIONS_SHOWN, slugOf } = await import('./sessions.js');
+  const { folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN } = await import('./sessions.js');
   const since = given.get('--since');
   const sinceMs = since === undefined ? undefined : parseSince(since);
   if (since !== undefined && sinceMs === undefined) {
@@ -337,8 +337,12 @@ async function sessions(args: readonly string[]): Promise<number> {
     return 2;
   }
   const folder = given.get('--folder');
-  // Claude Code files a session under the launch folder's real path (`/tmp` is `-private-tmp-…`).
-  const slug = folder === undefined ? undefined : slugOf(realpathOrSelf(resolve(folder)));
+  // An empty value is an unset variable far more often than this folder, which is `.`.
+  if (folder === '') {
+    process.stderr.write('agent-pane: --folder takes a path; . is this folder\n');
+    return 2;
+  }
+  const slug = folder === undefined ? undefined : folderSlug(folder, process.cwd());
   const nowMs = Date.now();
   const { shown, older } = selectSessions(listSessions(resolveRoots(process.env, homedir())), nowMs, {
     ...(slug === undefined ? {} : { slug }),
@@ -376,6 +380,10 @@ function main(args: readonly string[]): number | Promise<number> {
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code !== 'EPIPE') throw error;
   process.exit(0);
+});
+// Nor is a closed stderr (`2>&1 | head`): what it carries is a note or a refusal, whose exit code stands.
+process.stderr.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'EPIPE') throw error;
 });
 
 function finish(code: number): void {

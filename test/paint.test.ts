@@ -38,6 +38,9 @@ const SIGNALS: Signal[] = ['working', 'long_tool', 'done', 'blocked', 'stalled',
 test('a row is the title, the status and the facts', () => {
   assert.equal(row(named('scout'), 80), 'o scout  ● working  51.0k  cache 93%  2 reported');
   assert.equal(row(view, 80, socrates), '? Socrates  ● questioning  51.0k  cache 93%  2 reported');
+  // No caption names a row's findings, so a missing count says what it is (D179).
+  assert.equal(row(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 80), 'o socrates-analyst  ● working  51.0k  cache 93%  findings pending');
+  assert.equal(row(tweak({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), 90).endsWith('51.0k  cache 93%  findings not counted'), true);
 });
 
 test('a tile is three lines, with status in capitals', () => {
@@ -133,7 +136,8 @@ test('a narrow row keeps status and drops its total whole, never a piece of it',
 test('a tile too narrow for all its facts loses the cache share, and `reported` stays whole', () => {
   assert.equal(tile(view, 24)[1], '51.0k  2 reported');
   assert.equal(tile(view, 28)[1], '51.0k  cache 93%  2 reported');
-  assert.equal(tile(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 24)[1], '51.0k  — reported');
+  assert.equal(tile(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 32)[1], '51.0k  findings pending');
+  assert.equal(tile(tweak({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), 32)[1], '51.0k  findings not counted');
   assert.equal(tile(tweak({ findings: { count: 123456 } }), 12)[1], '51.0k');
 });
 
@@ -205,7 +209,8 @@ test('a card prints its top finding on a line of its own', () => {
   const card = lines(named('scout'), 'card', 60);
   assert.deepEqual(card.slice(2, 4), ['51.0k  cache 93%', '2 reported  ▲ token expiry depends on the server clock']);
   const none = lines(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 'card', 60);
-  assert.equal(none[3], '— reported');
+  assert.equal(none[3], 'findings pending');
+  assert.equal(lines(tweak({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), 'card', 60)[3], 'findings not counted');
 });
 
 test('a layout may leave a region out', () => {
@@ -536,7 +541,8 @@ test('the findings header counts each severity after the total, least severe dro
   const rows = at(tweak({ findings: { count: items.length, items } }), 'focus', 100);
   const from = rows.findIndex((line) => line.startsWith('FINDINGS')) + 1;
   assert.deepEqual(rows.slice(from, from + 3), ['  ▲ t1', '  ▲ t3', '  ▲ t6'], 'most severe first');
-  assert.equal(at(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 'focus', 100).find((line) => line.startsWith('FINDINGS')), 'FINDINGS  — reported');
+  assert.equal(at(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 'focus', 100).find((line) => line.startsWith('FINDINGS')), 'FINDINGS  pending');
+  assert.equal(at(tweak({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), 'focus', 100).find((line) => line.startsWith('FINDINGS')), 'FINDINGS  not counted');
 });
 
 test('a table in a report body is laid out to the pane, and a body with none wraps as before (D176)', () => {
