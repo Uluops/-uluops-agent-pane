@@ -297,6 +297,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The README has an Install section (tracker 1ac7b692): Node 22 or later, then build, `npm pack`
+  and a global install of the tarball until the package is published. `npm pack` does not build, so
+  `npm run build` comes first; packed without it, the tarball holds no `dist/` and installs no
+  `agent-pane`. It also covers a first frame, upgrade (run `hooks install` again) and uninstall
+  (`hooks uninstall` first, or the entries stay in `settings.json`). The rest is regrouped
+  (tracker 061fd5e7, 0abefea3, e7895c16, a72460e4): the paragraph of view facts is
+  now "Reading a pane", a view-line table and "Which session"; `sessions` has its own heading instead
+  of sitting under Hooks; the deny-rule block is "Hardening (optional)", with the `//` absolute-path
+  form and the side effect of `Edit(**/.claude/settings*.json)` stated; exit codes point to `--help`;
+  and references to spec rows, PROBE-RESULTS and the spec's theme examples, which a package reader
+  can't reach, are gone.
+- `hooks install`'s `not_global` refusal no longer tells you to run `npm install -g
+  @uluops/agent-pane`, which can't work while the package is unpublished. It now says to install the
+  package with that `node`'s npm (`npm install -g`) and run that copy. Same refusal, same exit code.
 - `agent-pane sessions` with no `--all` prints the newest 20, not every session, and says on stderr
   how many older ones it left out (`408 older: --all`); stdout stays one line a session. A script
   that read the whole list from a bare `sessions` now gets 20 lines: add `--all` (spec D178).

@@ -737,6 +737,15 @@ test('the target is fenced too: a node or package inside any git work tree is re
   assert.equal(mismatch.status, 2);
   assert.match(mismatch.stderr, /install it with the npm that came with this node, or use a node from nvm or nodejs\.org/);
   assert.doesNotMatch(mismatch.stderr, /prefix <|config set prefix/);
+  // not_global names no registry package: unpublished, `npm install -g @uluops/agent-pane` can't work (1ac7b692).
+  const local = join(w.root, 'project', 'node_modules', '@uluops', 'agent-pane');
+  mkdirSync(local, { recursive: true });
+  cpSync(join(BUILT, 'dist'), join(local, 'dist'), { recursive: true });
+  copyFileSync(join(BUILT, 'package.json'), join(local, 'package.json'));
+  const notGlobal = spawnSync(w.node, [join(local, 'dist', 'cli.js'), 'hooks', 'install'], { cwd: w.home, env: w.env, encoding: 'utf8' });
+  assert.equal(notGlobal.status, 2);
+  assert.match(notGlobal.stderr, /not the running node's own global install; install the package with that node's npm \(npm install -g\), then run that copy/);
+  assert.doesNotMatch(notGlobal.stderr, /@uluops\/agent-pane/);
 });
 
 // --- what a view reads back (D112) ----------------------------------------------------------------

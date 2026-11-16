@@ -6,9 +6,57 @@ it has read and written, and what it is doing now.
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
 rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only
 the state coloured. A theme you put in `~/.uluops/panes/` sets an agent's title, words and glyph, not
-its colours yet; `init`, `validate` and `preview` make, check and show one. `agent-pane hooks install`
-adds `BLOCKED` and the session's end. Not yet: shipped themes and `--host-surface`. Not published: it will go out restricted and unlicensed until it is polished
-(spec D85). Claude Code on macOS and Linux only.
+its colours yet. `agent-pane hooks install` adds `BLOCKED` and the session's end. Not yet: shipped
+themes and `--host-surface`. Not published: it will go out restricted and unlicensed until it is
+polished. Claude Code on macOS and Linux only.
+
+## Install
+
+Needs Node 22 or later and Claude Code.
+
+The package is not on npm yet. Until it is, build it from the repository and install the tarball
+globally, so `agent-pane` is on your `PATH` and is a real global install (the hooks refuse anything
+else, see [Hooks](#hooks)):
+
+```bash
+git clone git@github.com:Uluops/-uluops-agent-pane.git    # private for now
+cd -uluops-agent-pane
+npm ci
+npm run build                                              # npm pack does not build
+npm pack                                                   # writes uluops-agent-pane-0.0.0.tgz
+npm install -g ./uluops-agent-pane-0.0.0.tgz
+agent-pane --version
+```
+
+`npm link` and `npm install -g .` won't do: both leave a link to the checkout, which `hooks install`
+refuses. A `node` from nvm, nodejs.org or Homebrew works. Once the package is published this becomes
+`npm install -g @uluops/agent-pane`.
+
+### First frame
+
+1. Start a Claude Code session and give it something that runs subagents.
+2. In a second terminal, `cd` to the folder that session was started in and run `agent-pane follow`.
+   From another folder, find the session with `agent-pane sessions --folder <that folder>` and pass
+   `--session <id>`.
+3. A pane appears for each subagent as it starts. `→` `←` move, `⏎` opens one, `esc` goes back,
+   `q` quits.
+
+`follow` reads the session's transcripts and needs nothing else. The hooks are optional and add only
+`BLOCKED` and the session's end.
+
+### Upgrade
+
+Install the new tarball the same way. If you installed the hooks, run `agent-pane hooks install`
+again after every upgrade. An entry pins the code it was installed with, and an upgraded package
+doesn't match it, so the hooks do nothing until you do. The same goes after `brew upgrade node`, or
+after removing the nvm version they were installed with.
+
+### Uninstall
+
+Run `agent-pane hooks uninstall` first, if you installed them, then
+`npm uninstall -g @uluops/agent-pane`. In the other order the entries stay in
+`~/.claude/settings.json`. They do nothing and exit 0, and `hooks uninstall` from a reinstalled copy
+removes them.
 
 ## Use
 
@@ -30,8 +78,9 @@ NO_COLOR=1 agent-pane follow           # no colour at all
 | `↑` `↓`, the wheel, `PgUp` `PgDn` or space | scroll an open pane, the wheel a line per turn; `↓ 12 more` on its bottom edge says what is below |
 | `q`, ctrl-c | quit |
 
-The wheel reaches the view through mouse reporting, so a plain drag no longer selects text while it
-runs: in iTerm2 hold Option to select, or run with `--no-mouse`.
+It draws in the terminal's alternate screen, and `q` or ctrl-c gives the terminal back. The wheel
+reaches the view through mouse reporting, so a plain drag no longer selects text while it runs: in
+iTerm2 hold Option to select, or run with `--no-mouse`. Exit codes are in `agent-pane --help`.
 
 ```text
 dd2dec1b -Users-me-project · no hooks · 0 running · 17 finished   q quit
@@ -45,6 +94,8 @@ Rows read as a table under a heading. Each column is as wide as its widest cell 
 the view, shown or not, so the columns hold still as agents finish and scroll; a name past 32 cells
 clips. A narrow terminal drops whole columns, the share first, then findings, then the total.
 
+### Reading a pane
+
 Each region names its glyphs on its own header line. All of them:
 
 | Glyph | Where | Means |
@@ -54,125 +105,55 @@ Each region names its glyphs on its own header line. All of them:
 | `·` `∘` `∗` `▪` `█` | a file's tape | read, search, glob, edit, write, oldest first; `⚠` is eight or more edits and writes to one file |
 | `●` `◷` `■` `⏸` `◌` `✖` | state | working, in a long tool call, done, blocked, stalled, error |
 
-It reads the session's transcripts and draws in the terminal's alternate screen; `q` or ctrl-c
-gives the terminal back. The state is the one coloured thing, from a fixed table, so it reads the same
-on every pane: at 16, 256 or truecolor by what `TERM` and `COLORTERM` say, and none with `NO_COLOR` or
-`TERM=dumb`. Panes are rows or tiles by how many fit. A pane's size follows its width
-and height, never what it says. `~` marks a total known to be short, `—` a value that isn't known: not
-read yet or nothing could record it (a wait, with no hooks). Findings read `pending` until the agent's report
-is read and `not counted` when it has no JSON block the pane knows, which is every built-in agent's report
-(`findings pending` on a card or a row). `reported` says a count is the agent's own claim, read from its report's last JSON block once it stops; `500+` is a report cut at 500. Opening a stopped agent's pane shows its report, its Markdown tables laid out as columns that fit the pane, or as a record per row where columns would be too narrow to read; a stalled agent with no stop shows its last text, labelled `read with no stop`. `◷ in tool 3m` is a tool call open that long: with
-no hooks a long build and an agent waiting on a prompt look alike. `■ done` is a clean stop;
-`■ interrupted` and `■ session ended` say how one wasn't. Stdin and stdout must both be a
-terminal. `⚠` on the view line is something to look at; with more than one,
-the slot turns every four seconds and says which it shows, `(2/3)`. Without `⚠`, `no hooks` and
-`n themes overridden` (see Themes) are information, shown only when nothing is wrong. `no hooks` means `BLOCKED` and the session's
-end can't show until `agent-pane hooks install` (below). It shows
-whenever no hook signature is installed, with or without a subagent: the hooks speak for the main thread too.
-`hooks silent: a prompt wasn't recorded` says a person answered a prompt (a transcript result carrying
-`permissionDecision.source: user_temporary`, a Yes, since the hooks were installed) and the spool holds no `PermissionRequest` at or before it, more
-than 5 s ago, while the hooks read healthy. A signature proves an install, not a running hook; this is
-the witness. It catches a project's `"disableAllHooks": true`, a crashed hook, a failed spool write and a
-`HOME` the follower doesn't share. It shows with `⚠`, since a `BLOCKED` can be lost.
-`⚠ hooks refused: code changed since install` means the package no longer matches what install pinned,
-so the hooks do nothing: after an upgrade, run `agent-pane hooks install` again; otherwise find out what
-changed it. `⚠ hooks changed since install` means `node`'s digest, owner or mode moved, or a file the check
-reads is not a plain file. `hooks outdated: run
-agent-pane hooks install` is information, not a warning: the entry is in an older format, still runs, and
-is replaced by running install again. It exits 0, 2 on a refusal or a usage error, 1 on an internal failure, which it prints, and
-128+n on signal n. With no `--session`, a follower that a session started itself binds to that
-session, by the `CLAUDE_CODE_SESSION_ID` Claude Code sets in every process it starts. The variable
-also lives on in anything that outlasts the session, such as a tmux or screen server started from
-inside one, and every pane opened there later carries it. So it counts only when a `claude` process
-is among the follower's ancestors, and a server that has detached isn't one. Otherwise it is ignored,
-and the view line says `session env ignored`. A tmux split takes the server's environment, not the
-caller's, so a split is a guess unless the server itself began inside a session, and then it is
-ignored. The variable is undocumented, so a test checks it. Started anywhere else, a follower binds
-to the newest session launched from this folder, which is wrong under worktrees and with two sessions
-in one folder, so the view line says it guessed.
+- **The title** is the name Claude Code reports for the agent. A theme binds to that name.
+- **Colour** marks the state only, from a fixed table, so it reads the same on every pane: 16, 256 or
+  truecolor by what `TERM` and `COLORTERM` say, none with `NO_COLOR` or `TERM=dumb`.
+- **Size.** Panes are rows or tiles by how many fit. A pane's size follows its width and height,
+  never what it says.
+- **Totals.** `~` marks a total known to be short. `—` is a value that isn't known: not read yet, or
+  nothing could record it (a wait, with no hooks).
+- **Findings** read `pending` until the agent's report is read (`findings pending` on a card or a
+  row). `not counted` means the report has no JSON block the pane knows, which is true of every
+  built-in agent's report. `reported` says the count is the agent's own claim, read from its
+  report's last JSON block once it stops. `500+` is a report cut at 500.
+- **Opening a stopped agent** shows its report, with its Markdown tables laid out as columns that
+  fit the pane, or as a record per row where columns would be too narrow to read. A stalled agent
+  with no stop shows its last text, labelled `read with no stop`.
+- **`◷ in tool 3m`** is a tool call open that long. With no hooks, a long build and an agent waiting
+  on a prompt look alike.
+- **`■ done`** is a clean stop; `■ interrupted` and `■ session ended` say how one wasn't.
 
-### Hooks
+### The view line
 
-```bash
-agent-pane hooks install     # PermissionRequest and SessionEnd, in ~/.claude/settings.json
-agent-pane hooks uninstall   # removes them, and every spool
-```
+`⚠` marks something to look at. With more than one, the slot turns every four seconds and says
+which it shows, `(2/3)`. The rest is information, shown only when nothing is wrong.
 
-Two hooks, both optional: everything else comes from transcripts. They show `BLOCKED` and the
-session's end, and they make `waited` mean something. Each is `async`, prints nothing, exits 0, and
-appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
-name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool input, no path. Install
-leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
-through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
-account or API key is needed. Spools untouched for seven days go when a follower starts. Panes are
-for subagents, so a prompt in the main thread has none: while one stands, the view line shows
-`main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: the asking
-call's line arriving (it lands a few seconds after the answer, so `BLOCKED` can stand that long), a result,
-an interrupt, a new request, or the session's end. An unanswered call from an earlier message, still
-running and stamped within 5 s, can clear a prompt early. Installed hooks reach sessions already running.
+| It says | Meaning |
+|---|---|
+| `main ⏸ BLOCKED 20s` | a prompt in the main thread, which has no pane; shown ahead of anything else (see [Hooks](#hooks)) |
+| `no hooks` | no hook entry is installed, so `BLOCKED` and the session's end can't show. It shows with or without a subagent: the hooks speak for the main thread too |
+| `hooks outdated: …` | the entry is in an older format and still runs |
+| `n themes overridden` | see [Themes](#themes) |
+| `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, so the hooks do nothing. Expected after an upgrade (see [Upgrade](#upgrade)); otherwise find out what changed it |
+| `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file |
+| `⚠ hooks silent: a prompt wasn't recorded` | someone answered Yes to a prompt since the hooks were installed (a transcript result carrying `permissionDecision.source: user_temporary`), more than 5 s ago, and the spool holds no `PermissionRequest` at or before it, while the hooks read healthy. A signature proves an install, not a running hook: this is the witness. It catches a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, and a `HOME` the follower doesn't share. A `BLOCKED` can be lost |
+| `bound by guess: …`, `session env ignored` | see [Which session](#which-session) |
 
-Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
-entry runs. It names the `node` that ran install and this package by absolute path, so nothing on
-`PATH` is consulted. It runs under `env -i`, with only `HOME`, so a project's `env` setting (a
-`NODE_OPTIONS` that loads a file) never reaches the hook, and its output goes to `/dev/null`. The entry
-carries a short check of its own, in `settings.json`, that hashes the package's `package.json` and every
-`.js` under `dist` and runs `dist/cli.js` only when the hash is the one install recorded: a write to the
-global install makes the hook do nothing, and the view says `⚠ hooks refused: code changed since install`.
-A removed package does nothing too, and exits 0. It refuses unless the package is
-that `node`'s own global install, by real path. So run it from a global install
-(`npm install -g @uluops/agent-pane`, then `agent-pane hooks install`), not from `npx`, a linked
-checkout or a project's `node_modules`. A distro's own `node` is refused too, and says why: Debian's
-`/usr/bin/node` comes with an npm that installs globals under `/usr/local`, so the copy isn't that
-`node`'s. Install it with the npm that came with that `node`, or use a `node` from nvm or nodejs.org.
-Homebrew's `node` works: it lives in a versioned folder that `/opt/homebrew/bin/node` links to, and the
-package counts as that `node`'s because the prefix's own `bin/node` leads to it. `brew upgrade node`
-deletes the old folder, so after one the view shows `no hooks`: run `agent-pane hooks install` again.
-It also refuses when `node` or the package sits inside a git work tree, whether or not it is the one you
-run it from (judged from their real paths): a `node` inside a project is one a sandboxed Bash can rewrite.
-The one exemption is nvm's own clone, a work tree whose root holds `nvm.sh`, which keeps `versions/` out
-of git. The advice is to use a `node` installed outside any project. It also records a digest of `node` (about 119 MB, so checked by the view, not at every
-prompt), which the view checks.
-Running install again over our entry re-pins only when the package's version changed since the last pin;
-the same version with different code is refused (`the hook's code changed but its version didn't`),
-since re-pinning would bless whatever changed it. Under
-`auto`, Claude Code may refuse to run `hooks install` for an agent, as self-modification: run it
-yourself, or approve it.
+### Which session
 
-**What this does not stop.** Under `auto`, Claude Code's file tools can write `settings.json` and the
-global install directly, with no prompt, so an agent never needs `hooks install` to add a hook of its
-own. That is the harness's permission model, and only a deny rule closes it. A measurement on Claude
-Code 2.1.316 (spec PROBE-RESULTS MS-11) found that a deny rule held under `auto`: over an allow, for
-a sub-agent, and through a respelled path. A rule for `Edit` also stopped the `Write` tool. For
-example, in `~/.claude/settings.json`:
+- `--session <id>` wins.
+- Started from inside a session, `follow` binds to it by the `CLAUDE_CODE_SESSION_ID` that Claude
+  Code sets in every process it starts. The variable is undocumented, so a test checks it.
+- The variable also lives on in anything that outlasts the session, such as a tmux or screen server
+  started inside one, and every pane opened there later carries it. So it counts only when a
+  `claude` process is among the follower's ancestors, and a detached server isn't one. Otherwise it
+  is ignored and the view line says `session env ignored`. A tmux split takes the server's
+  environment, not the caller's, so in a split `follow` guesses.
+- Started anywhere else, `follow` binds to the newest session launched from this folder. That is
+  wrong under worktrees and with two sessions in one folder, so the view line says
+  `bound by guess`. Use `agent-pane sessions` to find the one you want.
 
-```json
-{
-  "permissions": { "deny": [
-    "Edit(~/.claude/settings.json)",
-    "Edit(**/.claude/settings*.json)",
-    "Edit(~/.uluops/panes/**)",
-    "Edit(//Users/me/.nvm/versions/node/**)"
-  ] },
-  "sandbox": { "allowUnsandboxedCommands": false }
-}
-```
-
-Use your own home path where the example says `/Users/me`. The last path stands for your node
-install's prefix, the folder that holds `bin/node` and `lib/node_modules`, so that it covers
-`<prefix>/bin/node` as well as the package; it is not the output of `npm root -g`, which stops at
-`lib/node_modules`. `~/.uluops/panes/**` is the spool: a line written there can forge a `BLOCKED`.
-Every measurement ran with `allowUnsandboxedCommands` set to `false`; with the default, a Bash call
-can ask to run outside the sandbox. Two things in this example weren't measured: the `**` form (the
-spool path uses it too), and a rule kept in the user file. The measurement named each folder outright
-and passed its rules by flag.
-
-What these rules do not cover:
-
-- An `Edit` rule doesn't cover Bash: keep the sandbox on.
-- It doesn't cover a filesystem-capable MCP server, which writes through its own tools, not `Edit`.
-- A project's `"disableAllHooks": true` silences the hooks, and the view still reads healthy: the
-  entries are in `settings.json`, unchanged, and nothing runs them. `BLOCKED` and the session's end
-  just never arrive.
+## Sessions
 
 ```bash
 agent-pane sessions                         # the newest 20
@@ -193,10 +174,103 @@ matches the whole folder name, never part of it: a scratchpad's folder name cont
 so a part match on a project's name would list every scratchpad too. The path is resolved through
 links and to the case on disk, as Claude Code names the folder, and a folder since deleted still
 matches. It reads `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set,
-and only names and file times, never a transcript's content. `--version` and `--help` do what they
-say.
+and only names and file times, never a transcript's content.
 
-### Themes
+## Hooks
+
+```bash
+agent-pane hooks install     # PermissionRequest and SessionEnd, in ~/.claude/settings.json
+agent-pane hooks uninstall   # removes them, and every spool
+```
+
+Two hooks, both optional: everything else comes from transcripts. They show `BLOCKED` and the
+session's end, and they make `waited` mean something. Each is `async`, prints nothing, exits 0, and
+appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
+name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool input, no path. Install
+leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
+through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
+account or API key is needed. Spools untouched for seven days go when a follower starts. Installed
+hooks reach sessions already running.
+
+Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
+shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: the
+asking call's line arriving (it lands a few seconds after the answer, so `BLOCKED` can stand that
+long), a result, an interrupt, a new request, or the session's end. An unanswered call from an
+earlier message, still running and stamped within 5 s, can clear a prompt early.
+
+Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
+entry runs:
+
+- It names the `node` that ran install and this package by absolute path, so nothing on `PATH` is
+  consulted.
+- It runs under `env -i`, with only `HOME`, so a project's `env` setting (a `NODE_OPTIONS` that
+  loads a file) never reaches the hook, and its output goes to `/dev/null`.
+- The entry carries a short check of its own, in `settings.json`, that hashes the package's
+  `package.json` and every `.js` under `dist`, and runs `dist/cli.js` only when the hash is the one
+  install recorded. A write to the global install makes the hook do nothing, and the view says so.
+  A removed package does nothing too, and exits 0.
+- It records a digest of `node` (about 119 MB, so checked by the view, not at every prompt).
+
+Install refuses, and says why, unless the package is that `node`'s own global install, by real path:
+not `npx`, a linked checkout, or a project's `node_modules`. Debian's `/usr/bin/node` is refused too,
+since its npm installs globals under `/usr/local`, so the copy isn't that `node`'s. Homebrew's `node`
+works: it lives in a versioned folder that `/opt/homebrew/bin/node` links to, and the package counts
+as that `node`'s because the prefix's own `bin/node` leads to it. `brew upgrade node` deletes the old
+folder, so after one the view shows `no hooks` until you install again. Install also refuses when
+`node` or the package sits inside a git work tree, judged from their real paths, whichever folder
+you run it from: a `node` inside a project is one a sandboxed Bash can rewrite. nvm's own clone, a
+work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out of git.
+
+Running install again over our entry re-pins only when the package's version changed since the last
+pin. The same version with different code is refused, since re-pinning would bless whatever changed
+it. Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
+refuse to let an agent run `hooks install`, as self-modification: run it yourself, or approve it.
+
+## Hardening (optional)
+
+Nothing here is needed to use the pane. It is for anyone who runs Claude Code under `auto`, where
+Claude Code's file tools can write `settings.json` and the global install directly, with no prompt.
+An agent then never needs `hooks install` to add a hook of its own. That is the harness's permission
+model, and only a deny rule closes it. A measurement on Claude Code 2.1.316 found that a deny rule
+held under `auto`: over an allow, for a subagent, and through a respelled path. A rule for `Edit`
+also stopped the `Write` tool. For example, in `~/.claude/settings.json`:
+
+```json
+{
+  "permissions": { "deny": [
+    "Edit(~/.claude/settings.json)",
+    "Edit(**/.claude/settings*.json)",
+    "Edit(~/.uluops/panes/**)",
+    "Edit(//Users/me/.nvm/versions/node/**)"
+  ] },
+  "sandbox": { "allowUnsandboxedCommands": false }
+}
+```
+
+- In a permission rule, `~/` starts at your home and `//` at the filesystem root, so
+  `//Users/me/...` is the absolute path `/Users/me/...`. Use your own home path there.
+- The last path stands for your node install's prefix, the folder that holds `bin/node` and
+  `lib/node_modules`, so that it covers `<prefix>/bin/node` as well as the package. It is not the
+  output of `npm root -g`, which stops at `lib/node_modules`.
+- `~/.uluops/panes/**` is the spool: a line written there can forge a `BLOCKED`.
+- `**/.claude/settings*.json` covers every project's `settings.json` and `settings.local.json`. With
+  it, Claude Code can't edit those files for you even when you ask (to add a permission, say): you
+  edit them yourself.
+- Every measurement ran with `allowUnsandboxedCommands` set to `false`. With the default, a Bash
+  call can ask to run outside the sandbox.
+- Two things in this example weren't measured: the `**` form (the spool path uses it too), and a
+  rule kept in the user file. The measurement named each folder outright and passed its rules by
+  flag.
+
+What these rules do not cover:
+
+- An `Edit` rule doesn't cover Bash: keep the sandbox on.
+- It doesn't cover a filesystem-capable MCP server, which writes through its own tools, not `Edit`.
+- A project's `"disableAllHooks": true` silences the hooks. The entries are in `settings.json`,
+  unchanged, and nothing runs them, so `BLOCKED` and the session's end never arrive; the view says
+  `hooks silent` after the first prompt it should have seen.
+
+## Themes
 
 A theme gives one agent its own title, epigraph, status words for `working` and `done`, captions,
 and a one-cell glyph. It can't move or hide a fact, or change a state: `BLOCKED`, `STALLED` and
@@ -204,7 +278,7 @@ and a one-cell glyph. It can't move or hide a fact, or change a state: `BLOCKED`
 colour gives `truecolor` and `ansi16`; `ansi256` can be left out, and is then derived from the hex.
 
 Put a `*.theme.json` directly in `~/.uluops/panes/` and bind it to the name Claude Code reports for
-the agent:
+the agent, the one the pane shows as its title:
 
 ```json
 "agent": { "name": "my-reviewer" }
@@ -225,7 +299,7 @@ and the agent's. It writes the file 0600, makes the folder 0700 if it is missing
 overwrites; if the write fails, it removes the file it made. A file that isn't JSON gets one more line
 from `validate`: empty, not UTF-8, or the parser's message. The package's validator is also importable, `@uluops/agent-pane/validate`, with types.
 
-The four in the spec's `theme-0.3/` are worked examples. Themes load once, when `follow` starts. A
+Themes load once, when `follow` starts. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
 over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't one letter, digit or
 ASCII mark other than `~`, a URL or control character anywhere, a `working` or `done` word that spells
@@ -255,8 +329,8 @@ none.
 | `schemas/theme-0.3.schema.json` | `https://uluops.ai/schemas/agent-pane/theme/0.3.json` | a theme (data only) |
 | `schemas/layout-0.1.schema.json` | `https://uluops.ai/schemas/agent-pane/layout/0.1.json` | a layout |
 
-All three are drafts. Themes freeze at the public release, not before (D62, D106). These files are the
-only copy: the spec's prototypes read them, and an edit to a contract starts here (spec D158).
+All three are drafts. Themes freeze at the public release, not before. These files are the only
+copy: the design spec's prototypes read them, and an edit to a contract starts here.
 
 ## Develop
 
@@ -266,5 +340,6 @@ npm run verify   # typecheck, build, tests, then a real pack-install-run of the 
 npm run test:mutants   # the hand mutants, on a temp copy: run when a stage changes
 ```
 
-The design lives in `uluops-specifications/specs/cross-repo/drafts/agent-panes/`; build units are
-spec §11.
+The design spec lives in `uluops-specifications/specs/cross-repo/drafts/agent-panes/`, a private
+repository for now; build units are its §11. The `D` numbers in the CHANGELOG and in code comments
+are rows of its decision table.

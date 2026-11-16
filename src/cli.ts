@@ -67,7 +67,7 @@ const ENGINE_IGNORED_TEXT = 'CLAUDE_CODE_SESSION_ID was ignored: this was not st
 const NOT_INSTALLED: Readonly<Record<ProvenanceRefusal, string>> = {
   node_unresolved: 'the running node cannot be resolved',
   node_layout: 'the running node is not <prefix>/bin/node',
-  not_global: "this copy is not the running node's own global install (npm install -g @uluops/agent-pane, then run that one)",
+  not_global: "this copy is not the running node's own global install; install the package with that node's npm (npm install -g), then run that copy",
   prefix_mismatch:
     "npm installed this copy under a different prefix from the running node's; install it with the npm that came with this node, or use a node from nvm or nodejs.org",
   in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org)',
