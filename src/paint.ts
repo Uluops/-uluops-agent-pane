@@ -63,6 +63,8 @@ const CAPTIONED: ReadonlySet<string> = new Set<Captioned>(['file_ledger', 'findi
 
 export const PLAIN_LOOK: Look = { labels: {}, closing: null };
 
+/** Where the head's total starts, after the caption. The bar and legend start at the caption's own column,
+ *  under it (D182): indented to the total, they left the meter's first 9 cells empty on every pane. */
 const METER_INDENT = 9;
 /** The bar's least width where the pane has room for it (layout §4.5, D26). */
 const BAR_FLOOR = 30;
@@ -302,32 +304,30 @@ function bar(segments: TokenNode['segments'], width: number): string {
 /** The prompt's side of the meter, which a two-line legend puts on its first line and output on its second. */
 const PROMPT_SIDE: ReadonlySet<string> = new Set(['uncached_input', 'cache_creation']);
 
-/** Every part named (D175): on one line under the bar, else the prompt's side over the output's, under the
- *  bar or, narrower, at the regions' indent. Only where that can't fit do the names go, all at once, and the
- *  parts drop whole from the end, so a glyph is never named on one part and left bare on the next. */
+/** Every part named (D175): on one line under the bar, else the prompt's side over the output's. Only where
+ *  that can't fit do the names go, all at once, and the parts drop whole from the end, so a glyph is never
+ *  named on one part and left bare on the next. Every line starts at the caption's column (D182). */
 function legendLines(segments: TokenNode['segments'], width: number): string[] {
   const parts = segments.filter((s) => s.value > 0);
   const glyph = (s: TokenNode['segments'][number]) => BLOCKS[s.component] ?? '?';
   const named = (side: typeof parts) => side.map((s) => `${glyph(s)} ${NAMES[s.component] ?? s.component} ${s.text}`).join(GAP);
-  const under = ' '.repeat(METER_INDENT);
   const one = named(parts);
-  if (cells(one) <= width - METER_INDENT) return [under + one];
+  if (cells(one) <= width) return [one];
   const sides = [named(parts.filter((s) => PROMPT_SIDE.has(s.component))), named(parts.filter((s) => !PROMPT_SIDE.has(s.component)))].filter((line) => line !== '');
-  for (const pad of [under, INDENT]) if (sides.every((line) => cells(pad + line) <= width)) return sides.map((line) => pad + line);
-  return [under + whole(parts.map((s) => `${glyph(s)} ${s.text}`), width - METER_INDENT)];
+  if (sides.every((line) => cells(line) <= width)) return sides;
+  return [whole(parts.map((s) => `${glyph(s)} ${s.text}`), width)];
 }
 
 function meterLines(meter: TokenNode, cap: string, width: number): string[] {
-  const indent = ' '.repeat(METER_INDENT);
   const head = `${cap.padEnd(METER_INDENT)}${meter.available ? whole([meter.total.text, `cache read ${meter.cache.text}`], width - Math.max(METER_INDENT, cap.length)) : meter.total.text}`;
   if (!meter.available) return [head];
   const legend = legendLines(meter.segments, width);
   // As long as the legend's longest line, so the two end together (Alex 2026-11-13), and never under 30
   // where the pane has room (§4.5): a longer bar is also a finer one. Never past the pane: the old 10-cell
-  // least drew past a narrow pane's edge, where the line was cut with `…`. Never under 0: under 9 columns
-  // the indent alone is wider than the pane, and a negative width throws.
-  const span = Math.max(BAR_FLOOR, ...legend.map((line) => cells(line.trimStart())));
-  return [head, indent + bar(meter.segments, Math.max(0, Math.min(width - METER_INDENT, span))), ...legend];
+  // least drew past a narrow pane's edge, where the line was cut with `…`. Never under 0: a negative width
+  // throws.
+  const span = Math.max(BAR_FLOOR, ...legend.map(cells));
+  return [head, bar(meter.segments, Math.max(0, Math.min(width, span))), ...legend];
 }
 
 /** A section's header with its key after it, each part whole and the key dropping from its end first. */

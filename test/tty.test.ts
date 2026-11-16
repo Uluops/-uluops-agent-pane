@@ -731,9 +731,10 @@ test('a page is the open pane’s inside, and a scroll left past a shrunken pane
     }
     return f.selection.scroll as number;
   };
-  // At 13 columns the tally can't print whole, so it drops (D128), and the token legend has no room for its
-  // names on two lines (D175; at 14 it has), so the pane draws fewer lines.
-  const narrow = { cols: 13, rows: 8 };
+  // At 11 columns the tally can't print whole, so it drops (D128), and the token legend has no room for its
+  // names on two lines (D175; at 12 it has, since the legend starts under the caption, D182), so the pane
+  // draws fewer lines.
+  const narrow = { cols: 11, rows: 8 };
   f.draw(narrow, WALL);
   const short = endAt(narrow);
   const long = endAt(wide);

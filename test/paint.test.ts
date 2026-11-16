@@ -321,9 +321,9 @@ test('a standard pane is its header, then each region under its caption (U13a)',
     'o scout 1.3.5              ● WORKING',
     'Examine the auth design',
     'TOKENS   51.0k  cache read 93%',
-    '         ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒▒▚▚',
-    '  █ input 12  ▓ cache write 41.2k',
-    '  ▒ output 5.1k  ▚ thinking 4.7k',
+    '▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒▒▚▚▚',
+    '█ input 12  ▓ cache write 41.2k',
+    '▒ output 5.1k  ▚ thinking 4.7k',
     'FINDINGS  2 reported  ▲ 1 high',
     '  ▲ token expiry depends on the ser…',
     '  ● refresh is assumed to always ex…',
@@ -392,16 +392,21 @@ const legendOf = (v: PaneView, width: number): string[] => {
 };
 
 test('the meter bar is as long as the legend, at least 30 where it fits, shared by largest remainder', () => {
-  const barOf = (shown: string[]) => (shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 1] ?? '').trimStart();
-  // 9 to 30: the pane's room, whatever is left after the indent; 52: the longer of two legend lines, 31; 80 and 200: the legend's one line, 63.
-  assert.deepEqual([9, 15, 19, 30, 52, 80, 200].map((width) => cells(barOf(at(view, 'focus', width)))), [0, 6, 10, 21, 31, 63, 63]);
+  const barOf = (shown: string[]) => shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 1] ?? '';
+  // 9 to 30: the whole pane, since the bar starts at the caption's column (D182); 52 and 62: the longer of two legend
+  // lines, 31; 63, 80 and 200: the legend's one line, 63.
+  assert.deepEqual([9, 15, 19, 30, 52, 62, 63, 80, 200].map((width) => cells(barOf(at(view, 'focus', width)))), [9, 15, 19, 30, 31, 31, 63, 63, 63]);
+  for (const width of [9, 40, 80]) assert.match(barOf(at(view, 'focus', width)), /^[█▓▒▚]/, `${width}: the bar starts under the T of TOKENS`);
   assert.ok(!(at(view, 'focus', 15).find((line) => line.includes('▓')) ?? '').includes('…'), 'a narrow pane draws a short bar, never a cut one');
+  // A placement under 2 columns leaves `inner()` a negative width (compose.ts). From -2 down an unguarded bar
+  // repeats a block a negative number of times, which throws; -1 truncates to zero and can't tell.
+  assert.deepEqual(at(view, 'focus', -5).filter((line) => line !== ''), [], 'a pane with no room paints nothing, and does not throw');
   const legend = legendOf(view, 80)[0] as string;
-  assert.equal(cells(barOf(at(view, 'focus', 80))), cells(legend.trimStart()), 'the bar and the legend end together');
+  assert.equal(cells(barOf(at(view, 'focus', 80))), cells(legend), 'the bar and the legend end together');
   const short = tweak({ tokens: { uncached_input: 0, cache_creation: 0, thinking: 0 } });
   assert.equal(cells(barOf(at(short, 'focus', 80))), 30, 'a one-part legend still gets a 30-cell bar');
   const even = tweak({ tokens: { uncached_input: 1, cache_creation: 1, output: 2, thinking: 1, total_effective: 3 } });
-  assert.equal(barOf(at(even, 'focus', 19)), '███▓▓▓▒▒▚▚', 'four equal shares of 10 cells: the remainder goes to the first two');
+  assert.equal(barOf(at(even, 'focus', 10)), '███▓▓▓▒▒▚▚', 'four equal shares of 10 cells: the remainder goes to the first two');
   const off = at(tweak({ tokens: { available: false } }), 'focus', 60);
   const from = off.findIndex((line) => line.startsWith('TOKENS'));
   assert.equal(off[from], 'TOKENS   —', 'a stopped meter has no bar and no legend');
@@ -409,21 +414,20 @@ test('the meter bar is as long as the legend, at least 30 where it fits, shared 
 });
 
 
-test('the legend names each part: one line, else prompt over output, under the bar, then at the indent (D175)', () => {
-  assert.deepEqual(legendOf(view, 72), ['         █ input 12  ▓ cache write 41.2k  ▒ output 5.1k  ▚ thinking 4.7k'], 'exactly its width');
-  assert.deepEqual(legendOf(view, 71), ['         █ input 12  ▓ cache write 41.2k', '         ▒ output 5.1k  ▚ thinking 4.7k']);
-  assert.deepEqual(legendOf(view, 40), ['         █ input 12  ▓ cache write 41.2k', '         ▒ output 5.1k  ▚ thinking 4.7k'], 'exactly its width');
-  assert.deepEqual(legendOf(view, 39), ['  █ input 12  ▓ cache write 41.2k', '  ▒ output 5.1k  ▚ thinking 4.7k'], 'too narrow under the bar');
-  assert.deepEqual(legendOf(view, 33), ['  █ input 12  ▓ cache write 41.2k', '  ▒ output 5.1k  ▚ thinking 4.7k']);
+test('the legend names each part: one line, else prompt over output, all under the caption (D175, D182)', () => {
+  assert.deepEqual(legendOf(view, 63), ['█ input 12  ▓ cache write 41.2k  ▒ output 5.1k  ▚ thinking 4.7k'], 'exactly its width');
+  assert.deepEqual(legendOf(view, 62), ['█ input 12  ▓ cache write 41.2k', '▒ output 5.1k  ▚ thinking 4.7k']);
+  assert.deepEqual(legendOf(view, 31), ['█ input 12  ▓ cache write 41.2k', '▒ output 5.1k  ▚ thinking 4.7k'], 'exactly its width');
   const quiet = tweak({ tokens: { uncached_input: 0, cache_creation: 0 } });
-  assert.deepEqual(legendOf(quiet, 39), ['         ▒ output 5.1k  ▚ thinking 4.7k']);
-  assert.deepEqual(legendOf(quiet, 38), ['  ▒ output 5.1k  ▚ thinking 4.7k'], 'a side with nothing in it takes no line');
+  assert.deepEqual(legendOf(quiet, 30), ['▒ output 5.1k  ▚ thinking 4.7k'], 'a side with nothing in it takes no line');
+  assert.deepEqual(legendOf(quiet, 29), ['▒ 5.1k  ▚ 4.7k']);
 });
 
 test('the legend drops its names all at once, then whole segments, never a cut number', () => {
-  assert.deepEqual(legendOf(view, 32), ['         █ 12  ▓ 41.2k  ▒ 5.1k'], 'one cell short of the indented pair');
-  assert.deepEqual(legendOf(view, 22), ['         █ 12  ▓ 41.2k']);
-  assert.deepEqual(legendOf(view, 21), ['         █ 12'], 'one cell short of the next segment');
+  assert.deepEqual(legendOf(view, 30), ['█ 12  ▓ 41.2k  ▒ 5.1k  ▚ 4.7k'], 'one cell short of the pair');
+  assert.deepEqual(legendOf(view, 28), ['█ 12  ▓ 41.2k  ▒ 5.1k'], 'one cell short of the last segment');
+  assert.deepEqual(legendOf(view, 13), ['█ 12  ▓ 41.2k']);
+  assert.deepEqual(legendOf(view, 12), ['█ 12'], 'one cell short of the next segment');
   // A glyph named on one part and bare on the next would read as two kinds of legend.
   for (let width = 10; width <= 100; width += 1) {
     const text = legendOf(view, width).join(' ');

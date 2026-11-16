@@ -303,6 +303,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The open pane's token bar and legend start under the `TOKENS` caption, at the region's first column,
+  not 9 cells in under the total (spec D182, layout §4.5). The head line is unchanged. The legend loses
+  its middle step: it is one line where that fits, else the prompt's side over the output's, else
+  glyphs and counts only, and every line starts under the caption. A narrow pane gains 9 cells for both,
+  so the sample pane's two-line legend fits from 31 columns inside the border instead of 33. Anything
+  that reads the frame by column (a screen scraper, a snapshot) sees the bar and legend move left.
 - `schemas/event-0.3.schema.json` states each open field's sensitivity class (spec §9.2) in its
   description: `id` (always emitted), `label` (cleaned and length-capped) or `path` (relative to the
   agent's cwd). The top-level description says the fourth class, content, never appears in an event.
