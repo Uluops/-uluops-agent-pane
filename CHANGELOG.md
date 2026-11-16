@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Negative fixtures kept as files (checklist P1): `test/fixtures/negative/` holds a theme with an
+  `https://` id, a control byte in a value and in a key, a status word spelling `BLOCKED`, and an event
+  with an unknown top-level key. Each differs from a valid fixture in exactly one place, and
+  `test/negative-fixtures.test.ts` checks that and names the rule that refuses it. Test-only: nothing
+  in the package changes.
+
 - Rows read as a table (spec D180, Alex 2026-11-15). Under an open pane, beside a grid or as the
   whole screen, rows stand under a heading line, `agent  status  tokens  cache  findings`, and each
   cell starts where it starts on every other row. Widths come from every agent in the view, shown or
@@ -296,6 +302,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CLAUDE_CONFIG_DIR` says, because agent-metrics writes there.
 
 ### Changed
+
+- `schemas/event-0.3.schema.json` states each open field's sensitivity class (spec §9.2) in its
+  description: `id` (always emitted), `label` (cleaned and length-capped) or `path` (relative to the
+  agent's cwd). The top-level description says the fourth class, content, never appears in an event.
+  Descriptions only: validation is unchanged (checked by comparing the schema with every description
+  removed, before and after), so no event that validated stops validating. A test holds the field-to-class
+  map, and fails on the old schema and on a swapped class.
 
 - The README has an Install section (tracker 1ac7b692): Node 22 or later, then build, `npm pack`
   and a global install of the tarball until the package is published. `npm pack` does not build, so

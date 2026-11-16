@@ -329,6 +329,10 @@ none.
 | `schemas/theme-0.3.schema.json` | `https://uluops.ai/schemas/agent-pane/theme/0.3.json` | a theme (data only) |
 | `schemas/layout-0.1.schema.json` | `https://uluops.ai/schemas/agent-pane/layout/0.1.json` | a layout |
 
+The event schema states each field's sensitivity class in its description: `id`, `label` (cleaned
+and length-capped) or `path` (relative to the agent's working folder). Prompts, tool input and output,
+report bodies and Bash commands never appear in an event.
+
 All three are drafts. Themes freeze at the public release, not before. These files are the only
 copy: the design spec's prototypes read them, and an edit to a contract starts here.
 

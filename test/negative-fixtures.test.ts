@@ -1,0 +1,58 @@
+// P1: the negative fixtures kept as files. Each must differ from its base in exactly one place, so it
+// isolates one rule, and that rule must refuse it. The base must pass, or a refusal proves nothing.
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import { validateTheme, type Rule } from '../src/validate.js';
+
+type Json = unknown;
+const root = new URL('../../', import.meta.url);
+const read = (path: string): Json => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
+const negative = (name: string): Json => read(`test/fixtures/negative/${name}`);
+
+/** Every path at which two documents differ, so a fixture that changes two things is caught. */
+function differences(a: Json, b: Json, at = ''): string[] {
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) {
+    return Object.is(a, b) ? [] : [at || '/'];
+  }
+  const ra = a as Record<string, Json>;
+  const rb = b as Record<string, Json>;
+  const keys = [...new Set([...Object.keys(ra), ...Object.keys(rb)])];
+  return keys.flatMap((k) => (k in ra && k in rb ? differences(ra[k], rb[k], `${at}/${k}`) : [`${at}/${k}`]));
+}
+
+const THEMES: Record<string, { change: string[]; rules: Rule[] }> = {
+  'theme-url.theme.json': { change: ['/theme_id'], rules: ['data-only', 'schema'] },
+  'theme-control-in-value.theme.json': { change: ['/display/title'], rules: ['data-only'] },
+  'theme-control-in-key.theme.json': { change: ['/voice/labels/findings', '/voice/labels/find\u001bings'], rules: ['data-only', 'schema'] },
+  'theme-status-word-blocked.theme.json': { change: ['/status_words/working'], rules: ['status word'] },
+};
+const EVENTS: Record<string, string[]> = { 'event-unknown-top-level-key.event.json': ['/planted'] };
+
+test('every negative fixture on disk has an expectation here', () => {
+  const files = readdirSync(new URL('test/fixtures/negative/', root)).filter((f) => f.endsWith('.json')).sort();
+  assert.deepEqual(files, [...Object.keys(THEMES), ...Object.keys(EVENTS)].sort());
+});
+
+test('each negative theme changes one thing from socrates, and the named rules refuse it', () => {
+  const base = read('test/fixtures/socrates.theme.json');
+  assert.deepEqual(validateTheme(base), [], 'the base theme loads');
+  for (const [file, { change, rules }] of Object.entries(THEMES)) {
+    const theme = negative(file);
+    assert.deepEqual(differences(base, theme), change, `${file}: one change only`);
+    assert.deepEqual([...new Set(validateTheme(theme).map((p) => p.rule))].sort(), rules, file);
+  }
+});
+
+test('the negative event changes one thing from the fleet fixture, and event 0.3 refuses it', () => {
+  const validate = new Ajv2020({ strict: false, allErrors: true }).compile(read('schemas/event-0.3.schema.json') as object);
+  const base = JSON.parse(readFileSync(new URL('test/fixtures/fleet-run.events.jsonl', root), 'utf8').split('\n')[0] as string) as Json;
+  assert.ok(validate(base), 'the base event validates');
+  for (const [file, change] of Object.entries(EVENTS)) {
+    const event = negative(file);
+    assert.deepEqual(differences(base, event), change, `${file}: one change only`);
+    assert.equal(validate(event), false, file);
+    assert.ok(validate.errors?.some((e) => e.keyword === 'additionalProperties'), JSON.stringify(validate.errors));
+  }
+});

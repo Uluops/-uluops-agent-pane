@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://uluops.ai/schemas/agent-pane/event/0.3.json",
   "title": "AgentPaneEvent",
-  "description": "One normalized event about one agent instance, or, for session_ended, about the session. Adapters emit these and pipeline stages consume them; nothing downstream knows which adapter produced an event. The stream is a view feed: it exists to draw panes, is not stored, and is rebuilt from its sources on restart (spec §5.3). Events carry sizes, hashes, ids and short labels, never content. Report bodies stay in the transcript and are referenced.",
+  "description": "One normalized event about one agent instance, or, for session_ended, about the session. Adapters emit these and pipeline stages consume them; nothing downstream knows which adapter produced an event. The stream is a view feed: it exists to draw panes, is not stored, and is rebuilt from its sources on restart (spec §5.3). Events carry sizes, hashes, ids and short labels, never content. Report bodies stay in the transcript and are referenced. Each open field states its sensitivity class (spec §9.2) in its description: id is always emitted; label is cleaned and length-capped; path is relative to the agent's cwd, or its last two segments outside it. The fourth class, content (prompts, tool input and output, report bodies, Bash commands), never appears in an event. Closed enums, consts and booleans carry no class, because this schema fixes their values; agent_type is the exception, because §9.2 names it a label.",
   "type": "object",
   "required": [
     "spec",
@@ -20,21 +20,22 @@
     "event_id": {
       "type": "string",
       "minLength": 1,
-      "description": "Derived from the source record (message.id, tool_use_id, a hook record's time), so a restarted follower reproduces the same id."
+      "description": "Derived from the source record (message.id, tool_use_id, a hook record's time), so a restarted follower reproduces the same id. Sensitivity: id (spec §9.2), always emitted."
     },
     "t_ms": {
       "type": "integer",
       "minimum": 0,
-      "description": "Unix milliseconds. When the fact happened, from the source record, not when it arrived. Stages compare these times, so facts don't depend on arrival order."
+      "description": "Unix milliseconds. When the fact happened, from the source record, not when it arrived. Stages compare these times, so facts don't depend on arrival order. Sensitivity: id (spec §9.2), always emitted."
     },
     "session_id": {
+      "description": "Sensitivity: id (spec §9.2), always emitted.",
       "type": "string",
       "minLength": 1
     },
     "agent_instance_id": {
       "type": "string",
       "minLength": 1,
-      "description": "The instance this event is about, or `session` for session_ended."
+      "description": "The instance this event is about, or `session` for session_ended. Sensitivity: id (spec §9.2), always emitted."
     },
     "source": {
       "type": "object",
@@ -115,7 +116,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 128,
-                  "description": "The agent name as the harness reports it. Theme lookup key."
+                  "description": "The agent name as the harness reports it. Theme lookup key. Sensitivity: label (spec §9.2), cleaned and length-capped."
                 },
                 "agent_type": {
                   "enum": [
@@ -126,18 +127,19 @@
                     "explorer",
                     "forecaster"
                   ],
-                  "description": "The ADL role, from profiles.json (spec §8.4.3)."
+                  "description": "The ADL role, from profiles.json (spec §8.4.3). Sensitivity: label (spec §9.2), cleaned and length-capped."
                 },
                 "profile": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
                   "maxLength": 48,
-                  "description": "From profiles.json (spec §8.4.3). A label: it confers no trust."
+                  "description": "From profiles.json (spec §8.4.3). A label: it confers no trust. Sensitivity: label (spec §9.2), cleaned and length-capped."
                 }
               },
               "additionalProperties": false
             },
             "task_summary": {
+              "description": "Sensitivity: label (spec §9.2), cleaned and length-capped.",
               "type": "string",
               "maxLength": 200
             }
@@ -165,42 +167,42 @@
             "input": {
               "type": "integer",
               "minimum": 0,
-              "description": "Provider-reported input."
+              "description": "Provider-reported input. Sensitivity: id (spec §9.2), always emitted."
             },
             "cached_input": {
               "type": "integer",
               "minimum": 0,
-              "description": "Subset of input served from cache."
+              "description": "Subset of input served from cache. Sensitivity: id (spec §9.2), always emitted."
             },
             "cache_creation": {
               "type": "integer",
               "minimum": 0,
-              "description": "Cache write."
+              "description": "Cache write. Sensitivity: id (spec §9.2), always emitted."
             },
             "cache_read": {
               "type": "integer",
               "minimum": 0,
-              "description": "Cache read."
+              "description": "Cache read. Sensitivity: id (spec §9.2), always emitted."
             },
             "output": {
               "type": "integer",
               "minimum": 0,
-              "description": "Gross output."
+              "description": "Gross output. Sensitivity: id (spec §9.2), always emitted."
             },
             "reasoning_output": {
               "type": "integer",
               "minimum": 0,
-              "description": "Stored subset of output."
+              "description": "Stored subset of output. Sensitivity: id (spec §9.2), always emitted."
             },
             "thinking": {
               "type": "integer",
               "minimum": 0,
-              "description": "Stored subset of output."
+              "description": "Stored subset of output. Sensitivity: id (spec §9.2), always emitted."
             },
             "tool": {
               "type": "integer",
               "minimum": 0,
-              "description": "Stored subset of output."
+              "description": "Stored subset of output. Sensitivity: id (spec §9.2), always emitted."
             },
             "accuracy": {
               "enum": [
@@ -227,6 +229,7 @@
           ],
           "properties": {
             "path": {
+              "description": "Sensitivity: path (spec §9.2): relative to the agent's cwd, or its last two segments outside it.",
               "type": "string",
               "minLength": 1,
               "maxLength": 512
@@ -259,13 +262,14 @@
           ],
           "properties": {
             "call_id": {
+              "description": "Sensitivity: id (spec §9.2), always emitted.",
               "type": "string",
               "minLength": 1
             },
             "tool": {
               "type": "string",
               "minLength": 1,
-              "description": "Required on phase=start. A tool_result line doesn't name its tool."
+              "description": "Required on phase=start. A tool_result line doesn't name its tool. Sensitivity: label (spec §9.2), cleaned and length-capped."
             },
             "phase": {
               "enum": [
@@ -324,6 +328,7 @@
           ],
           "properties": {
             "kind": {
+              "description": "Sensitivity: label (spec §9.2), cleaned and length-capped.",
               "type": "string",
               "minLength": 1
             }
@@ -346,13 +351,14 @@
           ],
           "properties": {
             "block_id": {
+              "description": "Sensitivity: id (spec §9.2), always emitted.",
               "type": "string",
               "minLength": 1
             },
             "subject": {
               "type": "string",
               "maxLength": 120,
-              "description": "The tool name. Never its input."
+              "description": "The tool name. Never its input. Sensitivity: label (spec §9.2), cleaned and length-capped."
             }
           },
           "additionalProperties": false
@@ -377,17 +383,19 @@
           ],
           "properties": {
             "report_id": {
+              "description": "Sensitivity: id (spec §9.2), always emitted.",
               "type": "string",
               "minLength": 1
             },
             "bytes": {
+              "description": "Sensitivity: id (spec §9.2), always emitted.",
               "type": "integer",
               "minimum": 0
             },
             "sha256": {
               "type": "string",
               "pattern": "^[0-9a-f]{64}$",
-              "description": "Identifies the body. The pane shows its first eight characters as an id; nothing compares it with the transcript afterwards."
+              "description": "Identifies the body. The pane shows its first eight characters as an id; nothing compares it with the transcript afterwards. Sensitivity: id (spec §9.2), always emitted."
             },
             "store": {
               "const": "transcript",
@@ -396,7 +404,7 @@
             "locator": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{8,64}/[A-Za-z0-9_-]{8,64}$",
-              "description": "<session_id>/<agent_id>. Never a path. Resolved under the session's own transcript folder (spec §7.1)."
+              "description": "<session_id>/<agent_id>. Never a path. Resolved under the session's own transcript folder (spec §7.1). Sensitivity: id (spec §9.2), always emitted."
             },
             "source": {
               "enum": [
@@ -424,6 +432,7 @@
                 ],
                 "properties": {
                   "title": {
+                    "description": "Sensitivity: label (spec §9.2), cleaned and length-capped.",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
@@ -449,7 +458,7 @@
             "verdict_summary": {
               "type": "string",
               "maxLength": 200,
-              "description": "The block's decision and summary. Agent-reported."
+              "description": "The block's decision and summary. Agent-reported. Sensitivity: label (spec §9.2), cleaned and length-capped."
             }
           },
           "additionalProperties": false,
@@ -500,6 +509,7 @@
           ],
           "properties": {
             "reason": {
+              "description": "Sensitivity: label (spec §9.2), cleaned and length-capped.",
               "type": "string",
               "minLength": 1,
               "maxLength": 60

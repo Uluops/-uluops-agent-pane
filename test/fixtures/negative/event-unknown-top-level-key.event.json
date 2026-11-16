@@ -1,0 +1,17 @@
+{
+  "spec": "agent-pane-event/0.3",
+  "event_id": "e0",
+  "t_ms": 1793386800000,
+  "session_id": "fleet",
+  "agent_instance_id": "ag_s",
+  "type": "agent_spawned",
+  "data": {
+    "agent": {
+      "name": "socrates-analyst",
+      "agent_type": "analyst",
+      "profile": "socrates"
+    },
+    "task_summary": "Examine the auth design"
+  },
+  "planted": true
+}
