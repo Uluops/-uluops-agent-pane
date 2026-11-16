@@ -124,6 +124,9 @@ that `node`'s own global install, by real path. So run it from a global install
 checkout or a project's `node_modules`. A distro's own `node` is refused too, and says why: Debian's
 `/usr/bin/node` comes with an npm that installs globals under `/usr/local`, so the copy isn't that
 `node`'s. Install it with the npm that came with that `node`, or use a `node` from nvm or nodejs.org.
+Homebrew's `node` works: it lives in a versioned folder that `/opt/homebrew/bin/node` links to, and the
+package counts as that `node`'s because the prefix's own `bin/node` leads to it. `brew upgrade node`
+deletes the old folder, so after one the view shows `no hooks`: run `agent-pane hooks install` again.
 It also refuses when `node` or the package sits inside a git work tree, whether or not it is the one you
 run it from (judged from their real paths): a `node` inside a project is one a sandboxed Bash can rewrite.
 The one exemption is nvm's own clone, a work tree whose root holds `nvm.sh`, which keeps `versions/` out

@@ -473,6 +473,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `agent-pane hooks install` accepts Homebrew's `node` (spec D181, Alex 2026-11-15). Homebrew keeps
+  `node` in a versioned folder (`/opt/homebrew/Cellar/node/26.13.1/bin/node`) and npm installs globals
+  under `/opt/homebrew`, so a correct `npm install -g` was refused as `prefix_mismatch`, advising the
+  very step just taken. A package under `<P>/lib/node_modules` now also passes when `<P>/bin/node` leads
+  to the running `node`; Debian's layout, with no `/usr/local/bin/node`, is still refused. The hook keeps
+  naming `node`'s real path, so after `brew upgrade node` deletes it the view shows `no hooks` until
+  `hooks install` runs again.
 - `agent-pane sessions` (D178, from code-auditor run #17). `--since 2h` dropped rows the age column
   prints as `2h`, because the column rounds down and the filter compared exact time; it now keeps
   every row printed 2h or less (Alex 2026-11-15). `--folder` resolves the path to the case on disk

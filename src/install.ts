@@ -104,9 +104,15 @@ export function provenance(execPath: string, packageDir: string, cwd: string): P
   const expected = join(dirname(dirname(node)), PACKAGE);
   const pkg = real(packageDir);
   if (pkg === undefined) return refuse('not_global');
-  // Debian's nodejs: node is /usr/bin/node, npm's global prefix /usr/local. The copy is a real
-  // global install, so "install it globally" would repeat what the person just did (D148).
-  if (pkg !== expected) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');
+  // D181: Homebrew keeps node in a versioned keg (`…/Cellar/node/26.13.1/bin/node`) and links the
+  // prefix's `bin/node` to it, while npm installs under the prefix. A prefix whose `bin/node` resolves to
+  // this very node is this node's own, as much as the keg is: the same proof, by its other end. The
+  // hook still names node's real path, since the watch refuses links (D80); `brew upgrade` deletes the
+  // keg, and the watch then reads the entry as dead, `no hooks`, until install runs again.
+  const linked = pkg !== expected && pkg.endsWith(sep + PACKAGE) && real(join(pkg.slice(0, -PACKAGE.length), 'bin', 'node')) === node;
+  // Debian's nodejs: node is /usr/bin/node, npm's global prefix /usr/local, which has no bin/node. The
+  // copy is a real global install, so "install it globally" would repeat what the person just did (D148).
+  if (pkg !== expected && !linked) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');
   const script = join(pkg, 'dist', 'cli.js');
   if (real(script) !== script) return refuse('not_global'); // A linked cli.js is not the package's own.
   const tree = workTreeOf(cwd);

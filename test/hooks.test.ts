@@ -25,7 +25,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
@@ -1088,4 +1088,87 @@ test('an internal failure ends as one capped, cleaned line and exit 1; a hook st
   assert.ok(sessions.stderr.length <= 'agent-pane: failed: '.length + 400 + 1, `capped: ${sessions.stderr.length}`);
   const hook = brokenCli('spool.js')('hook');
   assert.deepEqual([hook.status, hook.stdout, hook.stderr], [0, '', ''], 'the hook never fails its caller (§5.2)');
+});
+
+test('provenance: a prefix whose bin/node links to the running node is that node\'s own (Homebrew, D181)', () => {
+  const root = tmp('brew');
+  const g = globalInstall(join(root, 'source'));
+  // Homebrew: node lives in a versioned keg; the prefix's bin/node is a link into it, and npm installs under the prefix.
+  const keg = join(root, 'Cellar', 'node', '26.13.1', 'bin', 'node');
+  mkdirSync(dirname(keg), { recursive: true });
+  try {
+    linkSync(realpathSync(g.node), keg);
+  } catch {
+    copyFileSync(realpathSync(g.node), keg);
+    chmodSync(keg, 0o755);
+  }
+  const prefix = join(root, 'brew');
+  mkdirSync(join(prefix, 'bin'), { recursive: true });
+  // Relative, as Homebrew writes it: `/opt/homebrew/bin/node -> ../Cellar/node/26.13.1/bin/node`.
+  symlinkSync(relative(join(prefix, 'bin'), keg), join(prefix, 'bin', 'node'));
+  const pkg = join(prefix, 'lib', 'node_modules', '@uluops', 'agent-pane');
+  cpSync(g.pkg, pkg, { recursive: true });
+  const away = tmp('cwd');
+  const refusal = (node: string, at: string = pkg) => {
+    const p = provenance(node, at, away);
+    return p.ok ? 'ok' : p.refusal;
+  };
+  for (const node of [keg, join(prefix, 'bin', 'node')]) {
+    const p = provenance(node, pkg, away);
+    assert.ok(p.ok, node);
+    // The hook names node's real path: the watch refuses links (D80), so the link is only the proof.
+    assert.deepEqual(p.target, { node: realpathSync(keg), script: join(realpathSync(pkg), 'dist', 'cli.js'), packageDir: realpathSync(pkg) });
+  }
+  // A prefix whose bin/node links to another node is still another prefix's install.
+  const otherKeg = join(root, 'Cellar', 'node', '25.0.0', 'bin', 'node');
+  mkdirSync(dirname(otherKeg), { recursive: true });
+  copyFileSync(realpathSync(g.node), otherKeg);
+  chmodSync(otherKeg, 0o755);
+  assert.equal(refusal(otherKeg), 'prefix_mismatch');
+  // A prefix with no bin/node (Debian: node in /usr/bin, npm's prefix /usr/local) stays refused (D148).
+  rmSync(join(prefix, 'bin', 'node'));
+  assert.equal(refusal(keg), 'prefix_mismatch');
+  // A bin/node that is a file of its own, not a link to this node, proves nothing.
+  copyFileSync(realpathSync(g.node), join(prefix, 'bin', 'node'));
+  assert.equal(refusal(keg), 'prefix_mismatch');
+  // The work-tree fence still holds for the prefix (D155).
+  rmSync(join(prefix, 'bin', 'node'));
+  symlinkSync(keg, join(prefix, 'bin', 'node'));
+  assert.equal(refusal(keg), 'ok');
+  mkdirSync(join(prefix, '.git'));
+  assert.equal(refusal(keg), 'in_work_tree');
+});
+
+test('after `brew upgrade` deletes the keg a Homebrew install named, its hooks read dead until install runs again (D181)', () => {
+  const root = tmp('upgrade');
+  const g = globalInstall(join(root, 'source'));
+  const keg = (version: string) => {
+    const node = join(root, 'Cellar', 'node', version, 'bin', 'node');
+    mkdirSync(dirname(node), { recursive: true });
+    copyFileSync(realpathSync(g.node), node);
+    chmodSync(node, 0o755);
+    return node;
+  };
+  const prefix = join(root, 'brew');
+  const link = join(prefix, 'bin', 'node');
+  mkdirSync(dirname(link), { recursive: true });
+  const old = keg('26.13.1');
+  symlinkSync(relative(dirname(link), old), link);
+  const pkg = join(prefix, 'lib', 'node_modules', '@uluops', 'agent-pane');
+  cpSync(g.pkg, pkg, { recursive: true });
+  const installed = provenance(link, pkg, tmp('cwd'));
+  assert.ok(installed.ok);
+  const settings = join(root, 'settings.json');
+  writeFileSync(settings, serialize(withOurs({}, commandOf(installed.target, signatureOf(installed.target)))));
+  assert.equal(new HookWatch(settings).state(), 'ok');
+  // `brew upgrade node`: a new keg, the link moved to it, the old keg gone.
+  const next = keg('26.14.0');
+  rmSync(link);
+  symlinkSync(relative(dirname(link), next), link);
+  rmSync(join(root, 'Cellar', 'node', '26.13.1'), { recursive: true });
+  assert.equal(new HookWatch(settings).state(), 'dead', 'the pane shows `no hooks`, which is true');
+  // Installing again names the new keg.
+  const again = provenance(link, pkg, tmp('cwd'));
+  assert.ok(again.ok);
+  assert.equal(again.target.node, realpathSync(next));
 });

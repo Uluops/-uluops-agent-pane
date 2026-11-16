@@ -4933,7 +4933,7 @@ const cacheText`,
   {
     file: INSTALL,
     name: `any package passes for the global one`,
-    from: `if (pkg !== expected) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');`,
+    from: `if (pkg !== expected && !linked) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');`,
     to: ``,
   },
   {
@@ -6144,5 +6144,23 @@ const cacheText`,
     name: `a row strip has no heading line`,
     from: `placements: strip(everyone.slice(0, fits), top, cols, row),`,
     to: `placements: strip(everyone.slice(0, fits), 0, cols, row),`,
+  },
+  {
+    file: INSTALL,
+    name: `any prefix's package passes for this node's`,
+    from: `&& real(join(pkg.slice(0, -PACKAGE.length), 'bin', 'node')) === node;`,
+    to: `;`,
+  },
+  {
+    file: INSTALL,
+    name: `a Homebrew prefix is another node's`,
+    from: `if (pkg !== expected && !linked) return refuse(`,
+    to: `if (pkg !== expected) return refuse(`,
+  },
+  {
+    file: INSTALL,
+    name: `the prefix's link is read at the keg`,
+    from: `real(join(pkg.slice(0, -PACKAGE.length), 'bin', 'node')) === node`,
+    to: `real(join(dirname(dirname(node)), 'bin', 'node')) === node`,
   },
 ];
