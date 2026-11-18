@@ -68,35 +68,50 @@ export function failing(life: Life): boolean {
   return error !== null && (acted === null || error >= acted) && (asked === null || error >= asked);
 }
 
+/** How a block ended: a recorded answer, the next sign of life, the agent's stop (D123), or not yet. */
+export type BlockEnd = 'answered' | 'next' | 'over' | 'open';
+
+/** One block with its end (recorder spec §3.4). `to` is null where nobody knows when it ended, or it hasn't. */
+export interface BlockSpan {
+  readonly id: string;
+  readonly subject: unknown;
+  readonly from: number;
+  readonly to: number | null;
+  readonly end: BlockEnd;
+}
+
 /**
- * Which blocks are open and how long the ended ones took. Each recorded answer closes one block,
- * oldest first: two prompts can stand open in one agent. An answer's time is the call's result, so it
- * holds the tool's run as well as the wait. With no answer, the next sign of life ends a block. A
- * stopped agent with no call open has no prompt to answer, so a block left on one is over, for a time
- * nobody knows (D123): a prompt always has its call open, and its stamp can be late.
+ * Each block paired with its end, oldest first: the one pairing `blockState` and the recorder share.
+ * Each recorded answer closes one block, oldest first: two prompts can stand open in one agent. An
+ * answer's time is the call's result, so it holds the tool's run as well as the wait. With no answer,
+ * the next sign of life ends a block. A stopped agent with no call open has no prompt to answer, so a
+ * block left on one is over, for a time nobody knows (D123): a prompt always has its call open, and its
+ * stamp can be late.
  */
-export function blockState({ blocks, life, tools }: AgentFacts): BlockState {
+export function blockSpans({ blocks, life, tools }: AgentFacts): readonly BlockSpan[] {
   const over = finished(life) && tools.open.size === 0;
   const answers = [...life.answers];
-  const open: BlockFact[] = [];
-  let waited = 0;
-  let ended = false;
-  for (const block of [...blocks.values()].sort((a, b) => a.t - b.t)) {
+  return [...blocks].sort(([, a], [, b]) => a.t - b.t).map(([id, block]): BlockSpan => {
+    const { subject, t: from } = block;
     const at = answers.findIndex((t) => t > block.t);
     const next = life.ticks.find((t) => t > block.t);
     if (at !== -1) {
-      waited += (answers.splice(at, 1)[0] as number) - block.t;
-      ended = true;
-    } else if (next !== undefined) {
-      waited += next - block.t;
-      ended = true;
-    } else if (over) {
-      ended = true;
-    } else {
-      open.push(block);
+      return { id, subject, from, to: answers.splice(at, 1)[0] as number, end: 'answered' };
     }
-  }
-  return { open, waited_ms: waited, inferred: ended };
+    if (next !== undefined) return { id, subject, from, to: next, end: 'next' };
+    return { id, subject, from, to: null, end: over ? 'over' : 'open' };
+  });
+}
+
+/** Which blocks are open and how long the ended ones took, from `blockSpans`. Every end is inferred (D69). */
+export function blockState(agent: AgentFacts): BlockState {
+  const spans = blockSpans(agent);
+  const waited = spans.filter((span) => span.end === 'answered' || span.end === 'next');
+  return {
+    open: spans.filter((span) => span.end === 'open').map(({ subject, from }) => ({ subject, t: from })),
+    waited_ms: waited.reduce((sum, span) => sum + (span.to as number) - span.from, 0),
+    inferred: spans.some((span) => span.end !== 'open'),
+  };
 }
 
 /** A main-thread `tool_use` the transcript holds, with the time of the line that carries it (D152). */

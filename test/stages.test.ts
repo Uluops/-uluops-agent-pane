@@ -111,8 +111,13 @@ test('facts and signals keep their shape: a new key has to be argued for here', 
   const agent = facts.instances.get('a') as AgentFacts;
   const keys = (doc: object) => Object.keys(doc).sort();
   assert.deepEqual(keys(agent), [
-    'blocks', 'error_kind', 'files', 'findings', 'id', 'identity', 'latest', 'life', 'report', 'tokens', 'tools',
+    // `trace` (recorder spec D184): the flight recorder's bounded record of when things happened. The
+    // other facts keep totals and maxima, so nothing else can say when a write or the spend landed.
+    'blocks', 'error_kind', 'files', 'findings', 'id', 'identity', 'latest', 'life', 'report', 'tokens', 'tools', 'trace',
   ]);
+  assert.deepEqual(keys(agent.trace), ['buckets', 'level']);
+  const [, bucket] = agent.trace.buckets[0] ?? [0, {}];
+  assert.deepEqual(keys(bucket), ['busy', 'ops', 'spend', 'starts']);
   assert.deepEqual(keys(agent.life), [
     'act_t', 'answers', 'born_t', 'done_t', 'end_t', 'error_t', 'flag_t', 'interrupt_t', 'last_t', 'request_t', 'start_t', 'ticks',
   ]);
