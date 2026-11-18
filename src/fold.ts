@@ -84,6 +84,33 @@ export interface Life {
   readonly answers: readonly number[];
 }
 
+/** A call's class on the recorder's tools lane, by tool name (recorder spec D199). */
+export type ToolClass = 'read' | 'write' | 'bash' | 'mcp' | 'agent' | 'other';
+export type FileOp = 'read' | 'search' | 'glob' | 'edit' | 'write';
+
+export interface Bucket {
+  readonly starts: Readonly<Record<ToolClass, number>>;
+  /** A call was open somewhere in this bucket, written at the call's end. */
+  readonly busy: boolean;
+  readonly ops: Readonly<Record<FileOp, number>>;
+  /** Effective tokens: the meter's `total_effective` basis. */
+  readonly spend: number;
+}
+
+/**
+ * The flight recorder's fact (recorder spec §2, D184): what happened when, in buckets of
+ * `1 s × 2^level` keyed `floor(t_ms / width)` from the epoch, so a key never depends on which event
+ * came first. Before a write would make the keys span more than `K`, the level rises and buckets
+ * `2j` and `2j+1` merge into `j`: sums add and `busy` ORs. Bounded for any lifetime, and the same for
+ * any order of the same events, provided each call's start folds before its end (§2.1, measured, not
+ * enforced).
+ */
+export interface Trace {
+  readonly level: number;
+  /** `[key, bucket]`, keys ascending. A plain array, so a view writes it to JSON as it is. */
+  readonly buckets: readonly (readonly [number, Bucket])[];
+}
+
 export interface AgentFacts {
   readonly id: string;
   readonly identity: Doc;
@@ -96,6 +123,7 @@ export interface AgentFacts {
   readonly error_kind: string | null;
   readonly blocks: ReadonlyMap<string, BlockFact>;
   readonly life: Life;
+  readonly trace: Trace;
 }
 
 export interface Facts {
@@ -134,7 +162,176 @@ function newAgent(id: string): AgentFacts {
       ticks: [],
       answers: [],
     },
+    trace: { level: 0, buckets: [] },
   };
+}
+
+/** The most keys a trace may span (recorder spec §2.2): 15 hours fits in 425 buckets at level 7. */
+const K = 512;
+const CLASSES: readonly ToolClass[] = ['read', 'write', 'bash', 'mcp', 'agent', 'other'];
+const OPS: readonly FileOp[] = ['read', 'search', 'glob', 'edit', 'write'];
+const READ_OPS: ReadonlySet<string> = new Set(['read', 'search', 'glob']);
+const zeroes = <T extends string>(keys: readonly T[]) => Object.fromEntries(keys.map((k) => [k, 0])) as Record<T, number>;
+const EMPTY: Bucket = { starts: zeroes(CLASSES), busy: false, ops: zeroes(OPS), spend: 0 };
+
+/** One test each for a shell call and an MCP call, so the tool counts and the trace's classes can't disagree. */
+const isBash = (tool: string) => tool.toLowerCase() === 'bash';
+const isMcp = (tool: string) => tool.startsWith('mcp__');
+
+/** NotebookEdit is a `write` by name, though its file op is `edit` (D199). */
+function classOf(tool: string): ToolClass {
+  const op = Object.hasOwn(FILE_TOOLS, tool) ? FILE_TOOLS[tool] : undefined;
+  if (op !== undefined) return READ_OPS.has(op) ? 'read' : 'write';
+  if (isBash(tool)) return 'bash';
+  if (isMcp(tool)) return 'mcp';
+  return tool === 'Agent' ? 'agent' : 'other';
+}
+
+const keyAt = (t: number, level: number) => Math.floor(t / (1000 * 2 ** level));
+
+function merged(a: Bucket, b: Bucket): Bucket {
+  const x = a.starts;
+  const y = b.starts;
+  const p = a.ops;
+  const q = b.ops;
+  return {
+    starts: { read: x.read + y.read, write: x.write + y.write, bash: x.bash + y.bash, mcp: x.mcp + y.mcp, agent: x.agent + y.agent, other: x.other + y.other },
+    busy: a.busy || b.busy,
+    ops: { read: p.read + q.read, search: p.search + q.search, glob: p.glob + q.glob, edit: p.edit + q.edit, write: p.write + q.write },
+    spend: a.spend + b.spend,
+  };
+}
+
+/** One level up: `floor(floor(t / w) / 2) = floor(t / 2w)`, so the result is the same in any order. */
+function risen({ level, buckets }: Trace): Trace {
+  const out: [number, Bucket][] = [];
+  for (const [key, bucket] of buckets) {
+    const j = Math.floor(key / 2);
+    const last = out[out.length - 1];
+    if (last !== undefined && last[0] === j) last[1] = merged(last[1], bucket);
+    else out.push([j, bucket]);
+  }
+  return { level: level + 1, buckets: out };
+}
+
+/** First index whose key is at least `key`. */
+function indexOf(buckets: Trace['buckets'], key: number): number {
+  let lo = 0;
+  let hi = buckets.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((buckets[mid] as readonly [number, Bucket])[0] < key) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** One write to a trace, taken as its event folds (§2.1). `foldAll` applies a batch's writes in order on
+ *  one private copy per agent, which gives what writing each event alone gives, without a copy per event. */
+interface TraceWrite {
+  readonly from: number;
+  readonly to: number;
+  readonly change: (bucket: Bucket) => Bucket;
+}
+
+/** One change per class and per op, made once, so a write allocates no function of its own. */
+const STARTED = Object.fromEntries(
+  CLASSES.map((kind) => [
+    kind,
+    (b: Bucket): Bucket => {
+      const starts = { ...b.starts };
+      starts[kind] += 1;
+      return { starts, busy: b.busy, ops: b.ops, spend: b.spend };
+    },
+  ]),
+) as Readonly<Record<ToolClass, (b: Bucket) => Bucket>>;
+const TOUCHED = Object.fromEntries(
+  OPS.map((op) => [
+    op,
+    (b: Bucket): Bucket => {
+      const ops = { ...b.ops };
+      ops[op] += 1;
+      return { starts: b.starts, busy: b.busy, ops, spend: b.spend };
+    },
+  ]),
+) as Readonly<Record<FileOp, (b: Bucket) => Bucket>>;
+const spent = (spend: number) => (b: Bucket): Bucket => ({ starts: b.starts, busy: b.busy, ops: b.ops, spend: b.spend + spend });
+const busied = (b: Bucket): Bucket => (b.busy ? b : { starts: b.starts, busy: true, ops: b.ops, spend: b.spend });
+
+/**
+ * What an event writes to its agent's trace, or null. A start counts its class; an end marks its call
+ * busy from its start to its end, clamped to the start (D149); the hand-back writes nothing. Read before
+ * the fold changes the agent: the end needs the start `toolFacts` deletes. It throws where the event is
+ * malformed, inside `foldAll`'s `try`, so a failed event moves no fact and no trace.
+ */
+function traceWrite({ tools }: AgentFacts, { type, data, t_ms: t }: PaneEvent): TraceWrite | null {
+  if (type === 'token_delta') {
+    // The meter's `total_effective` basis (`project`): fresh input, cache writes and output. Thinking is inside output.
+    const spend = count(data['input']) - count(data['cached_input']) + count(data['cache_creation']) + count(data['output']);
+    return spend === 0 ? null : { from: t, to: t, change: spent(spend) };
+  }
+  if (type === 'file_touched') {
+    const op = data['op'] as FileOp;
+    if (!OPS.includes(op)) throw new Error('unknown file op');
+    return { from: t, to: t, change: TOUCHED[op] };
+  }
+  if (type !== 'tool_call') return null;
+  if (data['phase'] === 'start') {
+    const tool = data['tool'] as string;
+    return tool === HANDBACK ? null : { from: t, to: t, change: STARTED[classOf(tool)] };
+  }
+  // An end with no start writes nothing: `lostBlocks` counts the start lost to the gate.
+  const start = tools.open.get(data['call_id'] as string);
+  if (start === undefined || start.tool === HANDBACK) return null;
+  return { from: start.t, to: Math.max(start.t, t), change: busied };
+}
+
+/**
+ * Applies writes in order to a copy of `trace`. Before each, the level rises until the keys in use and
+ * the ones the write touches span at most `K`, so a long busy write is never cut part way (§2.2). Each
+ * write changes every bucket from `from`'s key to `to`'s key, making the missing ones.
+ */
+function written(trace: Trace, writes: readonly TraceWrite[]): Trace {
+  let { level } = trace;
+  let buckets: (readonly [number, Bucket])[] = [...trace.buckets];
+  for (const { from, to, change } of writes) {
+    let lo = keyAt(from, level);
+    let hi = keyAt(to, level);
+    while (Math.max(buckets[buckets.length - 1]?.[0] ?? hi, hi) - Math.min(buckets[0]?.[0] ?? lo, lo) >= K) {
+      ({ level, buckets } = risen({ level, buckets }) as { level: number; buckets: [number, Bucket][] });
+      lo = keyAt(from, level);
+      hi = keyAt(to, level);
+    }
+    const tail = buckets[buckets.length - 1];
+    if (lo === hi && (tail === undefined || tail[0] < lo)) {
+      buckets.push([lo, change(EMPTY)]); // Most writes: a new key after the last,
+      continue;
+    }
+    if (lo === hi && tail !== undefined && tail[0] === lo) {
+      buckets[buckets.length - 1] = [lo, change(tail[1])]; // or the last key again.
+      continue;
+    }
+    const start = indexOf(buckets, lo);
+    const end = indexOf(buckets, hi + 1);
+    const one = buckets[start];
+    if (lo === hi && end === start + 1 && one !== undefined) {
+      buckets[start] = [lo, change(one[1])]; // A key already in use.
+      continue;
+    }
+    const fresh = change(EMPTY); // Buckets are never changed in place, so the missing keys can share one.
+    const middle: [number, Bucket][] = [];
+    for (let key = lo, at = start; key <= hi; key += 1) {
+      const held = buckets[at];
+      if (at < end && held !== undefined && held[0] === key) {
+        middle.push([key, change(held[1])]);
+        at += 1;
+      } else {
+        middle.push([key, fresh]);
+      }
+    }
+    buckets.splice(start, end - start, ...middle);
+  }
+  return { level, buckets };
 }
 
 function spawnedFacts(agent: AgentFacts, data: Doc): AgentFacts {
@@ -178,8 +375,8 @@ function toolFacts(agent: AgentFacts, data: Doc, t: number): AgentFacts {
     return { ...agent, tools: { ...tools, open } };
   }
   const tool = data['tool'] as string;
-  const bash = tool.toLowerCase() === 'bash';
-  const mcp = tool.startsWith('mcp__');
+  const bash = isBash(tool);
+  const mcp = isMcp(tool);
   const other = !bash && !mcp && !QUIET.has(tool);
   return {
     ...agent,
@@ -286,6 +483,7 @@ export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
   const seen = new Set(facts.seen);
   const instances = new Map(facts.instances);
   const skipped = new Map(facts.skipped);
+  const writes = new Map<string, TraceWrite[]>();
   let { ended } = facts;
   for (const event of events) {
     if (seen.has(event.event_id)) continue;
@@ -297,10 +495,21 @@ export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
     }
     const agent = instances.get(id) ?? newAgent(id);
     try {
+      const write = traceWrite(agent, event);
       instances.set(id, { ...applied(agent, event), life: lived(agent.life, event) });
+      // Pushed only once the event folded, so a throw anywhere above leaves the trace as it was.
+      if (write !== null) {
+        const list = writes.get(id);
+        if (list === undefined) writes.set(id, [write]);
+        else list.push(write);
+      }
     } catch {
       skipped.set(id, (skipped.get(id) ?? 0) + 1); // Never fatal, so one bad event can't stop a restart.
     }
+  }
+  for (const [id, list] of writes) {
+    const agent = instances.get(id) as AgentFacts;
+    instances.set(id, { ...agent, trace: written(agent.trace, list) });
   }
   return { seen, instances, ended, skipped };
 }

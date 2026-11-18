@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The flight recorder's fact, `AgentFacts.trace` (recorder spec v0.4.2 P-a, D184, D199). Per agent:
+  buckets of `1 s × 2^level` keyed from the epoch, each holding call starts by class (`read`,
+  `write`, `bash`, `mcp`, `agent`, `other`), `busy` (a call was open), file ops and spend on the
+  meter's `total_effective` basis. Before a write would make the keys span more than 512, the level
+  rises and pairs merge, so a 15-hour agent holds about 425 buckets. The same events give the same
+  trace in any order, provided each call's start folds before its end; that holds for Claude Code's
+  transcripts as written today (no result came before its `tool_use` in 95,977, 2026-11-17) and nothing enforces it. The
+  hand-back writes nothing. Nothing draws it yet (P-b), and the facts' shape test now lists it.
+  The fold applies a batch's trace writes once per agent at the batch's end, inside the same
+  failure rule as every other fact. Cost: `foldAll` over a pinned 31-session list runs about 1.22×
+  the time it took at `7a75e79` (54.9 ms per pass then; `probe/census/fold_cost.mjs` in the specs
+  folder).
+- `blockSpans` (D187): each block paired with its end, `answered`, `next`, `over` or `open`, oldest
+  first. `blockState` is now computed from it and gives what it gave before, D69 included.
+
+### Changed
+
+- A `file_touched` event whose op is none of `read`, `search`, `glob`, `edit`, `write` now fails
+  whole: no file row, no trace, and one skipped event, so the tally reads `~`. It used to add a file
+  row whose op nothing drew. `normalize` never makes one, and the event schema refuses it.
+
 - Negative fixtures kept as files (checklist P1): `test/fixtures/negative/` holds a theme with an
   `https://` id, a control byte in a value and in a key, a status word spelling `BLOCKED`, and an event
   with an unknown top-level key. Each differs from a valid fixture in exactly one place, and

@@ -1127,14 +1127,14 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `inferred reads as fact`,
-    from: `return { open, waited_ms: waited, inferred: ended };`,
-    to: `return { open, waited_ms: waited, inferred: false };`,
+    from: `inferred: spans.some((span) => span.end !== 'open'),`,
+    to: `inferred: false,`,
   },
   {
     file: DERIVE,
     name: `one answer closes every block`,
-    from: `(answers.splice(at, 1)[0] as number)`,
-    to: `(answers[at] as number)`,
+    from: `to: answers.splice(at, 1)[0] as number`,
+    to: `to: answers[at] as number`,
   },
   {
     file: DERIVE,
@@ -1151,11 +1151,8 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `answer reads as exact`,
-    from: `      waited += (answers.splice(at, 1)[0] as number) - block.t;
-      ended = true;
-`,
-    to: `      waited += (answers.splice(at, 1)[0] as number) - block.t;
-`,
+    from: `inferred: spans.some((span) => span.end !== 'open'),`,
+    to: `inferred: spans.some((span) => span.end !== 'open' && span.end !== 'answered'),`,
   },
   {
     file: DERIVE,
@@ -1186,18 +1183,14 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `a tick ends a block for no time`,
-    from: `      waited += next - block.t;
-`,
-    to: ``,
+    from: `return { id, subject, from, to: next, end: 'next' };`,
+    to: `return { id, subject, from, to: from, end: 'next' };`,
   },
   {
     file: DERIVE,
     name: `a tick reads as exact`,
-    from: `      waited += next - block.t;
-      ended = true;
-`,
-    to: `      waited += next - block.t;
-`,
+    from: `inferred: spans.some((span) => span.end !== 'open'),`,
+    to: `inferred: spans.some((span) => span.end !== 'open' && span.end !== 'next'),`,
   },
   {
     file: DERIVE,
@@ -1220,23 +1213,20 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `a late block reads as exact`,
-    from: `    } else if (over) {
-      ended = true;
-`,
-    to: `    } else if (over) {
-`,
+    from: `inferred: spans.some((span) => span.end !== 'open'),`,
+    to: `inferred: spans.some((span) => span.end !== 'open' && span.end !== 'over'),`,
   },
   {
     file: DERIVE,
     name: `blocks in arrival order`,
-    from: `[...blocks.values()].sort((a, b) => a.t - b.t)`,
-    to: `[...blocks.values()]`,
+    from: `[...blocks].sort(([, a], [, b]) => a.t - b.t)`,
+    to: `[...blocks]`,
   },
   {
     file: DERIVE,
     name: `newest block first`,
-    from: `[...blocks.values()].sort((a, b) => a.t - b.t)`,
-    to: `[...blocks.values()].sort((a, b) => b.t - a.t)`,
+    from: `[...blocks].sort(([, a], [, b]) => a.t - b.t)`,
+    to: `[...blocks].sort(([, a], [, b]) => b.t - a.t)`,
   },
   {
     file: DERIVE,
@@ -5615,6 +5605,7 @@ const cacheText`,
     name: `a side with nothing takes a line`,
     from: `named(parts.filter((s) => !PROMPT_SIDE.has(s.component)))].filter((line) => line !== '');`,
     to: `named(parts.filter((s) => !PROMPT_SIDE.has(s.component)))];`,
+    equivalent: `With one side empty the one-line legend IS the other side, so whenever two lines are tried that side overflows and \`whole()\` takes over: the empty line is never returned. Found surviving 2026-11-17 (P-a full pass); paint.ts unchanged since 7a75e79. Kept as the stated rule that a side with nothing takes no line.`,
   },
   {
     file: PAINT,
@@ -6168,5 +6159,121 @@ const cacheText`,
     name: `the prefix's link is read at the keg`,
     from: `real(join(pkg.slice(0, -PACKAGE.length), 'bin', 'node')) === node`,
     to: `real(join(dirname(dirname(node)), 'bin', 'node')) === node`,
+  },
+  // The recorder (spec v0.4.2, P-a). blockState's sum filter over blockSpans (§3.4):
+  {
+    file: DERIVE,
+    name: `an over span counts as waited`,
+    from: `span.end === 'answered' || span.end === 'next'`,
+    to: `span.end === 'answered' || span.end === 'next' || span.end === 'over'`,
+  },
+  {
+    file: DERIVE,
+    name: `an open span counts as waited`,
+    from: `span.end === 'answered' || span.end === 'next'`,
+    to: `span.end === 'answered' || span.end === 'next' || span.end === 'open'`,
+  },
+  {
+    file: DERIVE,
+    name: `an open span reads as inferred`,
+    from: `inferred: spans.some((span) => span.end !== 'open'),`,
+    to: `inferred: spans.length > 0,`,
+  },
+  // The trace (§2). The first three are a1-a3's controls.
+  {
+    file: FOLD,
+    name: `trace pairs from its first bucket, not the epoch`,
+    from: `const j = Math.floor(key / 2);`,
+    to: `const j = Math.floor((key - (buckets[0]?.[0] ?? 0)) / 2) + (buckets[0]?.[0] ?? 0);`,
+  },
+  {
+    file: FOLD,
+    name: `trace never merges`,
+    from: `const K = 512;`,
+    to: `const K = Infinity;`,
+  },
+  {
+    file: FOLD,
+    name: `a merge drops the odd bucket`,
+    from: `if (last !== undefined && last[0] === j) last[1] = merged(last[1], bucket);`,
+    to: `if (last !== undefined && last[0] === j) continue;`,
+  },
+  {
+    file: FOLD,
+    name: `a merge loses busy`,
+    from: `busy: a.busy || b.busy,`,
+    to: `busy: a.busy && b.busy,`,
+  },
+  {
+    file: FOLD,
+    name: `a late end is not clamped`,
+    from: `return { from: start.t, to: Math.max(start.t, t), change: busied };`,
+    to: `return { from: start.t, to: t, change: busied };`,
+  },
+  {
+    file: FOLD,
+    name: `busy only at the end`,
+    from: `return { from: start.t, to: Math.max(start.t, t), change: busied };`,
+    to: `return { from: Math.max(start.t, t), to: Math.max(start.t, t), change: busied };`,
+  },
+  {
+    file: FOLD,
+    name: `the hand-back marks busy`,
+    from: `if (start === undefined || start.tool === HANDBACK) return null;`,
+    to: `if (start === undefined) return null;`,
+  },
+  {
+    file: FOLD,
+    name: `the hand-back counts as a start`,
+    from: `return tool === HANDBACK ? null : { from: t, to: t, change: STARTED[classOf(tool)] };`,
+    to: `return { from: t, to: t, change: STARTED[classOf(tool)] };`,
+  },
+  {
+    file: FOLD,
+    name: `NotebookEdit and Write start a read`,
+    from: `if (op !== undefined) return READ_OPS.has(op) ? 'read' : 'write';`,
+    to: `if (op !== undefined) return 'read';`,
+  },
+  {
+    file: FOLD,
+    name: `spend counts cache reads`,
+    from: `+ count(data['cache_creation']) + count(data['output']);`,
+    to: `+ count(data['cache_creation']) + count(data['output']) + count(data['cache_read']);`,
+  },
+  {
+    file: FOLD,
+    name: `a zero spend makes a bucket`,
+    from: `return spend === 0 ? null : { from: t, to: t, change: spent(spend) };`,
+    to: `return { from: t, to: t, change: spent(spend) };`,
+  },
+  {
+    file: FOLD,
+    name: `a write to the last key starts it afresh`,
+    from: `buckets[buckets.length - 1] = [lo, change(tail[1])];`,
+    to: `buckets[buckets.length - 1] = [lo, change(EMPTY)];`,
+  },
+  {
+    file: FOLD,
+    name: `a write to an earlier key starts it afresh`,
+    from: `buckets[start] = [lo, change(one[1])];`,
+    to: `buckets[start] = [lo, change(EMPTY)];`,
+  },
+  {
+    file: FOLD,
+    name: `a fill starts held keys afresh`,
+    from: `middle.push([key, change(held[1])]);`,
+    to: `middle.push([key, fresh]);`,
+  },
+  {
+    file: FOLD,
+    name: `the trace is written in place`,
+    from: `let buckets: (readonly [number, Bucket])[] = [...trace.buckets];`,
+    to: `let buckets = trace.buckets as (readonly [number, Bucket])[];`,
+  },
+  {
+    file: FOLD,
+    name: `an unknown op writes nothing and fails nothing`,
+    from: `if (!OPS.includes(op)) throw new Error('unknown file op');`,
+    to: `if (!OPS.includes(op)) return null;`,
   },
 ];

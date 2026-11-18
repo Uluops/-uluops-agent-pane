@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atEnd, blockState, derive, failing, finished, mainBlock, standingEnd, stopCause, stoppedAt, unrecordedAnswers, type MainFacts, type Signal } from '../src/derive.js';
+import { atEnd, blockSpans, blockState, derive, failing, finished, mainBlock, standingEnd, stopCause, stoppedAt, unrecordedAnswers, type MainFacts, type Signal } from '../src/derive.js';
 import { foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from '../src/normalize.js';
 
@@ -173,6 +173,27 @@ test('the precedence holds: blocked over done, done over stalled', () => {
   assert.equal(signalAt(stoppedWithCall, 7), 'blocked', 'an open call makes it a real prompt');
   assert.deepEqual(derive(agentOf(stoppedWithCall), 7).active, ['blocked', 'done']);
   assert.equal(signalAt([start(1), stop(5)], 3_600_000), 'done');
+});
+
+test('blockSpans pairs each block with its end, oldest first: answered, next, over or open (recorder §3.4)', () => {
+  const running = blockSpans(agentOf([block(40, 'd'), block(10, 'a'), answer(15, 'x'), block(20, 'b'), tokens(25), block(30, 'c')]));
+  assert.deepEqual(running, [
+    { id: 'a', subject: 'Bash', from: 10, to: 15, end: 'answered' },
+    { id: 'b', subject: 'Bash', from: 20, to: 25, end: 'next' },
+    { id: 'c', subject: 'Bash', from: 30, to: null, end: 'open' },
+    { id: 'd', subject: 'Bash', from: 40, to: null, end: 'open' },
+  ]);
+  const stopped = blockSpans(agentOf([start(1), stop(5), block(6, 'late')]));
+  assert.deepEqual(stopped, [{ id: 'late', subject: 'Bash', from: 6, to: null, end: 'over' }]);
+});
+
+test('blockState sums only answered and next spans; an over or open span adds no wait, and only an ended one is inferred', () => {
+  const mixed = agentOf([block(10, 'a'), answer(15, 'x'), block(20, 'b'), tokens(26), block(30, 'c')]);
+  assert.deepEqual(blockState(mixed), { open: [{ subject: 'Bash', t: 30 }], waited_ms: 5 + 6, inferred: true });
+  const over = agentOf([start(1), block(2, 'a'), answer(4, 'x'), stop(9), block(12, 'late')]);
+  assert.deepEqual([blockState(over).waited_ms, blockState(over).inferred], [2, true]);
+  const open = agentOf([start(1), block(2, 'a'), block(3, 'b')]);
+  assert.deepEqual(blockState(open), { open: [{ subject: 'Bash', t: 2 }, { subject: 'Bash', t: 3 }], waited_ms: 0, inferred: false });
 });
 
 test('a block ends at its first later sign of life, and an earlier one can\'t end it', () => {
