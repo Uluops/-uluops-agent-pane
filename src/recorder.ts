@@ -9,11 +9,21 @@ import { TAPE } from './tape.js';
 import type { RecorderNode, Severity } from './apply_layout.js';
 import type { FileOp, ToolClass } from './fold.js';
 
-/** The time a band draws, in ms: the agent's birth to `now` while live, or to its stop (D190). */
+/** The time a band draws, in ms (D190). The open pane's runs from the agent's birth to `now` or its
+ *  stop; a grid pane's is its wave's (§5.1). `live`: the span ends at `now`, so the axis says so. `held`:
+ *  this agent itself runs to now, so a block it still holds draws `≈` (D208). The open pane's two agree. */
 export interface StripSpan {
   readonly start: number;
   readonly end: number;
   readonly live: boolean;
+  readonly held: boolean;
+}
+
+/** One spend scale for every strip in a frame (§5.3): the largest cell rate, in tokens per second, and
+ *  whether the pane it came from is estimated, which the key then says. */
+export interface Scale {
+  readonly top: number;
+  readonly estimated: boolean;
 }
 
 export interface StripRows {
@@ -21,7 +31,7 @@ export interface StripRows {
   readonly lines: readonly string[];
   /** The cell width chosen, in ms. */
   readonly c: number;
-  /** The spend scale: the largest cell's spend, in tokens. */
+  /** The spend scale used: the largest cell rate, in tokens per second. */
   readonly top: number;
 }
 
@@ -62,6 +72,13 @@ function count(value: number): string {
   return `${(value / 1_000_000).toFixed(1)}M`;
 }
 
+/** A rate for the key (§5.3): the meter's rounding from 10 a second, one decimal below, never `0/s`. */
+function rate(perSecond: number): string {
+  if (perSecond >= 10) return `${count(perSecond)}/s`;
+  if (perSecond >= 0.1) return `${perSecond.toFixed(1)}/s`;
+  return '<0.1/s';
+}
+
 /** The smallest `1000 × 2^k` whose cells, aligned to the epoch, fit `n` (D198). */
 export function cellWidth(start: number, end: number, n: number): number {
   let c = BASE;
@@ -97,15 +114,27 @@ function across(word: string, marked: boolean, text: string, n: number): string 
   return label(word, marked) + fit(text, n).padEnd(n);
 }
 
-export function stripCells(node: RecorderNode, strip: StripSpan, width: number): StripRows {
-  const n = width - LABEL;
-  if (n < FLOOR) return { lines: [], c: BASE, top: 0 };
-  const { start: s, end: e, live } = strip;
+interface Grid {
+  readonly cells: readonly Cell[];
+  readonly c: number;
+  readonly m: number;
+  readonly at: (t: number) => number;
+  /** A cell's spend as a rate, in tokens per second. */
+  readonly rates: readonly number[];
+}
+
+/** The cells of a strip `n` wide: the shared aggregation of `stripCells` and `peakRate`, so the scale
+ *  and the drawing cannot disagree (§5.3). */
+function gridOf(node: RecorderNode, strip: StripSpan, n: number): Grid {
+  const { start: s, end: e } = strip;
   const c = cellWidth(s, e, n);
   const first = Math.floor(s / c);
   const m = Math.floor(e / c) - first + 1; // cells drawn: the start's to the end cell
   const at = (t: number) => Math.min(m - 1, Math.max(0, Math.floor(t / c) - first));
-  const grid = Array.from({ length: m }, blankCell);
+  const cells = Array.from({ length: m }, blankCell);
+  // A strip that starts after the agent's birth (a woken member's, §5.1) takes only the part of a bucket
+  // that overlaps it: the rest was spent before the wake. One that starts at the birth has nothing earlier.
+  const late = s > node.born;
 
   // At or above the bucket width each cell is an exact union of buckets. Below it a bucket covers
   // several cells: its letters and ops go in its first, busy marks all, and its spend is shared among
@@ -117,26 +146,47 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number):
     const lo = Math.max(0, from);
     const hi = Math.min(m - 1, to);
     if (lo > hi) continue;
-    const head = grid[lo] as Cell;
+    const head = cells[lo] as Cell;
     for (const k of CLASS_ORDER) head.starts[k] += bucket.starts[k];
     for (const op of OP_ORDER) head.ops[op] += bucket.ops[op];
+    const share = late && key * w < s ? ((key + 1) * w - s) / w : 1;
     for (let i = lo; i <= hi; i += 1) {
-      const cell = grid[i] as Cell;
+      const cell = cells[i] as Cell;
       cell.busy ||= bucket.busy;
-      cell.spend += bucket.spend / (hi - lo + 1);
+      cell.spend += (bucket.spend * share) / (hi - lo + 1);
     }
   }
-  // A call still open has no busy bucket yet (busy is written at its end): `open` draws it (§4).
-  if (node.open !== null) for (let i = at(node.open); i < m; i += 1) (grid[i] as Cell).busy = true;
+  // A call still open has no busy bucket yet (busy is written at its end): `open` draws it (§4), to the
+  // agent's own stop where it has one (D208).
+  const last = node.stop === null ? m - 1 : at(node.stop);
+  if (node.open !== null) for (let i = at(node.open); i <= last; i += 1) (cells[i] as Cell).busy = true;
+  return { cells, c, m, at, rates: cells.map(({ spend }) => spend / (c / 1000)) };
+}
+
+/** The largest cell rate a strip draws, in tokens per second, for the frame's one scale (§5.3). */
+export function peakRate(node: RecorderNode, strip: StripSpan, width: number): number {
+  const n = width - LABEL;
+  if (n < FLOOR) return 0;
+  return Math.max(0, ...gridOf(node, strip, n).rates);
+}
+
+export function stripCells(node: RecorderNode, strip: StripSpan, width: number, scale?: Scale): StripRows {
+  const n = width - LABEL;
+  if (n < FLOOR) return { lines: [], c: BASE, top: 0 };
+  const { start: s, end: e, live, held } = strip;
+  const { cells: grid, c, m, at, rates } = gridOf(node, strip, n);
+  const w = BASE * 2 ** node.trace.level;
 
   // Tools: a letter, else ▬, else blank; then the stop, then the worst finding over it (§3.2).
   const tools = grid.map((cell) => {
     const k = CLASS_ORDER.find((x) => cell.starts[x] > 0);
     return k !== undefined ? LETTER[k] : cell.busy ? OPEN : ' ';
   });
-  if (!live) {
-    tools[m - 1] = STOP;
-    if (node.worst !== null) tools[Math.max(0, m - 2)] = WORST[node.worst];
+  // At the agent's own stop, which on a grid pane is not the wave's end (D208).
+  if (node.stop !== null) {
+    const stop = at(node.stop);
+    tools[stop] = STOP;
+    if (node.worst !== null) tools[Math.max(0, stop - 1)] = WORST[node.worst];
   }
 
   const texts = grid.map((cell) => {
@@ -144,8 +194,9 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number):
     return op === undefined ? ' ' : (TAPE[op] ?? '?');
   });
 
-  const top = Math.max(0, ...grid.map((cell) => cell.spend));
-  const spend = grid.map(({ spend: v }) => (v > 0 && top > 0 ? (SPARK[Math.min(7, Math.max(1, Math.ceil(7 * Math.sqrt(v / top)))) - 1] as string) : ' '));
+  // One scale for the frame where `frame` passes one; the strip's own top where it is alone (§5.3).
+  const top = scale?.top ?? Math.max(0, ...rates);
+  const spend = rates.map((v) => (v > 0 && top > 0 ? (SPARK[Math.min(7, Math.max(1, Math.ceil(7 * Math.sqrt(v / top)))) - 1] as string) : ' '));
 
   // Waits: each span's start ⏸, then how it was held to its end. Where two overlap, ⏸ wins, then a
   // wait still held, then an answered one, then one ended by the next sign of life (the spec is silent).
@@ -156,13 +207,16 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number):
   };
   let ended = false;
   for (const { from, to, end } of node.spans) {
-    const i = at(from);
-    mark(i, HELD);
-    const fill = end === 'answered' ? '═' : end === 'next' ? '┄' : end === 'open' && live ? '≈' : null;
+    // A woken member's block before its strip is clipped, not clamped to cell 0 (§5.1).
+    if (to !== null && to < s) continue;
+    const before = from < s;
+    const i = before ? 0 : at(from);
+    if (!before) mark(i, HELD);
+    const fill = end === 'answered' ? '═' : end === 'next' ? '┄' : end === 'open' && node.stop === null && held ? '≈' : null;
     if (fill === null) continue;
     if (end === 'answered' || end === 'next') ended = true;
     const j = to === null ? m - 1 : at(to);
-    for (let x = i + 1; x <= j; x += 1) mark(x, fill);
+    for (let x = before ? i : i + 1; x <= j; x += 1) mark(x, fill);
   }
 
   // Axis: `≥64s` in the label column when a bucket is wider than a cell; round ticks from the start;
@@ -192,7 +246,8 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number):
   if (drawn(tools, OPEN)) parts.push({ rank: 4, text: `${OPEN} open` });
   const files = OP_KEY.filter((op) => drawn(texts, TAPE[op] ?? '?')).map((op) => `${TAPE[op] ?? '?'} ${op}`);
   if (files.length > 0) parts.push({ rank: 6, text: `files ${files.join(' ')}` });
-  if (node.tokens && top > 0) parts.push({ rank: 2, text: `▇ ${count(top)}` });
+  const estimated = scale?.estimated ?? node.estimated;
+  if (node.tokens && top > 0) parts.push({ rank: 2, text: `▇ ${estimated ? '~' : ''}${rate(top)}` });
   if (!node.hooks) parts.push({ rank: 1, text: 'no hooks' });
   else {
     const said = [
@@ -204,8 +259,8 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number):
     if (said.length > 0) parts.push({ rank: 1, text: said.join(' ') });
   }
   const ends = [
-    ...(!live && node.worst !== null ? [`${WORST[node.worst]} finding`] : []),
-    ...(!live ? [`${STOP} stop`] : []),
+    ...(node.stop !== null && node.worst !== null ? [`${WORST[node.worst]} finding`] : []),
+    ...(node.stop !== null ? [`${STOP} stop`] : []),
   ];
   if (ends.length > 0) parts.push({ rank: 3, text: ends.join(' ') });
   let kept = parts;

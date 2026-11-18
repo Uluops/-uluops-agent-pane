@@ -12,7 +12,7 @@ import { frame, type Looks, type Status } from '../src/frame.js';
 import type { PaneEvent } from '../src/normalize.js';
 import { paint } from '../src/paint.js';
 import type { PaneView, ViewHealth } from '../src/project.js';
-import { cellWidth, stripCells, type StripSpan } from '../src/recorder.js';
+import { cellWidth, peakRate, stripCells, type StripSpan } from '../src/recorder.js';
 import type { Theme } from '../src/resolve.js';
 import { TAPE } from '../src/tape.js';
 
@@ -46,8 +46,8 @@ const node = (more: Partial<RecorderNode> = {}): RecorderNode => ({
   hooks: true,
   ...more,
 });
-const live = (seconds: number): StripSpan => ({ start: T0, end: T0 + seconds * 1000, live: true });
-const done = (seconds: number): StripSpan => ({ start: T0, end: T0 + seconds * 1000, live: false });
+const live = (seconds: number): StripSpan => ({ start: T0, end: T0 + seconds * 1000, live: true, held: true });
+const done = (seconds: number): StripSpan => ({ start: T0, end: T0 + seconds * 1000, live: false, held: false });
 const W = 47; // 40 cells
 const band = (n: RecorderNode, span: StripSpan, width = W) => stripCells(n, span, width).lines;
 /** A lane's cells, the label column cut off. */
@@ -74,7 +74,7 @@ test('b5: the cell is the smallest power of two from 1 s whose epoch-aligned cel
   assert.equal(cellWidth(0, 50_000, 11), 8000, '5 s would fit eleven cells; the ladder has no 5');
   // A start mid-cell takes a cell of its own: the floor rule, not (e − s) / c.
   assert.equal(cellWidth(1900, 9100, 8), 2000, '9 one-second cells from 1.9 s to 9.1 s');
-  const lines = band(node({ born: T0 + 1900, stop: T0 + 9100 }), { start: T0 + 1900, end: T0 + 9100, live: false }, 15);
+  const lines = band(node({ born: T0 + 1900, stop: T0 + 9100 }), { start: T0 + 1900, end: T0 + 9100, live: false, held: false }, 15);
   assert.ok(lane(lines, 'tools').includes('■'), `the stop cell is never clipped: ${lines.join('\n')}`);
 });
 
@@ -166,7 +166,7 @@ test('b6: the flags follow the view fields they are read from (D205)', () => {
   const painted = (v: PaneView) => {
     const tree = applyLayout(json<Layout>('default.layout.json'), v, { theme_id: 'plain', sprite: { glyph: 'o' } }, { tier: 'focus' });
     const r = v.recorder as NonNullable<PaneView['recorder']>;
-    return paint(tree, { width: 78, span: { start: r.born, end: r.born + 30_000, live: true } });
+    return paint(tree, { width: 78, span: { start: r.born, end: r.born + 30_000, live: true, held: true } });
   };
   const base = painted(view);
   assert.equal(labelOf(base, 'tools')?.[0], ' ');
@@ -250,15 +250,15 @@ test('§3.5: the key names only what was drawn, and drops whole parts, lowest ra
     worst: 'high',
   });
   const key = (width: number) => (band(n, done(9), width).at(-2) ?? '').trim();
-  assert.equal(key(118), 'R read W write  ▬ open  files · read ▪ edit  ▇ 9.8k  ⏸ held ═ to answer  ▲ finding ■ stop');
+  assert.equal(key(118), 'R read W write  ▬ open  files · read ▪ edit  ▇ 9.8k/s  ⏸ held ═ to answer  ▲ finding ■ stop');
   // Narrower, parts go whole in rank order: files (6), the class letters (5), ▬ (4), the finding and stop
-  // (3), the scale (2). Each stage shows at exactly its own width, and one cell less drops the next part.
+  // (3), the scale (2), a rate per second since P-c (§5.3). Each stage shows at exactly its own width, and one cell less drops the next part.
   const stages = [
-    'R read W write  ▬ open  files · read ▪ edit  ▇ 9.8k  ⏸ held ═ to answer  ▲ finding ■ stop',
-    'R read W write  ▬ open  ▇ 9.8k  ⏸ held ═ to answer  ▲ finding ■ stop',
-    '▬ open  ▇ 9.8k  ⏸ held ═ to answer  ▲ finding ■ stop',
-    '▇ 9.8k  ⏸ held ═ to answer  ▲ finding ■ stop',
-    '▇ 9.8k  ⏸ held ═ to answer',
+    'R read W write  ▬ open  files · read ▪ edit  ▇ 9.8k/s  ⏸ held ═ to answer  ▲ finding ■ stop',
+    'R read W write  ▬ open  ▇ 9.8k/s  ⏸ held ═ to answer  ▲ finding ■ stop',
+    '▬ open  ▇ 9.8k/s  ⏸ held ═ to answer  ▲ finding ■ stop',
+    '▇ 9.8k/s  ⏸ held ═ to answer  ▲ finding ■ stop',
+    '▇ 9.8k/s  ⏸ held ═ to answer',
     '⏸ held ═ to answer',
   ];
   stages.forEach((text, k) => {
@@ -267,7 +267,65 @@ test('§3.5: the key names only what was drawn, and drops whole parts, lowest ra
   });
   const kept = stages;
   for (const k of kept) assert.ok(!k.includes('…'), 'never a cut part');
-  assert.equal((band(node(), live(9)).at(-2) ?? '').trim(), 'R read  ▇ 10', 'only what was drawn: no files, no waits, no stop');
+  assert.equal((band(node(), live(9)).at(-2) ?? '').trim(), 'R read  ▇ 10/s', 'only what was drawn: no files, no waits, no stop');
+});
+
+// P-c (recorder spec §5.1, §5.3): a band on a wave's span, and the frame's one scale.
+/** A grid pane's span: the wave's, which runs past this member's own life. */
+const wave = (from: number, to: number, live = true, held = live): StripSpan => ({ start: T0 + from * 1000, end: T0 + to * 1000, live, held });
+
+test('c2: a member that stopped mid-wave draws ■ at its own stop, the finding before it, and nothing after', () => {
+  const n = node({ trace: traceOf({ 0: { starts: { read: 1 }, spend: 10 }, 5: { starts: { bash: 1 } } }), stop: T0 + 9000, worst: 'high', spans: [{ from: T0 + 7000, to: null, end: 'open' }] });
+  const lines = band(n, wave(0, 39));
+  const tools = lane(lines, 'tools');
+  assert.equal(tools[9], '■', tools.join(''));
+  assert.equal(tools[8], '▲');
+  assert.deepEqual(tools.slice(10).join('').trim(), '', 'nothing after its stop');
+  assert.equal(lane(lines, 'waits')[7], '⏸');
+  assert.ok(!lane(lines, 'waits').includes('≈'), 'a stopped member holds nothing now');
+  assert.match(lines.at(-2) ?? '', /■ stop/, 'its key says so');
+});
+
+test('c2: a held prompt draws ≈ to the span\'s end; a capped member\'s draws ⏸ alone', () => {
+  const n = node({ spans: [{ from: T0 + 3000, to: null, end: 'open' }] });
+  const held = lane(band(n, wave(0, 20, true, true)), 'waits');
+  assert.equal(held[3], '⏸');
+  assert.deepEqual([...new Set(held.slice(4, 21))], ['≈'], held.join(''));
+  const capped = lane(band(n, wave(0, 20, true, false)), 'waits');
+  assert.equal(capped[3], '⏸');
+  assert.ok(!capped.includes('≈'), capped.join(''));
+});
+
+test('c2: a woken member\'s strip clips what came before it: no block, no ⏸ in cell 0, only its share of spend', () => {
+  // Born at T0, woken at T0 + 600 s; the strip starts at the wake.
+  const n = node({
+    trace: traceOf({ 0: { spend: 900 }, 600: { starts: { read: 1 }, spend: 10 } }),
+    spans: [{ from: T0 + 100_000, to: T0 + 200_000, end: 'answered' }, { from: T0 + 500_000, to: T0 + 605_000, end: 'answered' }],
+  });
+  const lines = band(n, wave(600, 639));
+  const waits = lane(lines, 'waits');
+  assert.ok(!waits.includes('⏸'), `the earlier blocks start before the strip: ${waits.join('')}`);
+  assert.equal(waits[0], '═', 'one still running into it fills from cell 0');
+  assert.equal(waits[30], ' ', 'and the one that ended before it is not drawn');
+  // A bucket straddling the strip's start gives the strip only its overlapping share.
+  const straddle = node({ born: T0, trace: traceOf({ 0: { spend: 640 } }, 6) });
+  assert.equal(peakRate(straddle, wave(32, 71), W), 10, 'half of a 64 s bucket of 640, over 32 one-second cells');
+  assert.equal(peakRate(straddle, wave(0, 39), W), 640 / 40, 'from the birth, the whole bucket over the 40 cells it covers (§3.2)');
+});
+
+test('c4: a cell\'s rate is its spend per second, one top serves every strip, and the key says it as a rate', () => {
+  const n = node({ trace: traceOf({ 0: { starts: { read: 1 }, spend: 400 }, 1: { spend: 100 } }) });
+  assert.equal(peakRate(n, live(39), W), 400);
+  const own = band(n, live(39));
+  assert.equal(lane(own, 'spend').slice(0, 2).join(''), '▇▄', 'own top: √(100/400) gives step 4');
+  assert.match(own.at(-2) ?? '', /▇ 400\/s/);
+  const shared = stripCells(n, live(39), W, { top: 1600, estimated: false }).lines;
+  assert.equal(lane(shared, 'spend').slice(0, 2).join(''), '▄▂', 'a higher frame top lowers both');
+  assert.match(shared.at(-2) ?? '', /▇ 1\.6k\/s/);
+  const key = (top: number, estimated = false) => (stripCells(n, live(39), W, { top, estimated }).lines.at(-2) ?? '').trim();
+  assert.match(key(4), /▇ 4\.0\/s/, 'one decimal below 10 a second');
+  assert.match(key(0.04), /▇ <0\.1\/s/, 'never 0/s');
+  assert.match(key(400, true), /▇ ~400\/s/, 'an estimated top says so');
 });
 
 // b1: through `paint` and `frame`, on real panes.
@@ -309,11 +367,21 @@ test('b1: no band before the first tool start, and the rows below sit where they
   assert.ok(rows.some((r) => r.includes('TOKENS')), 'the meter where it was');
 });
 
-test('b1: a grid focus pane draws no band in P-b, and an inside width of 14 draws none either', () => {
+test('b1, P-c: grid focus panes draw the band on their wave\'s span, and an inside width of 14 draws none', () => {
+  // Two agents half a second apart are one wave: their axes and their cells are the same moments.
   const two = [...agentRun('a', T0), ...agentRun('b', T0 + 500)];
   const grid = shown(two, { cols: 200, rows: 50 });
   assert.ok(grid.some((r) => r.includes('TOKENS')), 'focus panes, full');
-  assert.ok(!hasBand(grid), grid.join('\n'));
+  const axes = grid.filter((r) => /│ {7}0s /.test(r));
+  assert.equal(axes.length, 1, `one row carries both axes: ${grid.join('\n')}`);
+  const [left, right] = (axes[0] ?? '').split('││');
+  assert.equal(left?.replace(/^│/, ''), right?.replace(/│$/, ''), 'one wave, one axis');
+  // c4: one top for the frame, so both keys print one rate, though the two spent differently.
+  const big = ev('a', 'token_delta', T0 + 20_000, { input: 9000, cached_input: 0, cache_creation: 0, cache_read: 0, output: 900, thinking: 0, accuracy: 'exact' });
+  const two2 = [...agentRun('a', T0, 6), big, ...agentRun('b', T0 + 500, 2)];
+  const rates = shown(two2, { cols: 200, rows: 50 }).flatMap((r) => [...r.matchAll(/▇ ([\d.k~<]+\/s)/g)].map((x) => x[1]));
+  assert.equal(rates.length, 2, rates.join(' '));
+  assert.equal(rates[0], rates[1], 'one scale');
   const narrow = shown(agentRun('a', T0), { cols: 16, rows: 40 }, { cursor: 'a', selected: 'a' });
   assert.ok(!hasBand(narrow), narrow.join('\n'));
   assert.ok(hasBand(shown(agentRun('a', T0), { cols: 17, rows: 40 }, { cursor: 'a', selected: 'a' })), 'inside 15: eight cells');
@@ -337,7 +405,7 @@ test('the band\'s own try: a throw costs it one line, never the pane', () => {
   const sample = json<PaneView>('sample.view.json');
   const broken: PaneView = { ...sample, recorder: { ...(sample.recorder as NonNullable<PaneView['recorder']>), trace: { level: 0, buckets: [[Math.floor(T0 / 1000), null as unknown as Bucket]] } } };
   const tree = applyLayout(json<Layout>('default.layout.json'), broken, { theme_id: 'plain' }, { tier: 'focus' });
-  const lines = paint(tree, { width: 60, span: { start: T0, end: T0 + 30_000, live: true } });
+  const lines = paint(tree, { width: 60, span: { start: T0, end: T0 + 30_000, live: true, held: true } });
   const failed = lines.filter((l) => l.startsWith('recorder failed: '));
   assert.equal(failed.length, 1, lines.join('\n'));
   assert.ok(lines.some((l) => l.startsWith('TOKENS')), 'the rest of the pane still paints');
