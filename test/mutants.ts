@@ -6365,9 +6365,9 @@ const cacheText`,
   {
     file: PAINT,
     name: `the band prints its caption`,
-    from: `if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width));`,
+    from: `if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale));`,
     to: `lines.push(caption(tree, look, region as never));
-        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width));`,
+        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale));`,
   },
   {
     file: RECORDER,
@@ -6396,8 +6396,8 @@ const cacheText`,
   {
     file: RECORDER,
     name: `a wide bucket puts its letter last`,
-    from: `const head = grid[lo] as Cell;`,
-    to: `const head = grid[hi] as Cell;`,
+    from: `const head = cells[lo] as Cell;`,
+    to: `const head = cells[hi] as Cell;`,
   },
   {
     file: RECORDER,
@@ -6409,8 +6409,8 @@ const cacheText`,
   {
     file: RECORDER,
     name: `a wide bucket spends its whole sum in every cell`,
-    from: `cell.spend += bucket.spend / (hi - lo + 1);`,
-    to: `cell.spend += bucket.spend;`,
+    from: `cell.spend += (bucket.spend * share) / (hi - lo + 1);`,
+    to: `cell.spend += bucket.spend * share;`,
   },
   {
     file: RECORDER,
