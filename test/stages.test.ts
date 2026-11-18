@@ -9,8 +9,8 @@ import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
 
 const root = new URL('../../', import.meta.url);
-const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'apply_layout', 'paint', 'compose', 'frame', 'default_layout', 'view_line', 'sanitize', 'cells', 'style', 'sprite', 'interact', 'tape', 'table'];
-const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js', './arrange.js', './project.js', './resolve.js', './apply_layout.js', './compose.js', './paint.js', './view_line.js', './style.js', './interact.js', './tape.js', './table.js']);
+const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'apply_layout', 'paint', 'compose', 'frame', 'default_layout', 'view_line', 'sanitize', 'cells', 'style', 'sprite', 'interact', 'tape', 'table', 'recorder'];
+const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js', './arrange.js', './project.js', './resolve.js', './apply_layout.js', './compose.js', './paint.js', './view_line.js', './style.js', './interact.js', './tape.js', './table.js', './recorder.js']);
 const CLOCKS = /\bDate\.|\bnew Date\b|\bperformance\.|\bprocess\.|\bMath\.random\b|\bconsole\.|\bsetTimeout\b|\bsetInterval\b|\brequire\(|\bfetch\(/;
 
 /** Comments may talk about clocks. Code may not. */
@@ -23,7 +23,7 @@ function impure(source: string): string[] {
     ...imports.filter((from) => !LOCAL.has(from)).map((from) => `imports ${from}`),
     ...(CLOCKS.test(body) ? ['reaches outside'] : []),
     ...(/^(?:export )?(?:let|var) /m.test(body) ? ['keeps module memory'] : []),
-    // `derive` reads time, and `frame` takes it only to hand it to `derive`. No other stage may.
+    // `derive` reads time, and `frame` takes it only to hand it to `derive` and the recorder's span. No other stage may.
     ...(/function \w+\([^)]*\bnow\b/.test(body) && !body.includes('export function derive(') && !body.includes('export function frame(') ? ['takes the clock'] : []),
   ];
 }

@@ -104,7 +104,19 @@ Each region names its glyphs on its own header line. All of them:
 | `▲` `●` `○` | findings | critical or high, medium, low or info or unrated; rows run most severe first, and the header counts each severity over every finding |
 | `·` `∘` `∗` `▪` `█` | a file's tape | read, search, glob, edit, write, oldest first; `⚠` is eight or more edits and writes to one file |
 | `●` `◷` `■` `⏸` `◌` `✖` | state | working, in a long tool call, done, blocked, stalled, error |
+| `R` `W` `B` `M` `A` `O` | recorder, `tools` | a call of this class started here: read, write, bash, MCP, agent, the rest; a cell shows the highest of them, write first |
+| `▬` | recorder, `tools` | a call was open here; one still open runs to `now`, or to the stop |
+| `▲` `●` `○` `■` | recorder, `tools` | the worst finding, once the agent has stopped and its findings are read, then `■`, the stop |
+| `·` `∘` `∗` `▪` `█` | recorder, `texts` | the tape's marks, the highest op in the cell |
+| `▁`…`▇` | recorder, `spend` | tokens spent in the cell, on a square-root scale; the key gives the full height (`▇ 9.8k`); `—` across the lane when the meter is stopped |
+| `⏸` `═` `┄` `≈` | recorder, `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
 
+- **The recorder** is the open pane's band, under the header, from the agent's first tool call: an
+  axis, four lanes over the agent's own life, and a key naming only the marks drawn. Each cell is a
+  power of two seconds wide, the smallest that fits; `≥64s` at the axis's left says the record's own
+  buckets are wider than a cell, so finer detail isn't there. `~` before a lane word marks it short or
+  estimated, as on the meter and tally, and before `waits` that every ended wait is inferred.
+  Grid panes draw no band yet. At 80×24 the band takes 8 rows and the regions below it scroll.
 - **The title** is the name Claude Code reports for the agent. A theme binds to that name.
 - **Colour** marks the state only, from a fixed table, so it reads the same on every pane: 16, 256 or
   truecolor by what `TERM` and `COLORTERM` say, none with `NO_COLOR` or `TERM=dumb`.

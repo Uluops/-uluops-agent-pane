@@ -30,8 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`estimated`, `partial`, `tokens`, `hooks`) and worst finding are read off the fields the meter,
   the tally and the findings already read, so the band cannot disagree with them (D205). The region
   is left out of the tree while there is no band, so nothing below it moves. It takes no caption,
-  from the layout or a theme. **Nothing draws it yet**: `paint` passes over it until P-b2, so every
-  pane paints as it did. Consumers of `PaneView` gain a key; `project`'s other keys are unchanged.
+  from the layout or a theme. Consumers of `PaneView` gain a key; `project`'s other keys are unchanged.
+- **The open pane draws its band** (recorder spec v0.4.3 P-b2, §3; `src/recorder.ts`). Eight rows
+  under the header from the first tool call: a rule, an axis of round ticks with `now` at the end
+  while live, the `tools`, `texts`, `spend` and `waits` lanes over the agent's own life, a key that
+  names only what was drawn, and a rule. Cells are the smallest power of two from 1 s that fits,
+  aligned to the epoch, so a live band's drawn cells hold still until the width doubles (D198). The
+  key drops whole parts when it doesn't fit, the waits marks last (D206). Uncoloured. A band that
+  throws costs one line, `recorder failed: <cause>`, never the pane. `frame` passes the span to the
+  open pane only: grid panes, `focus` ones included, draw no band until P-c. **At 80×24 the band
+  takes 8 of the open pane's 19 to 21 inside rows, and the regions below it scroll** (D186): whether
+  that reads well is the live test, and a 4-row compact form is the recorded alternative.
 
 ### Changed
 

@@ -12,11 +12,14 @@ import type {
   FindingsNode,
   HeaderNode,
   PaneTree,
+  RecorderNode,
   RegionNode,
   ReportNode,
   TokenNode,
 } from './apply_layout.js';
 import { cells, fit, fitTail } from './cells.js';
+import { stripCells, type StripSpan } from './recorder.js';
+import { clean } from './sanitize.js';
 import type { Span, StyledLine } from './style.js';
 import { layoutBody } from './table.js';
 
@@ -39,6 +42,8 @@ export interface Surface {
   readonly rows?: number;
   /** A report's body, read and sanitized by the shell for the open pane only (spec §7.1). */
   readonly report?: ReportView;
+  /** The band's span, which `frame` passes to the open pane only (recorder spec §4). Absent, no band. */
+  readonly span?: StripSpan;
 }
 
 /** What the shell read for the open pane: the body's lines, and what to say about them. */
@@ -402,6 +407,16 @@ export function paint(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK)
   return paintStyled(tree, surface, look).map((line) => line.text);
 }
 
+/** The band's own `try` (recorder spec §4): a throw costs the band one line, never the pane. The cause is
+ *  cleaned and capped as the CLI's `follow stopped` is, since an internal error can carry a path. */
+function recorderLines(node: RecorderNode, span: StripSpan, width: number): string[] {
+  try {
+    return [...stripCells(node, span, width).lines];
+  } catch (error) {
+    return [`recorder failed: ${clean(String(error), 400)}`];
+  }
+}
+
 /** `paint`, with each line's spans: today, where its state cell is. */
 export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK): StyledLine[] {
   const { width, rows } = surface;
@@ -438,8 +453,8 @@ export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN
         lines.push(...reportLines(region, cap, tree.voice, look, surface.report, width));
         break;
       case 'recorder':
-        // Drawn only on the pane `frame` passes a span to, which is P-b2's (recorder spec §4); until then
-        // the node is built and checked, and the pane paints as it did.
+        // Drawn only where `frame` passes a span: the open pane, until P-c (recorder spec §4).
+        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width));
         break;
     }
   }

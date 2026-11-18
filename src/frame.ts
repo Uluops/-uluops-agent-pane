@@ -109,7 +109,10 @@ export function frame(
       const tree = treeOf(placement.id, placement.tier);
       const body = bodies.get(placement.id);
       const space = placement.tier === rowTier && columns !== undefined ? { ...inner(placement), columns } : inner(placement);
-      const lines = paintStyled(tree, body === undefined ? space : { ...space, report: body }, lookOf(theme));
+      // The band's span goes to the open pane only, the placement that scrolls (recorder spec §4, D190).
+      const band = placement.scroll !== undefined ? of(placement.id).view.recorder : null;
+      const span = band === null ? {} : { span: { start: band.born, end: band.stop ?? now, live: band.stop === null } };
+      const lines = paintStyled(tree, { ...space, ...span, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
       return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans) };
     } catch {
       const name = agent.identity['name'];
