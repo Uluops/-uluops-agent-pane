@@ -284,6 +284,9 @@ test('c2: a member that stopped mid-wave draws ■ at its own stop, the finding 
   assert.equal(lane(lines, 'waits')[7], '⏸');
   assert.ok(!lane(lines, 'waits').includes('≈'), 'a stopped member holds nothing now');
   assert.match(lines.at(-2) ?? '', /■ stop/, 'its key says so');
+  // A call open at its stop draws ▬ to the stop, never past it.
+  const killed = lane(band(node({ open: T0 + 2000, stop: T0 + 5000 }), wave(0, 39)), 'tools');
+  assert.equal(killed.slice(0, 7).join(''), 'R ▬▬▬■ ', killed.join(''));
 });
 
 test('c2: a held prompt draws ≈ to the span\'s end; a capped member\'s draws ⏸ alone', () => {
@@ -307,6 +310,8 @@ test('c2: a woken member\'s strip clips what came before it: no block, no ⏸ in
   assert.ok(!waits.includes('⏸'), `the earlier blocks start before the strip: ${waits.join('')}`);
   assert.equal(waits[0], '═', 'one still running into it fills from cell 0');
   assert.equal(waits[30], ' ', 'and the one that ended before it is not drawn');
+  const gone = node({ trace: traceOf({ 600: { starts: { read: 1 }, spend: 10 } }), spans: [{ from: T0 + 100_000, to: T0 + 200_000, end: 'answered' }] });
+  assert.equal(lane(band(gone, wave(600, 639)), 'waits').join('').trim(), '', 'a block wholly before the strip draws nothing');
   // A bucket straddling the strip's start gives the strip only its overlapping share.
   const straddle = node({ born: T0, trace: traceOf({ 0: { spend: 640 } }, 6) });
   assert.equal(peakRate(straddle, wave(32, 71), W), 10, 'half of a 64 s bucket of 640, over 32 one-second cells');
@@ -326,6 +331,8 @@ test('c4: a cell\'s rate is its spend per second, one top serves every strip, an
   assert.match(key(4), /▇ 4\.0\/s/, 'one decimal below 10 a second');
   assert.match(key(0.04), /▇ <0\.1\/s/, 'never 0/s');
   assert.match(key(400, true), /▇ ~400\/s/, 'an estimated top says so');
+  // At 2 s cells a cell's 400 tokens are 200 a second.
+  assert.equal(peakRate(node({ trace: traceOf({ 0: { spend: 400 } }) }), live(79), W), 200);
 });
 
 // b1: through `paint` and `frame`, on real panes.
@@ -376,12 +383,24 @@ test('b1, P-c: grid focus panes draw the band on their wave\'s span, and an insi
   assert.equal(axes.length, 1, `one row carries both axes: ${grid.join('\n')}`);
   const [left, right] = (axes[0] ?? '').split('││');
   assert.equal(left?.replace(/^│/, ''), right?.replace(/│$/, ''), 'one wave, one axis');
+  // A grid member holding a prompt draws ≈: it is held to now (D208).
+  const asking = [...agentRun('a', T0, 2), ev('a', 'tool_call', T0 + 9000, { call_id: 'ask', tool: 'Bash', phase: 'start' }), ev('a', 'blocked', T0 + 9100, { block_id: 'p', subject: 'Bash' }), ...agentRun('b', T0 + 500)];
+  const held = shown(asking, { cols: 200, rows: 50 }).filter((r) => /│[ ~]waits /.test(r)).map((r) => r.split('││')[0] ?? '');
+  assert.ok(held.some((r) => r.includes('≈')), held.join('\n'));
+  // The open pane draws its own life, not its wave: b, born 20 s after a, starts at cell 0.
+  const later = [...agentRun('a', T0), ...agentRun('b', T0 + 20_000)];
+  const open = shown(later, { cols: 80, rows: 40 }, { cursor: 'b', selected: 'b' }, T0 + 40_000);
+  const tools = open.find((r) => r.includes('│ tools ')) ?? '';
+  assert.match(tools, /│ tools  ?[RB]/, tools);
   // c4: one top for the frame, so both keys print one rate, though the two spent differently.
   const big = ev('a', 'token_delta', T0 + 20_000, { input: 9000, cached_input: 0, cache_creation: 0, cache_read: 0, output: 900, thinking: 0, accuracy: 'exact' });
   const two2 = [...agentRun('a', T0, 6), big, ...agentRun('b', T0 + 500, 2)];
   const rates = shown(two2, { cols: 200, rows: 50 }).flatMap((r) => [...r.matchAll(/▇ ([\d.k~<]+\/s)/g)].map((x) => x[1]));
   assert.equal(rates.length, 2, rates.join(' '));
   assert.equal(rates[0], rates[1], 'one scale');
+  // The top is the larger of the two: the quieter pane on the right never reaches the top step.
+  const quiet = shown(two2, { cols: 200, rows: 50 }).filter((r) => r.includes('│ spend ')).map((r) => r.split('││')[1] ?? '');
+  assert.ok(quiet.length === 1 && !(quiet[0] ?? '').includes('▇'), quiet.join('\n'));
   const narrow = shown(agentRun('a', T0), { cols: 16, rows: 40 }, { cursor: 'a', selected: 'a' });
   assert.ok(!hasBand(narrow), narrow.join('\n'));
   assert.ok(hasBand(shown(agentRun('a', T0), { cols: 17, rows: 40 }, { cursor: 'a', selected: 'a' })), 'inside 15: eight cells');

@@ -98,6 +98,12 @@ test('c1: waves chain by birth against the running end', () => {
   assert.deepEqual(spans.get('d'), { start: 401, end: 500, live: true, held: true }, 'born after it starts a wave');
 });
 
+test('c1: a wave is live while any member is held, and ends at its latest end', () => {
+  const spans = waveSpans([m('a', 0, 500), m('b', 50, 300, true)]);
+  assert.deepEqual(spans.get('a'), { start: 0, end: 500, live: true, held: false }, 'the first-born ends last');
+  assert.equal(spans.get('b')?.held, true);
+});
+
 test('c1: two agents born in the same ms place the same way in either order', () => {
   const both = [m('x', 10, 20), m('y', 10, 90)];
   assert.deepEqual([...waveSpans(both)], [...waveSpans([...both].reverse())]);
