@@ -1542,10 +1542,10 @@ export function foldAll(`,
   {
     file: PROJECT,
     name: `a change tick returns to the view`,
-    from: `    report,
+    from: `    recorder: recorder(agent),
   };
 }`,
-    to: `    report,
+    to: `    recorder: recorder(agent),
     changed: [],
   } as PaneView;
 }`,
@@ -1553,10 +1553,10 @@ export function foldAll(`,
   {
     file: PROJECT,
     name: `a context key comes back`,
-    from: `    report,
+    from: `    recorder: recorder(agent),
   };
 }`,
-    to: `    report,
+    to: `    recorder: recorder(agent),
     context: { fill: null },
   } as PaneView;
 }`,
@@ -2057,9 +2057,9 @@ const born = Date.now();`,
   {
     file: LAYOUT,
     name: `layout: branches on the profile`,
-    from: `  const regions = tier.regions.map((entry): RegionNode => {`,
+    from: `  const regions = entries.map((entry): RegionNode => {`,
     to: `  if (profile.theme_id === 'rams') return { spec: 'agent-pane-tree/0.1', tier: ctx.tier, voice: false, surface: 'theme', regions: [] };
-  const regions = tier.regions.map((entry): RegionNode => {`,
+  const regions = entries.map((entry): RegionNode => {`,
   },
   {
     file: LAYOUT,
@@ -5294,7 +5294,7 @@ const cacheText`,
   { file: VALIDATE, name: `an emblem may use any character`, from: `for (const char of row) if (!Object.hasOwn(keys, char)) out.push(`, to: `for (const char of row) if (false) out.push(` },
   { file: VALIDATE, name: `a glyph may take two cells`, from: `if (cells(glyph) !== 1 || !GLYPH.test(glyph))`, to: `if (!GLYPH.test(glyph))` },
   { file: VALIDATE, name: `a glyph may be invisible`, from: `if (cells(glyph) !== 1 || !GLYPH.test(glyph))`, to: `if (cells(glyph) !== 1)` },
-  { file: FRAME, name: `a theme's captions never reach paint`, from: `report: body }, lookOf(theme));`, to: `report: body }, PLAIN_LOOK);` },
+  { file: FRAME, name: `a theme's captions never reach paint`, from: `report: body }) }, lookOf(theme));`, to: `report: body }) }, PLAIN_LOOK);` },
   { file: FRAME, name: `a theme's closing line is dropped`, from: `closing: typeof closing === 'string' ? closing : null };`, to: `closing: null };` },
   { file: FRAME, name: `a caption need not be a string`, from: `if (typeof text === 'string') words[region] = text;`, to: `words[region] = text as string;` },
   { file: VALIDATE, name: `a theme_id has no length cap`, from: `theme_id: text(0, 64,`, to: `theme_id: text(0, Infinity,` },
@@ -5502,8 +5502,8 @@ const cacheText`,
   {
     file: LAYOUT,
     name: `findings run least severe first`,
-    from: `.sort((a, b) => rank(a.severity) - rank(b.severity));`,
-    to: `.sort((a, b) => rank(b.severity) - rank(a.severity));`,
+    from: `const sorted = [...f.items].sort((a, b) => rank(a.severity) - rank(b.severity));`,
+    to: `const sorted = [...f.items].sort((a, b) => rank(b.severity) - rank(a.severity));`,
   },
   {
     file: LAYOUT,
@@ -6364,11 +6364,9 @@ const cacheText`,
   {
     file: PAINT,
     name: `the band prints its caption`,
-    from: `the node is built and checked, and the pane paints as it did.
-        break;`,
-    to: `the node is built and checked, and the pane paints as it did.
-        lines.push(caption(tree, look, region as never));
-        break;`,
+    from: `if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width));`,
+    to: `lines.push(caption(tree, look, region as never));
+        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width));`,
   },
   {
     file: RECORDER,
