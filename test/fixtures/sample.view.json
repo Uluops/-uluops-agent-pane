@@ -91,5 +91,132 @@
     "sha256_prefix": "3f9a5d1c",
     "verdict_summary": "UNEXAMINED: two commitments rest on nothing.",
     "findings": "known"
+  },
+  "recorder": {
+    "trace": {
+      "level": 0,
+      "buckets": [
+        [
+          1794873600,
+          {
+            "starts": {
+              "read": 1,
+              "write": 0,
+              "bash": 0,
+              "mcp": 0,
+              "agent": 0,
+              "other": 0
+            },
+            "busy": true,
+            "ops": {
+              "read": 1,
+              "search": 0,
+              "glob": 0,
+              "edit": 0,
+              "write": 0
+            },
+            "spend": 12000
+          }
+        ],
+        [
+          1794873603,
+          {
+            "starts": {
+              "read": 2,
+              "write": 0,
+              "bash": 0,
+              "mcp": 0,
+              "agent": 0,
+              "other": 0
+            },
+            "busy": true,
+            "ops": {
+              "read": 2,
+              "search": 0,
+              "glob": 0,
+              "edit": 0,
+              "write": 0
+            },
+            "spend": 9000
+          }
+        ],
+        [
+          1794873607,
+          {
+            "starts": {
+              "read": 0,
+              "write": 0,
+              "bash": 2,
+              "mcp": 0,
+              "agent": 0,
+              "other": 0
+            },
+            "busy": true,
+            "ops": {
+              "read": 0,
+              "search": 0,
+              "glob": 0,
+              "edit": 0,
+              "write": 0
+            },
+            "spend": 8000
+          }
+        ],
+        [
+          1794873612,
+          {
+            "starts": {
+              "read": 0,
+              "write": 1,
+              "bash": 0,
+              "mcp": 0,
+              "agent": 0,
+              "other": 0
+            },
+            "busy": true,
+            "ops": {
+              "read": 0,
+              "search": 0,
+              "glob": 0,
+              "edit": 1,
+              "write": 0
+            },
+            "spend": 15000
+          }
+        ],
+        [
+          1794873620,
+          {
+            "starts": {
+              "read": 2,
+              "write": 0,
+              "bash": 2,
+              "mcp": 0,
+              "agent": 0,
+              "other": 1
+            },
+            "busy": true,
+            "ops": {
+              "read": 2,
+              "search": 0,
+              "glob": 0,
+              "edit": 0,
+              "write": 0
+            },
+            "spend": 7012
+          }
+        ]
+      ]
+    },
+    "open": null,
+    "spans": [
+      {
+        "from": 1794873608000,
+        "to": 1794873612200,
+        "end": "answered"
+      }
+    ],
+    "born": 1794873600000,
+    "stop": null
   }
 }

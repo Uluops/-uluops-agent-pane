@@ -1,12 +1,13 @@
 // The one layout in 0.x (spec D87): no layout file is read. Pinned to the reviewed document,
-// `layout-0.1/default.layout.json`, by `test/frame.test.ts`. Moved forward from U20 because the
-// shell (U12) is the first thing that draws.
+// `test/fixtures/default.layout.json`, by `test/frame.test.ts`. Moved forward from U20 because the
+// shell (U12) is the first thing that draws. Format 0.2 (recorder spec D195) adds `recorder` at
+// `focus`, directly under the header (D183); the specs folder keeps `layout-0.1/` as the prototype's.
 import type { Layout } from './apply_layout.js';
 
 export const DEFAULT_LAYOUT: Layout & { readonly spec: string; readonly layout_id: string; readonly layout_version: string } = {
-  spec: 'agent-pane-layout/0.1',
+  spec: 'agent-pane-layout/0.2',
   layout_id: 'default',
-  layout_version: '1.0.0',
+  layout_version: '1.1.0',
   labels: {
     token_meter: 'TOKENS',
     file_ledger: 'FILES',
@@ -129,6 +130,9 @@ export const DEFAULT_LAYOUT: Layout & { readonly spec: string; readonly layout_i
         {
           region: 'header',
           sprite: 'small'
+        },
+        {
+          region: 'recorder'
         },
         {
           region: 'token_meter'

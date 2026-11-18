@@ -14,7 +14,7 @@ const REQUIRED = [
   'README.md',
   'CHANGELOG.md',
   'schemas/event-0.3.schema.json',
-  'schemas/layout-0.1.schema.json',
+  'schemas/layout-0.2.schema.json',
   'schemas/theme-0.3.schema.json',
 ];
 const FORBIDDEN = /(^|\/)(src|test|dist-test|scripts)\/|\.test\.|\.map$/;

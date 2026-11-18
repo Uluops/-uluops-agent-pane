@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://uluops.ai/schemas/agent-pane/layout/0.1.json",
+  "$id": "https://uluops.ai/schemas/agent-pane/layout/0.2.json",
   "title": "Agent pane layout",
-  "description": "How panes are arranged in one view. Data only. A layout belongs to a viewer or workspace, never to an agent: it names no agent, and it cannot, because top-level keys are closed. It is the first argument of the pure function apply_layout(layout, view, profile, ctx). See agent-pane-layout-spec-v0_3_0.md.",
+  "description": "How panes are arranged in one view. Data only. A layout belongs to a viewer or workspace, never to an agent: it names no agent, and it cannot, because top-level keys are closed. It is the first argument of the pure function apply_layout(layout, view, profile, ctx). See agent-pane-layout-spec-v0_4_0.md; 0.2 adds the recorder region (agent-pane-recorder-spec-v0_4_4.md, D195).",
   "type": "object",
   "required": [
     "spec",
@@ -13,7 +13,7 @@
   "additionalProperties": false,
   "properties": {
     "spec": {
-      "const": "agent-pane-layout/0.1"
+      "const": "agent-pane-layout/0.2"
     },
     "layout_id": {
       "type": "string",
@@ -117,7 +117,7 @@
         "regions": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 6,
+          "maxItems": 7,
           "items": {
             "type": "object",
             "required": [
@@ -132,7 +132,8 @@
                   "file_ledger",
                   "findings",
                   "counters",
-                  "report"
+                  "report",
+                  "recorder"
                 ]
               },
               "mode": {

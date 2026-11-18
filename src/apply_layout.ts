@@ -8,12 +8,13 @@
 // `1.3k` here and `1.2k` there. Every painter prints the tree's text, so this is the one rounding.
 import type { Tier } from './arrange.js';
 import type { Signal, StopCause } from './derive.js';
-import type { FindingsState, PaneView } from './project.js';
+import type { FindingsState, PaneView, RecorderView } from './project.js';
 import type { Theme } from './resolve.js';
 import { TAPE } from './tape.js';
 
-type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report';
-type Labelled = Exclude<Region, 'header'>;
+type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report' | 'recorder';
+/** The band takes no caption: its lane words name it (recorder spec §4). */
+type Labelled = Exclude<Region, 'header' | 'recorder'>;
 export type Mode = 'inline' | 'line' | 'full';
 export type Tone = 'neutral' | 'attention' | 'warn' | 'alert';
 
@@ -153,7 +154,23 @@ export interface ReportNode {
   readonly verdict_summary: unknown;
 }
 
-export type RegionNode = HeaderNode | TokenNode | FilesNode | FindingsNode | CountersNode | ReportNode;
+/** Ranked as the findings region ranks them: what the band's worst-finding cell may say. */
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info' | 'unrated';
+
+/** The open pane's band (recorder spec §4). The facts come from `PaneView.recorder`; the four flags and
+ *  `worst` are read off the fields the meter, the tally and the findings already read, so the band can't
+ *  disagree with them (D205). Profile-blind. */
+export interface RecorderNode extends RecorderView {
+  readonly region: 'recorder';
+  /** Null until the stop and the findings gate. */
+  readonly worst: Severity | null;
+  readonly estimated: boolean;
+  readonly partial: boolean;
+  readonly tokens: boolean;
+  readonly hooks: boolean;
+}
+
+export type RegionNode = HeaderNode | TokenNode | FilesNode | FindingsNode | CountersNode | ReportNode | RecorderNode;
 
 export interface PaneTree {
   readonly spec: 'agent-pane-tree/0.1';
@@ -376,9 +393,25 @@ function report(entry: RegionEntry, layout: Layout, r: PaneView['report']): Repo
   };
 }
 
+function band(r: RecorderView, view: PaneView): RecorderNode {
+  // `items` is empty until the findings are known, which is after the stop (`project`): the gate.
+  const [first] = [...view.findings.items].sort((a, b) => rank(a.severity) - rank(b.severity));
+  return {
+    region: 'recorder',
+    ...r,
+    worst: first === undefined ? null : (RANKS[rank(first.severity)] as Severity),
+    estimated: view.tokens.accuracy === 'estimated',
+    partial: view.activity.tally_estimated,
+    tokens: view.tokens.available,
+    hooks: view.activity.waited_ms !== null,
+  };
+}
+
 export function applyLayout(layout: Layout, view: PaneView, profile: Theme, ctx: PaneContext): PaneTree {
   const tier = layout.tiers.find(({ id }) => id === ctx.tier) as LayoutTier;
-  const regions = tier.regions.map((entry): RegionNode => {
+  // Before the first tool start there is no band, and so no node: the regions below sit where they did.
+  const entries = tier.regions.filter((entry) => entry.region !== 'recorder' || view.recorder !== null);
+  const regions = entries.map((entry): RegionNode => {
     switch (entry.region) {
       case 'header':
         return header(entry, view.identity, view.status, profile, layout.voice === false, ctx.ordinal ?? null);
@@ -392,6 +425,8 @@ export function applyLayout(layout: Layout, view: PaneView, profile: Theme, ctx:
         return counters(entry, layout, view.activity);
       case 'report':
         return report(entry, layout, view.report);
+      case 'recorder':
+        return band(view.recorder as RecorderView, view);
     }
   });
   return {

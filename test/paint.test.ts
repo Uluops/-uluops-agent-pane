@@ -491,6 +491,15 @@ test('the meter takes no caption, even from a hand-built look (D163)', () => {
   assert.ok(lines.length > 0 && !lines.some((line) => line.includes('WORDS SPENT')), lines.join('\n'));
 });
 
+test('the band takes no caption, even from a hand-built look (recorder spec b2)', () => {
+  const look = { labels: { recorder: 'THE RECORD' }, closing: null } as unknown as Look;
+  assert.equal(applyLayout(layout, view, socrates, { tier: 'focus' }).regions[1]?.region, 'recorder', 'the band is in the tree');
+  const lines = at(view, 'focus', 60, socrates, look);
+  assert.ok(lines.length > 0 && !lines.some((line) => line.includes('THE RECORD')), lines.join('\n'));
+  // Until P-b2 draws it, the band changes nothing on the pane.
+  assert.deepEqual(lines, at({ ...view, recorder: null }, 'focus', 60, socrates, look));
+});
+
 test('an estimated tally marks its calls and its counts', () => {
   const shown = at(tweak({ activity: { tally_estimated: true } }), 'focus', 60);
   assert.ok(shown.includes('ACTIVITY  ~11 tools  4.2s waited'), shown.join(' | '));

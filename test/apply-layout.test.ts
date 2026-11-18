@@ -9,6 +9,7 @@ import {
   type HeaderNode,
   type Layout,
   type PaneTree,
+  type RecorderNode,
   type RegionNode,
   type ReportNode,
   type TokenNode,
@@ -44,7 +45,7 @@ const EXPECTED: Record<string, string[]> = {
   tile: ['header', 'token_meter', 'findings', 'counters'],
   card: ['header', 'token_meter', 'findings', 'counters'],
   standard: ['header', 'token_meter', 'findings', 'file_ledger', 'counters'],
-  focus: ['header', 'token_meter', 'findings', 'file_ledger', 'counters', 'report'],
+  focus: ['header', 'recorder', 'token_meter', 'findings', 'file_ledger', 'counters', 'report'],
 };
 const TIERS = Object.keys(EXPECTED);
 
@@ -120,7 +121,8 @@ test('a region with no mode or sprite in its entry is full and small', () => {
   const doc: Layout = { tiers: [{ id: 'one', min: { cols: 1, rows: 1 }, regions: [{ region: 'header' }, { region: 'counters' }] }] };
   const shown = tree(view, 'one', socrates, doc);
   assert.equal(region<HeaderNode>(shown, 'header').sprite.level, 'small');
-  assert.deepEqual(shown.regions.map((r) => r.mode), ['full', 'full']);
+  // The band has no mode: its form is `paint`'s, from the rows it has (recorder spec §3.3).
+  assert.deepEqual(shown.regions.map((r) => ('mode' in r ? r.mode : null)), ['full', 'full']);
   assert.equal(region<CountersNode>(shown, 'counters').label, 'ACTIVITY', 'no labels in the document: the default');
   assert.equal(shown.surface, 'theme');
 });
@@ -410,9 +412,13 @@ test('a report is a reference, and no report is not ready', () => {
 test('labels come from the layout, and a theme has no say', () => {
   const labels = { token_meter: 'A', file_ledger: 'B', findings: 'C', counters: 'D', report: 'E' };
   const shown = tree(view, 'focus', socrates, { ...layout, labels });
-  assert.deepEqual(shown.regions.slice(1).map((r) => (r as TokenNode).label).sort(), ['A', 'B', 'C', 'D', 'E']);
+  // The band takes no label (recorder spec §4): its lane words name it.
+  const labelled = (t: PaneTree) => t.regions.filter((r) => r.region !== 'header' && r.region !== 'recorder').map((r) => (r as TokenNode).label);
+  assert.ok(shown.regions.some((r) => r.region === 'recorder'), 'the band is in the tree, so leaving it out is tested');
+  assert.ok(!('label' in (shown.regions.find((r) => r.region === 'recorder') as object)));
+  assert.deepEqual(labelled(shown).sort(), ['A', 'B', 'C', 'D', 'E']);
   const plain = tree(view, 'focus', socrates, { tiers: layout.tiers });
-  assert.deepEqual(plain.regions.slice(1).map((r) => (r as TokenNode).label), ['TOKENS', 'FINDINGS', 'FILES', 'ACTIVITY', 'REPORT']);
+  assert.deepEqual(labelled(plain), ['TOKENS', 'FINDINGS', 'FILES', 'ACTIVITY', 'REPORT']);
 });
 
 test('the surface follows the layout', () => {
@@ -441,4 +447,51 @@ test('a stop says how it came about at every tier, and no theme can word it (D13
   }
   assert.deepEqual([stop('interrupt').glyph, stop('interrupt').tone], ['■', 'neutral'], 'still only stopped, never failed or succeeded');
   assert.equal(head(tweak({ status: { signal: 'working', stop: 'interrupt' } })).status.word, 'questioning', 'a woken agent is working');
+});
+
+const band = (v: PaneView, tier = 'focus', profile: Theme = socrates): RecorderNode | undefined =>
+  tree(v, tier, profile).regions.find((r): r is RecorderNode => r.region === 'recorder');
+
+test('the band sits under the header at focus once there is a recorder view, and nowhere before (Q8c)', () => {
+  assert.ok(view.recorder !== null, 'the sample has a band to show');
+  assert.equal(tree(view).regions[1]?.region, 'recorder');
+  const before = tree({ ...view, recorder: null });
+  assert.deepEqual(before.regions.map((r) => r.region), (EXPECTED['focus'] as string[]).filter((r) => r !== 'recorder'), 'the regions below sit where they did');
+  for (const tier of TIERS.filter((t) => t !== 'focus')) assert.equal(band(view, tier), undefined, tier);
+});
+
+test('the band carries the recorder view as it is, whatever the theme', () => {
+  const node = band(view) as RecorderNode;
+  const { region, worst, estimated, partial, tokens, hooks, ...facts } = node;
+  assert.deepEqual(facts, view.recorder);
+  assert.deepEqual(band(view, 'focus', rams), node, 'profile-blind');
+  assert.deepEqual([region, estimated, partial, tokens, hooks], ['recorder', false, false, true, true]);
+  assert.equal(worst, 'high', 'the sample has a high and a medium finding');
+});
+
+test('each of the band\'s flags reads the field the meter or tally reads, and moves with it (D205)', () => {
+  const flags = (v: PaneView) => {
+    const { estimated, partial, tokens, hooks } = band(v) as RecorderNode;
+    return { estimated, partial, tokens, hooks };
+  };
+  const base = flags(view);
+  assert.deepEqual(base, { estimated: false, partial: false, tokens: true, hooks: true });
+  assert.deepEqual(flags(tweak({ tokens: { accuracy: 'estimated' } })), { ...base, estimated: true });
+  assert.deepEqual(flags(tweak({ activity: { tally_estimated: true } })), { ...base, partial: true });
+  assert.deepEqual(flags(tweak({ tokens: { available: false } })), { ...base, tokens: false });
+  assert.deepEqual(flags(tweak({ activity: { waited_ms: null } })), { ...base, hooks: false });
+  // The meter and the counters say the same thing from the same fields.
+  assert.equal(meter(tweak({ tokens: { accuracy: 'estimated' } })).total.text.startsWith('~'), true);
+  assert.equal(activity(tweak({ activity: { waited_ms: null } })).waited_text, '—');
+});
+
+test('the band\'s worst finding is ranked as the findings region ranks, and none until they are shown', () => {
+  const worst = (items: PaneView['findings']['items']) => band(tweak({ findings: { items } }))?.worst;
+  assert.equal(worst([]), null, 'nothing shown: before the stop, pending, or none reported');
+  assert.equal(worst([{ severity: 'low', title: 'a' }, { severity: 'high', title: 'b' }, { severity: 'medium', title: 'c' }]), 'high');
+  assert.equal(worst([{ severity: 'high', title: 'a' }, { severity: 'critical', title: 'b' }]), 'critical');
+  assert.equal(worst([{ severity: 'info', title: 'a' }, { severity: 'low', title: 'b' }]), 'low');
+  assert.equal(worst([{ severity: 'nope', title: 'a' }]), 'unrated', 'a word that is none of ours');
+  assert.equal(worst([{ severity: '__proto__', title: 'a' }, { severity: 'info', title: 'b' }]), 'info');
+  assert.equal(found(tweak({ findings: { items: [{ severity: 'nope', title: 'a' }] } })).rows[0]?.glyph, '○', 'the region reads it unrated too');
 });

@@ -21,6 +21,7 @@ const VIEW_LINE = 'src/view_line.ts';
 const CELLS = 'src/cells.ts';
 const LAYOUT = 'src/apply_layout.ts';
 const PAINT = 'src/paint.ts';
+const RECORDER = 'src/recorder.ts';
 const COMPOSE = 'src/compose.ts';
 const FRAME = 'src/frame.ts';
 // No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
@@ -1541,10 +1542,10 @@ export function foldAll(`,
   {
     file: PROJECT,
     name: `a change tick returns to the view`,
-    from: `    report,
+    from: `    recorder: recorder(agent),
   };
 }`,
-    to: `    report,
+    to: `    recorder: recorder(agent),
     changed: [],
   } as PaneView;
 }`,
@@ -1552,10 +1553,10 @@ export function foldAll(`,
   {
     file: PROJECT,
     name: `a context key comes back`,
-    from: `    report,
+    from: `    recorder: recorder(agent),
   };
 }`,
-    to: `    report,
+    to: `    recorder: recorder(agent),
     context: { fill: null },
   } as PaneView;
 }`,
@@ -2056,9 +2057,9 @@ const born = Date.now();`,
   {
     file: LAYOUT,
     name: `layout: branches on the profile`,
-    from: `  const regions = tier.regions.map((entry): RegionNode => {`,
+    from: `  const regions = entries.map((entry): RegionNode => {`,
     to: `  if (profile.theme_id === 'rams') return { spec: 'agent-pane-tree/0.1', tier: ctx.tier, voice: false, surface: 'theme', regions: [] };
-  const regions = tier.regions.map((entry): RegionNode => {`,
+  const regions = entries.map((entry): RegionNode => {`,
   },
   {
     file: LAYOUT,
@@ -5293,7 +5294,7 @@ const cacheText`,
   { file: VALIDATE, name: `an emblem may use any character`, from: `for (const char of row) if (!Object.hasOwn(keys, char)) out.push(`, to: `for (const char of row) if (false) out.push(` },
   { file: VALIDATE, name: `a glyph may take two cells`, from: `if (cells(glyph) !== 1 || !GLYPH.test(glyph))`, to: `if (!GLYPH.test(glyph))` },
   { file: VALIDATE, name: `a glyph may be invisible`, from: `if (cells(glyph) !== 1 || !GLYPH.test(glyph))`, to: `if (cells(glyph) !== 1)` },
-  { file: FRAME, name: `a theme's captions never reach paint`, from: `report: body }, lookOf(theme));`, to: `report: body }, PLAIN_LOOK);` },
+  { file: FRAME, name: `a theme's captions never reach paint`, from: `report: body }) }, lookOf(theme));`, to: `report: body }) }, PLAIN_LOOK);` },
   { file: FRAME, name: `a theme's closing line is dropped`, from: `closing: typeof closing === 'string' ? closing : null };`, to: `closing: null };` },
   { file: FRAME, name: `a caption need not be a string`, from: `if (typeof text === 'string') words[region] = text;`, to: `words[region] = text as string;` },
   { file: VALIDATE, name: `a theme_id has no length cap`, from: `theme_id: text(0, 64,`, to: `theme_id: text(0, Infinity,` },
@@ -5501,8 +5502,8 @@ const cacheText`,
   {
     file: LAYOUT,
     name: `findings run least severe first`,
-    from: `.sort((a, b) => rank(a.severity) - rank(b.severity));`,
-    to: `.sort((a, b) => rank(b.severity) - rank(a.severity));`,
+    from: `const sorted = [...f.items].sort((a, b) => rank(a.severity) - rank(b.severity));`,
+    to: `const sorted = [...f.items].sort((a, b) => rank(b.severity) - rank(a.severity));`,
   },
   {
     file: LAYOUT,
@@ -6275,5 +6276,259 @@ const cacheText`,
     name: `an unknown op writes nothing and fails nothing`,
     from: `if (!OPS.includes(op)) throw new Error('unknown file op');`,
     to: `if (!OPS.includes(op)) return null;`,
+  },
+  {
+    file: PROJECT,
+    name: `spend alone starts the band`,
+    from: `const started = trace.buckets.some(([, bucket]) => Object.values(bucket.starts).some((n) => n > 0));`,
+    to: `const started = trace.buckets.length > 0;`,
+  },
+  {
+    file: PROJECT,
+    name: `the hand-back counts as the open call`,
+    from: `.filter(({ tool }) => tool !== HANDBACK)`,
+    to: `.filter(() => true)`,
+  },
+  {
+    file: PROJECT,
+    name: `the latest open call, not the earliest`,
+    from: `open: opens.length > 0 ? Math.min(...opens) : null,`,
+    to: `open: opens.length > 0 ? Math.max(...opens) : null,`,
+  },
+  {
+    file: PROJECT,
+    name: `a woken agent keeps its old stop`,
+    from: `stop: finished(life) ? stoppedAt(life) : null,`,
+    to: `stop: stoppedAt(life),`,
+  },
+  {
+    file: PROJECT,
+    name: `the band gets no spans`,
+    from: `spans: blockSpans(agent).map(({ from, to, end }) => ({ from, to, end })),`,
+    to: `spans: [],`,
+  },
+  {
+    file: PROJECT,
+    name: `the band keeps the block ids`,
+    from: `spans: blockSpans(agent).map(({ from, to, end }) => ({ from, to, end })),`,
+    to: `spans: blockSpans(agent),`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band is built with no view`,
+    from: `const entries = tier.regions.filter((entry) => entry.region !== 'recorder' || view.recorder !== null);`,
+    to: `const entries = tier.regions;`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band worst is the least severe`,
+    from: `const [first] = [...view.findings.items].sort((a, b) => rank(a.severity) - rank(b.severity));`,
+    to: `const [first] = [...view.findings.items].sort((a, b) => rank(b.severity) - rank(a.severity));`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band worst is the first the report lists`,
+    from: `const [first] = [...view.findings.items].sort((a, b) => rank(a.severity) - rank(b.severity));`,
+    to: `const [first] = view.findings.items;`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band worst is the raw word`,
+    from: `worst: first === undefined ? null : (RANKS[rank(first.severity)] as Severity),`,
+    to: `worst: first === undefined ? null : (first.severity as Severity),`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band is never estimated`,
+    from: `estimated: view.tokens.accuracy === 'estimated',`,
+    to: `estimated: false,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band partial flag reads the waits`,
+    from: `partial: view.activity.tally_estimated,`,
+    to: `partial: view.activity.waited_estimated,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band always has tokens`,
+    from: `tokens: view.tokens.available,`,
+    to: `tokens: true,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band always has hooks`,
+    from: `hooks: view.activity.waited_ms !== null,`,
+    to: `hooks: true,`,
+  },
+  {
+    file: PAINT,
+    name: `the band prints its caption`,
+    from: `if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width));`,
+    to: `lines.push(caption(tree, look, region as never));
+        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width));`,
+  },
+  {
+    file: RECORDER,
+    name: `cells on a linear ladder`,
+    from: `while (Math.floor(end / c) - Math.floor(start / c) + 1 > n) c *= 2;`,
+    to: `while (Math.floor(end / c) - Math.floor(start / c) + 1 > n) c += BASE;`,
+  },
+  {
+    file: RECORDER,
+    name: `cells counted from the span length`,
+    from: `while (Math.floor(end / c) - Math.floor(start / c) + 1 > n) c *= 2;`,
+    to: `while (Math.floor((end - start) / c) + 1 > n) c *= 2;`,
+  },
+  {
+    file: RECORDER,
+    name: `cells anchored to the end, not the epoch`,
+    from: `const first = Math.floor(s / c);`,
+    to: `const first = Math.floor(e / c) - n + 1;`,
+  },
+  {
+    file: RECORDER,
+    name: `the floor is gone`,
+    from: `if (n < FLOOR) return { lines: [], c: BASE, top: 0 };`,
+    to: `if (n < 1) return { lines: [], c: BASE, top: 0 };`,
+  },
+  {
+    file: RECORDER,
+    name: `a wide bucket puts its letter last`,
+    from: `const head = grid[lo] as Cell;`,
+    to: `const head = grid[hi] as Cell;`,
+  },
+  {
+    file: RECORDER,
+    name: `a wide bucket repeats its letter`,
+    from: `cell.busy ||= bucket.busy;`,
+    to: `cell.busy ||= bucket.busy;
+      if (i > lo) for (const k of CLASS_ORDER) cell.starts[k] += bucket.starts[k];`,
+  },
+  {
+    file: RECORDER,
+    name: `a wide bucket spends its whole sum in every cell`,
+    from: `cell.spend += bucket.spend / (hi - lo + 1);`,
+    to: `cell.spend += bucket.spend;`,
+  },
+  {
+    file: RECORDER,
+    name: `reads outrank writes`,
+    from: `const CLASS_ORDER: readonly ToolClass[] = ['write', 'bash', 'mcp', 'agent', 'other', 'read'];`,
+    to: `const CLASS_ORDER: readonly ToolClass[] = ['read', 'write', 'bash', 'mcp', 'agent', 'other'];`,
+  },
+  {
+    file: RECORDER,
+    name: `reads outrank writes on the texts lane`,
+    from: `const OP_ORDER: readonly FileOp[] = ['write', 'edit', 'glob', 'search', 'read'];`,
+    to: `const OP_ORDER: readonly FileOp[] = ['read', 'search', 'glob', 'edit', 'write'];`,
+  },
+  {
+    file: RECORDER,
+    name: `spend on a straight line`,
+    from: `Math.ceil(7 * Math.sqrt(v / top))`,
+    to: `Math.ceil(7 * (v / top))`,
+  },
+  {
+    file: RECORDER,
+    name: `an open call draws from the start`,
+    from: `if (node.open !== null) for (let i = at(node.open); i < m; i += 1)`,
+    to: `if (node.open !== null) for (let i = 0; i < m; i += 1)`,
+  },
+  {
+    file: RECORDER,
+    name: `the finding sits on the stop`,
+    from: `if (node.worst !== null) tools[Math.max(0, m - 2)] = WORST[node.worst];`,
+    to: `if (node.worst !== null) tools[m - 1] = WORST[node.worst];`,
+  },
+  {
+    file: RECORDER,
+    name: `the stop draws over the finding`,
+    from: `    tools[m - 1] = STOP;
+    if (node.worst !== null) tools[Math.max(0, m - 2)] = WORST[node.worst];`,
+    to: `    if (node.worst !== null) tools[Math.max(0, m - 2)] = WORST[node.worst];
+    tools[m - 1] = STOP;`,
+  },
+  {
+    file: RECORDER,
+    name: `a stop and finding while live`,
+    from: `  if (!live) {
+    tools[m - 1] = STOP;`,
+    to: `  if (true) {
+    tools[m - 1] = STOP;`,
+  },
+  {
+    file: RECORDER,
+    name: `tools never marked partial`,
+    from: `lane('tools', node.partial, tools, n),`,
+    to: `lane('tools', false, tools, n),`,
+  },
+  {
+    file: RECORDER,
+    name: `spend never marked estimated`,
+    from: `lane('spend', node.estimated, spend, n)`,
+    to: `lane('spend', false, spend, n)`,
+  },
+  {
+    file: RECORDER,
+    name: `any block marks the waits estimated`,
+    from: `node.hooks ? lane('waits', ended, waits, n)`,
+    to: `node.hooks ? lane('waits', node.spans.length > 0, waits, n)`,
+  },
+  {
+    file: RECORDER,
+    name: `a stopped meter draws its spend`,
+    from: `node.tokens ? lane('spend', node.estimated, spend, n) : label('spend', false) + '—'.repeat(n),`,
+    to: `lane('spend', node.estimated, spend, n),`,
+  },
+  {
+    file: RECORDER,
+    name: `no hooks draws empty waits`,
+    from: `node.hooks ? lane('waits', ended, waits, n) : across('waits', false, 'no hooks', n),`,
+    to: `lane('waits', ended, waits, n),`,
+  },
+  {
+    file: RECORDER,
+    name: `an open block on a stopped agent still held`,
+    from: `end === 'open' && live ? '≈' : null`,
+    to: `end === 'open' ? '≈' : null`,
+  },
+  {
+    file: RECORDER,
+    name: `up to twelve ticks`,
+    from: `STEPS.find((x) => Math.floor(length / x) + 1 <= 6)`,
+    to: `STEPS.find((x) => Math.floor(length / x) + 1 <= 12)`,
+  },
+  {
+    file: RECORDER,
+    name: `the key drops its last part, not its lowest`,
+    from: `kept = kept.filter(({ rank }) => rank !== lowest);`,
+    to: `kept = kept.slice(0, -1);`,
+  },
+  {
+    file: RECORDER,
+    name: `the key keeps a part that does not fit`,
+    from: `while (kept.length > 0 && cells(joined()) > n) {`,
+    to: `while (kept.length > 0 && cells(joined()) > n + 40) {`,
+  },
+  {
+    file: PAINT,
+    name: `a band that throws takes the pane`,
+    from: `  } catch (error) {
+    return [\`recorder failed: \${clean(String(error), 400)}\`];`,
+    to: `  } catch (error) {
+    throw error;`,
+  },
+  {
+    file: FRAME,
+    name: `every pane gets a span`,
+    from: `const band = placement.scroll !== undefined ? of(placement.id).view.recorder : null;`,
+    to: `const band = of(placement.id).view.recorder;`,
+  },
+  {
+    file: FRAME,
+    name: `a stopped band runs to now`,
+    from: `end: band.stop ?? now,`,
+    to: `end: now,`,
   },
 ];

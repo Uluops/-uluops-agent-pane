@@ -784,7 +784,9 @@ const handedBack = (s: number, message: string) => [
   { type: 'user', uuid: `hr${s}`, timestamp: at(s + 1), message: { content: [{ type: 'tool_result', tool_use_id: `hb${s}`, content: 'ok' }] } },
 ];
 const REPORT = 'All checked.\n\n```json\n{"result":{"decision":"REVISE","summary":"two gaps"},"issues":[{"title":"first gap","severity":"high"},{"title":"second gap"}]}\n```';
-const bigView = { cols: 80, rows: 24 };
+// 32 rows, not 24: the open pane's band takes 8 (recorder spec §3.3), and these read the report, not the fit
+// at 80×24, which the band's own tests hold, scrolled.
+const bigView = { cols: 80, rows: 32 };
 
 test('a stopped agent’s report is read once the poll catches up: findings, verdict and body', () => {
   const f = replayed(session(handedBack(3, REPORT)));
