@@ -3,9 +3,10 @@
 // `now`: time reached it through `derive`.
 //
 // `atEnd` runs first, so a session's end shows here as the stop it is.
-import { blockState, finished, stopCause, type Signal, type Signals, type StopCause } from './derive.js';
-import type { AgentFacts, FileFact, ReportFact, TokenFacts } from './fold.js';
+import { blockSpans, blockState, finished, stopCause, stoppedAt, type BlockEnd, type Signal, type Signals, type StopCause } from './derive.js';
+import type { AgentFacts, FileFact, ReportFact, TokenFacts, Trace } from './fold.js';
 import type { Doc } from './gate.js';
+import { HANDBACK } from './normalize.js';
 import { TAPE } from './tape.js';
 
 const READ_OPS: readonly string[] = ['read', 'search', 'glob'];
@@ -35,6 +36,19 @@ export interface ViewHealth {
   readonly lostBlocks: ReadonlyMap<string, ReadonlyMap<string, number>>;
   /** By agent: the shell's label, never the transcript's (D74). No entry prints nothing. */
   readonly versions: ReadonlyMap<string, unknown>;
+}
+
+/** What the open pane's band draws (recorder spec §4): the facts as they are, times in ms. The band's
+ *  honesty marks are not here: `apply_layout` reads them off the fields the meter and tally read (D205). */
+export interface RecorderView {
+  readonly trace: Trace;
+  /** The start of the earliest call still open, the hand-back left out. Its letter comes from `trace`. */
+  readonly open: number | null;
+  /** Each block with its end, oldest first, without the id or subject the band has no use for. */
+  readonly spans: readonly { readonly from: number; readonly to: number | null; readonly end: BlockEnd }[];
+  readonly born: number;
+  /** The stop, once the agent has stopped, after `atEnd`. */
+  readonly stop: number | null;
 }
 
 export type FindingsState = 'pending' | 'known' | 'unavailable';
@@ -89,6 +103,8 @@ export interface PaneView {
     readonly age_s: number | null;
   };
   readonly report: ReportFact | null;
+  /** Null until the agent's first tool start, so the band takes no rows before it (Q8c). */
+  readonly recorder: RecorderView | null;
 }
 
 function tally(rows: readonly FileFact[], ops: readonly string[]): number {
@@ -103,6 +119,21 @@ function fileRow({ path, ops }: FileFact): PaneView['files'][number] {
       .map((op) => TAPE[op] ?? '')
       .join(''),
     thrashing: ops.filter((op) => WRITE_OPS.includes(op)).length >= THRASHING_EDITS,
+  };
+}
+
+/** Q8c: from the first tool start the trace holds, which the hand-back never writes. */
+function recorder(agent: AgentFacts): RecorderView | null {
+  const { trace, tools, life } = agent;
+  const started = trace.buckets.some(([, bucket]) => Object.values(bucket.starts).some((n) => n > 0));
+  if (!started) return null;
+  const opens = [...tools.open.values()].filter(({ tool }) => tool !== HANDBACK).map(({ t }) => t);
+  return {
+    trace,
+    open: opens.length > 0 ? Math.min(...opens) : null,
+    spans: blockSpans(agent).map(({ from, to, end }) => ({ from, to, end })),
+    born: life.born_t as number, // A tool start is an event, and every event sets `born_t`.
+    stop: finished(life) ? stoppedAt(life) : null,
   };
 }
 
@@ -167,5 +198,6 @@ export function project(agent: AgentFacts, signals: Signals, health: ViewHealth)
       age_s: signals.age_s,
     },
     report,
+    recorder: recorder(agent),
   };
 }

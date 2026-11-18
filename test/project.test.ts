@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyLayout } from '../src/apply_layout.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
-import { atEnd, derive } from '../src/derive.js';
+import { atEnd, derive, stoppedAt } from '../src/derive.js';
 import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
 import type { PaneEvent } from '../src/normalize.js';
 import { project, type PaneView, type ViewHealth } from '../src/project.js';
@@ -192,7 +192,15 @@ test('the report passes through as the fact it is', () => {
 test('project keeps its shape, and leaves the facts unchanged', () => {
   const view = viewOf([start(1), stop(3)]);
   const keys = (doc: object) => Object.keys(doc).sort();
-  assert.deepEqual(keys(view), ['activity', 'files', 'findings', 'identity', 'report', 'status', 'tokens']);
+  assert.deepEqual(keys(view), [
+    // `recorder` (recorder spec §4): the open pane's band, which needs times the totals don't keep.
+    'activity', 'files', 'findings', 'identity', 'recorder', 'report', 'status', 'tokens',
+  ]);
+  const band = viewOf([start(1), call(2, 'Read'), event('blocked', 3, { block_id: 'b', subject: 'Read' })]).recorder;
+  assert.ok(band !== null);
+  assert.deepEqual(keys(band), ['born', 'open', 'spans', 'stop', 'trace']);
+  assert.equal(band.spans.length, 1, 'a span to look at');
+  assert.deepEqual(keys(band.spans[0] as object), ['end', 'from', 'to'], 'no id or subject: the band has no use for them');
   assert.deepEqual(keys(view.status), ['block_s', 'error_kind', 'mood', 'quiet_s', 'signal', 'stop']);
   // `cut` (D142): the count is a floor when the report listed more than 500.
   assert.deepEqual(keys(view.findings), ['count', 'cut', 'items', 'state', 'trust']);
@@ -235,4 +243,41 @@ test('a report cut at 500 findings prints a floor, from the event to the text (D
   assert.equal(whole.findings.cut, false, 'exactly 500, uncut');
   assert.ok(JSON.stringify(applyLayout(DEFAULT_LAYOUT, whole, { theme_id: 'plain' }, { tier: 'focus' })).includes('"500 reported"'));
   assert.equal(viewOf([start(1), cut]).findings.cut, false, 'a running agent’s report isn’t read, so it isn’t cut either');
+});
+
+const end = (t: number, id: string) => event('tool_call', t, { call_id: id, phase: 'end' });
+
+test('the band has no view until the first tool start, and the hand-back is none (Q8c)', () => {
+  assert.equal(viewOf([start(1000)]).recorder, null);
+  const spent = viewOf([start(1000), tokens(2000)]);
+  assert.ok(agentOf([start(1000), tokens(2000)]).trace.buckets.length > 0, 'spend wrote a bucket, so null is not an empty trace');
+  assert.equal(spent.recorder, null, 'spend alone starts no band');
+  assert.equal(viewOf([start(1000), call(2000, 'SubagentHandback')]).recorder, null);
+  const first = viewOf([start(1000), call(2000, 'Read')]).recorder;
+  assert.deepEqual(first === null ? null : { born: first.born, open: first.open, stop: first.stop }, { born: 1000, open: 2000, stop: null });
+});
+
+test('the open call is the earliest still open, the hand-back left out', () => {
+  const run = [start(1000), call(1500, 'SubagentHandback', 'h'), call(2000, 'Read', 'r'), call(3000, 'Bash', 'b')];
+  assert.equal(viewOf(run).recorder?.open, 2000, 'not the hand-back at 1500');
+  assert.equal(viewOf([...run, end(3500, 'r')]).recorder?.open, 3000, 'the read ended, so the bash is the earliest');
+  assert.equal(viewOf([...run, end(3500, 'r'), end(3600, 'b')]).recorder?.open, null, 'only the hand-back is open');
+});
+
+test('the band\'s stop is the stop, and none while live', () => {
+  const run = [start(1000), call(2000, 'Read')];
+  assert.equal(viewOf(run).recorder?.stop, null);
+  assert.equal(viewOf([...run, stop(5000)]).recorder?.stop, 5000);
+  // Woken: a stop with activity after it is no stop, though it is still the last one recorded.
+  const woken = agentOf([...run, stop(5000), call(6000, 'Bash')]);
+  assert.equal(stoppedAt(woken.life), 5000, 'the old stop is still there to be read');
+  assert.equal(viewOf([...run, stop(5000), call(6000, 'Bash')]).recorder?.stop, null);
+});
+
+test('the band\'s spans are blockSpans\' pairing, oldest first', () => {
+  const run = [start(1000), call(2000, 'Bash', 'c'), event('blocked', 3000, { block_id: 'y', subject: 'Write' }), event('blocked', 2500, { block_id: 'x', subject: 'Bash' })];
+  assert.deepEqual(viewOf(run).recorder?.spans, [
+    { from: 2500, to: null, end: 'open' },
+    { from: 3000, to: null, end: 'open' },
+  ]);
 });

@@ -327,7 +327,7 @@ none.
 |---|---|---|
 | `schemas/event-0.3.schema.json` | `https://uluops.ai/schemas/agent-pane/event/0.3.json` | the normalized event stream |
 | `schemas/theme-0.3.schema.json` | `https://uluops.ai/schemas/agent-pane/theme/0.3.json` | a theme (data only) |
-| `schemas/layout-0.1.schema.json` | `https://uluops.ai/schemas/agent-pane/layout/0.1.json` | a layout |
+| `schemas/layout-0.2.schema.json` | `https://uluops.ai/schemas/agent-pane/layout/0.2.json` | a layout |
 
 The event schema states each field's sensitivity class in its description: `id`, `label` (cleaned
 and length-capped) or `path` (relative to the agent's working folder). Prompts, tool input and output,

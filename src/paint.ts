@@ -415,7 +415,8 @@ export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN
   const inline = found?.mode === 'inline' ? found : undefined;
   const lines: (string | StyledLine)[] = [];
   for (const region of tree.regions) {
-    const cap = region.region === 'header' ? '' : caption(tree, look, region);
+    // Neither the header nor the band takes a caption: the band's lane words name it (recorder spec §4).
+    const cap = region.region === 'header' || region.region === 'recorder' ? '' : caption(tree, look, region);
     switch (region.region) {
       case 'header':
         lines.push(...(region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));
@@ -435,6 +436,10 @@ export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN
         break;
       case 'report':
         lines.push(...reportLines(region, cap, tree.voice, look, surface.report, width));
+        break;
+      case 'recorder':
+        // Drawn only on the pane `frame` passes a span to, which is P-b2's (recorder spec §4); until then
+        // the node is built and checked, and the pane paints as it did.
         break;
     }
   }

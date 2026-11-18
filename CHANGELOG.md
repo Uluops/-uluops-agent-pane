@@ -23,8 +23,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   specs folder; recorder spec v0.4.3 a6). That is at the 1.25× bound (D203), with no headroom left.
 - `blockSpans` (D187): each block paired with its end, `answered`, `next`, `over` or `open`, oldest
   first. `blockState` is now computed from it and gives what it gave before, D69 included.
+- The open pane's band, as data (recorder spec v0.4.3 P-b1, §4). `PaneView.recorder` carries the
+  trace, the earliest open call (the hand-back left out), each block with its end, the birth and the
+  stop; it is `null` until the agent's first tool start, so an agent that has only spent or only
+  handed back has none (Q8c). `apply_layout` turns it into a `recorder` region whose flags
+  (`estimated`, `partial`, `tokens`, `hooks`) and worst finding are read off the fields the meter,
+  the tally and the findings already read, so the band cannot disagree with them (D205). The region
+  is left out of the tree while there is no band, so nothing below it moves. It takes no caption,
+  from the layout or a theme. **Nothing draws it yet**: `paint` passes over it until P-b2, so every
+  pane paints as it did. Consumers of `PaneView` gain a key; `project`'s other keys are unchanged.
 
 ### Changed
+
+- **Layout format 0.2 replaces 0.1** (recorder spec D195). `schemas/layout-0.2.schema.json` adds
+  `recorder` to the region enum and allows seven regions; `labels` stays closed, so the band can't
+  be labelled. The default layout (`agent-pane-layout/0.2`, document `1.1.0`) puts `recorder` at
+  `focus`, directly under the header. `layout-0.1.schema.json` is no longer shipped: the package is
+  unreleased, no user layout is read in 0.x (D87), and the $id was never hosted. The specs folder
+  keeps `layout-0.1/` as the prototype's oracle.
 
 - A `file_touched` event whose op is none of `read`, `search`, `glob`, `edit`, `write` now fails
   whole: no file row, no trace, and one skipped event, so the tally reads `~`. It used to add a file

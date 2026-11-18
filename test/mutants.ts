@@ -6276,4 +6276,97 @@ const cacheText`,
     from: `if (!OPS.includes(op)) throw new Error('unknown file op');`,
     to: `if (!OPS.includes(op)) return null;`,
   },
+  {
+    file: PROJECT,
+    name: `spend alone starts the band`,
+    from: `const started = trace.buckets.some(([, bucket]) => Object.values(bucket.starts).some((n) => n > 0));`,
+    to: `const started = trace.buckets.length > 0;`,
+  },
+  {
+    file: PROJECT,
+    name: `the hand-back counts as the open call`,
+    from: `.filter(({ tool }) => tool !== HANDBACK)`,
+    to: `.filter(() => true)`,
+  },
+  {
+    file: PROJECT,
+    name: `the latest open call, not the earliest`,
+    from: `open: opens.length > 0 ? Math.min(...opens) : null,`,
+    to: `open: opens.length > 0 ? Math.max(...opens) : null,`,
+  },
+  {
+    file: PROJECT,
+    name: `a woken agent keeps its old stop`,
+    from: `stop: finished(life) ? stoppedAt(life) : null,`,
+    to: `stop: stoppedAt(life),`,
+  },
+  {
+    file: PROJECT,
+    name: `the band gets no spans`,
+    from: `spans: blockSpans(agent).map(({ from, to, end }) => ({ from, to, end })),`,
+    to: `spans: [],`,
+  },
+  {
+    file: PROJECT,
+    name: `the band keeps the block ids`,
+    from: `spans: blockSpans(agent).map(({ from, to, end }) => ({ from, to, end })),`,
+    to: `spans: blockSpans(agent),`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band is built with no view`,
+    from: `const entries = tier.regions.filter((entry) => entry.region !== 'recorder' || view.recorder !== null);`,
+    to: `const entries = tier.regions;`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band worst is the least severe`,
+    from: `const [first] = [...view.findings.items].sort((a, b) => rank(a.severity) - rank(b.severity));`,
+    to: `const [first] = [...view.findings.items].sort((a, b) => rank(b.severity) - rank(a.severity));`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band worst is the first the report lists`,
+    from: `const [first] = [...view.findings.items].sort((a, b) => rank(a.severity) - rank(b.severity));`,
+    to: `const [first] = view.findings.items;`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band worst is the raw word`,
+    from: `worst: first === undefined ? null : (RANKS[rank(first.severity)] as Severity),`,
+    to: `worst: first === undefined ? null : (first.severity as Severity),`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band is never estimated`,
+    from: `estimated: view.tokens.accuracy === 'estimated',`,
+    to: `estimated: false,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band partial flag reads the waits`,
+    from: `partial: view.activity.tally_estimated,`,
+    to: `partial: view.activity.waited_estimated,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band always has tokens`,
+    from: `tokens: view.tokens.available,`,
+    to: `tokens: true,`,
+  },
+  {
+    file: LAYOUT,
+    name: `the band always has hooks`,
+    from: `hooks: view.activity.waited_ms !== null,`,
+    to: `hooks: true,`,
+  },
+  {
+    file: PAINT,
+    name: `the band prints its caption`,
+    from: `the node is built and checked, and the pane paints as it did.
+        break;`,
+    to: `the node is built and checked, and the pane paints as it did.
+        lines.push(caption(tree, look, region as never));
+        break;`,
+  },
 ];

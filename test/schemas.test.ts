@@ -23,7 +23,7 @@ test('the package carries exactly the three live schemas, at their own $ids', ()
   );
   assert.deepEqual(ids, {
     'event-0.3.schema.json': 'https://uluops.ai/schemas/agent-pane/event/0.3.json',
-    'layout-0.1.schema.json': 'https://uluops.ai/schemas/agent-pane/layout/0.1.json',
+    'layout-0.2.schema.json': 'https://uluops.ai/schemas/agent-pane/layout/0.2.json',
     'theme-0.3.schema.json': 'https://uluops.ai/schemas/agent-pane/theme/0.3.json',
   });
 });
@@ -48,11 +48,61 @@ test('theme 0.3 takes a shipped theme and refuses a URL and an unknown key', () 
   assert.equal(validate({ ...theme, theme_id: 'https://example.com/x' }), false);
 });
 
-test('layout 0.1 takes the default layout and refuses an unknown key', () => {
-  const validate = validator('layout-0.1.schema.json');
+test('layout 0.2 takes the default layout and refuses an unknown key', () => {
+  const validate = validator('layout-0.2.schema.json');
   const layout = json('test/fixtures/default.layout.json');
   assert.ok(validate(layout), JSON.stringify(validate.errors));
   assert.equal(validate({ ...layout, planted: true }), false);
+});
+
+interface Tier {
+  readonly id: string;
+  readonly min: { readonly cols: number; readonly rows: number };
+  readonly regions: readonly { readonly region: string; readonly limit?: number; readonly sprite?: string }[];
+}
+
+/** What a schema can't say about a layout: the prototype's rules (`layout-0.1/test_layout.py:43-66` in the
+ *  specs folder), re-run on 0.2, plus 0.2's own: the band only at `focus`, under the header (recorder spec b8). */
+function layoutRules(tiers: readonly Tier[]): string[] {
+  const errs: string[] = [];
+  const names = (t: Tier) => t.regions.map(({ region }) => region);
+  if (new Set(tiers.map(({ id }) => id)).size !== tiers.length) errs.push('tier ids must be unique');
+  if (tiers[0]?.min.rows !== 1) errs.push('the smallest tier must fit one row');
+  tiers.slice(1).forEach((b, n) => {
+    const a = tiers[n] as Tier;
+    if (!(a.min.cols <= b.min.cols && a.min.rows < b.min.rows)) errs.push(`tiers must grow: ${a.id} before ${b.id}`);
+    if (!names(a).every((r) => names(b).includes(r))) errs.push(`tiers must nest: ${a.id} shows something ${b.id} does not`);
+  });
+  tiers.forEach((t, n) => {
+    const rs = names(t);
+    if (rs[0] !== 'header') errs.push(`${t.id}: header must come first`);
+    if (new Set(rs).size !== rs.length) errs.push(`${t.id}: a region appears twice`);
+    if (rs.includes('report') && n !== tiers.length - 1) errs.push('report belongs to the largest tier only');
+    if (rs.includes('recorder') && (t.id !== 'focus' || rs[1] !== 'recorder')) errs.push(`${t.id}: the recorder is at focus only, under the header`);
+    for (const r of t.regions) {
+      if (r.limit !== undefined && !['file_ledger', 'findings'].includes(r.region)) errs.push(`${t.id}: limit does not apply to ${r.region}`);
+      if (r.sprite !== undefined && r.region !== 'header') errs.push(`${t.id}: sprite applies to header only`);
+    }
+  });
+  return errs;
+}
+
+test('layout 0.2: the band is at focus only, under the header, and the tiers still nest (b8)', () => {
+  const validate = validator('layout-0.2.schema.json');
+  const layout = json('test/fixtures/default.layout.json') as { tiers: Tier[] };
+  assert.deepEqual(layoutRules(layout.tiers), []);
+  const focus = layout.tiers.find(({ id }) => id === 'focus') as Tier;
+  assert.deepEqual(focus.regions.slice(0, 2).map(({ region }) => region), ['header', 'recorder']);
+  const withTier = (id: string, regions: Tier['regions']) => ({ ...layout, tiers: layout.tiers.map((t) => (t.id === id ? { ...t, regions } : t)) });
+  // Controls: the band on `tile` breaks the nesting (no tier above it but `focus` has one), and an eighth
+  // region is over the schema's seven.
+  const tile = layout.tiers.find(({ id }) => id === 'tile') as Tier;
+  const onTile = withTier('tile', [...tile.regions, { region: 'recorder' }]);
+  assert.ok(validate(onTile), 'the schema allows it: the rule is the one that must catch it');
+  assert.ok(layoutRules(onTile.tiers).some((e) => e.startsWith('tiers must nest: tile')), JSON.stringify(layoutRules(onTile.tiers)));
+  assert.ok(layoutRules(withTier('focus', [focus.regions[0] as Tier['regions'][number], ...focus.regions.slice(2), { region: 'recorder' }]).tiers).some((e) => e.includes('under the header')));
+  assert.equal(validate(withTier('focus', [...focus.regions, { region: 'counters' }])), false, 'an eighth region');
+  assert.equal(validate({ ...layout, labels: { recorder: 'BAND' } }), false, 'the band takes no label: labels are closed');
 });
 
 // P1: every open field states its §9.2 sensitivity class, and the classes are the ones the spec's table
