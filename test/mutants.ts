@@ -3518,13 +3518,13 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `keys always print`,
-    from: `const keys = view.keys === false ? '' : (KEYS.find((offer) => cells(text + offer) <= cols) ?? '');`,
-    to: `const keys = KEYS[0];`,
+    from: `const keys = view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= cols) ?? '');`,
+    to: `const keys = offers[0];`,
   },
   {
     file: VIEW_LINE,
     name: `keys never print`,
-    from: `const keys = view.keys === false ? '' : (KEYS.find((offer) => cells(text + offer) <= cols) ?? '');`,
+    from: `const keys = view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= cols) ?? '');`,
     to: `const keys = '';`,
   },
   {
@@ -6503,14 +6503,14 @@ const cacheText`,
   {
     file: RECORDER,
     name: `the key drops its last part, not its lowest`,
-    from: `kept = kept.filter(({ rank }) => rank !== lowest);`,
-    to: `kept = kept.slice(0, -1);`,
+    from: `ranks = ranks.filter((rank) => rank !== lowest);`,
+    to: `ranks = ranks.slice(0, -1);`,
   },
   {
     file: RECORDER,
     name: `the key keeps a part that does not fit`,
-    from: `while (kept.length > 0 && cells(joined()) > n) {`,
-    to: `while (kept.length > 0 && cells(joined()) > n + 40) {`,
+    from: `while (ranks.length > 0 && cells(joined()) > n) {`,
+    to: `while (ranks.length > 0 && cells(joined()) > n + 40) {`,
   },
   {
     file: PAINT,
@@ -6705,8 +6705,8 @@ const cacheText`,
   {
     file: RECORDER,
     name: `the stop parts of the key while running`,
-    from: `...(node.stop !== null ? [\`\${STOP} stop\`] : []),`,
-    to: `...[\`\${STOP} stop\`],`,
+    from: `if (node.stop !== null) parts.push({ rank: 3, order: FINDING_ORDER.length, glyph: STOP, text: \`\${STOP} stop\` });`,
+    to: `parts.push({ rank: 3, order: FINDING_ORDER.length, glyph: STOP, text: \`\${STOP} stop\` });`,
   },
   {
     file: FRAME,
@@ -6760,8 +6760,8 @@ const cacheText`,
   {
     file: RECORDER,
     name: `a line strip draws no axis`,
-    from: `c, top, axis: axisOf(strip, n, m, at) };`,
-    to: `c, top };`,
+    from: `c, top, axis: axisOf(strip, n, m, at), key: parts };`,
+    to: `c, top, key: parts };`,
   },
   {
     file: RECORDER,
@@ -6804,17 +6804,17 @@ const cacheText`,
   {
     file: PAINT,
     name: `a tile strip takes the action's row`,
-    from: `    if (rows !== undefined && lines.length + drawn.lines.length <= rows) lines.push(...drawn.lines);`,
-    to: `    if (rows !== undefined) {
-      if (lines.length + drawn.lines.length > rows) lines.pop();
-      lines.push(...drawn.lines);
-    }`,
+    from: `    if (rows === undefined || lines.length + drawn.lines.length > rows) return { lines: lines.map((line) => fitLine(line, width)) };
+    lines.push(...drawn.lines);`,
+    to: `    if (rows === undefined) return { lines: lines.map((line) => fitLine(line, width)) };
+    if (lines.length + drawn.lines.length > rows) lines.pop();
+    lines.push(...drawn.lines);`,
   },
   {
     file: PAINT,
     name: `a 3-row tile draws a strip`,
-    from: `    if (rows !== undefined && lines.length + drawn.lines.length <= rows) lines.push(...drawn.lines);`,
-    to: `    if (rows !== undefined && lines.length <= rows) lines.push(...drawn.lines);`,
+    from: `if (rows === undefined || lines.length + drawn.lines.length > rows) return`,
+    to: `if (rows === undefined || lines.length > rows) return`,
   },
   {
     file: PAINT,
@@ -6854,5 +6854,167 @@ const cacheText`,
     mode: entry.mode ?? 'full',`,
     to: `    region: 'recorder',
     mode: 'full',`,
+  },
+  // P-c1b2: the grid's key (recorder spec §5.4, D214; c8, c11). The first five are c8's named controls.
+  {
+    file: FRAME,
+    name: `the key is placed as a pane`,
+    from: `placed.push({ id: '', tier: 'key', x: 0, y, w: viewport.cols, h: 1, lines: [line] });`,
+    to: `placed.push({ id: 'key', tier: 'key', x: 0, y, w: viewport.cols, h: 1, lines: [line] });`,
+  },
+  {
+    file: FRAME,
+    name: `the key goes over the bottom row`,
+    from: `const top = Math.min(...plan.placements.map((p) => p.y));`,
+    to: `const top = Math.max(...plan.placements.map((p) => p.y + p.h - 1));`,
+  },
+  {
+    file: RECORDER,
+    name: `the key names a class the strip never drew`,
+    from: `    if (drawn(tools, LETTER[k])) parts.push({ rank: 5, order, glyph: LETTER[k], text: \`\${LETTER[k]} \${CLASS_WORD[k]}\` });`,
+    to: `    if (k !== 'other') parts.push({ rank: 5, order, glyph: LETTER[k], text: \`\${LETTER[k]} \${CLASS_WORD[k]}\` });`,
+  },
+  {
+    file: RECORDER,
+    name: `the classes are one compound part, merged by text`,
+    from: `  CLASS_KEY.forEach((k, order) => {
+    if (drawn(tools, LETTER[k])) parts.push({ rank: 5, order, glyph: LETTER[k], text: \`\${LETTER[k]} \${CLASS_WORD[k]}\` });
+  });`,
+    to: `  const letters = CLASS_KEY.filter((k) => drawn(tools, LETTER[k])).map((k) => \`\${LETTER[k]} \${CLASS_WORD[k]}\`);
+  if (letters.length > 0) parts.push({ rank: 5, order: 0, glyph: '', text: letters.join(' ') });`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `? key on the long form only`,
+    from: `const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0] as string, '   ? key  q quit', KEYS[1] as string];`,
+    to: `const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0] as string, KEYS[1] as string];`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `? key ahead of the long form`,
+    from: `const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0] as string, '   ? key  q quit', KEYS[1] as string];`,
+    to: `const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', '   ? key  q quit', KEYS[0] as string, KEYS[1] as string];`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `the hint is never read`,
+    from: `const offers = view.keyHint === true ? HINTED : KEYS;`,
+    to: `const offers = KEYS;`,
+  },
+  {
+    file: FRAME,
+    name: `the merge keys by text`,
+    from: `const at = part.glyph === '' ? \`text:\${part.text}\` : part.glyph;`,
+    to: `const at = part.text;`,
+  },
+  {
+    file: FRAME,
+    name: `the merge keeps every pane's parts`,
+    from: `if (!parts.has(at)) parts.set(at,`,
+    to: `parts.set(\`\${parts.size}\`,`,
+  },
+  {
+    file: FRAME,
+    name: `the scale is the first pane's, not the frame's`,
+    from: `part.glyph === '▇' && scale !== undefined ? scalePart(scale) : part`,
+    to: `part`,
+  },
+  {
+    file: FRAME,
+    name: `the heading is a free row`,
+    from: `const covered = (y: number) => y === plan.heading || plan.placements`,
+    to: `const covered = (y: number) => plan.placements`,
+  },
+  {
+    file: FRAME,
+    name: `a free row is ignored`,
+    from: `const y = free ?? (ui.key === true ? top : undefined);`,
+    to: `const y = ui.key === true ? top : undefined;`,
+  },
+  {
+    file: FRAME,
+    name: `? is ignored`,
+    from: `const y = free ?? (ui.key === true ? top : undefined);`,
+    to: `const y = free;`,
+  },
+  {
+    file: FRAME,
+    name: `the hint is never set`,
+    from: `hinted = free === undefined;`,
+    to: `hinted = false;`,
+  },
+  {
+    file: FRAME,
+    name: `the key is not padded over the top row`,
+    from: `const line = text + ' '.repeat(Math.max(0, viewport.cols - 2 - cells(text)));`,
+    to: `const line = text;`,
+  },
+  {
+    file: FRAME,
+    name: `the frame drops the panes' key parts`,
+    from: `if (key !== undefined) keyed.push(key);`,
+    to: ``,
+  },
+  {
+    file: RECORDER,
+    name: `glyphs sharing a word stay apart`,
+    from: `if (glyph !== '' && last !== undefined && last.glyphs !== '' && last.word === word) last.glyphs += glyph;`,
+    to: `if (false) last.glyphs += glyph;`,
+  },
+  {
+    file: RECORDER,
+    name: `the key drops the highest rank first`,
+    from: `    const lowest = Math.max(...ranks);`,
+    to: `    const lowest = Math.min(...ranks);`,
+  },
+  {
+    file: RECORDER,
+    name: `the files part loses its prefix`,
+    from: `const PREFIX: Readonly<Record<number, string>> = { 6: 'files ' };`,
+    to: `const PREFIX: Readonly<Record<number, string>> = {};`,
+  },
+  {
+    file: RECORDER,
+    name: `a rank's parts ignore their order`,
+    from: `for (const { glyph, text } of [...parts].sort((a, b) => a.order - b.order)) {`,
+    to: `for (const { glyph, text } of parts) {`,
+  },
+  {
+    file: RECORDER,
+    name: `a tile keys a scale it never drew`,
+    from: `const spent = node.tokens && top > 0 && node.mode !== 'inline';`,
+    to: `const spent = node.tokens && top > 0;`,
+  },
+  {
+    file: PAINT,
+    name: `a strip under ↓ N more still keys`,
+    from: `...(drawn.key === undefined || !shown ? {} : { key: drawn.key }),`,
+    to: `...(drawn.key === undefined ? {} : { key: drawn.key }),`,
+  },
+  {
+    file: PAINT,
+    name: `a tile with no row for its strip still keys`,
+    from: `    if (rows === undefined || lines.length + drawn.lines.length > rows) return { lines: lines.map((line) => fitLine(line, width)) };`,
+    to: `    if (rows === undefined || lines.length + drawn.lines.length > rows) return { lines: lines.map((line) => fitLine(line, width)), ...(drawn.key === undefined ? {} : { key: drawn.key }) };`,
+  },
+  {
+    file: INTERACT,
+    name: `? is not a key`,
+    from: `  '?': 'key',
+`,
+    to: ``,
+  },
+  {
+    file: INTERACT,
+    name: `? only ever shows the key`,
+    from: `if (key === 'key') return { ...ui, key: ui.key !== true };`,
+    to: `if (key === 'key') return { ...ui, key: true };`,
+  },
+  {
+    file: INTERACT,
+    name: `another action leaves the key up`,
+    from: `  const { key: _shown, ...rest } = move(ui, key, ids, view);
+  return rest;`,
+    to: `  return move(ui, key, ids, view);`,
   },
 ];
