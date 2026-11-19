@@ -17,7 +17,9 @@ const REQUIRED = [
   'schemas/layout-0.2.schema.json',
   'schemas/theme-0.3.schema.json',
 ];
-const FORBIDDEN = /(^|\/)(src|test|dist-test|scripts)\/|\.test\.|\.map$/;
+// The pre-release changelog is the repository's development record and never ships: npm's packer
+// can add changelog-named files whatever `files` says, so this is checked, not assumed.
+const FORBIDDEN = /(^|\/)(src|test|dist-test|scripts)\/|\.test\.|\.map$|(^|\/)CHANGELOG\.pre-release\.md$/;
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
 const dir = mkdtempSync(join(tmpdir(), 'agent-pane-pack-'));

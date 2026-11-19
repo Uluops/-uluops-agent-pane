@@ -63,7 +63,7 @@ removes them.
 ```bash
 agent-pane follow                      # started from inside a session: that session
                                        # anywhere else: the newest launched from this folder; says it guessed
-agent-pane follow --session 56a1c0de   # one session, by id or a unique prefix
+agent-pane follow --session 56a1c0de   # one session, by id or a unique prefix of 8+ characters
 agent-pane follow --label auth-work    # the view line's name for it
 agent-pane follow --plain              # plain words everywhere
 agent-pane follow --no-mouse           # leave the mouse to the terminal: no wheel scrolling
@@ -113,28 +113,27 @@ Each region names its glyphs on its own header line. All of them:
 | `⏸` `═` `┄` `≈` | recorder, `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
 
 - **The recorder** is the open pane's band, under the header, from the agent's first tool call: an
-  axis, four lanes over the agent's own life, and a key naming only the marks drawn. Each cell is a
-  power of two seconds wide, the smallest that fits; `≥64s` at the axis's left says the record's own
-  buckets are wider than a cell, so finer detail isn't there. `~` before a lane word marks it short or
-  estimated, as on the meter and tally, and before `waits` that every ended wait is inferred.
-  At 80×24 the band takes 8 rows and the regions below it scroll. Grid `focus` panes draw it too, on
-  their wave's clock: agents whose lives overlap share one axis, so a column is one moment in every
-  pane, and `■` marks each agent's own stop. A woken agent's wave starts at its wake.
-- **Strips.** Smaller grid panes draw the recorder as a strip, on the same wave clock and spend scale,
-  with no lane words. One key serves them all: it names each mark drawn on screen once, and the scale
-  as a rate. It takes the first row below the grid that nothing covers; where the grid leaves none,
-  `?` lays it over the grid's top row, and the view line offers `? key`. A card or a standard pane pins two rows to its foot,
-  spend over tools, and carries the axis in its bottom border; where its regions need the room, they
-  lose lines from just above the action, never the header or the action, and where lines are lost
-  below, the border's `↓ N more` replaces the axis. A tile draws the tools lane alone, in a spare
-  row, or in the tally's row when the tally doesn't carry `~`; a 3-row tile draws none. The strips
-  carry no `~`: the pane's own tokens line and tally do.
+  axis, four lanes over the agent's own life, and a key naming the marks drawn. Each cell is a power
+  of two seconds wide, the smallest that fits; `≥64s` left of the axis says the record is coarser than
+  a cell. `~` before a lane word marks it approximate (see Totals); before `waits`, that every ended
+  wait is inferred. At 80×24 the band takes 8 rows and the regions below it scroll.
+- **Grid panes share a clock.** Agents whose lives overlap form a wave and share one axis, so a column
+  is one moment in every pane. `■` marks each agent's own stop, and a woken agent's wave starts at its
+  wake. Grid `focus` panes draw the full band.
+- **Strips.** Smaller grid panes draw the recorder as a strip, with no lane words and no `~` of its
+  own. A card or standard pane pins spend over tools to its last two rows, with the axis in its bottom
+  border; `↓ N more` there instead means lines were lost below. A tile draws the tools lane alone,
+  where it has a row for it. One key serves every strip: in the first free row below the grid, or
+  behind `?` when there is none.
 - **The title** is the name Claude Code reports for the agent. A theme binds to that name.
 - **Colour** marks the state only, from a fixed table, so it reads the same on every pane: 16, 256 or
   truecolor by what `TERM` and `COLORTERM` say, none with `NO_COLOR` or `TERM=dumb`.
-- **Size.** Panes are rows or tiles by how many fit. A pane's size follows its width and height,
-  never what it says.
-- **Totals.** `~` marks a total known to be short. `—` is a value that isn't known: not read yet, or
+- **Size.** Panes take the largest tier at which they all fit: rows, tiles, cards, standard panes or
+  `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier, and
+  an open pane is always drawn at `focus`. A pane's size follows its width and height, never what it
+  says.
+- **Totals.** `~` marks a value the pane could not count exactly: records were skipped, a counter
+  was approximated, or a wait's end was inferred. Read it as approximate, not as a floor. `—` is a value that isn't known: not read yet, or
   nothing could record it (a wait, with no hooks).
 - **Findings** read `pending` until the agent's report is read (`findings pending` on a card or a
   row). `not counted` means the report has no JSON block the pane knows, which is true of every
@@ -160,7 +159,7 @@ which it shows, `(2/3)`. The rest is information, shown only when nothing is wro
 | `n themes overridden` | see [Themes](#themes) |
 | `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, so the hooks do nothing. Expected after an upgrade (see [Upgrade](#upgrade)); otherwise find out what changed it |
 | `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file |
-| `⚠ hooks silent: a prompt wasn't recorded` | someone answered Yes to a prompt since the hooks were installed (a transcript result carrying `permissionDecision.source: user_temporary`), more than 5 s ago, and the spool holds no `PermissionRequest` at or before it, while the hooks read healthy. A signature proves an install, not a running hook: this is the witness. It catches a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, and a `HOME` the follower doesn't share. A `BLOCKED` can be lost |
+| `⚠ hooks silent: a prompt wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
 | `bound by guess: …`, `session env ignored` | see [Which session](#which-session) |
 
 ### Which session
@@ -321,7 +320,21 @@ agent-pane preview ~/.uluops/panes/my-reviewer.theme.json
 `init` takes lower-case letters, digits, `_` and `-`, at most 64, since the name is both the theme's
 and the agent's. It writes the file 0600, makes the folder 0700 if it is missing, and never
 overwrites; if the write fails, it removes the file it made. A file that isn't JSON gets one more line
-from `validate`: empty, not UTF-8, or the parser's message. The package's validator is also importable, `@uluops/agent-pane/validate`, with types.
+from `validate`: empty, not UTF-8, or the parser's message.
+
+The validator is also importable, with types:
+
+```js
+import { validateTheme } from '@uluops/agent-pane/validate';
+
+const problems = validateTheme(JSON.parse(text)); // [] means the theme loads
+for (const { rule, at, detail } of problems) console.log(rule, at, detail);
+```
+
+Each problem has a `rule` (`schema`, `legend`, `glyph`, `data-only`, `status word` or `legibility`),
+`at`, a JSON pointer into the file, and `detail`. Both `at` and `detail` can carry the file's own
+keys, so clean them before showing them to anyone else. The module also exports the contrast helpers
+`validate` prints its summary from (`contrast`, `floorOf`, `FLOOR`, `DEPTHS`, `hexAt`, `xterm256`).
 
 Themes load once, when `follow` starts. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
@@ -369,5 +382,9 @@ npm run test:mutants   # the hand mutants, on a temp copy: run when a stage chan
 ```
 
 The design spec lives in `uluops-specifications/specs/cross-repo/drafts/agent-panes/`, a private
-repository for now; build units are its §11. The `D` numbers in the CHANGELOG and in code comments
-are rows of its decision table.
+repository for now; build units are its §11. The `D` numbers in `CHANGELOG.pre-release.md` and in
+code comments are rows of its decision table.
+
+Two changelogs. `CHANGELOG.pre-release.md` is the development record from before the first publish,
+review provenance and all; it stays in the repository and does not ship. `CHANGELOG.md` records
+changes from the first public release on, and until then holds only `[Unreleased]`.
