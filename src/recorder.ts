@@ -38,6 +38,18 @@ export interface StripRows {
   readonly top: number;
   /** The `line` form's axis, `width` cells, for the pane's bottom border (§5.5); blanks take the edge. */
   readonly axis?: string;
+  /** A strip's key parts, one per glyph drawn, for the grid's key (§5.4, D214). The band keys itself. */
+  readonly key?: readonly KeyPart[];
+}
+
+/** One mark the key names (D214): `R read`, `▲ finding`, `▇ 120/s`. `glyph` is what `frame` merges by;
+ *  a part with none (`no hooks`) is text alone and merges by text. `rank` is D206's, `order` its place
+ *  within the rank. */
+export interface KeyPart {
+  readonly rank: number;
+  readonly order: number;
+  readonly glyph: string;
+  readonly text: string;
 }
 
 const LABEL = 7;
@@ -55,6 +67,8 @@ const OP_KEY: readonly FileOp[] = ['read', 'search', 'glob', 'edit', 'write'];
 const SPARK = '▁▂▃▄▅▆▇';
 /** The findings region's glyphs (`apply_layout`'s `SEVERITY`); `recorder.test.ts` holds the two equal. */
 const WORST: Readonly<Record<Severity, string>> = { critical: '▲', high: '▲', medium: '●', low: '○', info: '○', unrated: '○' };
+/** The findings' glyphs in the key's order, worst first. */
+const FINDING_ORDER: readonly string[] = ['▲', '●', '○'];
 const OPEN = '▬';
 const STOP = '■';
 const HELD = '⏸';
@@ -82,6 +96,41 @@ function rate(perSecond: number): string {
   if (perSecond >= 10) return `${count(perSecond)}/s`;
   if (perSecond >= 0.1) return `${perSecond.toFixed(1)}/s`;
   return '<0.1/s';
+}
+
+/** The frame's scale as the key says it (§5.3): its value is the frame's, whichever pane drew it. */
+export function scalePart({ top, estimated }: Scale): KeyPart {
+  return { rank: 2, order: 0, glyph: '▇', text: `▇ ${estimated ? '~' : ''}${rate(top)}` };
+}
+
+/** The ranks in the key's left-to-right order, which is the lanes' (§3.5); D206 drops them by number. */
+const LANES: readonly number[] = [5, 4, 6, 2, 1, 3];
+/** A rank's own word, ahead of its parts: `files` keeps `· read` from reading as `R read` (§3.5). */
+const PREFIX: Readonly<Record<number, string>> = { 6: 'files ' };
+
+/** One rank's parts as one compound part: by `order`, and parts sharing a word join their glyphs before
+ *  it, `▲● finding` (D214). */
+function group(rank: number, parts: readonly KeyPart[]): string {
+  const words: { glyphs: string; word: string }[] = [];
+  for (const { glyph, text } of [...parts].sort((a, b) => a.order - b.order)) {
+    const word = glyph === '' ? text : text.slice(glyph.length + 1);
+    const last = words.at(-1);
+    if (glyph !== '' && last !== undefined && last.glyphs !== '' && last.word === word) last.glyphs += glyph;
+    else words.push({ glyphs: glyph, word });
+  }
+  return (PREFIX[rank] ?? '') + words.map(({ glyphs, word }) => (glyphs === '' ? word : `${glyphs} ${word}`)).join(' ');
+}
+
+/** The key's text within `n` cells (D214): the parts grouped by rank, ranks in lane order, the
+ *  lowest-ranked dropping whole first (D206). Empty when nothing fits. */
+export function keyLine(parts: readonly KeyPart[], n: number): string {
+  let ranks = LANES.filter((rank) => parts.some((part) => part.rank === rank));
+  const joined = () => ranks.map((rank) => group(rank, parts.filter((part) => part.rank === rank))).join('  ');
+  while (ranks.length > 0 && cells(joined()) > n) {
+    const lowest = Math.max(...ranks);
+    ranks = ranks.filter((rank) => rank !== lowest);
+  }
+  return joined();
 }
 
 /** The smallest `1000 × 2^k` whose cells, aligned to the epoch, fit `n` (D198). */
@@ -229,10 +278,26 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
   const top = scale?.top ?? Math.max(0, ...rates);
   const spend = rates.map((v) => (v > 0 && top > 0 ? (SPARK[Math.min(7, Math.max(1, Math.ceil(7 * Math.sqrt(v / top)))) - 1] as string) : ' '));
   const cellsOf = (marks: readonly string[]) => marks.join('') + ' '.repeat(Math.max(0, n - marks.length));
-  // The strips (§5.2): no label, no texts, no waits, no key of their own (the grid's key is P-c1b2's).
-  if (node.mode === 'inline') return { lines: [cellsOf(tools)], c, top };
+
+  // The key's parts, one per glyph drawn (D214), ranked as §3.5 ranks them.
+  const drawn = (glyphs: readonly string[], glyph: string) => glyphs.includes(glyph);
+  const parts: KeyPart[] = [];
+  CLASS_KEY.forEach((k, order) => {
+    if (drawn(tools, LETTER[k])) parts.push({ rank: 5, order, glyph: LETTER[k], text: `${LETTER[k]} ${CLASS_WORD[k]}` });
+  });
+  if (drawn(tools, OPEN)) parts.push({ rank: 4, order: 0, glyph: OPEN, text: `${OPEN} open` });
+  const spent = node.tokens && top > 0 && node.mode !== 'inline';
+  if (spent) parts.push(scalePart({ top, estimated: scale?.estimated ?? node.estimated }));
+  if (node.stop !== null && node.worst !== null) {
+    const glyph = WORST[node.worst];
+    parts.push({ rank: 3, order: FINDING_ORDER.indexOf(glyph), glyph, text: `${glyph} finding` });
+  }
+  if (node.stop !== null) parts.push({ rank: 3, order: FINDING_ORDER.length, glyph: STOP, text: `${STOP} stop` });
+
+  // The strips (§5.2): no label, no texts, no waits; their parts go to the grid's key (§5.4).
+  if (node.mode === 'inline') return { lines: [cellsOf(tools)], c, top, key: parts };
   if (node.mode === 'line') {
-    return { lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)], c, top, axis: axisOf(strip, n, m, at) };
+    return { lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)], c, top, axis: axisOf(strip, n, m, at), key: parts };
   }
 
   // Waits: each span's start ⏸, then how it was held to its end. Where two overlap, ⏸ wins, then a
@@ -259,41 +324,28 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
   // Axis: `≥64s` in the label column when a bucket is wider than a cell (§3.2).
   const wide = w > c ? fit(`≥${span(w)}`, LABEL - 1) : '';
 
-  // The key: only what was drawn, parts in this order, the lowest-ranked dropping whole first (§3.5).
-  const drawn = (glyphs: readonly string[], glyph: string) => glyphs.includes(glyph);
-  const parts: { readonly rank: number; readonly text: string }[] = [];
-  const letters = CLASS_KEY.filter((k) => drawn(tools, LETTER[k])).map((k) => `${LETTER[k]} ${CLASS_WORD[k]}`);
-  if (letters.length > 0) parts.push({ rank: 5, text: letters.join(' ') });
-  if (drawn(tools, OPEN)) parts.push({ rank: 4, text: `${OPEN} open` });
-  const files = OP_KEY.filter((op) => drawn(texts, TAPE[op] ?? '?')).map((op) => `${TAPE[op] ?? '?'} ${op}`);
-  if (files.length > 0) parts.push({ rank: 6, text: `files ${files.join(' ')}` });
-  const estimated = scale?.estimated ?? node.estimated;
-  if (node.tokens && top > 0) parts.push({ rank: 2, text: `▇ ${estimated ? '~' : ''}${rate(top)}` });
-  if (!node.hooks) parts.push({ rank: 1, text: 'no hooks' });
+  // The key: only what was drawn, through the grid's own `keyLine`, so the band's text is P-b's (§3.5, D214).
+  OP_KEY.forEach((op, order) => {
+    const glyph = TAPE[op] ?? '?';
+    if (drawn(texts, glyph)) parts.push({ rank: 6, order, glyph, text: `${glyph} ${op}` });
+  });
+  if (!node.hooks) parts.push({ rank: 1, order: 0, glyph: '', text: 'no hooks' });
   else {
-    const said = [
+    const said: readonly (readonly [string, string])[] = [
       [HELD, `${HELD} held`],
       ['═', '═ to answer'],
       ['┄', '┄ to next'],
       ['≈', '≈ held now'],
-    ].filter(([glyph]) => drawn(waits, glyph as string)).map(([, text]) => text);
-    if (said.length > 0) parts.push({ rank: 1, text: said.join(' ') });
+    ];
+    said.forEach(([glyph, text], order) => {
+      if (drawn(waits, glyph)) parts.push({ rank: 1, order, glyph, text });
+    });
   }
-  const ends = [
-    ...(node.stop !== null && node.worst !== null ? [`${WORST[node.worst]} finding`] : []),
-    ...(node.stop !== null ? [`${STOP} stop`] : []),
-  ];
-  if (ends.length > 0) parts.push({ rank: 3, text: ends.join(' ') });
-  let kept = parts;
-  const joined = () => kept.map(({ text }) => text).join('  ');
-  while (kept.length > 0 && cells(joined()) > n) {
-    const lowest = Math.max(...kept.map(({ rank }) => rank));
-    kept = kept.filter(({ rank }) => rank !== lowest);
-  }
+  const joined = keyLine(parts, n);
 
   const rule = '─'.repeat(width);
   // The key starts under the lanes' first cell, so it reads as theirs.
-  const key = ' '.repeat(LABEL) + joined() + ' '.repeat(Math.max(0, n - cells(joined())));
+  const key = ' '.repeat(LABEL) + joined + ' '.repeat(Math.max(0, n - cells(joined)));
   return {
     lines: [
       rule,

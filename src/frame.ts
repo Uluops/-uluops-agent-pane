@@ -9,7 +9,8 @@ import type { AgentFacts, Facts } from './fold.js';
 import type { Ui } from './interact.js';
 import { paintPane, PLAIN_LOOK, rowColumns, rowHeading, type Look, type ReportView, type RowColumns } from './paint.js';
 import { project, type PaneView, type ViewHealth } from './project.js';
-import { peakRate, type Scale, type StripSpan } from './recorder.js';
+import { cells } from './cells.js';
+import { keyLine, peakRate, scalePart, type KeyPart, type Scale, type StripSpan } from './recorder.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
 import { viewLine, type ViewNotice } from './view_line.js';
 import { member, waveSpans, type Member } from './wave.js';
@@ -65,6 +66,17 @@ export function lookOf(theme: Theme): Look {
     for (const [region, text] of Object.entries(labels)) if (typeof text === 'string') words[region] = text;
   }
   return { labels: words, closing: typeof closing === 'string' ? closing : null };
+}
+
+/** The strips' key parts merged by glyph, so each glyph appears once whichever panes drew it (D214); a
+ *  part with no glyph merges by its text. The spend scale's value is the frame's. */
+export function gridKey(keyed: readonly (readonly KeyPart[])[], scale: Scale | undefined): KeyPart[] {
+  const parts = new Map<string, KeyPart>();
+  for (const part of keyed.flat()) {
+    const at = part.glyph === '' ? `text:${part.text}` : part.glyph;
+    if (!parts.has(at)) parts.set(at, part.glyph === '▇' && scale !== undefined ? scalePart(scale) : part);
+  }
+  return [...parts.values()];
 }
 
 export function frame(
@@ -144,6 +156,7 @@ export function frame(
       // A pane whose band throws adds nothing to the scale; it paints, or fails, on its own below.
     }
   });
+  const keyed: (readonly KeyPart[])[] = [];
   const placed: PaintedPane[] = plan.placements.map((placement, k) => {
     const { agent } = of(placement.id);
     try {
@@ -154,7 +167,8 @@ export function frame(
       const body = bodies.get(placement.id);
       const space = placement.tier === rowTier && columns !== undefined ? { ...inner(placement), columns } : inner(placement);
       const banded = span === null ? {} : { span, ...(scale === undefined ? {} : { scale }) };
-      const { lines, bottom } = paintPane(tree, { ...space, ...banded, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
+      const { lines, bottom, key } = paintPane(tree, { ...space, ...banded, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
+      if (key !== undefined) keyed.push(key);
       return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans), ...(bottom === undefined ? {} : { bottom }) };
     } catch {
       const name = agent.identity['name'];
@@ -164,6 +178,24 @@ export function frame(
   if (plan.heading !== undefined && columns !== undefined) {
     // No id is ever the cursor's, so the heading takes the strip's two-cell indent and never its mark.
     placed.push({ id: '', tier: 'heading', x: 0, y: plan.heading, w: viewport.cols, h: 1, lines: [rowHeading(columns, viewport.cols - 2)] });
+  }
+  // The grid's key (recorder spec §5.4): the strips' parts merged by glyph, the scale's value the frame's.
+  // It takes the first row nothing covers; with none, `?` lays it over the grid's top row, where the
+  // top panes' upper borders are, so the bottom panes' axes stay. A throw costs the key, never the frame.
+  let hinted = false;
+  try {
+    const text = keyLine(gridKey(keyed, scale), viewport.cols - 2);
+    if (text !== '') {
+      const covered = (y: number) => y === plan.heading || plan.placements.some((p) => y >= p.y && y < p.y + p.h);
+      const free = Array.from({ length: Math.max(0, viewport.rows - 1) }, (_, y) => y).find((y) => !covered(y));
+      const top = Math.min(...plan.placements.map((p) => p.y));
+      const y = free ?? (ui.key === true ? top : undefined);
+      hinted = free === undefined;
+      const line = text + ' '.repeat(Math.max(0, viewport.cols - 2 - cells(text)));
+      if (y !== undefined) placed.push({ id: '', tier: 'key', x: 0, y, w: viewport.cols, h: 1, lines: [line] });
+    }
+  } catch {
+    hinted = false;
   }
   const stopped = [...seen.values()].filter(({ agent }) => finished(agent.life)).length;
   const gone = standingEnd(facts);
@@ -180,6 +212,7 @@ export function frame(
       turn: status.turn ?? 0,
       mainBlocked: status.mainBlocked ?? null,
       keys: status.keys ?? true,
+      keyHint: hinted,
     },
     viewport.cols,
   );

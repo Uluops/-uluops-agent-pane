@@ -42,6 +42,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   takes 8 of the open pane's 19 to 21 inside rows, and the regions below it scroll** (D186): whether
   that reads well is the live test, and a 4-row compact form is the recorded alternative.
 
+- **The grid's key** (recorder spec v0.5.5 P-c1b2, §5.4, D200, D214). One line names the marks the
+  strips drew in this frame, each glyph once (`R read W write  ▬ open  ▇ 155/s  ▲● finding ■ stop`),
+  the scale at the frame's value, its parts ranked and dropped as the band's are (D206). It takes the
+  first row no pane and no heading covers. With none (a 2026-11-18 sweep found one in 35 of 98 card
+  frames and 55 of 151 standard frames), `?` lays it over the grid's top row, the top panes' upper
+  borders, so the bottom panes' axes stay; any other action, the wheel's included, puts it away. The
+  view line then offers `? key`, in the ruled order: `←→ pane  ⏎ open  ? key  esc back  q quit`, then
+  today's long form, then `? key  q quit`, then `q quit`. A strip keys only what is on screen: a tile
+  with no row for its strip, or a card's strip under `↓ N more`, adds nothing. `Ui.key`, the `key`
+  action, `ViewState.keyHint` and `PaintedLines.key` are new. **The band's own key is built through
+  the same `keyLine` and its text is unchanged.** `StripRows.key` and `gridKey` carry the parts.
 - **Every grid pane below `focus` draws a strip** (recorder spec v0.5.4 P-c1b1, §5.2, §5.5, D209, D210),
   on its wave's clock and the frame's one spend scale. `card` and `standard` pin two rows to the
   pane's foot, spend over tools with no label column, and draw the axis in the bottom border, whose

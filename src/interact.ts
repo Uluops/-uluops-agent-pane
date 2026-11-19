@@ -3,7 +3,7 @@
 // had no room for. `view` is the open pane's painted line count and its page height: scroll is clamped
 // by what `paint` drew, never by a guess. Pure; the shell reads the keyboard and calls this.
 
-export type Action = 'next' | 'prev' | 'open' | 'close' | 'up' | 'down' | 'page_up' | 'page_down';
+export type Action = 'next' | 'prev' | 'open' | 'close' | 'up' | 'down' | 'page_up' | 'page_down' | 'key';
 
 export interface Ui {
   /** The pane the cursor is on. Null or gone, it falls back to the first pane. */
@@ -12,6 +12,8 @@ export interface Ui {
   readonly selected?: string | null;
   /** How many lines of the open pane are scrolled past. */
   readonly scroll?: number;
+  /** The grid's key shown over the top row, where no row is free for it (recorder spec §5.4). */
+  readonly key?: boolean;
 }
 
 export interface PaneShape {
@@ -21,7 +23,14 @@ export interface PaneShape {
   readonly page?: number;
 }
 
+/** `?` flips the grid's key; any other action, the wheel's too, puts it away (recorder spec §5.4). */
 export function interact(ui: Ui, key: Action, ids: readonly string[], view: PaneShape = {}): Ui {
+  if (key === 'key') return { ...ui, key: ui.key !== true };
+  const { key: _shown, ...rest } = move(ui, key, ids, view);
+  return rest;
+}
+
+function move(ui: Ui, key: Action, ids: readonly string[], view: PaneShape): Ui {
   const page = Math.max(1, view.page ?? 1);
   // The furthest scroll puts the last line on the bottom row, so the last page is a full one and
   // the keys stop when the more-below mark goes (D143).
@@ -83,6 +92,7 @@ const SINGLE: Readonly<Record<string, Press>> = {
   '\r': 'open',
   '\n': 'open',
   ' ': 'page_down',
+  '?': 'key',
   q: 'quit',
   Q: 'quit',
   '\u0003': 'quit',

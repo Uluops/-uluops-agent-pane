@@ -76,6 +76,7 @@ NO_COLOR=1 agent-pane follow           # no colour at all
 | `⏎` | open the cursor's pane at the full width, the others as rows below it |
 | `esc` | back to the grid |
 | `↑` `↓`, the wheel, `PgUp` `PgDn` or space | scroll an open pane, the wheel a line per turn; `↓ 12 more` on its bottom edge says what is below |
+| `?` | show the strips' key over the grid's top row, where no row is free for it; any other key puts it away |
 | `q`, ctrl-c | quit |
 
 It draws in the terminal's alternate screen, and `q` or ctrl-c gives the terminal back. The wheel
@@ -120,7 +121,9 @@ Each region names its glyphs on its own header line. All of them:
   their wave's clock: agents whose lives overlap share one axis, so a column is one moment in every
   pane, and `■` marks each agent's own stop. A woken agent's wave starts at its wake.
 - **Strips.** Smaller grid panes draw the recorder as a strip, on the same wave clock and spend scale,
-  with no lane words and no key of their own. A card or a standard pane pins two rows to its foot,
+  with no lane words. One key serves them all: it names each mark drawn on screen once, and the scale
+  as a rate. It takes the first row below the grid that nothing covers; where the grid leaves none,
+  `?` lays it over the grid's top row, and the view line offers `? key`. A card or a standard pane pins two rows to its foot,
   spend over tools, and carries the axis in its bottom border; where its regions need the room, they
   lose lines from just above the action, never the header or the action, and where lines are lost
   below, the border's `↓ N more` replaces the axis. A tile draws the tools lane alone, in a spare

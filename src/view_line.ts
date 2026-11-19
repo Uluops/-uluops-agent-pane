@@ -10,6 +10,9 @@ const INFO: readonly string[] = ['hooks', 'overridden'];
 /** The keys that work, when there is room (spec §7.5); quitting alone when there isn't, since that is
  *  the one a person must find. */
 const KEYS = ['   ←→ pane  ⏎ open  esc back  q quit', '   q quit'];
+/** With the grid's key behind `?` (recorder spec §5.4), in the ruled order: `? key` never pushes out the
+ *  long form, and comes back short where the long form does not fit. */
+const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0] as string, '   ? key  q quit', KEYS[1] as string];
 const LABEL_CELLS = 24;
 
 export interface ViewNotice {
@@ -34,6 +37,8 @@ export interface ViewState {
   readonly turn?: number;
   /** Whether any key works here. A printed frame takes none, so it offers none (§7.5, D170). */
   readonly keys?: boolean;
+  /** Strips are drawn and no row is free for their key, so `?` shows it (recorder spec §5.4). */
+  readonly keyHint?: boolean;
 }
 
 function rank({ kind }: ViewNotice): number {
@@ -61,6 +66,7 @@ export function viewLine(view: ViewState, cols: number): string {
   parts.push(`${view.running} running · ${view.finished} finished`);
   if (view.hidden > 0) parts.push(`+${view.hidden} off screen`);
   const text = parts.join(' · ');
-  const keys = view.keys === false ? '' : (KEYS.find((offer) => cells(text + offer) <= cols) ?? '');
+  const offers = view.keyHint === true ? HINTED : KEYS;
+  const keys = view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= cols) ?? '');
   return fit(text + keys, cols);
 }
