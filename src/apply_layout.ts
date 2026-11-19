@@ -429,8 +429,12 @@ export function applyLayout(layout: Layout, view: PaneView, profile: Theme, ctx:
         return counters(entry, layout, view.activity);
       case 'report':
         return report(entry, layout, view.report);
-      case 'recorder':
-        return band(entry, view.recorder as RecorderView, view);
+      case 'recorder': {
+        // `entries` dropped the region when there is no band, so this never throws; it narrows the type.
+        const recorder = view.recorder;
+        if (recorder === null) throw new Error('a recorder region with no recorder view');
+        return band(entry, recorder, view);
+      }
     }
   });
   return {

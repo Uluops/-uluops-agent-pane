@@ -85,6 +85,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Fixes from ship tracker run #20 on `-uluops-agent-pane`** (FAIL: type-safety-validator's AF-002 on two
+  double assertions stopped the run at parallel-validation).
+  - `parsePs` and `parseCommand` take their regex groups by defaulted destructuring, not
+    `as unknown as` tuples. Every group in those patterns is mandatory, so the defaults never apply.
+    `parseCommand` reads both matches the same way and compares the pins after; the result is
+    unchanged.
+  - `applyLayout` narrows `view.recorder` in its `recorder` case, not by `as`. The filter above it still
+    drops the region when there is no band, so the new invariant throw cannot fire. The mutant "the
+    band is built with no view" still dies.
+  - `KeyPart.rank` is the closed `Rank` union (1 to 6) rather than `number`, so a part outside `LANES`
+    cannot be built (test-architect's open case).
+  - The README's `validateTheme` example reads its file, and was run from a packed install. It names
+    `toneProblems`. `contrast`, `hexAt`, `floorOf`, `toneProblems` and `xterm256` carry `@param` and
+    `@returns`.
+  - Not changed: the two bare invariant errors (`unknown file op`, `no tree`). `fold`'s catch is a
+    bare `catch {}` that only counts a skip, and `frame`'s draws `pane failed` without the error, so no
+    reader sees either message. In `fold`, naming the op would put transcript text in an error for
+    nobody.
+
 - **Two changelogs** (Alex 2026-11-19, from consumer-validate tracker run #19 on `-uluops-agent-pane`).
   This file was `CHANGELOG.md`. It is now the pre-release development record, kept in the repository
   and left out of the package. `CHANGELOG.md` starts empty and records changes from the first public

@@ -325,16 +325,18 @@ from `validate`: empty, not UTF-8, or the parser's message.
 The validator is also importable, with types:
 
 ```js
+import { readFileSync } from 'node:fs';
 import { validateTheme } from '@uluops/agent-pane/validate';
 
-const problems = validateTheme(JSON.parse(text)); // [] means the theme loads
+const problems = validateTheme(JSON.parse(readFileSync('my-reviewer.json', 'utf8'))); // [] means it loads
 for (const { rule, at, detail } of problems) console.log(rule, at, detail);
 ```
 
 Each problem has a `rule` (`schema`, `legend`, `glyph`, `data-only`, `status word` or `legibility`),
 `at`, a JSON pointer into the file, and `detail`. Both `at` and `detail` can carry the file's own
 keys, so clean them before showing them to anyone else. The module also exports the contrast helpers
-`validate` prints its summary from (`contrast`, `floorOf`, `FLOOR`, `DEPTHS`, `hexAt`, `xterm256`).
+`validate` prints its summary from (`contrast`, `floorOf`, `FLOOR`, `DEPTHS`, `hexAt`, `xterm256`) and
+`toneProblems`, the same floor checked on the package's own state colours.
 
 Themes load once, when `follow` starts. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is

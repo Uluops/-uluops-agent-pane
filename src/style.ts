@@ -50,7 +50,12 @@ export const XTERM16: readonly string[] = ['#000000', '#cd0000', '#00cd00', '#cd
 const LEVELS = [0, 95, 135, 175, 215, 255];
 const hex2 = (n: number): string => n.toString(16).padStart(2, '0');
 
-/** The colour an xterm-256 index draws: the sixteen, the 6×6×6 cube, then the grey ramp. */
+/**
+ * The colour an xterm-256 index draws: the sixteen, the 6×6×6 cube, then the grey ramp.
+ *
+ * @param n An index from 0 to 255.
+ * @returns `#rrggbb`, by xterm's default palette.
+ */
 export function xterm256(n: number): string {
   if (n < 16) return XTERM16[n] as string;
   if (n >= 232) {

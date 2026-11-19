@@ -45,8 +45,11 @@ export interface StripRows {
 /** One mark the key names (D214): `R read`, `▲ finding`, `▇ 120/s`. `glyph` is what `frame` merges by;
  *  a part with none (`no hooks`) is text alone and merges by text. `rank` is D206's, `order` its place
  *  within the rank. */
+/** D206's ranks, 1 dropping last: waits, spend scale, finding and stop, `▬`, classes, files. */
+export type Rank = 1 | 2 | 3 | 4 | 5 | 6;
+
 export interface KeyPart {
-  readonly rank: number;
+  readonly rank: Rank;
   readonly order: number;
   readonly glyph: string;
   readonly text: string;
@@ -104,13 +107,13 @@ export function scalePart({ top, estimated }: Scale): KeyPart {
 }
 
 /** The ranks in the key's left-to-right order, which is the lanes' (§3.5); D206 drops them by number. */
-const LANES: readonly number[] = [5, 4, 6, 2, 1, 3];
+const LANES: readonly Rank[] = [5, 4, 6, 2, 1, 3];
 /** A rank's own word, ahead of its parts: `files` keeps `· read` from reading as `R read` (§3.5). */
-const PREFIX: Readonly<Record<number, string>> = { 6: 'files ' };
+const PREFIX: Readonly<Partial<Record<Rank, string>>> = { 6: 'files ' };
 
 /** One rank's parts as one compound part: by `order`, and parts sharing a word join their glyphs before
  *  it, `▲● finding` (D214). */
-function group(rank: number, parts: readonly KeyPart[]): string {
+function group(rank: Rank, parts: readonly KeyPart[]): string {
   const words: { glyphs: string; word: string }[] = [];
   for (const { glyph, text } of [...parts].sort((a, b) => a.order - b.order)) {
     const word = glyph === '' ? text : text.slice(glyph.length + 1);

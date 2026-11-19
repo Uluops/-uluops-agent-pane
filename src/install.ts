@@ -271,11 +271,14 @@ const ENTRY = new RegExp(
 export function parseCommand(command: string): Parsed | undefined {
   const entry = ENTRY.exec(command);
   const sig = SIGNATURE.exec(command);
-  if (entry === null || sig === null || entry[3] !== sig[1]) return undefined; // The pin argument is the pin recorded.
-  const [, pin, node, uid, smode, nmode, ver] = sig as unknown as [string, string, string, string, string, string, string];
+  if (entry === null || sig === null) return undefined;
+  // Every group in both patterns is mandatory, so the defaults never apply: they type the tuples without a cast.
+  const [, nodePath = '', root = '', pinned = ''] = entry;
+  const [, pin = '', node = '', uid = '', smode = '', nmode = '', ver = ''] = sig;
+  if (pinned !== pin) return undefined; // The pin argument is the pin recorded.
   return {
-    node: entry[1] as string,
-    script: join(entry[2] as string, 'dist', 'cli.js'),
+    node: nodePath,
+    script: join(root, 'dist', 'cli.js'),
     signature: { pin, node, uid: Number(uid), smode: parseInt(smode, 8), nmode: parseInt(nmode, 8), ver },
   };
 }

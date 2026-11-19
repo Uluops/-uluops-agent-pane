@@ -185,14 +185,26 @@ function luminance(hex: string): number {
   return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
 }
 
-/** WCAG's contrast ratio of two `#rrggbb` colours, lighter over darker: from 1 to 21. */
+/**
+ * WCAG's contrast ratio of two colours, lighter over darker.
+ *
+ * @param a A colour as `#rrggbb`.
+ * @param b Another, in the same form. The order does not matter.
+ * @returns The ratio, from 1 (the same luminance) to 21 (black on white).
+ */
 export function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** The `#rrggbb` a colour draws as at a depth: its truecolor value, its ansi256 index through xterm's
- *  palette, or its ansi16 name through xterm's sixteen. */
+/**
+ * The colour a palette entry draws as at a depth.
+ *
+ * @param c A palette colour with all three depths written or derived.
+ * @param depth The depth to read it at.
+ * @returns `#rrggbb`: the truecolor value, the ansi256 index through xterm's palette, or the ansi16
+ *   name through xterm's sixteen.
+ */
 export function hexAt(c: Colour, depth: CheckedDepth): string {
   if (depth === 'truecolor') return c.truecolor;
   return depth === 'ansi256' ? xterm256(c.ansi256) : (XTERM16[ANSI16.indexOf(c.ansi16)] as string);
@@ -214,8 +226,14 @@ export interface FloorRatio {
   readonly derived: boolean;
 }
 
-/** Every role against the ground at every depth, derived values included: the worst is what a summary
- *  prints. Empty when the palette, its ground or a role is not a colour the schema takes. */
+/**
+ * Every role against the ground at every depth, derived values included: the worst is what a summary
+ * prints.
+ *
+ * @param palette A theme's `palette` value, unchecked.
+ * @returns One ratio per role and depth. Empty when the palette, its ground or a role is not a
+ *   colour the schema takes.
+ */
 export function floorOf(palette: unknown): FloorRatio[] {
   if (!isDoc(palette)) return [];
   const written = palette['ground'];
@@ -233,7 +251,12 @@ export function floorOf(palette: unknown): FloorRatio[] {
   );
 }
 
-/** §8.8: the validator checks the state table too. Each tone clears 4.5:1 at every depth. */
+/**
+ * The package's own state colours against the contrast floor (§8.8): each tone must clear 4.5:1 at
+ * every depth. It reads no theme; a theme cannot change these colours.
+ *
+ * @returns A `legibility` problem for each tone and depth under 4.5:1. Empty in a sound build.
+ */
 export function toneProblems(): Problem[] {
   const out: Problem[] = [];
   for (const [tone, { fg, bg }] of Object.entries(STATE_STYLE)) {

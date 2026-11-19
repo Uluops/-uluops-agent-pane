@@ -6970,8 +6970,8 @@ const cacheText`,
   {
     file: RECORDER,
     name: `the files part loses its prefix`,
-    from: `const PREFIX: Readonly<Record<number, string>> = { 6: 'files ' };`,
-    to: `const PREFIX: Readonly<Record<number, string>> = {};`,
+    from: `const PREFIX: Readonly<Partial<Record<Rank, string>>> = { 6: 'files ' };`,
+    to: `const PREFIX: Readonly<Partial<Record<Rank, string>>> = {};`,
   },
   {
     file: RECORDER,
