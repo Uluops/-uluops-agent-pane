@@ -13,6 +13,8 @@ export interface PaintedPane extends Placement {
   readonly lines: readonly string[];
   /** Per line, the spans `paintStyled` marked. Absent, the pane draws plain. */
   readonly spans?: readonly (readonly Span[])[];
+  /** The axis its bottom border carries (recorder spec §5.5), `w − 2` cells; blanks take the edge. */
+  readonly bottom?: string;
 }
 
 /** The frame as cells: a character per cell, and the mark it is drawn with. */
@@ -98,7 +100,12 @@ export function compose(placed: readonly PaintedPane[], line: string, viewport: 
 
 /** The bottom edge, carrying how many lines are below the box when any are (D82): `↓ 12 more`, or `↓`
  *  alone where the count won't fit, always with an edge cell either side so it reads as part of it. */
-function below(more: number, width: number, line: string): string {
+function below(more: number, width: number, line: string, axis?: string): string {
+  // Lines lost below outrank the axis: the count is the louder fact (recorder spec §5.2).
+  if (more <= 0 && axis !== undefined) {
+    const shown = fit(axis, Math.max(0, width));
+    return shown.replaceAll(' ', line) + line.repeat(Math.max(0, width - cells(shown)));
+  }
   if (more <= 0) return line.repeat(Math.max(0, width));
   const mark = [` ↓ ${more} more `, ' ↓ '].find((text) => cells(text) + 2 <= width);
   if (mark === undefined) return line.repeat(Math.max(0, width));
@@ -124,7 +131,7 @@ export function composeCanvas(placed: readonly PaintedPane[], line: string, view
     // A scroll left past the end, by a resize or a shorter pane, shows the last full page (D143).
     const from = Math.min(pane.scroll ?? 0, Math.max(0, pane.lines.length - (h - 2)));
     put(canvas, marks, x, y, `┌${edge}┐`);
-    put(canvas, marks, x, y + h - 1, `└${below(pane.lines.length - from - (h - 2), w - 2, line)}┘`);
+    put(canvas, marks, x, y + h - 1, `└${below(pane.lines.length - from - (h - 2), w - 2, line, pane.bottom)}┘`);
     const shown = pane.lines.slice(from);
     for (let k = 1; k < h - 1; k += 1) {
       // Content first and clipped to the inside, then the sides, so no line can run over the border.

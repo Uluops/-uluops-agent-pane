@@ -162,6 +162,9 @@ export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info' | 'unrate
  *  disagree with them (D205). Profile-blind. */
 export interface RecorderNode extends RecorderView {
   readonly region: 'recorder';
+  /** The form (recorder spec D209): `full`, the band at `focus`; `line`, spend and tools pinned to a card's
+   *  foot; `inline`, the tools lane alone on a tile. */
+  readonly mode: Mode;
   /** Null until the stop and the findings gate. */
   readonly worst: Severity | null;
   readonly estimated: boolean;
@@ -393,11 +396,12 @@ function report(entry: RegionEntry, layout: Layout, r: PaneView['report']): Repo
   };
 }
 
-function band(r: RecorderView, view: PaneView): RecorderNode {
+function band(entry: RegionEntry, r: RecorderView, view: PaneView): RecorderNode {
   // `items` is empty until the findings are known, which is after the stop (`project`): the gate.
   const [first] = [...view.findings.items].sort((a, b) => rank(a.severity) - rank(b.severity));
   return {
     region: 'recorder',
+    mode: entry.mode ?? 'full',
     ...r,
     worst: first === undefined ? null : (RANKS[rank(first.severity)] as Severity),
     estimated: view.tokens.accuracy === 'estimated',
@@ -426,7 +430,7 @@ export function applyLayout(layout: Layout, view: PaneView, profile: Theme, ctx:
       case 'report':
         return report(entry, layout, view.report);
       case 'recorder':
-        return band(view.recorder as RecorderView, view);
+        return band(entry, view.recorder as RecorderView, view);
     }
   });
   return {

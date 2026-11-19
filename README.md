@@ -118,8 +118,14 @@ Each region names its glyphs on its own header line. All of them:
   estimated, as on the meter and tally, and before `waits` that every ended wait is inferred.
   At 80×24 the band takes 8 rows and the regions below it scroll. Grid `focus` panes draw it too, on
   their wave's clock: agents whose lives overlap share one axis, so a column is one moment in every
-  pane, and `■` marks each agent's own stop. A woken agent's wave starts at its wake. Smaller grid
-  panes draw no band yet.
+  pane, and `■` marks each agent's own stop. A woken agent's wave starts at its wake.
+- **Strips.** Smaller grid panes draw the recorder as a strip, on the same wave clock and spend scale,
+  with no lane words and no key of their own. A card or a standard pane pins two rows to its foot,
+  spend over tools, and carries the axis in its bottom border; where its regions need the room, they
+  lose lines from just above the action, never the header or the action, and where lines are lost
+  below, the border's `↓ N more` replaces the axis. A tile draws the tools lane alone, in a spare
+  row, or in the tally's row when the tally doesn't carry `~`; a 3-row tile draws none. The strips
+  carry no `~`: the pane's own tokens line and tally do.
 - **The title** is the name Claude Code reports for the agent. A theme binds to that name.
 - **Colour** marks the state only, from a fixed table, so it reads the same on every pane: 16, 256 or
   truecolor by what `TERM` and `COLORTERM` say, none with `NO_COLOR` or `TERM=dumb`.

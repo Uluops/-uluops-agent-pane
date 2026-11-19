@@ -1,7 +1,7 @@
 {
   "spec": "agent-pane-layout/0.2",
   "layout_id": "default",
-  "layout_version": "1.1.0",
+  "layout_version": "1.2.0",
   "labels": {
     "token_meter": "TOKENS",
     "file_ledger": "FILES",
@@ -57,6 +57,10 @@
         {
           "region": "counters",
           "mode": "line"
+        },
+        {
+          "region": "recorder",
+          "mode": "inline"
         }
       ]
     },
@@ -81,6 +85,10 @@
         },
         {
           "region": "counters",
+          "mode": "line"
+        },
+        {
+          "region": "recorder",
           "mode": "line"
         }
       ]
@@ -110,6 +118,10 @@
         },
         {
           "region": "counters"
+        },
+        {
+          "region": "recorder",
+          "mode": "line"
         }
       ]
     },

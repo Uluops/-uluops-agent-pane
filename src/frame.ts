@@ -7,7 +7,7 @@ import { composeCanvas, inner, textOf, type Canvas, type PaintedPane, type Viewp
 import { atEnd, derive, finished, standingEnd, stoppedAt, type Signals } from './derive.js';
 import type { AgentFacts, Facts } from './fold.js';
 import type { Ui } from './interact.js';
-import { paintStyled, PLAIN_LOOK, rowColumns, rowHeading, type Look, type ReportView, type RowColumns } from './paint.js';
+import { paintPane, PLAIN_LOOK, rowColumns, rowHeading, type Look, type ReportView, type RowColumns } from './paint.js';
 import { project, type PaneView, type ViewHealth } from './project.js';
 import { peakRate, type Scale, type StripSpan } from './recorder.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
@@ -131,7 +131,8 @@ export function frame(
       return null;
     }
   });
-  // One spend scale for every band drawn (§5.3): the largest cell rate among them, each pane tried alone.
+  // One spend scale for every pane that draws spend (§5.3): the band and the `line` strips, not tiles
+  // (`peakRate` says 0 for them). Each pane is tried alone.
   let scale: Scale | undefined;
   plan.placements.forEach((placement, k) => {
     const entry = trees[k];
@@ -153,8 +154,8 @@ export function frame(
       const body = bodies.get(placement.id);
       const space = placement.tier === rowTier && columns !== undefined ? { ...inner(placement), columns } : inner(placement);
       const banded = span === null ? {} : { span, ...(scale === undefined ? {} : { scale }) };
-      const lines = paintStyled(tree, { ...space, ...banded, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
-      return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans) };
+      const { lines, bottom } = paintPane(tree, { ...space, ...banded, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
+      return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans), ...(bottom === undefined ? {} : { bottom }) };
     } catch {
       const name = agent.identity['name'];
       return { ...placement, lines: [`${typeof name === 'string' ? name : 'Agent'}  pane failed`] };

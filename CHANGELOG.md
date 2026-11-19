@@ -42,6 +42,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   takes 8 of the open pane's 19 to 21 inside rows, and the regions below it scroll** (D186): whether
   that reads well is the live test, and a 4-row compact form is the recorded alternative.
 
+- **Every grid pane below `focus` draws a strip** (recorder spec v0.5.4 P-c1b1, §5.2, §5.5, D209, D210),
+  on its wave's clock and the frame's one spend scale. `card` and `standard` pin two rows to the
+  pane's foot, spend over tools with no label column, and draw the axis in the bottom border, whose
+  blanks take the edge (`━` under the cursor); lines past the pane's rows show `↓ N more` there in
+  place of the axis. Regions that need more room lose lines upward from just above the action, never
+  the header or the action. A `tile` draws the tools lane alone in a spare row, else in the tally's
+  row (the tally then shares the action's line where 12 cells of action fit beside it, and goes at
+  80 columns), unless the tally carries `~`, which keeps its row; a 3-row tile draws none. Tiles draw
+  no spend, so they never set the scale. `paintPane` returns the lines and the border's axis;
+  `paintStyled` is its lines, so its callers are unchanged. **Visible change:** grid panes gain one or
+  two rows of marks, and cards an axis in the border.
 - **Grid `focus` panes draw the band, on their wave's clock** (recorder spec v0.5.3 P-c1a, §5.1,
   `src/wave.ts`). A wave is a run of agents whose lives overlap, chained by birth against the running
   end, and every member draws on its wave's span, so a column is one moment across panes. A member
@@ -71,6 +82,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `focus`, directly under the header. `layout-0.1.schema.json` is no longer shipped: the package is
   unreleased, no user layout is read in 0.x (D87), and the $id was never hosted. The specs folder
   keeps `layout-0.1/` as the prototype's oracle.
+- **The default layout document is 1.2.0** (recorder spec D209; the format stays 0.2). `recorder`
+  comes last at `tile` (`mode: inline`), `card` and `standard` (`mode: line`), and stays under the
+  header at `focus`; a row has none. `RecorderNode` carries the entry's `mode`. The schema test's
+  placement rule changed with it (c9): the band under the header at the largest tier, a strip last
+  at every tier between, none at the smallest.
 
 - A `file_touched` event whose op is none of `read`, `search`, `glob`, `edit`, `write` now fails
   whole: no file row, no trace, and one skipped event, so the tally reads `~`. It used to add a file

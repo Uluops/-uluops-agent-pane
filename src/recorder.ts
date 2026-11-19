@@ -1,9 +1,12 @@
-// The open pane's band (recorder spec §3, §4): the node and a span in, eight lines out. It only draws:
-// what each mark means and when a flag shows were decided upstream (`project`, `apply_layout`, D205).
-// Pure, and takes no `now`: `frame` puts it in the span's end. Every line is exactly `width` cells.
+// The open pane's band (recorder spec §3, §4) and the grid's strips (§5.2): the node and a span in, lines
+// out. It only draws: what each mark means and when a flag shows were decided upstream (`project`,
+// `apply_layout`, D205). Pure, and takes no `now`: `frame` puts it in the span's end. Every line is
+// exactly `width` cells.
 //
-// Rows: rule · axis · tools · texts · spend · waits · key · rule (§3.3). Each lane is a 7-cell label
-// (a `~` cell, the lane word, a space) and then `n` cells, one per `c` ms (§3.2).
+// The band (`full`): rule · axis · tools · texts · spend · waits · key · rule (§3.3). Each lane is a 7-cell
+// label (a `~` cell, the lane word, a space) and then `n` cells, one per `c` ms (§3.2). The strips have no
+// label column, so `n` is the width (§5.2): `line` is spend over tools, its axis for the pane's bottom
+// border (§5.5); `inline` is the tools lane alone. Strips carry no `~` (D211): the pane's own lines do.
 import { cells, fit } from './cells.js';
 import { TAPE } from './tape.js';
 import type { RecorderNode, Severity } from './apply_layout.js';
@@ -33,6 +36,8 @@ export interface StripRows {
   readonly c: number;
   /** The spend scale used: the largest cell rate, in tokens per second. */
   readonly top: number;
+  /** The `line` form's axis, `width` cells, for the pane's bottom border (§5.5); blanks take the edge. */
+  readonly axis?: string;
 }
 
 const LABEL = 7;
@@ -163,17 +168,43 @@ function gridOf(node: RecorderNode, strip: StripSpan, n: number): Grid {
   return { cells, c, m, at, rates: cells.map(({ spend }) => spend / (c / 1000)) };
 }
 
-/** The largest cell rate a strip draws, in tokens per second, for the frame's one scale (§5.3). */
+/** Cells a form draws in `width`: the band keeps a label column, the strips none (§5.2). */
+const cellsIn = (node: RecorderNode, width: number) => (node.mode === 'full' ? width - LABEL : width);
+
+/** Ticks from the span's start and `now` ending at the end cell while live, `n` cells (§3.2). A label that
+ *  would touch the next is dropped. The band draws it as its axis row, a card in its bottom border (§5.5). */
+function axisOf(strip: StripSpan, n: number, m: number, at: (t: number) => number): string {
+  const { start: s, end: e, live } = strip;
+  const axis: string[] = Array.from({ length: n }, () => ' ');
+  const nowAt = live ? Math.max(0, m - 3) : n + 1;
+  if (live) for (const [k, ch] of [...'now'].entries()) if (nowAt + k < n) axis[nowAt + k] = ch;
+  const length = e - s;
+  let step = STEPS.find((x) => Math.floor(length / x) + 1 <= 6) ?? (STEPS.at(-1) as number);
+  while (Math.floor(length / step) + 1 > 6) step *= 2;
+  let free = 0;
+  for (let t = 0; t <= length; t += step) {
+    const text = span(t);
+    const x = at(s + t);
+    const end = x + text.length - 1;
+    if (x < free || end >= n || end >= nowAt - 1) continue;
+    for (const [k, ch] of [...text].entries()) axis[x + k] = ch;
+    free = end + 2;
+  }
+  return axis.join('');
+}
+
+/** The largest cell rate a pane draws, in tokens per second, for the frame's one scale (§5.3). A tile
+ *  draws no spend, so it never sets the top. */
 export function peakRate(node: RecorderNode, strip: StripSpan, width: number): number {
-  const n = width - LABEL;
-  if (n < FLOOR) return 0;
+  const n = cellsIn(node, width);
+  if (node.mode === 'inline' || n < FLOOR) return 0;
   return Math.max(0, ...gridOf(node, strip, n).rates);
 }
 
 export function stripCells(node: RecorderNode, strip: StripSpan, width: number, scale?: Scale): StripRows {
-  const n = width - LABEL;
+  const n = cellsIn(node, width);
   if (n < FLOOR) return { lines: [], c: BASE, top: 0 };
-  const { start: s, end: e, live, held } = strip;
+  const { start: s, held } = strip;
   const { cells: grid, c, m, at, rates } = gridOf(node, strip, n);
   const w = BASE * 2 ** node.trace.level;
 
@@ -197,6 +228,12 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
   // One scale for the frame where `frame` passes one; the strip's own top where it is alone (§5.3).
   const top = scale?.top ?? Math.max(0, ...rates);
   const spend = rates.map((v) => (v > 0 && top > 0 ? (SPARK[Math.min(7, Math.max(1, Math.ceil(7 * Math.sqrt(v / top)))) - 1] as string) : ' '));
+  const cellsOf = (marks: readonly string[]) => marks.join('') + ' '.repeat(Math.max(0, n - marks.length));
+  // The strips (§5.2): no label, no texts, no waits, no key of their own (the grid's key is P-c1b2's).
+  if (node.mode === 'inline') return { lines: [cellsOf(tools)], c, top };
+  if (node.mode === 'line') {
+    return { lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)], c, top, axis: axisOf(strip, n, m, at) };
+  }
 
   // Waits: each span's start ⏸, then how it was held to its end. Where two overlap, ⏸ wins, then a
   // wait still held, then an answered one, then one ended by the next sign of life (the spec is silent).
@@ -219,23 +256,7 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
     for (let x = before ? i : i + 1; x <= j; x += 1) mark(x, fill);
   }
 
-  // Axis: `≥64s` in the label column when a bucket is wider than a cell; round ticks from the start;
-  // `now` ending at the end cell while live. A label that would touch the next is dropped (§3.2).
-  const axis: string[] = Array.from({ length: n }, () => ' ');
-  const nowAt = live ? Math.max(0, m - 3) : n + 1;
-  if (live) for (const [k, ch] of [...'now'].entries()) if (nowAt + k < n) axis[nowAt + k] = ch;
-  const length = e - s;
-  let step = STEPS.find((x) => Math.floor(length / x) + 1 <= 6) ?? (STEPS.at(-1) as number);
-  while (Math.floor(length / step) + 1 > 6) step *= 2;
-  let free = 0;
-  for (let t = 0; t <= length; t += step) {
-    const text = span(t);
-    const x = at(s + t);
-    const end = x + text.length - 1;
-    if (x < free || end >= n || end >= nowAt - 1) continue;
-    for (const [k, ch] of [...text].entries()) axis[x + k] = ch;
-    free = end + 2;
-  }
+  // Axis: `≥64s` in the label column when a bucket is wider than a cell (§3.2).
   const wide = w > c ? fit(`≥${span(w)}`, LABEL - 1) : '';
 
   // The key: only what was drawn, parts in this order, the lowest-ranked dropping whole first (§3.5).
@@ -276,7 +297,7 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
   return {
     lines: [
       rule,
-      wide.padEnd(LABEL) + axis.join(''),
+      wide.padEnd(LABEL) + axisOf(strip, n, m, at),
       lane('tools', node.partial, tools, n),
       lane('texts', node.partial, texts, n),
       node.tokens ? lane('spend', node.estimated, spend, n) : label('spend', false) + '—'.repeat(n),
