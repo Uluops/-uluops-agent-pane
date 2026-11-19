@@ -82,7 +82,14 @@ export interface Life {
   readonly ticks: readonly number[];
   /** Each result a person answered, in time order. */
   readonly answers: readonly number[];
+  /** Every direct stop, in time order, once each (recorder spec D213). `done_t` keeps only the latest, so
+   *  without these a woken agent that stopped again could not say when it woke. A flag stop isn't one: it
+   *  can land after a quick wake. A set, so which source said it first changes nothing. */
+  readonly stops: readonly number[];
 }
+
+/** How long a stop must stand before what follows is a wake, not a quick reply (recorder spec D213). */
+export const DORMANT_MS = 600000;
 
 /** A call's class on the recorder's tools lane, by tool name (recorder spec D199). */
 export type ToolClass = 'read' | 'write' | 'bash' | 'mcp' | 'agent' | 'other';
@@ -161,6 +168,7 @@ function newAgent(id: string): AgentFacts {
       error_t: null,
       ticks: [],
       answers: [],
+      stops: [],
     },
     trace: { level: 0, buckets: [] },
   };
@@ -448,6 +456,30 @@ export function inOrder(times: readonly number[], t: number): readonly number[] 
   return [...times.slice(0, at), t, ...times.slice(at)];
 }
 
+/** `inOrder` for a set: a time already held is not added again. */
+function inSet(times: readonly number[], t: number): readonly number[] {
+  return times.includes(t) ? times : inOrder(times, t);
+}
+
+/**
+ * The last wake (recorder spec D213): the first sign of life after a stop that stood `DORMANT_MS` or more,
+ * followed by a tool start, or null if the agent never woke. A session's end inside the life counts as a
+ * stop, so pass `ended` from the facts. Read from the life before `atEnd`, which writes that end into
+ * `done_t` and `ticks`. Scans back from the latest stop: a stop with nothing after it is the agent's end,
+ * and a quick reply joins the turns either side of it, so the latest dormant wake is the one that counts.
+ */
+export function wakeOf(life: Life, ended: number | null): number | null {
+  const inside = ended !== null && life.born_t !== null && ended > life.born_t;
+  const stops = inside ? inSet(life.stops, ended) : life.stops;
+  for (let k = stops.length - 1; k >= 0; k -= 1) {
+    const stop = stops[k] as number;
+    if (life.act_t === null || life.act_t <= stop) continue;
+    const next = life.ticks.find((t) => t > stop && !stops.includes(t));
+    if (next !== undefined && next - stop >= DORMANT_MS) return next;
+  }
+  return null;
+}
+
 function lived(life: Life, event: PaneEvent): Life {
   const { type, data, t_ms: t } = event;
   // A block isn't activity: its stamp is taken by an async hook, and can land after the agent's last
@@ -476,6 +508,7 @@ function lived(life: Life, event: PaneEvent): Life {
     error_t: type === 'agent_error' ? high(life.error_t, t) : life.error_t,
     ticks: moved ? inOrder(life.ticks, t) : life.ticks,
     answers: answered ? inOrder(life.answers, t) : life.answers,
+    stops: direct ? inSet(life.stops, t) : life.stops,
   };
 }
 

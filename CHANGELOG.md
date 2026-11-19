@@ -42,8 +42,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   takes 8 of the open pane's 19 to 21 inside rows, and the regions below it scroll** (D186): whether
   that reads well is the live test, and a 4-row compact form is the recorded alternative.
 
+- **Grid `focus` panes draw the band, on their wave's clock** (recorder spec v0.5.3 P-c1a, §5.1,
+  `src/wave.ts`). A wave is a run of agents whose lives overlap, chained by birth against the running
+  end, and every member draws on its wave's span, so a column is one moment across panes. A member
+  ends at its stop; at its last event when `derive` marks it stalled with no call open, or after
+  6 hours quiet whatever it holds; otherwise it runs to now, a held prompt included (D212). Its `■`,
+  worst finding and `▬` sit at its own stop, and `≈` draws only while it is held to now (D208). A
+  woken agent's wave starts at its wake, so its dormant past cannot chain the agents between (D213).
+  The open pane keeps the agent's own life. `frame` builds waves over every agent, each in its own
+  `try`, and takes the clock; `wave.ts` takes none.
+- `AgentFacts.life.stops`: every direct stop, in time order, once each, and `wakeOf(life, ended)`,
+  the first sign of life 10 minutes or more after a stop, followed by a tool start (recorder spec
+  D213). `done_t` keeps only the latest stop, so without these a woken agent that stopped again could
+  not say when it woke. A set, so which source reports a stop first changes nothing. The facts' shape
+  test lists it; consumers of `Life` gain a key.
+
 ### Changed
 
+- **The band's spend scale is a rate, one per frame** (recorder spec §5.3, D190). A cell's height is
+  its spend per second of the cell, on the same square-root scale, and every band on screen shares
+  the largest rate among them, so heights compare across panes and cell widths. The key prints it as
+  a rate: `▇ 9.8k/s` where it printed `▇ 9.8k`, one decimal under 10 a second, `<0.1/s` under that,
+  and `~` when the pane that sets it is estimated. With the open pane alone its scale is its own, so
+  its heights are as before: only the key's text changed.
 - **Layout format 0.2 replaces 0.1** (recorder spec D195). `schemas/layout-0.2.schema.json` adds
   `recorder` to the region enum and allows seven regions; `labels` stays closed, so the band can't
   be labelled. The default layout (`agent-pane-layout/0.2`, document `1.1.0`) puts `recorder` at

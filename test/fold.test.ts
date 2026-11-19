@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
-import { fold, foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
+import { DORMANT_MS, fold, foldAll, NO_FACTS, wakeOf, type AgentFacts, type Facts } from '../src/fold.js';
 import { Ingest } from '../src/ingest.js';
 import { EMPTY_CARRY, normalize, type Carry, type HookRecord, type PaneEvent, type StageRecord } from '../src/normalize.js';
 
@@ -101,6 +101,56 @@ test('times are running maxima, and ticks and answers keep time order, however t
   assert.equal(life.flag_t, 90);
   assert.deepEqual(life.ticks, [5, 10, 20, 50, 60, 90]);
   assert.deepEqual(life.answers, [30, 70]);
+});
+
+// Recorder spec D213: a woken agent's wave starts at its wake, which `done_t` alone can't say once it stops again.
+const MIN = 60000;
+const done = (t: number) => event('agent_done', t);
+/** A turn: a request, then a tool start. */
+const turn = (t: number) => [tokens(t), call(t + 1, 'Read', `w${t}`)];
+
+test('stops are every direct stop, in time order, once each; a flag is not one', () => {
+  const { life } = agentOf([start(0), done(50), done(20), done(50), flag(90)]);
+  assert.deepEqual(life.stops, [20, 50]);
+});
+
+test('a wake is the first sign of life after a stop that stood ten minutes, followed by a tool start', () => {
+  const at = 20 * MIN;
+  const woken = agentOf([start(0), ...turn(1), done(MIN), ...turn(at)]);
+  assert.equal(wakeOf(woken.life, null), at);
+  // A quick reply is no wake.
+  const quick = agentOf([start(0), ...turn(1), done(MIN), ...turn(MIN + 2 * MIN)]);
+  assert.equal(wakeOf(quick.life, null), null);
+  // Exactly the threshold counts; a request with no tool start after the stop does not.
+  assert.equal(wakeOf(agentOf([start(0), done(MIN), ...turn(MIN + DORMANT_MS)]).life, null), MIN + DORMANT_MS);
+  assert.equal(wakeOf(agentOf([start(0), call(1, 'Read'), done(MIN), tokens(at)]).life, null), null);
+  // Never stopped, or stopped for good.
+  assert.equal(wakeOf(agentOf([start(0), ...turn(1)]).life, null), null);
+  assert.equal(wakeOf(agentOf([start(0), ...turn(1), done(MIN)]).life, null), null);
+});
+
+test('a wake holds through a later stop, and a quick reply does not hide it', () => {
+  const wake = 3 * 60 * MIN;
+  const events = [start(0), ...turn(1), done(MIN), ...turn(wake), done(wake + MIN), ...turn(wake + 2 * MIN), done(wake + 3 * MIN)];
+  assert.equal(wakeOf(agentOf(events).life, null), wake);
+});
+
+test('a session end inside the life counts as a stop for the wake', () => {
+  const ended = 30 * MIN;
+  const { life } = agentOf([start(0), ...turn(1), ...turn(ended + 15 * MIN)]);
+  assert.equal(wakeOf(life, ended), ended + 15 * MIN);
+  assert.equal(wakeOf(life, null), null);
+  // An end before the agent was born is not its stop.
+  assert.equal(wakeOf(agentOf([start(ended), ...turn(ended + 15 * MIN)]).life, 0), null);
+});
+
+test('which source says a stop first changes no wake', () => {
+  const lines = [start(0), ...turn(1), ...turn(40 * MIN), call(41 * MIN, 'Read', 'late')];
+  const hooks = [done(MIN)];
+  const one = foldAll(NO_FACTS, [...hooks, ...lines]).instances.get('a') as AgentFacts;
+  const two = foldAll(NO_FACTS, [...lines, ...hooks]).instances.get('a') as AgentFacts;
+  assert.deepEqual(one.life, two.life);
+  assert.equal(wakeOf(one.life, null), 40 * MIN);
 });
 
 test('a line stop and a flag are kept apart', () => {

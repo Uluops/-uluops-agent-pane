@@ -18,7 +18,7 @@ import type {
   TokenNode,
 } from './apply_layout.js';
 import { cells, fit, fitTail } from './cells.js';
-import { stripCells, type StripSpan } from './recorder.js';
+import { stripCells, type Scale, type StripSpan } from './recorder.js';
 import { clean } from './sanitize.js';
 import type { Span, StyledLine } from './style.js';
 import { layoutBody } from './table.js';
@@ -44,6 +44,8 @@ export interface Surface {
   readonly report?: ReportView;
   /** The band's span, which `frame` passes to the open pane only (recorder spec §4). Absent, no band. */
   readonly span?: StripSpan;
+  /** The frame's one spend scale (recorder spec §5.3, D190). Absent, the band scales to its own top. */
+  readonly scale?: Scale;
 }
 
 /** What the shell read for the open pane: the body's lines, and what to say about them. */
@@ -409,9 +411,9 @@ export function paint(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK)
 
 /** The band's own `try` (recorder spec §4): a throw costs the band one line, never the pane. The cause is
  *  cleaned and capped as the CLI's `follow stopped` is, since an internal error can carry a path. */
-function recorderLines(node: RecorderNode, span: StripSpan, width: number): string[] {
+function recorderLines(node: RecorderNode, span: StripSpan, width: number, scale: Scale | undefined): string[] {
   try {
-    return [...stripCells(node, span, width).lines];
+    return [...stripCells(node, span, width, scale).lines];
   } catch (error) {
     return [`recorder failed: ${clean(String(error), 400)}`];
   }
@@ -454,7 +456,7 @@ export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN
         break;
       case 'recorder':
         // Drawn only where `frame` passes a span: the open pane, until P-c (recorder spec §4).
-        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width));
+        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale));
         break;
     }
   }

@@ -24,6 +24,7 @@ const PAINT = 'src/paint.ts';
 const RECORDER = 'src/recorder.ts';
 const COMPOSE = 'src/compose.ts';
 const FRAME = 'src/frame.ts';
+const WAVE = 'src/wave.ts';
 // No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
 // must-die control refuses them. Spawned tests in `test/cli.test.ts` hold the CLI.
 const TTY = 'src/tty.ts';
@@ -6364,9 +6365,9 @@ const cacheText`,
   {
     file: PAINT,
     name: `the band prints its caption`,
-    from: `if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width));`,
+    from: `if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale));`,
     to: `lines.push(caption(tree, look, region as never));
-        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width));`,
+        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale));`,
   },
   {
     file: RECORDER,
@@ -6395,8 +6396,8 @@ const cacheText`,
   {
     file: RECORDER,
     name: `a wide bucket puts its letter last`,
-    from: `const head = grid[lo] as Cell;`,
-    to: `const head = grid[hi] as Cell;`,
+    from: `const head = cells[lo] as Cell;`,
+    to: `const head = cells[hi] as Cell;`,
   },
   {
     file: RECORDER,
@@ -6408,8 +6409,8 @@ const cacheText`,
   {
     file: RECORDER,
     name: `a wide bucket spends its whole sum in every cell`,
-    from: `cell.spend += bucket.spend / (hi - lo + 1);`,
-    to: `cell.spend += bucket.spend;`,
+    from: `cell.spend += (bucket.spend * share) / (hi - lo + 1);`,
+    to: `cell.spend += bucket.spend * share;`,
   },
   {
     file: RECORDER,
@@ -6432,30 +6433,30 @@ const cacheText`,
   {
     file: RECORDER,
     name: `an open call draws from the start`,
-    from: `if (node.open !== null) for (let i = at(node.open); i < m; i += 1)`,
-    to: `if (node.open !== null) for (let i = 0; i < m; i += 1)`,
+    from: `if (node.open !== null) for (let i = at(node.open); i <= last; i += 1)`,
+    to: `if (node.open !== null) for (let i = 0; i <= last; i += 1)`,
   },
   {
     file: RECORDER,
     name: `the finding sits on the stop`,
-    from: `if (node.worst !== null) tools[Math.max(0, m - 2)] = WORST[node.worst];`,
-    to: `if (node.worst !== null) tools[m - 1] = WORST[node.worst];`,
+    from: `if (node.worst !== null) tools[Math.max(0, stop - 1)] = WORST[node.worst];`,
+    to: `if (node.worst !== null) tools[stop] = WORST[node.worst];`,
   },
   {
     file: RECORDER,
     name: `the stop draws over the finding`,
-    from: `    tools[m - 1] = STOP;
-    if (node.worst !== null) tools[Math.max(0, m - 2)] = WORST[node.worst];`,
-    to: `    if (node.worst !== null) tools[Math.max(0, m - 2)] = WORST[node.worst];
-    tools[m - 1] = STOP;`,
+    from: `    tools[stop] = STOP;
+    if (node.worst !== null) tools[Math.max(0, stop - 1)] = WORST[node.worst];`,
+    to: `    if (node.worst !== null) tools[Math.max(0, stop - 1)] = WORST[node.worst];
+    tools[stop] = STOP;`,
   },
   {
     file: RECORDER,
     name: `a stop and finding while live`,
-    from: `  if (!live) {
-    tools[m - 1] = STOP;`,
+    from: `  if (node.stop !== null) {
+    const stop = at(node.stop);`,
     to: `  if (true) {
-    tools[m - 1] = STOP;`,
+    const stop = at(node.stop ?? e);`,
   },
   {
     file: RECORDER,
@@ -6490,7 +6491,7 @@ const cacheText`,
   {
     file: RECORDER,
     name: `an open block on a stopped agent still held`,
-    from: `end === 'open' && live ? '≈' : null`,
+    from: `end === 'open' && node.stop === null && held ? '≈' : null`,
     to: `end === 'open' ? '≈' : null`,
   },
   {
@@ -6522,13 +6523,213 @@ const cacheText`,
   {
     file: FRAME,
     name: `every pane gets a span`,
-    from: `const band = placement.scroll !== undefined ? of(placement.id).view.recorder : null;`,
-    to: `const band = of(placement.id).view.recorder;`,
+    from: `      if (placement.scroll !== undefined) {
+        const stopped = band.stop !== null;`,
+    to: `      if (false) {
+        const stopped = band.stop !== null;`,
   },
   {
     file: FRAME,
     name: `a stopped band runs to now`,
-    from: `end: band.stop ?? now,`,
-    to: `end: now,`,
+    from: `end: band.stop ?? now, live: !stopped, held: !stopped`,
+    to: `end: now, live: !stopped, held: !stopped`,
+  },
+  {
+    file: FOLD,
+    name: `a flag stop is a stop for the wake`,
+    from: `stops: direct ? inSet(life.stops, t) : life.stops,`,
+    to: `stops: type === 'agent_done' ? inSet(life.stops, t) : life.stops,`,
+  },
+  {
+    file: FOLD,
+    name: `stops are a list, not a set`,
+    from: `return times.includes(t) ? times : inOrder(times, t);`,
+    to: `return inOrder(times, t);`,
+  },
+  {
+    file: FOLD,
+    name: `any gap is a wake`,
+    from: `if (next !== undefined && next - stop >= DORMANT_MS) return next;`,
+    to: `if (next !== undefined && next - stop >= 0) return next;`,
+  },
+  {
+    file: FOLD,
+    name: `a wake needs no tool start`,
+    from: `    if (life.act_t === null || life.act_t <= stop) continue;
+`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `a session end is no stop for the wake`,
+    from: `const inside = ended !== null && life.born_t !== null && ended > life.born_t;`,
+    to: `const inside = false;`,
+  },
+  {
+    file: FOLD,
+    name: `an end before the birth is a stop`,
+    from: `&& ended > life.born_t;`,
+    to: `&& ended >= 0;`,
+  },
+  {
+    file: FOLD,
+    name: `the first stop decides, not the latest`,
+    from: `for (let k = stops.length - 1; k >= 0; k -= 1) {`,
+    to: `for (let k = 0; k < stops.length; k += 1) {`,
+  },
+  {
+    file: FOLD,
+    name: `a quick reply hides the wake before it`,
+    from: `    if (next !== undefined && next - stop >= DORMANT_MS) return next;
+  }`,
+    to: `    if (next !== undefined) return next - stop >= DORMANT_MS ? next : null;
+  }`,
+  },
+  {
+    file: WAVE,
+    name: `a woken member starts at its birth`,
+    from: `const born = wake !== null && wake > band.born ? wake : band.born;`,
+    to: `const born = band.born;`,
+  },
+  {
+    file: WAVE,
+    name: `no cap on a live member`,
+    from: `silent || quiet >= LIVE_CAP_MS`,
+    to: `silent`,
+  },
+  {
+    file: WAVE,
+    name: `a stalled member with a call open ends`,
+    from: `signals.active.includes('stalled') && band.open === null`,
+    to: `signals.active.includes('stalled')`,
+  },
+  {
+    file: WAVE,
+    name: `stalled read from the signal`,
+    from: `signals.active.includes('stalled') && band.open === null`,
+    to: `signals.signal === 'stalled' && band.open === null`,
+  },
+  {
+    file: WAVE,
+    name: `a stopped member runs on`,
+    from: `  if (band.stop !== null) return { born, end: band.stop };
+`,
+    to: ``,
+  },
+  {
+    file: WAVE,
+    name: `born at the running end starts a wave`,
+    from: `if (wave.length > 0 && m.born > running) close();`,
+    to: `if (wave.length > 0 && m.born >= running) close();`,
+  },
+  {
+    file: WAVE,
+    name: `a wave is live only when every member is`,
+    from: `const live = wave.some((m) => m.held);`,
+    to: `const live = wave.every((m) => m.held);`,
+  },
+  {
+    file: WAVE,
+    name: `a wave ends at its last member's end`,
+    from: `const end = Math.max(...wave.map((m) => m.end));`,
+    to: `const end = (wave.at(-1) as Member).end;`,
+  },
+  {
+    file: WAVE,
+    name: `a wave starts at its last member`,
+    from: `const start = Math.min(...wave.map((m) => m.born));`,
+    to: `const start = (wave.at(-1) as Member).born;`,
+  },
+  {
+    file: RECORDER,
+    name: `a straddling bucket gives all its spend`,
+    from: `const share = late && key * w < s ? ((key + 1) * w - s) / w : 1;`,
+    to: `const share = 1;`,
+  },
+  {
+    file: RECORDER,
+    name: `a block before the strip is drawn`,
+    from: `    if (to !== null && to < s) continue;
+`,
+    to: ``,
+  },
+  {
+    file: RECORDER,
+    name: `an earlier block holds cell 0`,
+    from: `    if (!before) mark(i, HELD);`,
+    to: `    mark(i, HELD);`,
+  },
+  {
+    file: RECORDER,
+    name: `≈ ignores held`,
+    from: `end === 'open' && node.stop === null && held ? '≈' : null`,
+    to: `end === 'open' && node.stop === null ? '≈' : null`,
+  },
+  {
+    file: RECORDER,
+    name: `the frame's scale is ignored`,
+    from: `const top = scale?.top ?? Math.max(0, ...rates);`,
+    to: `const top = Math.max(0, ...rates);`,
+  },
+  {
+    file: RECORDER,
+    name: `a rate is a cell's spend`,
+    from: `rates: cells.map(({ spend }) => spend / (c / 1000))`,
+    to: `rates: cells.map(({ spend }) => spend)`,
+  },
+  {
+    file: RECORDER,
+    name: `an estimated top says nothing`,
+    from: `\`▇ \${estimated ? '~' : ''}\${rate(top)}\``,
+    to: `\`▇ \${rate(top)}\``,
+  },
+  {
+    file: RECORDER,
+    name: `no decimal below ten a second`,
+    from: `  if (perSecond >= 0.1) return \`\${perSecond.toFixed(1)}/s\`;
+`,
+    to: ``,
+  },
+  {
+    file: RECORDER,
+    name: `a slow rate prints 0`,
+    from: `  return '<0.1/s';`,
+    to: `  return \`\${Math.round(perSecond)}/s\`;`,
+  },
+  {
+    file: RECORDER,
+    name: `busy runs past the stop`,
+    from: `const last = node.stop === null ? m - 1 : at(node.stop);`,
+    to: `const last = m - 1;`,
+  },
+  {
+    file: RECORDER,
+    name: `the stop parts of the key while running`,
+    from: `...(node.stop !== null ? [\`\${STOP} stop\`] : []),`,
+    to: `...[\`\${STOP} stop\`],`,
+  },
+  {
+    file: FRAME,
+    name: `the bands keep their own scales`,
+    from: `const banded = span === null ? {} : { span, ...(scale === undefined ? {} : { scale }) };`,
+    to: `const banded = span === null ? {} : { span };`,
+  },
+  {
+    file: FRAME,
+    name: `the last band sets the scale`,
+    from: `if (top > 0 && (scale === undefined || top > scale.top)) scale = { top, estimated: entry.band.estimated };`,
+    to: `if (top > 0) scale = { top, estimated: entry.band.estimated };`,
+  },
+  {
+    file: FRAME,
+    name: `a member runs to its stop when held`,
+    from: `return end === null ? [] : [{ id, born: end.born, end: end.end ?? now, held: end.end === null }];`,
+    to: `return end === null ? [] : [{ id, born: end.born, end: end.end ?? now, held: false }];`,
+  },
+  {
+    file: FRAME,
+    name: `a grid pane draws no band`,
+    from: `      return { tree, band, span: waves.get(placement.id) ?? null };`,
+    to: `      return { tree, band, span: null };`,
   },
 ];

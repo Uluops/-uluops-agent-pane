@@ -1,7 +1,7 @@
 // One frame: every stage, from facts to screen rows (pipeline §1). Pure, so the shell's only work is
 // reading, timing and writing. A pane that fails to draw shows its title and `pane failed`, alone; it
 // is past `fold`, so it isn't counted as skipped (spec §5.3).
-import { applyLayout, type Layout } from './apply_layout.js';
+import { applyLayout, type Layout, type PaneTree, type RecorderNode } from './apply_layout.js';
 import { arrange, listOrder, ordinals, spawnOrder, type Plan } from './arrange.js';
 import { composeCanvas, inner, textOf, type Canvas, type PaintedPane, type Viewport } from './compose.js';
 import { atEnd, derive, finished, standingEnd, stoppedAt, type Signals } from './derive.js';
@@ -9,8 +9,10 @@ import type { AgentFacts, Facts } from './fold.js';
 import type { Ui } from './interact.js';
 import { paintStyled, PLAIN_LOOK, rowColumns, rowHeading, type Look, type ReportView, type RowColumns } from './paint.js';
 import { project, type PaneView, type ViewHealth } from './project.js';
+import { peakRate, type Scale, type StripSpan } from './recorder.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
 import { viewLine, type ViewNotice } from './view_line.js';
+import { member, waveSpans, type Member } from './wave.js';
 
 export interface Status {
   readonly session: string;
@@ -102,17 +104,56 @@ export function frame(
         }
       }))
     : undefined;
-  const placed: PaintedPane[] = plan.placements.map((placement) => {
+  // The wave clock (recorder spec §5.1): over every agent, not only the placed ones, so a wave's span
+  // holds still when a pane scrolls off. Each member is tried alone, as `rowColumns` tries each tree.
+  const members: Member[] = [...seen].flatMap(([id, { view, signals }]) => {
+    try {
+      const raw = (facts.instances.get(id) as AgentFacts).life;
+      const end = member(view, signals, raw, facts.ended);
+      return end === null ? [] : [{ id, born: end.born, end: end.end ?? now, held: end.end === null }];
+    } catch {
+      return [];
+    }
+  });
+  const waves = waveSpans(members);
+  // Each placed pane's tree once, and its band's span: the open pane's own life (D190), a grid pane's wave.
+  const trees = plan.placements.map((placement): { tree: PaneTree; band: RecorderNode | null; span: StripSpan | null } | null => {
+    try {
+      const tree = treeOf(placement.id, placement.tier);
+      const band = (tree.regions.find((r) => r.region === 'recorder') as RecorderNode | undefined) ?? null;
+      if (band === null) return { tree, band, span: null };
+      if (placement.scroll !== undefined) {
+        const stopped = band.stop !== null;
+        return { tree, band, span: { start: band.born, end: band.stop ?? now, live: !stopped, held: !stopped } };
+      }
+      return { tree, band, span: waves.get(placement.id) ?? null };
+    } catch {
+      return null;
+    }
+  });
+  // One spend scale for every band drawn (§5.3): the largest cell rate among them, each pane tried alone.
+  let scale: Scale | undefined;
+  plan.placements.forEach((placement, k) => {
+    const entry = trees[k];
+    if (entry === undefined || entry === null || entry.band === null || entry.span === null) return;
+    try {
+      const top = peakRate(entry.band, entry.span, inner(placement).width);
+      if (top > 0 && (scale === undefined || top > scale.top)) scale = { top, estimated: entry.band.estimated };
+    } catch {
+      // A pane whose band throws adds nothing to the scale; it paints, or fails, on its own below.
+    }
+  });
+  const placed: PaintedPane[] = plan.placements.map((placement, k) => {
     const { agent } = of(placement.id);
     try {
       const theme = resolve(agent.identity, looks.themes, looks.archetypes);
-      const tree = treeOf(placement.id, placement.tier);
+      const entry = trees[k];
+      if (entry === undefined || entry === null) throw new Error('no tree');
+      const { tree, span } = entry;
       const body = bodies.get(placement.id);
       const space = placement.tier === rowTier && columns !== undefined ? { ...inner(placement), columns } : inner(placement);
-      // The band's span goes to the open pane only, the placement that scrolls (recorder spec §4, D190).
-      const band = placement.scroll !== undefined ? of(placement.id).view.recorder : null;
-      const span = band === null ? {} : { span: { start: band.born, end: band.stop ?? now, live: band.stop === null } };
-      const lines = paintStyled(tree, { ...space, ...span, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
+      const banded = span === null ? {} : { span, ...(scale === undefined ? {} : { scale }) };
+      const lines = paintStyled(tree, { ...space, ...banded, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
       return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans) };
     } catch {
       const name = agent.identity['name'];

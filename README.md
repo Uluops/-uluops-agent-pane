@@ -108,7 +108,7 @@ Each region names its glyphs on its own header line. All of them:
 | `▬` | recorder, `tools` | a call was open here; one still open runs to `now`, or to the stop |
 | `▲` `●` `○` `■` | recorder, `tools` | the worst finding, once the agent has stopped and its findings are read, then `■`, the stop |
 | `·` `∘` `∗` `▪` `█` | recorder, `texts` | the tape's marks, the highest op in the cell |
-| `▁`…`▇` | recorder, `spend` | tokens spent in the cell, on a square-root scale; the key gives the full height (`▇ 9.8k`); `—` across the lane when the meter is stopped |
+| `▁`…`▇` | recorder, `spend` | tokens spent in the cell, per second of it, on a square-root scale; the key gives the full height as a rate (`▇ 9.8k/s`), one scale for every band on screen; `—` across the lane when the meter is stopped |
 | `⏸` `═` `┄` `≈` | recorder, `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
 
 - **The recorder** is the open pane's band, under the header, from the agent's first tool call: an
@@ -116,7 +116,10 @@ Each region names its glyphs on its own header line. All of them:
   power of two seconds wide, the smallest that fits; `≥64s` at the axis's left says the record's own
   buckets are wider than a cell, so finer detail isn't there. `~` before a lane word marks it short or
   estimated, as on the meter and tally, and before `waits` that every ended wait is inferred.
-  Grid panes draw no band yet. At 80×24 the band takes 8 rows and the regions below it scroll.
+  At 80×24 the band takes 8 rows and the regions below it scroll. Grid `focus` panes draw it too, on
+  their wave's clock: agents whose lives overlap share one axis, so a column is one moment in every
+  pane, and `■` marks each agent's own stop. A woken agent's wave starts at its wake. Smaller grid
+  panes draw no band yet.
 - **The title** is the name Claude Code reports for the agent. A theme binds to that name.
 - **Colour** marks the state only, from a fixed table, so it reads the same on every pane: 16, 256 or
   truecolor by what `TERM` and `COLORTERM` say, none with `NO_COLOR` or `TERM=dumb`.
