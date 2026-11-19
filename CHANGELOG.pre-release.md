@@ -1,9 +1,13 @@
-# Changelog
+# Pre-release changelog
 
-All notable changes to this project will be documented in this file.
+The development record of `@uluops/agent-pane` from its first commit to its first publish: what changed,
+why, and what it replaced, with the design spec's decision numbers (`D…`) and the reviews that led to
+each change. It is for developers. It stays in the repository and does not ship in the package.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+It closes at the first publish. From then on, `CHANGELOG.md` records what changes for people who
+install the package. Until then, every change is logged here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
@@ -80,6 +84,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test lists it; consumers of `Life` gain a key.
 
 ### Changed
+
+- **Two changelogs** (Alex 2026-11-19, from consumer-validate tracker run #19 on `-uluops-agent-pane`).
+  This file was `CHANGELOG.md`. It is now the pre-release development record, kept in the repository
+  and left out of the package. `CHANGELOG.md` starts empty and records changes from the first public
+  release on. Bored-observer read the old file as 826 lines of deltas against builds no consumer
+  installed (62, TEDIOUS). Rewriting it for consumers would have lost the decision record, so it was
+  split instead. `check:pack` now fails if this file is in the tarball, since npm's packer can add
+  changelog-named files whatever `files` says. Its control (the file added to `files`) fails with
+  `stray CHANGELOG.pre-release.md`. The duplicate `### Changed` heading here is merged, and the theme
+  schema entry now says when the loader began following D169.
+- **README fixes from the same run.**
+  - `./validate` has a usage example and the `Problem` shape (docs-validator's critical item).
+  - `--session` names its 8-character minimum: `SESSION_ID` needs 8 or more before any prefix match
+    (dx-validator).
+  - The recorder bullets are split into the band, the shared clock and the strips, with the layout
+    edge cases the screen already shows taken out (bored-observer).
+  - `~` reads as approximate, not as a floor. It covers skipped records, an approximated counter and
+    an inferred wait end, and the third tends high (wittgenstein-analyst).
+  - Size names every tier, the rows that finished agents drop to, and the open pane at `focus`.
+  - The `hooks silent` row leads with what is lost.
+- **JSDoc on the `./validate` exports** (`Rule`, `Problem.detail`, `FLOOR`, `DEPTHS`, `CheckedDepth`,
+  `contrast`, `hexAt`, `FloorRatio`, `floorOf`, and `validateTheme` with `@param`, `@returns` and an
+  `@example` run against the code). Comments only; nothing a caller can observe changes.
 
 - **The band's spend scale is a rate, one per frame** (recorder spec §5.3, D190). A cell's height is
   its spend per second of the cell, on the same square-root scale, and every band on screen shares
@@ -395,8 +422,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   characters. Without agent-metrics no pane prints one. Paths are under the home folder whatever
   `CLAUDE_CONFIG_DIR` says, because agent-metrics writes there.
 
-### Changed
-
 - The open pane's token bar and legend start under the `TOKENS` caption, at the region's first column,
   not 9 cells in under the total (spec D182, layout §4.5). The head line is unchanged. The legend loses
   its middle step: it is one line where that fits, else the prompt's side over the output's, else
@@ -508,8 +533,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   author's choice.
 - The theme schema's `agent` description states the resolved precedence (spec D169): the source decides
   first (your folder, then injected, then the package's), and an exact name wins over a profile only
-  within a source. The loader still ranks name over profile across sources; it follows D169 when that
-  unit is built.
+  within a source. When this landed, the loader still ranked name over profile across sources; it has
+  followed D169 since that unit was built (the theme precedence entry above).
 - `schemas/` is now the one copy of the event 0.3, theme 0.3 and layout 0.1 schemas (spec D158). The
   spec drafts' copies are deleted, and their prototypes read these. `theme_id` is capped at 64 characters
   and `theme_version` at 32, in the schema and in `validate.ts`. The cap is so the registry's theme
