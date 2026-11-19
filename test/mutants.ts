@@ -2650,7 +2650,7 @@ const cacheText`,
   {
     file: PAINT,
     name: `a tile drops its counters`,
-    from: `        lines.push(...(region.mode === 'full' ? countersFull(region, cap, width) : countersLines(region, width, rows !== undefined && lines.length + 2 <= rows)));
+    from: `        lines.push(...(region.mode === 'full' ? countersFull(region, cap, width) : countersLines(region, width, rows !== undefined && lines.length + 2 + reserve <= rows)));
 `,
     to: ``,
   },
@@ -6731,5 +6731,128 @@ const cacheText`,
     name: `a grid pane draws no band`,
     from: `      return { tree, band, span: waves.get(placement.id) ?? null };`,
     to: `      return { tree, band, span: null };`,
+  },
+  // P-c1b1 (recorder spec c4's strip clauses, c5, c6, c7, c9).
+  {
+    file: RECORDER,
+    name: `a strip keeps the band's label column`,
+    from: `(node.mode === 'full' ? width - LABEL : width)`,
+    to: `(width - LABEL)`,
+  },
+  {
+    file: RECORDER,
+    name: `a tile strip sets the top`,
+    from: `if (node.mode === 'inline' || n < FLOOR) return 0;`,
+    to: `if (n < FLOOR) return 0;`,
+  },
+  {
+    file: RECORDER,
+    name: `a line strip draws tools over spend`,
+    from: `lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)]`,
+    to: `lines: [cellsOf(tools), node.tokens ? cellsOf(spend) : '—'.repeat(n)]`,
+  },
+  {
+    file: RECORDER,
+    name: `a strip without tokens draws blank spend`,
+    from: `lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)]`,
+    to: `lines: [node.tokens ? cellsOf(spend) : ' '.repeat(n), cellsOf(tools)]`,
+  },
+  {
+    file: RECORDER,
+    name: `a line strip draws no axis`,
+    from: `c, top, axis: axisOf(strip, n, m, at) };`,
+    to: `c, top };`,
+  },
+  {
+    file: RECORDER,
+    name: `strip cells counted from the span start, not the epoch`,
+    from: `    const from = Math.floor((key * w) / c) - first;
+    const to = Math.floor(((key + 1) * w - 1) / c) - first;`,
+    to: `    const from = Math.floor((key * w - s) / c);
+    const to = Math.floor(((key + 1) * w - 1 - s) / c);`,
+  },
+  {
+    file: COMPOSE,
+    name: `the axis offset by one cell`,
+    from: `const shown = fit(axis, Math.max(0, width));`,
+    to: `const shown = \` \${fit(axis, Math.max(0, width - 1))}\`;`,
+  },
+  {
+    file: COMPOSE,
+    name: `the axis keeps its blanks`,
+    from: `return shown.replaceAll(' ', line) + line.repeat(Math.max(0, width - cells(shown)));`,
+    to: `return shown + line.repeat(Math.max(0, width - cells(shown)));`,
+  },
+  {
+    file: COMPOSE,
+    name: `the axis loses the cursor's edge`,
+    from: `return shown.replaceAll(' ', line) + line.repeat(Math.max(0, width - cells(shown)));`,
+    to: `return shown.replaceAll(' ', '─') + line.repeat(Math.max(0, width - cells(shown)));`,
+  },
+  {
+    file: COMPOSE,
+    name: `the axis outranks lost lines`,
+    from: `if (more <= 0 && axis !== undefined) {`,
+    to: `if (axis !== undefined) {`,
+  },
+  {
+    file: PAINT,
+    name: `the tally keeps its row from a tile strip`,
+    from: `countersLines(region, width, rows !== undefined && lines.length + 2 + reserve <= rows)`,
+    to: `countersLines(region, width, rows !== undefined && lines.length + 2 <= rows)`,
+  },
+  {
+    file: PAINT,
+    name: `a tile strip takes the action's row`,
+    from: `    if (rows !== undefined && lines.length + drawn.lines.length <= rows) lines.push(...drawn.lines);`,
+    to: `    if (rows !== undefined) {
+      if (lines.length + drawn.lines.length > rows) lines.pop();
+      lines.push(...drawn.lines);
+    }`,
+  },
+  {
+    file: PAINT,
+    name: `a 3-row tile draws a strip`,
+    from: `    if (rows !== undefined && lines.length + drawn.lines.length <= rows) lines.push(...drawn.lines);`,
+    to: `    if (rows !== undefined && lines.length <= rows) lines.push(...drawn.lines);`,
+  },
+  {
+    file: PAINT,
+    name: `a tile strip takes a partial agent's tally row`,
+    from: `band.mode === 'line' ? drawn.lines.length : band.partial ? 0 : 1;`,
+    to: `band.mode === 'line' ? drawn.lines.length : 1;`,
+  },
+  {
+    file: PAINT,
+    name: `a card strip appended, not pinned`,
+    from: `    while (lines.length < room) lines.push('');
+`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `a card's cut taken from the end`,
+    from: `let over = action ?? lines.length;`,
+    to: `let over = lines.length;`,
+  },
+  {
+    file: PAINT,
+    name: `a card's cut takes the header`,
+    from: `while (lines.length > room && over - 1 >= headed) {`,
+    to: `while (lines.length > room && over - 1 >= 0) {`,
+  },
+  {
+    file: FRAME,
+    name: `the frame drops a card's axis`,
+    from: `spans: lines.map((l) => l.spans), ...(bottom === undefined ? {} : { bottom }) };`,
+    to: `spans: lines.map((l) => l.spans) };`,
+  },
+  {
+    file: LAYOUT,
+    name: `a strip forgets its mode`,
+    from: `    region: 'recorder',
+    mode: entry.mode ?? 'full',`,
+    to: `    region: 'recorder',
+    mode: 'full',`,
   },
 ];

@@ -34,6 +34,7 @@ const traceOf = (parts: Record<number, Part>, level = 0) => ({
 });
 const node = (more: Partial<RecorderNode> = {}): RecorderNode => ({
   region: 'recorder',
+  mode: 'full',
   trace: traceOf({ 0: { starts: { read: 1 }, spend: 10 } }),
   open: null,
   spans: [],

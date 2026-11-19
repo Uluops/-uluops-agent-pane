@@ -58,11 +58,12 @@ test('layout 0.2 takes the default layout and refuses an unknown key', () => {
 interface Tier {
   readonly id: string;
   readonly min: { readonly cols: number; readonly rows: number };
-  readonly regions: readonly { readonly region: string; readonly limit?: number; readonly sprite?: string }[];
+  readonly regions: readonly { readonly region: string; readonly mode?: string; readonly limit?: number; readonly sprite?: string }[];
 }
 
 /** What a schema can't say about a layout: the prototype's rules (`layout-0.1/test_layout.py:43-66` in the
- *  specs folder), re-run on 0.2, plus 0.2's own: the band only at `focus`, under the header (recorder spec b8). */
+ *  specs folder), re-run on 0.2, plus 0.2's own (recorder spec c9, which replaced b8's): the recorder under the
+ *  header at the largest tier, last at every tier between, and never at the smallest, a row. */
 function layoutRules(tiers: readonly Tier[]): string[] {
   const errs: string[] = [];
   const names = (t: Tier) => t.regions.map(({ region }) => region);
@@ -78,7 +79,11 @@ function layoutRules(tiers: readonly Tier[]): string[] {
     if (rs[0] !== 'header') errs.push(`${t.id}: header must come first`);
     if (new Set(rs).size !== rs.length) errs.push(`${t.id}: a region appears twice`);
     if (rs.includes('report') && n !== tiers.length - 1) errs.push('report belongs to the largest tier only');
-    if (rs.includes('recorder') && (t.id !== 'focus' || rs[1] !== 'recorder')) errs.push(`${t.id}: the recorder is at focus only, under the header`);
+    if (rs.includes('recorder')) {
+      if (n === 0) errs.push(`${t.id}: a row draws no recorder`);
+      else if (n === tiers.length - 1 && rs[1] !== 'recorder') errs.push(`${t.id}: the band sits under the header`);
+      else if (n > 0 && n < tiers.length - 1 && rs.at(-1) !== 'recorder') errs.push(`${t.id}: a strip comes last`);
+    }
     for (const r of t.regions) {
       if (r.limit !== undefined && !['file_ledger', 'findings'].includes(r.region)) errs.push(`${t.id}: limit does not apply to ${r.region}`);
       if (r.sprite !== undefined && r.region !== 'header') errs.push(`${t.id}: sprite applies to header only`);
@@ -87,19 +92,27 @@ function layoutRules(tiers: readonly Tier[]): string[] {
   return errs;
 }
 
-test('layout 0.2: the band is at focus only, under the header, and the tiers still nest (b8)', () => {
+test('layout 0.2, document 1.2.0: the band under the header at focus, a strip last at tile, card and standard, none in a row (c9)', () => {
   const validate = validator('layout-0.2.schema.json');
-  const layout = json('test/fixtures/default.layout.json') as { tiers: Tier[] };
+  const layout = json('test/fixtures/default.layout.json') as { layout_version: string; tiers: Tier[] };
+  assert.equal(layout.layout_version, '1.2.0');
+  assert.ok(validate(layout));
   assert.deepEqual(layoutRules(layout.tiers), []);
-  const focus = layout.tiers.find(({ id }) => id === 'focus') as Tier;
-  assert.deepEqual(focus.regions.slice(0, 2).map(({ region }) => region), ['header', 'recorder']);
+  const at = (id: string) => layout.tiers.find((t) => t.id === id) as Tier;
+  const recorderOf = (id: string) => at(id).regions.find(({ region }) => region === 'recorder');
+  assert.deepEqual(['row', 'tile', 'card', 'standard', 'focus'].map((id) => recorderOf(id)?.mode ?? (recorderOf(id) ? 'full' : null)), [null, 'inline', 'line', 'line', 'full']);
+  const focus = at('focus');
   const withTier = (id: string, regions: Tier['regions']) => ({ ...layout, tiers: layout.tiers.map((t) => (t.id === id ? { ...t, regions } : t)) });
-  // Controls: the band on `tile` breaks the nesting (no tier above it but `focus` has one), and an eighth
-  // region is over the schema's seven.
-  const tile = layout.tiers.find(({ id }) => id === 'tile') as Tier;
-  const onTile = withTier('tile', [...tile.regions, { region: 'recorder' }]);
-  assert.ok(validate(onTile), 'the schema allows it: the rule is the one that must catch it');
-  assert.ok(layoutRules(onTile.tiers).some((e) => e.startsWith('tiers must nest: tile')), JSON.stringify(layoutRules(onTile.tiers)));
+  const without = (id: string) => at(id).regions.filter(({ region }) => region !== 'recorder');
+  // Controls: each must be caught by the rule, though the schema allows it.
+  const offCard = withTier('card', without('card'));
+  assert.ok(validate(offCard), 'the schema allows it: the rule is the one that must catch it');
+  assert.ok(layoutRules(offCard.tiers).some((e) => e.startsWith('tiers must nest: tile')), JSON.stringify(layoutRules(offCard.tiers)));
+  const onRow = withTier('row', [...at('row').regions, { region: 'recorder' }]);
+  assert.ok(validate(onRow));
+  assert.ok(layoutRules(onRow.tiers).some((e) => e.startsWith('row: a row draws no recorder')), JSON.stringify(layoutRules(onRow.tiers)));
+  const notLast = withTier('standard', [...without('standard').slice(0, 2), { region: 'recorder' }, ...without('standard').slice(2)]);
+  assert.ok(layoutRules(notLast.tiers).some((e) => e === 'standard: a strip comes last'), JSON.stringify(layoutRules(notLast.tiers)));
   assert.ok(layoutRules(withTier('focus', [focus.regions[0] as Tier['regions'][number], ...focus.regions.slice(2), { region: 'recorder' }]).tiers).some((e) => e.includes('under the header')));
   assert.equal(validate(withTier('focus', [...focus.regions, { region: 'counters' }])), false, 'an eighth region');
   assert.equal(validate({ ...layout, labels: { recorder: 'BAND' } }), false, 'the band takes no label: labels are closed');
