@@ -2447,8 +2447,8 @@ function count(value: number): string {
   {
     file: PAINT,
     name: `paint ignores width`,
-    from: `return lines.map((line) => fitLine(line, width));`,
-    to: `return lines.map((line) => (typeof line === 'string' ? { text: line, spans: [] } : line));`,
+    from: `if (drawn === null || band === undefined) return { lines: lines.map((line) => fitLine(line, width)) };`,
+    to: `if (drawn === null || band === undefined) return { lines: lines.map((line) => (typeof line === 'string' ? { text: line, spans: [] } : line)) };`,
   },
   {
     file: PAINT,
@@ -2625,8 +2625,8 @@ const cacheText`,
   {
     file: PAINT,
     name: `a row's line can overrun`,
-    from: `    return [fitLine(line, width)];`,
-    to: `    return [typeof line === 'string' ? { text: line, spans: [] } : line];`,
+    from: `    return { lines: [fitLine(line, width)] };`,
+    to: `    return { lines: [typeof line === 'string' ? { text: line, spans: [] } : line] };`,
   },
   {
     file: PAINT,
@@ -2687,14 +2687,14 @@ const cacheText`,
   {
     file: PAINT,
     name: `a spare row goes unused`,
-    from: `rows !== undefined && lines.length + 2 <= rows`,
+    from: `rows !== undefined && lines.length + 2 + reserve <= rows`,
     to: `false`,
   },
   {
     file: PAINT,
     name: `the action takes a row it hasn't got`,
-    from: `rows !== undefined && lines.length + 2 <= rows`,
-    to: `rows !== undefined && lines.length + 1 <= rows`,
+    from: `rows !== undefined && lines.length + 2 + reserve <= rows`,
+    to: `rows !== undefined && lines.length + 1 + reserve <= rows`,
   },
   {
     file: PAINT,
@@ -2841,7 +2841,7 @@ const cacheText`,
   {
     file: COMPOSE,
     name: `the bottom border is missed`,
-    from: `put(canvas, marks, x, y + h - 1, \`└\${below(pane.lines.length - from - (h - 2), w - 2, line)}┘\`);`,
+    from: `put(canvas, marks, x, y + h - 1, \`└\${below(pane.lines.length - from - (h - 2), w - 2, line, pane.bottom)}┘\`);`,
     to: ``,
   },
   {
@@ -6365,9 +6365,9 @@ const cacheText`,
   {
     file: PAINT,
     name: `the band prints its caption`,
-    from: `if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale));`,
+    from: `if (region.mode === 'full' && surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale).lines);`,
     to: `lines.push(caption(tree, look, region as never));
-        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale));`,
+        if (region.mode === 'full' && surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale).lines);`,
   },
   {
     file: RECORDER,
@@ -6516,7 +6516,7 @@ const cacheText`,
     file: PAINT,
     name: `a band that throws takes the pane`,
     from: `  } catch (error) {
-    return [\`recorder failed: \${clean(String(error), 400)}\`];`,
+    return { lines: [\`recorder failed: \${clean(String(error), 400)}\`] };`,
     to: `  } catch (error) {
     throw error;`,
   },
