@@ -3,7 +3,7 @@
 // `0700` and files `0600`; an existing symlink at the data root, the session folder or the file is
 // refused (D98: `O_NOFOLLOW` guards the leaf, and each directory is lstat'd before it's used). The
 // panes root itself is resolved once, so a dotfile-managed `~/.uluops/panes` works (D91).
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { cells } from './cells.js';
 import { realpathOrSelf, SESSION_ID } from './sessions.js';
@@ -140,39 +140,91 @@ export function appendSpool(panes: string, sessionId: string, line: string): boo
 export const HOOK_FAILED_FILE = 'hook-failed';
 
 /**
- * Leaves the marker: the hook still exits 0, but a lost record is not silent, since the follower reads
- * the marker's time. Best effort and never throws, with the spool's refusals (a link, a file not ours).
+ * Where a lost record's marker goes (Alex 2026-11-19, Q1 B): the session's own folder when the payload
+ * named a valid session, so one session's failure is not another's notice; the panes root, machine-wide,
+ * when it named none (a cut payload, a bad id). One file per scope, so the last failure's time is what
+ * a view reads; a single file naming sessions would let the last writer erase the others.
  */
-export function markHookFailed(panes: string): void {
-  try {
-    mkdirSync(panes, { recursive: true, mode: 0o700 });
-    const fd = openSync(join(panes, HOOK_FAILED_FILE), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
-    try {
-      const stat = fstatSync(fd);
-      if (stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.()) writeSync(fd, `${Date.now()}\n`);
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    // AUDIT-OK: this is the hook's last resort; nothing further can be recorded, and a hook never fails its caller.
-  }
+export function markerPath(panes: string, sessionId?: string): string {
+  return sessionId !== undefined && SESSION_ID.test(sessionId) ? join(dataRoot(panes), sessionId, HOOK_FAILED_FILE) : join(panes, HOOK_FAILED_FILE);
 }
 
-/** When a hook last left the marker, in ms. Undefined when there is none, or it is a link or not ours. */
-export function hookFailedAt(panes: string): number | undefined {
+/**
+ * Leaves the marker, with the spool's refusals: no link is followed, and a file that is not ours alone
+ * (another owner, or a second name: a hard link) is left untouched. It is opened without `O_TRUNC` and
+ * emptied only after that check, since truncating at the open would empty whatever a planted hard link
+ * points at. True when the marker's time moved; never throws.
+ */
+export function markHookFailed(panes: string, sessionId?: string): boolean {
+  const session = sessionId !== undefined && SESSION_ID.test(sessionId) ? sessionId : undefined;
   try {
-    const stat = lstatSync(join(panes, HOOK_FAILED_FILE));
-    return stat.isFile() && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;
+    mkdirSync(panes, { recursive: true, mode: 0o700 });
+  } catch {
+    return false;
+  }
+  if (session !== undefined && !(ensureDir(dataRoot(panes)) && ensureDir(join(dataRoot(panes), session)))) return false;
+  let fd: number;
+  try {
+    fd = openSync(markerPath(panes, session), constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+  } catch {
+    return false; // ELOOP on a link, ENXIO on a FIFO with no reader.
+  }
+  let marked: boolean;
+  try {
+    const stat = fstatSync(fd);
+    const mine = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();
+    if (mine) ftruncateSync(fd);
+    const bytes = Buffer.from(`${Date.now()}\n`, 'utf8');
+    marked = mine && writeSync(fd, bytes) === bytes.length;
+  } catch {
+    marked = false;
+  }
+  try {
+    closeSync(fd);
+  } catch {
+    return false; // As the spool holds: a failed close can mean the write never landed.
+  }
+  return marked;
+}
+
+/** A marker's time: a regular file of ours with one name, read without following a link. */
+function markedAt(path: string): number | undefined {
+  try {
+    const stat = lstatSync(path);
+    return stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** Removes one session's spool folder: the file if it's a regular file, then the folder if empty. */
-function removeSpool(dir: string): boolean {
-  const file = join(dir, SPOOL_FILE);
+/** A real directory of ours: a session folder that is a link is never read through. */
+function ownDir(path: string): boolean {
   try {
-    if (lstatSync(file, { throwIfNoEntry: false })?.isFile() === true) unlinkSync(file);
+    const stat = lstatSync(path);
+    return stat.isDirectory() && stat.uid === process.getuid?.();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * When a hook last failed to record, in ms: the later of the machine-wide marker and, given a session,
+ * that session's own (Q1 B: each view reads its session's marker and the machine one). Undefined when
+ * neither is there.
+ */
+export function hookFailedAt(panes: string, sessionId?: string): number | undefined {
+  const own = sessionId !== undefined && SESSION_ID.test(sessionId) && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ? markedAt(markerPath(panes, sessionId)) : undefined;
+  const times = [markedAt(markerPath(panes)), own].filter((t): t is number => t !== undefined);
+  return times.length === 0 ? undefined : Math.max(...times);
+}
+
+/** Removes one session's spool folder: the spool and its marker if each is a regular file, then the folder if empty. */
+function removeSpool(dir: string): boolean {
+  try {
+    for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {
+      const file = join(dir, name);
+      if (lstatSync(file, { throwIfNoEntry: false })?.isFile() === true) unlinkSync(file);
+    }
     rmdirSync(dir); // Fails on anything left inside: that is not ours.
     return true;
   } catch {
@@ -180,11 +232,13 @@ function removeSpool(dir: string): boolean {
   }
 }
 
-/** The newest time anything in a spool folder was touched. */
+/** The newest time anything in a spool folder was touched: the folder, its spool, its marker. */
 function touched(dir: string): number {
   const times = [lstatSync(dir).mtimeMs];
-  const file = lstatSync(join(dir, SPOOL_FILE), { throwIfNoEntry: false });
-  if (file !== undefined) times.push(file.mtimeMs);
+  for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {
+    const file = lstatSync(join(dir, name), { throwIfNoEntry: false });
+    if (file !== undefined) times.push(file.mtimeMs);
+  }
   return Math.max(...times);
 }
 

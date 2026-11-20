@@ -1,8 +1,12 @@
 // `agent-pane hook`: what the harness runs on `PermissionRequest` and `SessionEnd` (spec §5.2, D63).
-// Reads all of stdin, since a cut payload wouldn't parse and `BLOCKED` would be lost (D79), appends
-// the allow-listed fields to the spool, prints nothing, and exits 0 whatever happens.
+// Reads all of stdin, since a cut payload wouldn't parse and `BLOCKED` would be lost (D79), and appends
+// the allow-listed fields to the spool. It prints nothing. A payload it could not record leaves a marker
+// the follower reports (`hooks failed to record`); the exit status is 1 only when even the marker could
+// not be left. The installed entry discards the output and ends `exit 0` (`commandOf`, install.ts), so
+// the harness sees 0 whatever happens; the status speaks to a person running the hook by hand.
 import { homedir } from 'node:os';
-import { appendSpool, markHookFailed, panesRoot, spoolRecord } from './spool.js';
+import { appendSpool, HOOK_EVENTS, markHookFailed, panesRoot, spoolRecord } from './spool.js';
+import { SESSION_ID } from './sessions.js';
 
 export async function readAll(stream: AsyncIterable<Buffer | string>): Promise<string> {
   const parts: Buffer[] = [];
@@ -10,28 +14,56 @@ export async function readAll(stream: AsyncIterable<Buffer | string>): Promise<s
   return Buffer.concat(parts).toString('utf8');
 }
 
-/** True when a line was written. Never throws. */
-export function takePayload(text: string, nowMs: number, home: string): boolean {
+/**
+ * What became of one payload (Alex 2026-11-19, Q2 B). `skipped`: a well-formed payload of an event
+ * this hook doesn't keep (only `PermissionRequest` and `SessionEnd` are, D63), so nothing was due.
+ * `lost`: one that was due and is not in the spool: unparseable (a cut payload, D79), not an object,
+ * no valid session id, or a failed append. Only `lost` leaves the marker. `session` is the payload's
+ * session when it named a valid one, which is where its marker goes.
+ */
+export interface Taken {
+  readonly outcome: 'recorded' | 'skipped' | 'lost';
+  readonly session?: string;
+}
+
+/** Never throws. `home` is the home folder the panes root is found under (a parameter for tests). */
+export function takePayload(text: string, nowMs: number, home: string): Taken {
   let payload: unknown;
   try {
     payload = JSON.parse(text);
   } catch {
-    return false;
+    return { outcome: 'lost' };
   }
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return { outcome: 'lost' };
+  const { hook_event_name: event, session_id: session } = payload as Record<string, unknown>;
+  if (typeof event !== 'string' || !HOOK_EVENTS.includes(event)) return { outcome: 'skipped' };
+  if (typeof session !== 'string' || !SESSION_ID.test(session)) return { outcome: 'lost' };
   const line = spoolRecord(payload, nowMs);
-  if (line === undefined) return false;
-  const session = (payload as { session_id: string }).session_id;
-  return appendSpool(panesRoot(home), session, line);
+  // Undefined here would be a spoolRecord that disagrees with the checks above: still a lost record.
+  if (line === undefined || !appendSpool(panesRoot(home), session, line)) return { outcome: 'lost', session };
+  return { outcome: 'recorded', session };
 }
 
-export async function hook(stdin: AsyncIterable<Buffer | string>, nowMs: () => number = Date.now, home: () => string = homedir): Promise<0> {
-  let recorded: boolean;
+/**
+ * The hook. `home` is read once and passed down (a parameter for tests). A lost record marks its own
+ * session's folder, or the panes root when that can't be written or it named no session; 1 means
+ * neither marker could be left.
+ */
+export async function hook(stdin: AsyncIterable<Buffer | string>, nowMs: () => number = Date.now, home: () => string = homedir): Promise<0 | 1> {
+  let at: string;
   try {
-    recorded = takePayload(await readAll(stdin), nowMs(), home());
+    at = home();
   } catch {
-    recorded = false;
+    return 1; // No home folder: no panes root to record in or mark.
   }
-  // A hook never fails its caller, but a lost record must not be silent: the follower shows the marker.
-  if (!recorded) markHookFailed(panesRoot(home()));
-  return 0;
+  const panes = panesRoot(at);
+  let taken: Taken;
+  try {
+    taken = takePayload(await readAll(stdin), nowMs(), at);
+  } catch {
+    taken = { outcome: 'lost' }; // stdin failed mid-read: whatever it carried is not in the spool.
+  }
+  if (taken.outcome !== 'lost') return 0;
+  if (taken.session !== undefined && markHookFailed(panes, taken.session)) return 0;
+  return markHookFailed(panes) ? 0 : 1;
 }

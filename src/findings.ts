@@ -73,11 +73,16 @@ export interface ReportRead {
   readonly source: 'handback' | 'final_text' | 'transcript_tail';
 }
 
+/** Only a string is read: `String()` on an agent-written object can throw (`{"toString": 1}`). */
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
 function severityOf(item: Doc): string | undefined {
-  const own = String(item['severity'] || '').toLowerCase();
+  const own = text(item['severity']).toLowerCase();
   if (SEVERITIES.includes(own)) return own;
   // No usable severity: a failure code's last segment (/C /H /M /L /I) grades it. Neither leaves it absent.
-  const code = String(item['failure_code'] || '');
+  const code = text(item['failure_code']);
   return code.slice(-2, -1) === '/' ? GRADE.get(code.slice(-2)) : undefined;
 }
 

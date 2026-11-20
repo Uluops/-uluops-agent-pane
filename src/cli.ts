@@ -257,7 +257,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { HookWatch, settingsPath }, spool, themes, versions] =
+  const [{ bind, bindingNotices }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions] =
     await Promise.all([
       import('./binding.js'),
       import('./sanitize.js'),
@@ -297,7 +297,7 @@ async function follow(args: readonly string[]): Promise<number> {
     ...(given.has('--plain') ? { plain: true } : {}),
     depth: depthOf(process.env),
     ...(spoolPath === undefined ? {} : { spool: spoolPath }),
-    hooks: new HookWatch(settingsPath(process.env, homedir()), panes),
+    hooks: watchHooks(process.env, homedir()),
     themes: [...own.themes, ...shipped.themes],
     themeNotices: themes.noticesOf([own, shipped]),
     versions: new versions.SpawnVersions(versions.spawnsPath(homedir()), versions.agentsRoot(homedir())),

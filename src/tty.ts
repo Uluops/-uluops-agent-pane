@@ -100,7 +100,7 @@ export class Follower {
   private shown: { readonly id: string; readonly key: string; readonly view: ReportView } | null = null;
   /** The frame last drawn, which a key is read against: what it drew is what the person saw. */
   private last: Frame | null = null;
-  private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined; failedAt?(): number | undefined } | undefined;
+  private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined; failedAt?(sessionId: string): number | undefined } | undefined;
   /** Wall time this view started: a marker older than it is a failure someone already saw, or another day's. */
   private readonly openedAt = Date.now();
   private hookState: HookState = 'none';
@@ -160,16 +160,22 @@ export class Follower {
       const consumed = this.ingest.consumed(id);
       if (consumed === undefined || this.readAt.get(id) === consumed) continue;
       this.readAt.set(id, consumed);
-      const locator = `${sessionId}/${id}`;
-      const path = locatorPath(this.folder, sessionId, locator);
-      const read = path === undefined ? undefined : readBody(path);
-      // Nothing readable makes no report: findings stay pending, and opening the pane says why.
-      if (read === undefined || !read.ok) continue;
-      const { source, text, lastMs } = read.body;
-      const { bytes, sha256 } = measure(text);
-      const t = lastMs ?? stoppedAt(atEnd(raw, this.facts.ended).life) ?? 0;
-      const report = { t_ms: t, session_id: sessionId, agent: id, report_id: `${id}-${sha256.slice(0, 12)}`, bytes, sha256, locator, source };
-      events.push(...reportEvents(report, blockOf(text)));
+      // A report is agent-written: one that breaks its read is counted against its agent, and the
+      // others are still read. Unguarded, one bad report ended `follow` on every replay of the session.
+      try {
+        const locator = `${sessionId}/${id}`;
+        const path = locatorPath(this.folder, sessionId, locator);
+        const read = path === undefined ? undefined : readBody(path);
+        // Nothing readable makes no report: findings stay pending, and opening the pane says why.
+        if (read === undefined || !read.ok) continue;
+        const { source, text, lastMs } = read.body;
+        const { bytes, sha256 } = measure(text);
+        const t = lastMs ?? stoppedAt(atEnd(raw, this.facts.ended).life) ?? 0;
+        const report = { t_ms: t, session_id: sessionId, agent: id, report_id: `${id}-${sha256.slice(0, 12)}`, bytes, sha256, locator, source };
+        events.push(...reportEvents(report, blockOf(text)));
+      } catch {
+        this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
+      }
     }
     if (events.length > 0) this.facts = foldAll(this.facts, events);
   }
@@ -228,7 +234,7 @@ export class Follower {
       ...(this.hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       // A signature proves an install, not a running hook: the person's own answers are the witness (D151).
       ...(this.hookState === 'ok' && this.ingest.silent(now, this.hookWatch?.installedAt?.()) ? [HOOK_SILENT] : []),
-      ...((this.hookWatch?.failedAt?.() ?? -Infinity) >= this.openedAt ? [HOOK_FAILED] : []),
+      ...((this.hookWatch?.failedAt?.(this.binding.sessionId) ?? -Infinity) >= this.openedAt ? [HOOK_FAILED] : []),
       ...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),
     ];
   }

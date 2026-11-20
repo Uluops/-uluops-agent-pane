@@ -828,6 +828,14 @@ test('a report is read again when the file grows after the stop, and the new one
   assert.ok(text.includes('PASS') && !text.includes('REVISE'), text);
 });
 
+test('a report String() would throw on is still read, and the follower never throws (ship run #23)', () => {
+  const poisoned = 'Done.\n\n```json\n{"issues":[{"title":"odd one","severity":{"toString":1}}]}\n```';
+  const f = replayed(session(handedBack(3, poisoned)));
+  const text = f.draw(bigView, WALL + 60_000).join('\n');
+  assert.ok(text.includes('1 reported') && text.includes('REPORT  ready'), text);
+  assert.ok(!f.notices(WALL).some((n) => n.kind === 'skipped'), 'nothing failed to read');
+});
+
 test('a finished agent’s transcript that is gone says so, never a blank pane', () => {
   const home = session(handedBack(3, REPORT));
   const f = replayed(home);
@@ -1374,7 +1382,8 @@ test('a theme bound to another name changes nothing, and a skipped theme is on t
 
 test('a hook failure since the view started shows; one from before it does not (ship run #21)', () => {
   const home = session();
-  const fresh = follower(home, { plain: true, hooks: { state: () => 'ok' as const, failedAt: () => Date.now() + 1000 } });
+  // The watch is asked about this view's session (Q1 B): a failure it reports for another is not shown.
+  const fresh = follower(home, { plain: true, hooks: { state: () => 'ok' as const, failedAt: (s: string) => (s === SID ? Date.now() + 1000 : undefined) } });
   settle(fresh);
   assert.ok(fresh.notices(Date.now()).some((n) => n.text.startsWith('hooks failed to record')), 'a failure after the start');
   const old = follower(home, { plain: true, hooks: { state: () => 'ok' as const, failedAt: () => 0 } });

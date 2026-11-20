@@ -97,6 +97,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `closeSync` cannot be made to fail without injecting it. `HookWatch` takes the panes root and gains
   `failedAt()`. Three mutants cover the marker, its link refusal and the notice.
 
+- **Fixes from ship tracker run #23 on `-uluops-agent-pane`, and Alex's two rulings on the marker**
+  (2026-11-19; FAIL at code-auditor, 88 UNSOUND, AF-002). Each behavioural change has a test, and each
+  a mutant that dies.
+  - The marker has two scopes (ruling Q1 B). A lost record whose payload named a valid session marks
+    that session's spool folder, `<data>/<session>/hook-failed`; one that named none (a cut payload, a
+    bad id) marks `<panes>/hook-failed`, machine-wide. A view reads its own session's marker and the
+    machine one, so one session's failure is no longer every open view's notice. One marker per
+    machine was rejected for that noise; one file naming sessions, because the last writer erases the
+    rest. When the session's marker can't be left, the machine one is tried (not part of the ruling;
+    a failure recorded in the wider scope beats none). Retention removes a session folder's marker
+    with its spool and counts the marker's time as the folder's, so a folder holding one is no longer
+    stuck forever (`rmdir` refused it). `HookWatch.failedAt` takes the session id; `watchHooks(env,
+    home)` builds the follower's watch, so the wiring `cli.ts` did inline has a test (`test-architect`:
+    a mutant dropping the panes root survived all 845 tests).
+  - `takePayload` returns `recorded`, `skipped` or `lost`, with the session when there was a valid one
+    (ruling Q2 B), where it returned a boolean. `skipped` is only a well-formed payload of an event the
+    hooks don't keep; `lost` is unparseable, not an object, no valid session id, or a failed append.
+    Only `lost` marks. As a boolean, an extra event wired to the hook would have raised the notice
+    falsely; folding cut payloads into `skipped` was rejected because it hides D79.
+  - `markHookFailed` returns whether the marker's time moved, and `hook()` returns 1 when neither marker
+    could be left (code-auditor AF-002: the catch was empty). The installed entry ends `>/dev/null
+    2>&1; exit 0`, so the harness still sees 0; the status is for a person running the hook by hand.
+    A `home()` that throws is also 1.
+  - The marker is opened without `O_TRUNC` and emptied only after `fstat` shows a regular file of the
+    person's with one name. Truncating at the open emptied whatever a hard link planted at the marker
+    name pointed at (code-auditor, probed). `hookFailedAt` ignores a marker with a second name, and
+    a session folder that is a link.
+  - A report whose `severity` or `failure_code` is an object `String()` cannot convert
+    (`{"toString": 1}`, which JSON can make) no longer throws. `severityOf` reads only strings; before,
+    one such report ended `follow` on every replay of its session (code-auditor, probed). `readReports`
+    also reads each agent's report inside its own `try`: one that throws is counted in `N records
+    failed to read` and the rest are still read. Its mutant is marked equivalent: nothing known throws
+    there once `severityOf` reads only strings.
+  - `writeAtomic` writes every byte before the rename, looping as `initTheme` does, and removes its
+    temp file on any failure, the rename's included. It ignored `writeSync`'s count, so a short write
+    renamed a cut `settings.json` into place, and a failed rename left the temp file. It takes the
+    write function as a parameter so a test can make writes short.
+  - README: a view-line row for `hooks failed to record`, and a paragraph under Hooks on the marker.
+    `hook.ts`'s header says what the exit status means and why the harness never sees it.
+
 - **Fixes from ship tracker run #21 on `-uluops-agent-pane`** (six mechanical findings on the recorder's
   P-c1b2 work; each behavioural one has a test shown failing against the old code first).
   - `gridOf` floors a straddling bucket's share at 0. A bucket that ended before a woken member's strip

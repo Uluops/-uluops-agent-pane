@@ -22,6 +22,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeSync,
@@ -29,7 +30,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { closeQuietly, safeOpen, statOf } from './safe_open.js';
-import { hookFailedAt } from './spool.js';
+import { hookFailedAt, panesRoot } from './spool.js';
 
 export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
 const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
@@ -381,22 +382,30 @@ export function serialize(value: Json): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-/** A temp file beside the target, then a rename over it: a reader sees the old file or the new, never half. */
-export function writeAtomic(path: string, text: string, fileMode: number): void {
+/**
+ * A temp file beside the target, then a rename over it: a reader sees the old file or the new, never half.
+ * Every byte is written before the rename (a write may take fewer than offered, and a short file renamed
+ * over `settings.json` would cut the person's settings), and the temp file is removed on any failure.
+ * `write` is `writeSync`'s shape, a parameter so a test can make writes short.
+ */
+export function writeAtomic(path: string, text: string, fileMode: number, write: (fd: number, bytes: Buffer, at: number) => number = writeSync): void {
   const temp = join(dirname(path), `.${basename(path)}.agent-pane-${process.pid}-${Date.now()}`);
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
-    const bytes = Buffer.from(text, 'utf8');
-    writeSync(fd, bytes);
-    fsyncSync(fd);
+    try {
+      const bytes = Buffer.from(text, 'utf8');
+      for (let at = 0; at < bytes.length; ) at += write(fd, bytes, at);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    chmodSync(temp, fileMode);
+    renameSync(temp, path);
   } catch (error) {
-    closeSync(fd);
-    unlinkSync(temp);
+    // O_EXCL made the temp file for this call, so removing it removes nothing of the person's.
+    rmSync(temp, { force: true });
     throw error;
   }
-  closeSync(fd);
-  chmodSync(temp, fileMode);
-  renameSync(temp, path);
 }
 
 /** `conflict`: the file is not what `read` saw, so nothing was written. */
@@ -462,9 +471,9 @@ export class HookWatch {
     private readonly panes?: string,
   ) {}
 
-  /** When a hook last failed to record a payload, in ms, or undefined. */
-  failedAt(): number | undefined {
-    return this.panes === undefined ? undefined : hookFailedAt(this.panes);
+  /** When a hook last failed to record a payload, in ms, or undefined: this session's marker or the machine's. */
+  failedAt(sessionId?: string): number | undefined {
+    return this.panes === undefined ? undefined : hookFailedAt(this.panes, sessionId);
   }
 
   /**
@@ -507,6 +516,14 @@ export class HookWatch {
     if (this.checked?.key !== joined) this.checked = { key: joined, state: verify(first, packageDir) };
     return this.checked.state;
   }
+}
+
+/**
+ * The watch a follower runs: `settings.json` where Claude Code reads it, and the panes root, where a hook
+ * that lost a record leaves its marker. One function, so the wiring is tested here rather than in the CLI.
+ */
+export function watchHooks(env: NodeJS.ProcessEnv, home: string): HookWatch {
+  return new HookWatch(settingsPath(env, home), panesRoot(home));
 }
 
 function sameSignature(a: Signature, b: Signature): boolean {

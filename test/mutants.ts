@@ -4731,8 +4731,8 @@ const cacheText`,
   {
     file: SPOOL,
     name: `a linked spool folder is used`,
-    from: `return stat.isDirectory() && stat.uid`,
-    to: `return (stat.isDirectory() || stat.isSymbolicLink()) && stat.uid`,
+    from: `return stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode`,
+    to: `return (stat.isDirectory() || stat.isSymbolicLink()) && stat.uid === process.getuid?.() && (stat.mode`,
   },
   {
     file: SPOOL,
@@ -7021,21 +7021,177 @@ const cacheText`,
   {
     file: 'src/hook.ts',
     name: `a lost record leaves no marker`,
-    from: `  if (!recorded) markHookFailed(panesRoot(home()));
-`,
-    to: ``,
+    from: `  if (taken.session !== undefined && markHookFailed(panes, taken.session)) return 0;
+  return markHookFailed(panes) ? 0 : 1;`,
+    to: `  return 0;`,
   },
   {
     file: SPOOL,
     name: `the marker follows a link`,
-    from: `constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);`,
+    from: `constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);`,
     to: `constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK, 0o600);`,
   },
   {
     file: TTY,
     name: `a hook failure never shows`,
-    from: `      ...((this.hookWatch?.failedAt?.() ?? -Infinity) >= this.openedAt ? [HOOK_FAILED] : []),
+    from: `      ...((this.hookWatch?.failedAt?.(this.binding.sessionId) ?? -Infinity) >= this.openedAt ? [HOOK_FAILED] : []),
 `,
     to: ``,
+  },
+  // Ship run #23 and Alex's 2026-11-19 rulings (Q1 B per-session marker, Q2 B recorded / skipped / lost).
+  {
+    file: 'src/hook.ts',
+    name: `an event the hook doesn't keep is a lost record`,
+    from: `if (typeof event !== 'string' || !HOOK_EVENTS.includes(event)) return { outcome: 'skipped' };`,
+    to: `if (typeof event !== 'string' || !HOOK_EVENTS.includes(event)) return { outcome: 'lost' };`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a bad session id is skipped, not lost`,
+    from: `if (typeof session !== 'string' || !SESSION_ID.test(session)) return { outcome: 'lost' };`,
+    to: `if (typeof session !== 'string' || !SESSION_ID.test(session)) return { outcome: 'skipped' };`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a failed append is not lost`,
+    from: `  if (line === undefined || !appendSpool(panesRoot(home), session, line)) return { outcome: 'lost', session };`,
+    to: `  if (line === undefined) return { outcome: 'lost', session };
+  appendSpool(panesRoot(home), session, line);`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a lost record never marks its session`,
+    from: `  if (taken.session !== undefined && markHookFailed(panes, taken.session)) return 0;
+`,
+    to: ``,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a session marker that fails is not retried machine-wide`,
+    from: `  if (taken.session !== undefined && markHookFailed(panes, taken.session)) return 0;
+  return markHookFailed(panes) ? 0 : 1;`,
+    to: `  if (taken.session !== undefined) return markHookFailed(panes, taken.session) ? 0 : 1;
+  return markHookFailed(panes) ? 0 : 1;`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `nowhere to mark still exits 0`,
+    from: `  return markHookFailed(panes) ? 0 : 1;`,
+    to: `  markHookFailed(panes);
+  return 0;`,
+  },
+  {
+    file: SPOOL,
+    name: `every marker is the machine's`,
+    from: `  return sessionId !== undefined && SESSION_ID.test(sessionId) ? join(dataRoot(panes), sessionId, HOOK_FAILED_FILE) : join(panes, HOOK_FAILED_FILE);`,
+    to: `  return join(panes, HOOK_FAILED_FILE);`,
+  },
+  {
+    file: SPOOL,
+    name: `the marker is emptied before it is checked`,
+    from: `    if (mine) ftruncateSync(fd);`,
+    to: `    ftruncateSync(fd);`,
+  },
+  {
+    file: SPOOL,
+    name: `a hard link takes the marker`,
+    from: `const mine = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();`,
+    to: `const mine = stat.isFile() && stat.uid === process.getuid?.();`,
+  },
+  {
+    file: SPOOL,
+    name: `a marker of someone else's is written`,
+    from: `const mine = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();`,
+    to: `const mine = stat.isFile() && stat.nlink === 1;`,
+    equivalent: `a file owned by another user can't be made without root, so the suite can't present one`,
+  },
+  {
+    file: SPOOL,
+    name: `a hard-linked marker is read`,
+    from: `return stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
+    to: `return stat.isFile() && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
+  },
+  {
+    file: SPOOL,
+    name: `a marker of someone else's is read`,
+    from: `return stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
+    to: `return stat.isFile() && stat.nlink === 1 ? stat.mtimeMs : undefined;`,
+    equivalent: `a file owned by another user can't be made without root, so the suite can't present one`,
+  },
+  {
+    file: SPOOL,
+    name: `a view never reads its session's marker`,
+    from: `? markedAt(markerPath(panes, sessionId)) : undefined;`,
+    to: `? undefined : undefined;`,
+  },
+  {
+    file: SPOOL,
+    name: `a session marker is read through a linked folder`,
+    from: `SESSION_ID.test(sessionId) && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ?`,
+    to: `SESSION_ID.test(sessionId) ?`,
+  },
+  {
+    file: SPOOL,
+    name: `retention leaves a session folder holding a marker`,
+    from: `  try {
+    for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {`,
+    to: `  try {
+    for (const name of [SPOOL_FILE]) {`,
+  },
+  {
+    file: SPOOL,
+    name: `a fresh marker doesn't keep its folder`,
+    from: `  const times = [lstatSync(dir).mtimeMs];
+  for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {`,
+    to: `  const times = [lstatSync(dir).mtimeMs];
+  for (const name of [SPOOL_FILE]) {`,
+  },
+  {
+    file: INSTALL,
+    name: `the follower's watch has no panes root`,
+    from: `  return new HookWatch(settingsPath(env, home), panesRoot(home));`,
+    to: `  return new HookWatch(settingsPath(env, home));`,
+  },
+  {
+    file: INSTALL,
+    name: `a short settings write is renamed into place`,
+    from: `      for (let at = 0; at < bytes.length; ) at += write(fd, bytes, at);`,
+    to: `      write(fd, bytes, 0);`,
+  },
+  {
+    file: INSTALL,
+    name: `a failed settings write leaves its temp file`,
+    from: `    rmSync(temp, { force: true });
+`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `the view asks about no session's marker`,
+    from: `this.hookWatch?.failedAt?.(this.binding.sessionId)`,
+    to: `this.hookWatch?.failedAt?.('')`,
+  },
+  {
+    file: TTY,
+    name: `one report that throws ends the follower`,
+    from: `      } catch {
+        this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
+      }`,
+    to: `      } catch (error) {
+        throw error;
+      }`,
+    equivalent: `no read is known to throw once severityOf takes only strings (its own mutant holds that); the guard is for the next agent-written shape that does`,
+  },
+  {
+    file: FINDINGS,
+    name: `a severity is read with String()`,
+    from: `  const own = text(item['severity']).toLowerCase();`,
+    to: `  const own = String(item['severity'] || '').toLowerCase();`,
+  },
+  {
+    file: FINDINGS,
+    name: `a failure code is read with String()`,
+    from: `  const code = text(item['failure_code']);`,
+    to: `  const code = String(item['failure_code'] || '');`,
   },
 ];
