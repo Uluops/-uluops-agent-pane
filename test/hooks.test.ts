@@ -264,6 +264,21 @@ test('retention: matching folders untouched for 7 days go; fresh ones, odd names
   assert.equal(readFileSync(join(target, 'spool.jsonl'), 'utf8'), 'theirs\n', 'not even for uninstall');
 });
 
+test('retention keeps the bound session\'s spool even when it is old; another old one still goes (tracker run #21)', () => {
+  const home = tmp('ret');
+  const panes = panesRoot(home);
+  const now = Date.now();
+  const old = (now - RETENTION_MS - 86_400_000) / 1000;
+  const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002';
+  for (const sid of [SID, OTHER]) {
+    appendSpool(panes, sid, spoolRecord(permission({ session_id: sid }), 1) as string);
+    for (const p of [spoolPath(panes, sid) as string, join(dataRoot(panes), sid)]) utimesSync(p, old, old);
+  }
+  assert.equal(sweepSpools(panes, now, RETENTION_MS, SID), 1);
+  assert.ok(existsSync(join(dataRoot(panes), SID)), 'the kept session survives');
+  assert.equal(existsSync(join(dataRoot(panes), OTHER)), false, 'another one of the same age is removed');
+});
+
 test('retention boundary: a folder exactly RETENTION_MS old goes, one second younger stays', () => {
   const home = tmp('ret');
   const panes = panesRoot(home);
@@ -1088,6 +1103,15 @@ function brokenCli(without: string) {
   unlinkSync(join(root, 'dist', without));
   return (...args: string[]) => spawnSync(process.execPath, [join(root, 'dist', 'cli.js'), ...args], { encoding: 'utf8', input: '{}', env: { PATH: '/usr/bin:/bin' } });
 }
+
+test('a hooks error that is not file I/O shows its cause: one cleaned, capped line, exit 2 (tracker run #21)', () => {
+  const r = brokenCli('install.js')('hooks', 'install');
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /^agent-pane: hooks not changed: [^\n]*install\.js[^\n]*\n$/, r.stderr);
+  assert.ok(!r.stderr.includes('could not be read or written'), 'not the I/O text');
+  assert.ok(!/\n\s+at /.test(r.stderr), 'no stack');
+  assert.ok(r.stderr.length <= 'agent-pane: hooks not changed: '.length + 400 + 1, `capped: ${r.stderr.length}`);
+});
 
 test('an internal failure ends as one capped, cleaned line and exit 1; a hook stays silent and exits 0', () => {
   const sessions = brokenCli('sessions.js')('sessions');

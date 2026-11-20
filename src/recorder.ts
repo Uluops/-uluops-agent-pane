@@ -42,12 +42,12 @@ export interface StripRows {
   readonly key?: readonly KeyPart[];
 }
 
-/** One mark the key names (D214): `R read`, `▲ finding`, `▇ 120/s`. `glyph` is what `frame` merges by;
- *  a part with none (`no hooks`) is text alone and merges by text. `rank` is D206's, `order` its place
- *  within the rank. */
 /** D206's ranks, 1 dropping last: waits, spend scale, finding and stop, `▬`, classes, files. */
 export type Rank = 1 | 2 | 3 | 4 | 5 | 6;
 
+/** One mark the key names (D214): `R read`, `▲ finding`, `▇ 120/s`. `glyph` is what `frame` merges by;
+ *  a part with none (`no hooks`) is text alone and merges by text. `rank` is D206's, `order` its place
+ *  within the rank. */
 export interface KeyPart {
   readonly rank: Rank;
   readonly order: number;
@@ -183,7 +183,9 @@ interface Grid {
 /** The cells of a strip `n` wide: the shared aggregation of `stripCells` and `peakRate`, so the scale
  *  and the drawing cannot disagree (§5.3). */
 function gridOf(node: RecorderNode, strip: StripSpan, n: number): Grid {
-  const { start: s, end: e } = strip;
+  const { start: s } = strip;
+  // A wall clock stepped back puts `now`, the live end, before the start; the grid then covers the one cell.
+  const e = Math.max(strip.end, s);
   const c = cellWidth(s, e, n);
   const first = Math.floor(s / c);
   const m = Math.floor(e / c) - first + 1; // cells drawn: the start's to the end cell
@@ -206,7 +208,9 @@ function gridOf(node: RecorderNode, strip: StripSpan, n: number): Grid {
     const head = cells[lo] as Cell;
     for (const k of CLASS_ORDER) head.starts[k] += bucket.starts[k];
     for (const op of OP_ORDER) head.ops[op] += bucket.ops[op];
-    const share = late && key * w < s ? ((key + 1) * w - s) / w : 1;
+    // A bucket that ended at or before the strip start can still map into cell 0 (a cell wider than the
+    // gap): it adds no spend, so the share is floored at 0.
+    const share = late && key * w < s ? Math.max(0, ((key + 1) * w - s) / w) : 1;
     for (let i = lo; i <= hi; i += 1) {
       const cell = cells[i] as Cell;
       cell.busy ||= bucket.busy;

@@ -85,6 +85,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Fixes from ship tracker run #21 on `-uluops-agent-pane`** (six mechanical findings on the recorder's
+  P-c1b2 work; each behavioural one has a test shown failing against the old code first).
+  - `gridOf` floors a straddling bucket's share at 0. A bucket that ended before a woken member's strip
+    start but still mapped into cell 0 (a cell wider than the gap, waves over about 5.7 h) took spend
+    out of the cell: `peakRate` read 0 and the spend lane went blank where 0.078 was right. Its letters,
+    ops and busy placement are unchanged. The mutant "a straddling bucket gives all its spend" is
+    retargeted to the new line and still dies.
+  - `gridOf` clamps the span's end to its start. A backward wall-clock step (`now < born`, which
+    `frame` passes as the end) with a call open made `m <= 0` and threw, so the band drew `recorder
+    failed: TypeError`. Clamped in `gridOf`, not where `frame` builds the span: the open pane's and the
+    grid's spans are built in two places (`frame`, `waveSpans`), and `gridOf` is the one reader both
+    `peakRate` and `stripCells` share.
+  - `follow` keeps the bound session's spool through the retention sweep. `sweepSpools` takes a `keep`
+    session id, and `cli.ts` passes `result.binding.sessionId`; before, a spool untouched for 7 days
+    was deleted just before it was read.
+  - A report for an agent stopped only by the session end takes that end as its time. `readReports`
+    read `stoppedAt(raw.life)` before `atEnd`, so with no timestamped line the report landed at 0 and
+    folded `born_t` to 0.
+  - `hooks` shows the cause of a non-I/O error (cleaned and capped as `follow stopped` is, exit 2). A
+    system error (one with a `syscall`) still gets the fixed text, which carries no path.
+  - `Rank` and its doc move above `KeyPart`'s doc, so each doc sits on its own declaration.
+
 - **Fixes from ship tracker run #20 on `-uluops-agent-pane`** (FAIL: type-safety-validator's AF-002 on two
   double assertions stopped the run at parallel-validation).
   - `parsePs` and `parseCommand` take their regex groups by defaulted destructuring, not

@@ -158,9 +158,10 @@ function touched(dir: string): number {
 /**
  * Retention (§5.3): only real directories under the data root whose names match the id pattern are
  * touched, and nothing is followed. `'all'` removes every one (uninstall). Returns
- * how many went. A data root that is a link is left alone.
+ * how many went. A data root that is a link is left alone. `keep` names a session whose folder is never
+ * removed (the follower's bound session, read right after the sweep).
  */
-export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 'all' = RETENTION_MS): number {
+export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 'all' = RETENTION_MS, keep?: string): number {
   const root = dataRoot(panes);
   let entries;
   try {
@@ -172,6 +173,7 @@ export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 
   let removed = 0;
   for (const entry of entries) {
     if (!entry.isDirectory() || !SESSION_ID.test(entry.name)) continue;
+    if (entry.name === keep) continue; // The session the follower is bound to stays, however old its spool.
     const dir = join(root, entry.name);
     try {
       if (olderThanMs !== 'all' && nowMs - touched(dir) < olderThanMs) continue;

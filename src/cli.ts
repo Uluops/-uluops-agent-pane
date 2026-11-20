@@ -157,8 +157,21 @@ const HOOKS_IO_FAILED =
 async function hooksCommand(args: readonly string[]): Promise<number> {
   try {
     return await hooksRun(args);
-  } catch {
-    process.stderr.write(`agent-pane: ${HOOKS_IO_FAILED}\n`);
+  } catch (error) {
+    // A system error (it has a `syscall`) is real I/O: fixed text, since its message carries a path. Anything
+    // else is not what the fixed text says, so it shows its cause, cleaned and capped as `follow stopped` is.
+    if (typeof (error as { syscall?: unknown } | null)?.syscall === 'string') {
+      process.stderr.write(`agent-pane: ${HOOKS_IO_FAILED}\n`);
+      return 2;
+    }
+    let cause = 'internal failure';
+    try {
+      const { clean } = await import('./sanitize.js');
+      cause = clean(String(error), FAILURE_CAP);
+    } catch {
+      // The fixed text stands.
+    }
+    process.stderr.write(`agent-pane: hooks not changed: ${cause}\n`);
     return 2;
   }
 }
@@ -274,7 +287,7 @@ async function follow(args: readonly string[]): Promise<number> {
   }
   const label = given.get('--label');
   const panes = spool.panesRoot(homedir());
-  spool.sweepSpools(panes, Date.now()); // Retention runs at follower start (§5.3).
+  spool.sweepSpools(panes, Date.now(), undefined, result.binding.sessionId); // Retention runs at follower start (§5.3); the bound session's spool is read next, so it stays.
   const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
   // Themes load once, here (§8.4.2): the person's own, which must be theirs, then the package's.
   const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });

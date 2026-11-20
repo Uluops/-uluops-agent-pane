@@ -163,7 +163,7 @@ export class Follower {
       if (read === undefined || !read.ok) continue;
       const { source, text, lastMs } = read.body;
       const { bytes, sha256 } = measure(text);
-      const t = lastMs ?? stoppedAt(raw.life) ?? 0;
+      const t = lastMs ?? stoppedAt(atEnd(raw, this.facts.ended).life) ?? 0;
       const report = { t_ms: t, session_id: sessionId, agent: id, report_id: `${id}-${sha256.slice(0, 12)}`, bytes, sha256, locator, source };
       events.push(...reportEvents(report, blockOf(text)));
     }

@@ -926,6 +926,19 @@ test('a PermissionRequest from the spool blocks its agent, and a SessionEnd ends
   assert.ok(after.includes('session ended: prompt_input_exit'), after);
 });
 
+test('an agent stopped only by the session end reports at the end, not at 0, and born_t stays (tracker run #21)', () => {
+  const home = session();
+  // No line of this agent's transcript carries a time, and nothing but the session end stops it.
+  writeFileSync(agentFile(home), `${JSON.stringify({ type: 'assistant', uuid: 'x1', message: { id: 'mx', usage, content: [{ type: 'text', text: 'all done' }] } })}\n`);
+  const spool = spoolOf(home, { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: SID, agent_id: AGENT, tool_name: 'Bash' } }, { event: 'SessionEnd', t_recv: sec(10), payload: { session_id: SID, reason: 'other' } });
+  const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
+  settle(f);
+  const { facts } = f as unknown as { facts: { instances: Map<string, { life: { born_t: number | null } }>; ended: { t: number } | null } };
+  assert.ok(facts.ended !== null, 'the precondition: the session has ended');
+  const life = facts.instances.get(AGENT)?.life;
+  assert.equal(life?.born_t, sec(3) * 1000, 'born at its first event, not folded down to 0');
+});
+
 test('a spool line that is not what the hook writes is skipped and counted, never read', () => {
   const home = session();
   const OTHER_SID = 'bbbbbbbb-0000-4000-8000-000000000002';

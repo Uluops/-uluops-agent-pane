@@ -6643,7 +6643,7 @@ const cacheText`,
   {
     file: RECORDER,
     name: `a straddling bucket gives all its spend`,
-    from: `const share = late && key * w < s ? ((key + 1) * w - s) / w : 1;`,
+    from: `const share = late && key * w < s ? Math.max(0, ((key + 1) * w - s) / w) : 1;`,
     to: `const share = 1;`,
   },
   {
