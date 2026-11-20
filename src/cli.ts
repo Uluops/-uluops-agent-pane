@@ -407,11 +407,12 @@ function finish(code: number): void {
 
 /**
  * The last resort: whatever got here is an internal failure, and can carry a path, so it is printed
- * the way `follow`'s is: through `clean`, capped, one line, exit 1. A `hook` prints nothing and exits
- * 0 whatever happens (§5.2).
+ * the way `follow`'s is: through `clean`, capped, one line, exit 1. A `hook` prints nothing: it got here
+ * only if its own module failed to load, so its record is lost, and it leaves the machine marker as
+ * `hook()` does, with 1 only when none could be left (D216; the installed entry discards the status).
  */
 async function failed(error: unknown): Promise<number> {
-  if (process.argv[2] === 'hook') return 0;
+  if (process.argv[2] === 'hook') return hookLost();
   let text = 'internal failure';
   try {
     const { clean } = await import('./sanitize.js');
@@ -421,6 +422,15 @@ async function failed(error: unknown): Promise<number> {
   }
   process.stderr.write(`agent-pane: failed: ${text}\n`);
   return 1;
+}
+
+async function hookLost(): Promise<number> {
+  try {
+    const { markHookFailed, panesRoot } = await import('./spool.js');
+    return markHookFailed(panesRoot(homedir())) ? 0 : 1;
+  } catch {
+    return 1; // The marker's own module failed too: nothing is left to record with.
+  }
 }
 
 // An async wrapper, so a throw before `main` returns is a rejection too.

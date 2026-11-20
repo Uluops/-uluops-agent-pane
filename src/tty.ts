@@ -43,14 +43,17 @@ const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code cha
 /** D151: a person answered a prompt and the spool holds none for it. A fault, like refused: a `BLOCKED` can be lost. */
 const HOOK_SILENT: ViewNotice = { kind: 'drift', text: "hooks silent: a prompt wasn't recorded" };
 /** A hook could not record a payload: this session's at any time, or one naming no session since this view
- *  started. A lost `SessionEnd` has no other witness (D216), so the text names the end as well as `BLOCKED`. */
-const HOOK_FAILED: ViewNotice = { kind: 'drift', text: 'hooks failed to record: a BLOCKED or the end may be missing' };
+ *  started. A lost `SessionEnd` has no other witness (D216), so the text names the end as well as `BLOCKED`.
+ *  It says how long ago the latest was, so a later loss shows as a fresh one, not as the old notice. */
+const hookFailed = (ago: string): ViewNotice => ({ kind: 'drift', text: `hooks failed to record ${ago} ago: a BLOCKED or the end may be missing` });
 /** D154: an entry in the old format. Information, like `no hooks`: it still runs. */
 const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run agent-pane hooks install' };
 /** How long the notice slot holds one notice before it turns to the next (D131). */
 export const TURN_MS = 4000;
 
 export interface FollowOptions {
+  /** The wall clock, read once for the view's start (a parameter for tests). */
+  readonly clock?: () => number;
   /** `--label`: the view line's name for the session (D114). Cleaned and capped like a name. */
   readonly label?: string;
   /** `--plain`: voice off, so plain words everywhere (layout spec §6). */
@@ -104,7 +107,7 @@ export class Follower {
   private last: Frame | null = null;
   private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined; failures?(sessionId: string): HookFailures } | undefined;
   /** Wall time this view started: a machine-wide marker older than it may be another session's, or another day's. */
-  private readonly openedAt = Date.now();
+  private readonly openedAt: number;
   private hookState: HookState = 'none';
   private readonly themeNotices: readonly ViewNotice[];
   private readonly versions: FollowOptions['versions'];
@@ -114,6 +117,7 @@ export class Follower {
     private readonly bindNotices: readonly Notice[],
     options: FollowOptions = {},
   ) {
+    this.openedAt = (options.clock ?? Date.now)();
     this.ingest = new Ingest(binding, options.spool);
     this.hookWatch = options.hooks;
     this.label = options.label === undefined ? binding.label : clean(options.label, LABEL_CAP);
@@ -223,17 +227,21 @@ export class Follower {
   }
 
   /**
-   * Q4 (Alex 2026-11-20): this session's own marker shows whenever it is there, since the replay draws
-   * the history it may have cut short and nobody may have been watching. The machine-wide marker names
-   * no session, so it shows only when it is newer than this view.
+   * The latest hook failure this view reports, in wall ms (Q4, Alex 2026-11-20): this session's own,
+   * whenever it happened, since the replay draws the history it may have cut short and nobody may have
+   * been watching; a machine-wide one only when newer than this view, since it may be another session's.
    */
-  private hookFailed(): boolean {
+  private hookFailedAt(): number | undefined {
     const failures = this.hookWatch?.failures?.(this.binding.sessionId);
-    if (failures === undefined) return false;
-    return failures.session !== undefined || (failures.machine ?? -Infinity) >= this.openedAt;
+    if (failures === undefined) return undefined;
+    const machine = failures.machine !== undefined && failures.machine >= this.openedAt ? failures.machine : undefined;
+    const times = [failures.session, machine].filter((t): t is number => t !== undefined);
+    return times.length === 0 ? undefined : Math.max(...times);
   }
 
-  notices(now: number): ViewNotice[] {
+  /** `now` is the view's clock (transcript time while replaying); `wallMs` dates a hook's marker. */
+  notices(now: number, wallMs: number = now): ViewNotice[] {
+    const failedAt = this.hookFailedAt();
     const failed = [...this.failed.values()].reduce((sum, n) => sum + n, 0);
     return [
       ...this.bindNotices,
@@ -247,7 +255,7 @@ export class Follower {
       ...(this.hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       // A signature proves an install, not a running hook: the person's own answers are the witness (D151).
       ...(this.hookState === 'ok' && this.ingest.silent(now, this.hookWatch?.installedAt?.()) ? [HOOK_SILENT] : []),
-      ...(this.hookFailed() ? [HOOK_FAILED] : []),
+      ...(failedAt === undefined ? [] : [hookFailed(age(Math.max(0, Math.floor((wallMs - failedAt) / 1000))) ?? '0s')]),
       ...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),
     ];
   }
@@ -256,7 +264,7 @@ export class Follower {
     const now = this.ingest.now(wallMs);
     const since = mainBlock(this.ingest.mainThread);
     const mainBlocked = since === null ? null : age(Math.max(0, Math.floor((now - since) / 1000)));
-    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now), turn: Math.floor(wallMs / TURN_MS), mainBlocked };
+    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked };
     this.last = frame(this.facts, this.health(), now, viewport, this.ui, status, this.looks, this.bodies(now));
     return screenRows(this.last.canvas, this.depth);
   }

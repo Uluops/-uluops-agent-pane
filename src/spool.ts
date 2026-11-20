@@ -3,9 +3,10 @@
 // `0700` and files `0600`; an existing symlink at the data root, the session folder or the file is
 // refused (D98: `O_NOFOLLOW` guards the leaf, and each directory is lstat'd before it's used). The
 // panes root itself is resolved once, so a dotfile-managed `~/.uluops/panes` works (D91).
-import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { cells } from './cells.js';
+import { closeQuietly, safeOpen } from './safe_open.js';
 import { realpathOrSelf, SESSION_ID } from './sessions.js';
 
 export const SPOOL_FILE = 'spool.jsonl';
@@ -153,11 +154,18 @@ export function markerPath(panes: string, sessionId?: string): string {
  * Leaves the marker, with the spool's refusals: no link is followed, and a file that is not ours alone
  * (another owner, or a second name: a hard link) is left untouched. It is opened without `O_TRUNC` and
  * emptied only after that check, since truncating at the open would empty whatever a planted hard link
- * points at. True when the whole marker was written; never throws. `write` is `writeSync`'s shape, a
- * parameter so a test can make the write short.
+ * points at. `session` writes the session's own marker; without it, the machine one, which `names` the
+ * session it stands in for when that session's folder couldn't take the marker (Alex 2026-11-20), so a
+ * view of that session still shows it at any age. True when the whole marker was written; never throws.
+ * `write` is `writeSync`'s shape, a parameter so a test can make the write short.
  */
-export function markHookFailed(panes: string, sessionId?: string, write: (fd: number, bytes: Buffer) => number = writeSync): boolean {
-  const session = sessionId !== undefined && SESSION_ID.test(sessionId) ? sessionId : undefined;
+export function markHookFailed(
+  panes: string,
+  at: { readonly session?: string | undefined; readonly names?: string | undefined } = {},
+  write: (fd: number, bytes: Buffer) => number = writeSync,
+): boolean {
+  const session = at.session !== undefined && SESSION_ID.test(at.session) ? at.session : undefined;
+  const names = session === undefined && at.names !== undefined && SESSION_ID.test(at.names) ? ` ${at.names}` : '';
   try {
     mkdirSync(panes, { recursive: true, mode: 0o700 });
   } catch {
@@ -175,7 +183,7 @@ export function markHookFailed(panes: string, sessionId?: string, write: (fd: nu
     const stat = fstatSync(fd);
     const mine = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();
     if (mine) ftruncateSync(fd);
-    const bytes = Buffer.from(`${Date.now()}\n`, 'utf8');
+    const bytes = Buffer.from(`${Date.now()}${names}\n`, 'utf8');
     marked = mine && write(fd, bytes) === bytes.length;
   } catch {
     marked = false;
@@ -188,13 +196,27 @@ export function markHookFailed(panes: string, sessionId?: string, write: (fd: nu
   return marked;
 }
 
-/** A marker's time: a regular file of ours with one name, read without following a link. */
-function markedAt(path: string): number | undefined {
+/** A marker is a time and, for the machine one, at most a session id: well under this. */
+const MARKER_BYTES = 128;
+
+/** A marker's time, and the session it names if any: a regular file of ours with one name, never a link. */
+function readMarker(path: string): { readonly t: number; readonly names: string | undefined } | undefined {
+  const opened = safeOpen(path);
+  if (!opened.ok) return undefined;
   try {
-    const stat = lstatSync(path);
-    return stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;
-  } catch {
-    return undefined;
+    const { stat } = opened;
+    if (stat.nlink !== 1 || stat.uid !== process.getuid?.()) return undefined;
+    let text = '';
+    try {
+      const buffer = Buffer.alloc(MARKER_BYTES);
+      text = buffer.toString('utf8', 0, readSync(opened.fd, buffer, 0, MARKER_BYTES, 0));
+    } catch {
+      text = ''; // Unreadable contents name no session; the marker's time still stands.
+    }
+    // Only ever compared with a view's own, valid, session id, so an id here needs no check of its own.
+    return { t: stat.mtimeMs, names: text.trim().split(' ')[1] };
+  } finally {
+    closeQuietly(opened.fd);
   }
 }
 
@@ -209,8 +231,10 @@ function ownDir(path: string): boolean {
 }
 
 /**
- * When a hook last failed to record, in ms, by scope (Q1 B): this session's own marker and the machine
- * one, each undefined when it is not there. A session marker under a linked folder is not read.
+ * When a hook last failed to record, in ms, by scope (Q1 B). `session` is this session's own failure:
+ * its marker, or the machine one when that names this session (the fallback). `machine` is the machine
+ * marker whatever it names. Each is undefined when it is not there. A session marker under a linked
+ * folder is not read.
  */
 export interface HookFailures {
   readonly session: number | undefined;
@@ -218,8 +242,12 @@ export interface HookFailures {
 }
 
 export function hookFailures(panes: string, sessionId?: string): HookFailures {
-  const own = sessionId !== undefined && SESSION_ID.test(sessionId) && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ? markedAt(markerPath(panes, sessionId)) : undefined;
-  return { session: own, machine: markedAt(markerPath(panes)) };
+  const valid = sessionId !== undefined && SESSION_ID.test(sessionId);
+  const own = valid && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ? readMarker(markerPath(panes, sessionId))?.t : undefined;
+  const machine = readMarker(markerPath(panes));
+  const standIn = valid && machine?.names === sessionId ? machine.t : undefined;
+  const times = [own, standIn].filter((t): t is number => t !== undefined);
+  return { session: times.length === 0 ? undefined : Math.max(...times), machine: machine?.t };
 }
 
 /** Removes one session's spool folder: the spool and its marker if each is a regular file, then the folder if empty. */

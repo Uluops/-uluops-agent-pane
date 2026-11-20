@@ -22,6 +22,9 @@ const QUIET: ReadonlySet<string> = new Set([
 ]);
 const TOKEN_KEYS = ['input', 'cached_input', 'cache_creation', 'cache_read', 'output', 'thinking'] as const;
 const ACCURACIES = ['exact', 'estimated'] as const;
+const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
+
+export type Severity = (typeof SEVERITIES)[number];
 
 type TokenKey = (typeof TOKEN_KEYS)[number];
 
@@ -58,7 +61,7 @@ export interface ReportFact {
 }
 
 export interface FindingFact {
-  readonly severity: unknown;
+  readonly severity: Severity | undefined;
   readonly title: string;
 }
 
@@ -191,9 +194,10 @@ function text(data: Doc, key: string): string {
   return value;
 }
 
+/** A count: a whole number, not below 0 (the schema's `integer` with `minimum: 0`). */
 function whole(data: Doc, key: string): number {
   const value = data[key];
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${key}: not a number`);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`${key}: not a count`);
   return value;
 }
 
@@ -201,6 +205,11 @@ function oneOf<T extends string>(data: Doc, key: string, values: readonly T[]): 
   const found = values.find((value) => value === data[key]);
   if (found === undefined) throw new Error(`${key}: not one of ${values.join(', ')}`);
   return found;
+}
+
+/** An optional enum: absent is undefined; present and outside the list throws. */
+function maybeOneOf<T extends string>(data: Doc, key: string, values: readonly T[]): T | undefined {
+  return data[key] === undefined ? undefined : oneOf(data, key, values);
 }
 
 function docOf(data: Doc, key: string): Doc {
@@ -440,7 +449,7 @@ function reportFacts(agent: AgentFacts, data: Doc): AgentFacts {
   // A later report replaces the earlier one, findings and all.
   return {
     ...agent,
-    findings: items.map((item) => ({ severity: item['severity'], title: text(item, 'title') })),
+    findings: items.map((item) => ({ severity: maybeOneOf(item, 'severity', SEVERITIES), title: text(item, 'title') })),
     report: {
       ready: true,
       ref: text(data, 'report_id'),
@@ -558,10 +567,10 @@ export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
     seen.add(event.event_id); // First, so a failed event that comes again counts once.
     const { t_ms: t, agent_instance_id: id } = event;
     if (event.type === 'session_ended') {
-      // Outside the per-agent `try`, so read without throwing: a reason that isn't a string counts as a skipped event.
+      // Outside the per-agent `try`, so read without throwing. A reason that isn't a string is read as
+      // `unknown`, as `normalize` reads a missing one: the session still ends (ship run #25, code-auditor).
       const reason = event.data['reason'];
-      if (typeof reason !== 'string') skipped.set(id, (skipped.get(id) ?? 0) + 1);
-      else if (ended === null || t >= ended.t) ended = { t, reason };
+      if (ended === null || t >= ended.t) ended = { t, reason: typeof reason === 'string' ? reason : 'unknown' };
       continue;
     }
     const agent = instances.get(id) ?? newAgent(id);

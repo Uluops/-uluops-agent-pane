@@ -6,7 +6,8 @@ it has read and written, and what it is doing now.
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
 rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only
 the state coloured. A theme you put in `~/.uluops/panes/` sets an agent's title, words and glyph, not
-its colours yet. `agent-pane hooks install` adds `BLOCKED` and the session's end. Not yet: shipped
+its colours yet. `agent-pane hooks install` adds `BLOCKED` and the session's end (not a killed one's: see
+[Hooks](#hooks)). Not yet: shipped
 themes and `--host-surface`. Not published: it will go out restricted and unlicensed until it is
 polished. Claude Code on macOS and Linux only.
 
@@ -42,7 +43,7 @@ refuses. A `node` from nvm, nodejs.org or Homebrew works. Once the package is pu
    `q` quits.
 
 `follow` reads the session's transcripts and needs nothing else. The hooks are optional and add only
-`BLOCKED` and the session's end.
+`BLOCKED` and the session's end, when it ends by a way that runs them ([Hooks](#hooks)).
 
 ### Upgrade
 
@@ -160,7 +161,7 @@ which it shows, `(2/3)`. The rest is information, shown only when nothing is wro
 | `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, so the hooks do nothing. Expected after an upgrade (see [Upgrade](#upgrade)); otherwise find out what changed it |
 | `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file |
 | `⚠ hooks silent: a prompt wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
-| `⚠ hooks failed to record: a BLOCKED or the end may be missing` | a hook ran and could not write its line: a payload cut short, one naming no event or no valid session, or a spool write that failed. The hook leaves a marker in the session's spool folder, shown by every view of that session whatever its age, since a replay draws the history the loss may have cut short. A payload that named no session marks `~/.uluops/panes`, and so does one whose session folder couldn't take the marker; that marker shows only when it is newer than the view, since it may be another session's |
+| `⚠ hooks failed to record 3m ago: a BLOCKED or the end may be missing` | a hook could not write a line it was due, this long ago (see [Hooks](#hooks)). This session's failures show whatever their age; one that named no session shows only when newer than the view |
 | `bound by guess: …`, `session env ignored` | see [Which session](#which-session) |
 
 ### Which session
@@ -208,7 +209,10 @@ agent-pane hooks uninstall   # removes them, and every spool
 ```
 
 Two hooks, both optional: everything else comes from transcripts. They show `BLOCKED` and the
-session's end, and they make `waited` mean something. Each is `async`, prints nothing, exits 0, and
+session's end, and they make `waited` mean something. The end is recorded when the session ends by
+`/exit`, Ctrl-C twice, Ctrl-D, its terminal closing or `SIGTERM`; a session killed with `SIGKILL`, or
+one that crashes or loses power, runs no hook, so nothing records its end and the view can't tell it
+from a session sitting idle (measured on Claude Code 2.1.316). Each is `async`, prints nothing, exits 0, and
 appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
 name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool input, no path. Install
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
@@ -219,17 +223,21 @@ hooks reach sessions already running.
 A hook that can't record a line it was due (a payload cut short, one naming no event or no valid
 session, a spool write that failed) leaves a marker the view reads: `hook-failed` in that session's
 spool folder, or in `~/.uluops/panes` when the payload named no session or the session's folder
-couldn't take it. The view line then says `hooks failed to record`. An event the hooks don't keep is
-not a failure and leaves none. The installed entry always exits 0; run by hand, the hook exits 1 when
-it could leave no marker at all. The marker is written by the same hook, in the same folder, as the
-line it stands for, so a full disk, an unwritable `~/.uluops`, or a hook killed mid-run loses both:
-then only `hooks silent` is left, and it sees only prompts someone answered Yes.
+couldn't take it (naming the session, so its views still show it). The view line then says `hooks
+failed to record` and how long ago, so a later loss reads as a fresh one. An event the hooks don't
+keep is not a failure and leaves none. The installed entry always exits 0. The marker is written by the
+same hook, in the same folder, as the line it stands for, so a full disk, an unwritable `~/.uluops`,
+or a hook killed mid-run loses both: then only `hooks silent` is left, and it sees only prompts someone
+answered Yes after `settings.json` last changed, since an answer before that had no hook to record it.
+Any edit to that file, by you or by another tool's install, starts that window again.
 
 Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
 shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: the
 asking call's line arriving (it lands a few seconds after the answer, so `BLOCKED` can stand that
-long), a result, an interrupt, a new request, or the session's end. An unanswered call from an
-earlier message, still running and stamped within 5 s, can clear a prompt early.
+long), a result, an interrupt, a new request, or the session's end. Any call stamped within 5 s
+before the prompt with no result yet is taken for the asking one, so it can clear a prompt early: one
+still running from an earlier message, or one made in parallel with the asking call in the same
+message. The hook can't tell them apart: Claude Code's `PermissionRequest` payload carries no call id.
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
 entry runs:

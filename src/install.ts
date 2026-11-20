@@ -391,21 +391,39 @@ export function serialize(value: Json): string {
 export function writeAtomic(path: string, text: string, fileMode: number, write: (fd: number, bytes: Buffer, at: number) => number = writeSync): void {
   const temp = join(dirname(path), `.${basename(path)}.agent-pane-${process.pid}-${Date.now()}`);
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  // The first failure is the one reported: a close or a cleanup that fails after it must not replace it.
+  let failure: { readonly error: unknown } | undefined;
   try {
-    try {
-      const bytes = Buffer.from(text, 'utf8');
-      for (let at = 0; at < bytes.length; ) at += write(fd, bytes, at);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
+    const bytes = Buffer.from(text, 'utf8');
+    for (let at = 0; at < bytes.length; ) {
+      const took = write(fd, bytes, at);
+      if (took <= 0) throw new Error('a write took no bytes'); // Looping on it would never end.
+      at += took;
     }
-    chmodSync(temp, fileMode);
-    renameSync(temp, path);
+    fsyncSync(fd);
   } catch (error) {
-    // O_EXCL made the temp file for this call, so removing it removes nothing of the person's.
-    rmSync(temp, { force: true });
-    throw error;
+    failure = { error };
   }
+  try {
+    closeSync(fd);
+  } catch (error) {
+    failure ??= { error }; // A close can be where a full disk first says so.
+  }
+  if (failure === undefined) {
+    try {
+      chmodSync(temp, fileMode);
+      renameSync(temp, path);
+      return;
+    } catch (error) {
+      failure = { error };
+    }
+  }
+  try {
+    rmSync(temp, { force: true }); // O_EXCL made the temp file for this call: nothing of the person's.
+  } catch (cleanup) {
+    throw new AggregateError([failure.error, cleanup], `${String(failure.error)}; the temp file ${basename(temp)} is left beside it`);
+  }
+  throw failure.error;
 }
 
 /** `conflict`: the file is not what `read` saw, so nothing was written. */

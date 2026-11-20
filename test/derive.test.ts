@@ -401,6 +401,14 @@ test('an unused call stamped up to 5 s before the prompt, and not after it, clos
   assert.equal(at(10_001), 10_000, 'after the prompt is the asking message of a later prompt, not this one');
 });
 
+test('the known limit: a sibling made in parallel in the same message closes the prompt early (D152)', () => {
+  // The asking call is not on disk while its prompt is pending (P-W2 Finding 4), so a long sibling from the
+  // same message, stamped with it, is the only call in the window, and it is taken for the asking one. The
+  // PermissionRequest payload carries no tool_use_id to tell them apart (2.1.316, measured 2026-11-20).
+  // This pins today's behaviour so a change to it is seen; it is not the behaviour wanted.
+  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_964, 'long-sibling')] })), null);
+});
+
 test('a call whose result was stamped before the prompt answered something earlier (D152)', () => {
   assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'w')], results: [res(9_500, 'w')] })), 10_000);
   assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'w')], results: [res(10_500, 'w')] })), null, 'a result after it does not undo the call');

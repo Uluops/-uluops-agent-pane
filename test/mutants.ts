@@ -563,8 +563,8 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `replaced findings pile up`,
-    from: `findings: items.map((item) => ({ severity: item['severity'], title: text(item, 'title') })),`,
-    to: `findings: [...agent.findings, ...items.map((item) => ({ severity: item['severity'], title: text(item, 'title') }))],`,
+    from: `findings: items.map((item) => ({ severity: maybeOneOf(item, 'severity', SEVERITIES), title: text(item, 'title') })),`,
+    to: `findings: [...agent.findings, ...items.map((item) => ({ severity: maybeOneOf(item, 'severity', SEVERITIES), title: text(item, 'title') }))],`,
   },
   {
     file: FOLD,
@@ -936,10 +936,10 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a session end makes an instance`,
-    from: `      else if (ended === null || t >= ended.t) ended = { t, reason };
+    from: `      if (ended === null || t >= ended.t) ended = { t, reason: typeof reason === 'string' ? reason : 'unknown' };
       continue;
 `,
-    to: `      else if (ended === null || t >= ended.t) ended = { t, reason };
+    to: `      if (ended === null || t >= ended.t) ended = { t, reason: typeof reason === 'string' ? reason : 'unknown' };
 `,
   },
   {
@@ -7022,8 +7022,8 @@ const cacheText`,
   {
     file: 'src/hook.ts',
     name: `a lost record leaves no marker`,
-    from: `  if (taken.session !== undefined && markHookFailed(panes, taken.session)) return 0;
-  return markHookFailed(panes) ? 0 : 1;`,
+    from: `  if (taken.session !== undefined && markHookFailed(panes, { session: taken.session })) return 0;
+  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;`,
     to: `  return 0;`,
   },
   {
@@ -7035,9 +7035,8 @@ const cacheText`,
   {
     file: TTY,
     name: `a hook failure never shows`,
-    from: `      ...(this.hookFailed() ? [HOOK_FAILED] : []),
-`,
-    to: ``,
+    from: `      ...(failedAt === undefined ? [] : [hookFailed(`,
+    to: `      ...(true ? [] : [hookFailed(`,
   },
   // Ship run #23 and Alex's 2026-11-19 rulings (Q1 B per-session marker, Q2 B recorded / skipped / lost).
   {
@@ -7062,23 +7061,23 @@ const cacheText`,
   {
     file: 'src/hook.ts',
     name: `a lost record never marks its session`,
-    from: `  if (taken.session !== undefined && markHookFailed(panes, taken.session)) return 0;
+    from: `  if (taken.session !== undefined && markHookFailed(panes, { session: taken.session })) return 0;
 `,
     to: ``,
   },
   {
     file: 'src/hook.ts',
     name: `a session marker that fails is not retried machine-wide`,
-    from: `  if (taken.session !== undefined && markHookFailed(panes, taken.session)) return 0;
-  return markHookFailed(panes) ? 0 : 1;`,
-    to: `  if (taken.session !== undefined) return markHookFailed(panes, taken.session) ? 0 : 1;
-  return markHookFailed(panes) ? 0 : 1;`,
+    from: `  if (taken.session !== undefined && markHookFailed(panes, { session: taken.session })) return 0;
+  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;`,
+    to: `  if (taken.session !== undefined) return markHookFailed(panes, { session: taken.session }) ? 0 : 1;
+  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;`,
   },
   {
     file: 'src/hook.ts',
     name: `nowhere to mark still exits 0`,
-    from: `  return markHookFailed(panes) ? 0 : 1;`,
-    to: `  markHookFailed(panes);
+    from: `  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;`,
+    to: `  markHookFailed(panes, { names: taken.session });
   return 0;`,
   },
   {
@@ -7109,27 +7108,27 @@ const cacheText`,
   {
     file: SPOOL,
     name: `a hard-linked marker is read`,
-    from: `return stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
-    to: `return stat.isFile() && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
+    from: `    if (stat.nlink !== 1 || stat.uid !== process.getuid?.()) return undefined;`,
+    to: `    if (stat.uid !== process.getuid?.()) return undefined;`,
   },
   {
     file: SPOOL,
     name: `a marker of someone else's is read`,
-    from: `return stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
-    to: `return stat.isFile() && stat.nlink === 1 ? stat.mtimeMs : undefined;`,
+    from: `    if (stat.nlink !== 1 || stat.uid !== process.getuid?.()) return undefined;`,
+    to: `    if (stat.nlink !== 1) return undefined;`,
     equivalent: `a file owned by another user can't be made without root, so the suite can't present one`,
   },
   {
     file: SPOOL,
     name: `a view never reads its session's marker`,
-    from: `? markedAt(markerPath(panes, sessionId)) : undefined;`,
+    from: `? readMarker(markerPath(panes, sessionId))?.t : undefined;`,
     to: `? undefined : undefined;`,
   },
   {
     file: SPOOL,
     name: `a session marker is read through a linked folder`,
-    from: `SESSION_ID.test(sessionId) && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ?`,
-    to: `SESSION_ID.test(sessionId) ?`,
+    from: `const own = valid && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ?`,
+    to: `const own = valid ?`,
   },
   {
     file: SPOOL,
@@ -7156,14 +7155,18 @@ const cacheText`,
   {
     file: INSTALL,
     name: `a short settings write is renamed into place`,
-    from: `      for (let at = 0; at < bytes.length; ) at += write(fd, bytes, at);`,
-    to: `      write(fd, bytes, 0);`,
+    from: `      const took = write(fd, bytes, at);
+      if (took <= 0) throw new Error('a write took no bytes'); // Looping on it would never end.
+      at += took;
+    }`,
+    to: `      write(fd, bytes, at);
+      break;
+    }`,
   },
   {
     file: INSTALL,
     name: `a failed settings write leaves its temp file`,
-    from: `    rmSync(temp, { force: true });
-`,
+    from: `    rmSync(temp, { force: true }); // O_EXCL made the temp file for this call: nothing of the person's.`,
     to: ``,
   },
   {
@@ -7205,7 +7208,7 @@ const cacheText`,
   {
     file: FOLD,
     name: `a field that isn't a number is read as one`,
-    from: `  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(\`\${key}: not a number\`);`,
+    from: `  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(\`\${key}: not a count\`);`,
     to: ``,
   },
   {
@@ -7232,9 +7235,8 @@ const cacheText`,
   {
     file: FOLD,
     name: `a session end's reason is taken whatever it is`,
-    from: `      if (typeof reason !== 'string') skipped.set(id, (skipped.get(id) ?? 0) + 1);
-      else if`,
-    to: `      if`,
+    from: `reason: typeof reason === 'string' ? reason : 'unknown' };`,
+    to: `reason: reason as string };`,
   },
   {
     file: 'src/hook.ts',
@@ -7251,25 +7253,99 @@ const cacheText`,
   {
     file: TTY,
     name: `a session's own old failure is hidden`,
-    from: `return failures.session !== undefined || (failures.machine ?? -Infinity) >= this.openedAt;`,
-    to: `return (failures.session ?? -Infinity) >= this.openedAt || (failures.machine ?? -Infinity) >= this.openedAt;`,
+    from: `    const times = [failures.session, machine].filter((t): t is number => t !== undefined);`,
+    to: `    const times = [failures.session !== undefined && failures.session >= this.openedAt ? failures.session : undefined, machine].filter((t): t is number => t !== undefined);`,
   },
   {
     file: TTY,
     name: `an old machine-wide failure shows`,
-    from: `return failures.session !== undefined || (failures.machine ?? -Infinity) >= this.openedAt;`,
-    to: `return failures.session !== undefined || failures.machine !== undefined;`,
+    from: `const machine = failures.machine !== undefined && failures.machine >= this.openedAt ? failures.machine : undefined;`,
+    to: `const machine = failures.machine;`,
   },
   {
     file: TTY,
     name: `the notice names only BLOCKED`,
-    from: `text: 'hooks failed to record: a BLOCKED or the end may be missing'`,
-    to: `text: 'hooks failed to record: a BLOCKED may be missing'`,
+    from: `ago: a BLOCKED or the end may be missing\` });`,
+    to: `ago: a BLOCKED may be missing\` });`,
   },
   {
     file: SPOOL,
     name: `a short marker write counts as marked`,
     from: `    marked = mine && write(fd, bytes) === bytes.length;`,
     to: `    marked = mine && write(fd, bytes) >= 0;`,
+  },
+  // Ship run #25: the fallback names its session, the notice's age, the fold lows, writeAtomic's progress and first error.
+  {
+    file: 'src/hook.ts',
+    name: `the fallback marker names no session`,
+    from: `  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;`,
+    to: `  return markHookFailed(panes) ? 0 : 1;`,
+  },
+  {
+    file: SPOOL,
+    name: `the machine marker is never a session's own`,
+    from: `const standIn = valid && machine?.names === sessionId ? machine.t : undefined;`,
+    to: `const standIn = undefined;`,
+  },
+  {
+    file: SPOOL,
+    name: `an invalid id is written into the machine marker`,
+    from: `&& at.names !== undefined && SESSION_ID.test(at.names) ?`,
+    to: `&& at.names !== undefined ?`,
+  },
+  {
+    file: SPOOL,
+    name: `the session marker names a session too`,
+    from: `const names = session === undefined && at.names`,
+    to: `const names = at.names`,
+    equivalent: `hook() names a session only on the machine fallback, never with a session of its own, and the session marker is read only for its time`,
+  },
+  {
+    file: TTY,
+    name: `the notice gives no age`,
+    from: `text: \`hooks failed to record \${ago} ago: a BLOCKED`,
+    to: `text: \`hooks failed to record: a BLOCKED`,
+  },
+  {
+    file: TTY,
+    name: `a machine-wide marker at the view's start is hidden`,
+    from: `failures.machine >= this.openedAt ? failures.machine : undefined;`,
+    to: `failures.machine > this.openedAt ? failures.machine : undefined;`,
+  },
+  {
+    file: TTY,
+    name: `the notice ages by the transcript clock`,
+    from: `notices: this.notices(now, wallMs), turn:`,
+    to: `notices: this.notices(now), turn:`,
+  },
+  {
+    file: FOLD,
+    name: `a severity outside the contract is kept`,
+    from: `severity: maybeOneOf(item, 'severity', SEVERITIES)`,
+    to: `severity: item['severity'] as Severity`,
+  },
+  {
+    file: FOLD,
+    name: `a count may be negative`,
+    from: `!Number.isSafeInteger(value) || value < 0)`,
+    to: `!Number.isSafeInteger(value))`,
+  },
+  {
+    file: FOLD,
+    name: `a count may be fractional`,
+    from: `!Number.isSafeInteger(value) || value < 0)`,
+    to: `!Number.isFinite(value) || value < 0)`,
+  },
+  {
+    file: INSTALL,
+    name: `a write that takes no bytes is looped on`,
+    from: `      if (took <= 0) throw new Error('a write took no bytes'); // Looping on it would never end.\n`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `a close failure replaces the first`,
+    from: `    failure ??= { error }; // A close can be where a full disk first says so.`,
+    to: `    failure = { error };`,
   },
 ];

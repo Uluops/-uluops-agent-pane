@@ -306,6 +306,9 @@ test('event data of the wrong type is skipped and counted, never folded (ship ru
     ['error kind that is a number', event('agent_error', 2, { kind: 7 })],
     ['report bytes as text', { ...report('r', [{ title: 'x' }]), data: { ...report('r', [{ title: 'x' }]).data, bytes: '7' } }],
     ['finding title that is a number', report('r', [{ title: 5 }])],
+    ['finding severity outside the contract', report('r', [{ title: 'x', severity: 'urgent' }])],
+    ['report bytes below 0', { ...report('r', []), data: { ...report('r', []).data, bytes: -1 } }],
+    ['report bytes not whole', { ...report('r', []), data: { ...report('r', []).data, bytes: 1.5 } }],
     ['findings that are not a list', { ...report('r', []), data: { ...report('r', []).data, items: { title: 'x' } } }],
     ['spawn with no agent object', event('agent_spawned', 2, { agent: 'scout' })],
   ];
@@ -317,10 +320,16 @@ test('event data of the wrong type is skipped and counted, never folded (ship ru
   }
 });
 
-test('a session end whose reason is not a string is counted, and ends nothing', () => {
+test('a finding with no severity keeps none; one in the contract keeps it', () => {
+  const facts = foldAll(NO_FACTS, [start(1), report('r', [{ title: 'a' }, { title: 'b', severity: 'high' }])]);
+  assert.deepEqual(facts.instances.get('a')?.findings, [{ severity: undefined, title: 'a' }, { severity: 'high', title: 'b' }]);
+});
+
+test('a session end whose reason is not a string still ends the session, as unknown', () => {
+  // As normalize reads a missing reason: losing the end over its label would hide a finished session.
   const facts = foldAll(NO_FACTS, [event('session_ended', 5, { reason: 7 }, { agent_instance_id: 'session' })]);
-  assert.equal(facts.ended, null);
-  assert.equal(facts.skipped.get('session'), 1);
+  assert.deepEqual(facts.ended, { t: 5, reason: 'unknown' });
+  assert.equal(facts.skipped.size, 0);
   assert.deepEqual(foldAll(NO_FACTS, [event('session_ended', 5, { reason: 'exit' }, { agent_instance_id: 'session' })]).ended, { t: 5, reason: 'exit' });
 });
 

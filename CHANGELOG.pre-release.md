@@ -97,6 +97,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `closeSync` cannot be made to fail without injecting it. `HookWatch` takes the panes root and gains
   `failedAt()`. Three mutants cover the marker, its link refusal and the notice.
 
+- **Fixes from ship tracker run #25 on `-uluops-agent-pane`, Alex's ruling on the fallback, and two
+  probes** (2026-11-20; FAIL at anxiety-reader, 67 FRAGILITY_MASKED: the marker now earned its words,
+  and the gap had moved to two older claims. Every other stage passed: 97, 95, 93, 94, code-auditor 92).
+  - The machine-wide fallback stays (Alex), and now names the session it stands in for: `markHookFailed`
+    takes `{ session }` for a session's own marker or `{ names }` for the machine one, and `hookFailures`
+    counts a machine marker naming this session as this session's own, at any age. Before, a session
+    whose folder couldn't take its marker had that loss hidden by the view-start gate, against Q4.
+  - The notice says how long ago the latest failure was (`hooks failed to record 3m ago: …`), so a later
+    loss reads as a fresh one rather than as the notice already up. It ages by the wall clock, not the
+    view's (which is transcript time while replaying). `FollowOptions.clock` reads the view's start, so a
+    test pins a marker stamped at exactly that instant (test-architect: `>=` against `>` survived).
+  - README: the session's end is recorded on `/exit`, Ctrl-C twice, Ctrl-D, the terminal closing and
+    `SIGTERM`, and not on `SIGKILL`, a crash or power loss (probe, Claude Code 2.1.316); a killed session
+    reads as idle. The README said "the session's end" with no qualification.
+  - README and `mainBlock`'s comment name the parallel-call limit exactly: any call stamped within 5 s
+    before a main prompt with no result yet is taken for the asking one, a sibling in the same message
+    included, not only "an unanswered call from an earlier message". The `PermissionRequest` payload
+    carries no `tool_use_id` (probe, 2.1.316, matching 2.1.314's F6), so the hooks can't match a prompt to
+    its call; `PreToolUse` does carry it, which would mean a third hook (D63). A derive test pins today's
+    behaviour.
+  - README: the silent check counts only answers after `settings.json` last changed, so any edit to it
+    starts the window again. The notice's row is cut to its trigger and scope; the by-hand exit status
+    is dropped (the subcommand is internal).
+  - `fold`: a session end whose reason isn't a string ends the session as `unknown`, as `normalize`
+    reads a missing one; the run #24 change had dropped the end. A finding's `severity` is read by the
+    contract's enum (absent stays absent), so `FindingFact.severity` is `Severity | undefined`, not
+    `unknown`. Report `bytes` must be a whole count, not below 0.
+  - `writeAtomic` throws on a write that takes no bytes, where it looped forever, and reports the first
+    failure: a close or a cleanup that fails after it no longer replaces it (a failed cleanup is joined
+    to it in an `AggregateError`).
+  - A `hook` that reaches the CLI's last resort (its own module failed to load) leaves the machine marker
+    and exits 0, or 1 when none could be left, where it exited 0 with no marker. The broken-install test
+    helper now runs with a temp `HOME`, so a marker can't reach the real one.
+
 - **Fixes from ship tracker run #24 on `-uluops-agent-pane`, and Alex's rulings Q3 and Q4** (2026-11-20;
   FAIL at anxiety-reader, 64 FRAGILITY_MASKED: the marker's mechanism held, its words claimed more than
   it covers. Code-auditor 92 SOUND). Alex asked for the critical, high and medium findings; there were
