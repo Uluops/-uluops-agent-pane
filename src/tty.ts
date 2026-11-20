@@ -12,6 +12,7 @@ import { foldAll, NO_FACTS, type Facts } from './fold.js';
 import { frame, type Frame, type Looks } from './frame.js';
 import { Ingest } from './ingest.js';
 import type { HookState } from './install.js';
+import type { HookFailures } from './spool.js';
 import { interact, keys, type Action, type Ui } from './interact.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
 import type { ReportView } from './paint.js';
@@ -41,8 +42,9 @@ const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed since insta
 const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code changed since install' };
 /** D151: a person answered a prompt and the spool holds none for it. A fault, like refused: a `BLOCKED` can be lost. */
 const HOOK_SILENT: ViewNotice = { kind: 'drift', text: "hooks silent: a prompt wasn't recorded" };
-/** A hook ran and could not record its payload since this view started: a `BLOCKED` or the end may be missing. */
-const HOOK_FAILED: ViewNotice = { kind: 'drift', text: 'hooks failed to record: a BLOCKED may be missing' };
+/** A hook could not record a payload: this session's at any time, or one naming no session since this view
+ *  started. A lost `SessionEnd` has no other witness (D216), so the text names the end as well as `BLOCKED`. */
+const HOOK_FAILED: ViewNotice = { kind: 'drift', text: 'hooks failed to record: a BLOCKED or the end may be missing' };
 /** D154: an entry in the old format. Information, like `no hooks`: it still runs. */
 const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run agent-pane hooks install' };
 /** How long the notice slot holds one notice before it turns to the next (D131). */
@@ -100,8 +102,8 @@ export class Follower {
   private shown: { readonly id: string; readonly key: string; readonly view: ReportView } | null = null;
   /** The frame last drawn, which a key is read against: what it drew is what the person saw. */
   private last: Frame | null = null;
-  private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined; failedAt?(sessionId: string): number | undefined } | undefined;
-  /** Wall time this view started: a marker older than it is a failure someone already saw, or another day's. */
+  private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined; failures?(sessionId: string): HookFailures } | undefined;
+  /** Wall time this view started: a machine-wide marker older than it may be another session's, or another day's. */
   private readonly openedAt = Date.now();
   private hookState: HookState = 'none';
   private readonly themeNotices: readonly ViewNotice[];
@@ -220,6 +222,17 @@ export class Follower {
     return { tokens, hooks, skipped: all, lostBlocks, versions };
   }
 
+  /**
+   * Q4 (Alex 2026-11-20): this session's own marker shows whenever it is there, since the replay draws
+   * the history it may have cut short and nobody may have been watching. The machine-wide marker names
+   * no session, so it shows only when it is newer than this view.
+   */
+  private hookFailed(): boolean {
+    const failures = this.hookWatch?.failures?.(this.binding.sessionId);
+    if (failures === undefined) return false;
+    return failures.session !== undefined || (failures.machine ?? -Infinity) >= this.openedAt;
+  }
+
   notices(now: number): ViewNotice[] {
     const failed = [...this.failed.values()].reduce((sum, n) => sum + n, 0);
     return [
@@ -234,7 +247,7 @@ export class Follower {
       ...(this.hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       // A signature proves an install, not a running hook: the person's own answers are the witness (D151).
       ...(this.hookState === 'ok' && this.ingest.silent(now, this.hookWatch?.installedAt?.()) ? [HOOK_SILENT] : []),
-      ...((this.hookWatch?.failedAt?.(this.binding.sessionId) ?? -Infinity) >= this.openedAt ? [HOOK_FAILED] : []),
+      ...(this.hookFailed() ? [HOOK_FAILED] : []),
       ...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),
     ];
   }

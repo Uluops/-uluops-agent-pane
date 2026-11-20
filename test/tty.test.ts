@@ -1380,13 +1380,15 @@ test('a theme bound to another name changes nothing, and a skipped theme is on t
   assert.ok(rows[0]?.includes('⚠ theme skipped: x.theme.json (symlink)'), rows[0]);
 });
 
-test('a hook failure since the view started shows; one from before it does not (ship run #21)', () => {
+test('this session\'s own hook failure shows whenever it happened (Q4); a machine-wide one only since the view started', () => {
   const home = session();
-  // The watch is asked about this view's session (Q1 B): a failure it reports for another is not shown.
-  const fresh = follower(home, { plain: true, hooks: { state: () => 'ok' as const, failedAt: (s: string) => (s === SID ? Date.now() + 1000 : undefined) } });
-  settle(fresh);
-  assert.ok(fresh.notices(Date.now()).some((n) => n.text.startsWith('hooks failed to record')), 'a failure after the start');
-  const old = follower(home, { plain: true, hooks: { state: () => 'ok' as const, failedAt: () => 0 } });
-  settle(old);
-  assert.ok(!old.notices(Date.now()).some((n) => n.text.startsWith('hooks failed to record')), 'one from before it');
+  const shows = (failures: object) => {
+    const f = follower(home, { plain: true, hooks: { state: () => 'ok' as const, failures: (s: string) => (s === SID ? failures : { session: undefined, machine: undefined }) } });
+    settle(f);
+    return f.notices(Date.now()).some((n) => n.text === 'hooks failed to record: a BLOCKED or the end may be missing');
+  };
+  assert.equal(shows({ session: 0, machine: undefined }), true, "this session's, long before the view: the replay draws that history");
+  assert.equal(shows({ session: undefined, machine: Date.now() + 1000 }), true, 'a machine-wide one since the start');
+  assert.equal(shows({ session: undefined, machine: 0 }), false, 'a machine-wide one from before it');
+  assert.equal(shows({ session: undefined, machine: undefined }), false);
 });

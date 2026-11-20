@@ -15,11 +15,12 @@ export async function readAll(stream: AsyncIterable<Buffer | string>): Promise<s
 }
 
 /**
- * What became of one payload (Alex 2026-11-19, Q2 B). `skipped`: a well-formed payload of an event
- * this hook doesn't keep (only `PermissionRequest` and `SessionEnd` are, D63), so nothing was due.
- * `lost`: one that was due and is not in the spool: unparseable (a cut payload, D79), not an object,
- * no valid session id, or a failed append. Only `lost` leaves the marker. `session` is the payload's
- * session when it named a valid one, which is where its marker goes.
+ * What became of one payload (Alex 2026-11-19, Q2 B; 2026-11-20, Q3). `skipped`: a payload naming an
+ * event this hook doesn't keep (only `PermissionRequest` and `SessionEnd` are, D63), so nothing was
+ * due. `lost`: one that was due and is not in the spool: unparseable (a cut payload, D79), not an
+ * object, no event name or one that isn't a string, no valid session id, or a failed append. Only
+ * `lost` leaves the marker. `session` is the payload's session when it named a valid one, which is
+ * where its marker goes.
  */
 export interface Taken {
   readonly outcome: 'recorded' | 'skipped' | 'lost';
@@ -36,7 +37,11 @@ export function takePayload(text: string, nowMs: number, home: string): Taken {
   }
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return { outcome: 'lost' };
   const { hook_event_name: event, session_id: session } = payload as Record<string, unknown>;
-  if (typeof event !== 'string' || !HOOK_EVENTS.includes(event)) return { outcome: 'skipped' };
+  const valid = typeof session === 'string' && SESSION_ID.test(session) ? { session } : {};
+  // The entry is wired to the two events only, so a payload naming no event is the harness's shape
+  // moving, not an event nobody kept: a renamed field would otherwise drop every record unmarked (Q3).
+  if (typeof event !== 'string') return { outcome: 'lost', ...valid };
+  if (!HOOK_EVENTS.includes(event)) return { outcome: 'skipped' };
   if (typeof session !== 'string' || !SESSION_ID.test(session)) return { outcome: 'lost' };
   const line = spoolRecord(payload, nowMs);
   // Undefined here would be a spoolRecord that disagrees with the checks above: still a lost record.

@@ -294,6 +294,36 @@ test('a session end belongs to the session: it makes no instance, and the latest
   assert.equal(foldAll(NO_FACTS, [ended(3, 'older'), ended(5, 'first')]).ended?.reason, 'first');
 });
 
+test('event data of the wrong type is skipped and counted, never folded (ship run #24)', () => {
+  // Each of these folded before, as an undefined or a number where the contract (event-0.3) has a string.
+  const cases: [string, PaneEvent][] = [
+    ['tool start with no tool', event('tool_call', 2, { call_id: 'c1', phase: 'start' })],
+    ['tool end with no call id', event('tool_call', 2, { phase: 'end' })],
+    ['file with no path', event('file_touched', 2, { op: 'read' })],
+    ['file op not in the contract', event('file_touched', 2, { path: '/w/a', op: 'chmod' })],
+    ['tokens with an unknown accuracy', tokens(2, 1, { accuracy: 'roughly' })],
+    ['block with no id', event('blocked', 2, { subject: 'Bash' })],
+    ['error kind that is a number', event('agent_error', 2, { kind: 7 })],
+    ['report bytes as text', { ...report('r', [{ title: 'x' }]), data: { ...report('r', [{ title: 'x' }]).data, bytes: '7' } }],
+    ['finding title that is a number', report('r', [{ title: 5 }])],
+    ['findings that are not a list', { ...report('r', []), data: { ...report('r', []).data, items: { title: 'x' } } }],
+    ['spawn with no agent object', event('agent_spawned', 2, { agent: 'scout' })],
+  ];
+  for (const [what, bad] of cases) {
+    const before = foldAll(NO_FACTS, [start(1)]);
+    const after = foldAll(before, [bad]);
+    assert.equal(after.skipped.get('a'), 1, what);
+    assert.deepEqual(after.instances.get('a'), before.instances.get('a'), `${what}: no fact moved`);
+  }
+});
+
+test('a session end whose reason is not a string is counted, and ends nothing', () => {
+  const facts = foldAll(NO_FACTS, [event('session_ended', 5, { reason: 7 }, { agent_instance_id: 'session' })]);
+  assert.equal(facts.ended, null);
+  assert.equal(facts.skipped.get('session'), 1);
+  assert.deepEqual(foldAll(NO_FACTS, [event('session_ended', 5, { reason: 'exit' }, { agent_instance_id: 'session' })]).ended, { t: 5, reason: 'exit' });
+});
+
 test('an event that fails is skipped and counted once, half-done work is dropped, and the run goes on', () => {
   const bad = event('report_ready', 50, {}, { agent_instance_id: 'a' }); // No sha256 to read.
   const good = tokens(7);

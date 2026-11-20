@@ -160,7 +160,7 @@ which it shows, `(2/3)`. The rest is information, shown only when nothing is wro
 | `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, so the hooks do nothing. Expected after an upgrade (see [Upgrade](#upgrade)); otherwise find out what changed it |
 | `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file |
 | `⚠ hooks silent: a prompt wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
-| `⚠ hooks failed to record: a BLOCKED may be missing` | since this view started, a hook ran and could not write its line: a payload cut short, one naming no valid session, or a spool write that failed. It leaves a marker the view reads: its session's own, or a machine-wide one when the payload named no session, so another session's failure is not shown here |
+| `⚠ hooks failed to record: a BLOCKED or the end may be missing` | a hook ran and could not write its line: a payload cut short, one naming no event or no valid session, or a spool write that failed. The hook leaves a marker in the session's spool folder, shown by every view of that session whatever its age, since a replay draws the history the loss may have cut short. A payload that named no session marks `~/.uluops/panes`, and so does one whose session folder couldn't take the marker; that marker shows only when it is newer than the view, since it may be another session's |
 | `bound by guess: …`, `session env ignored` | see [Which session](#which-session) |
 
 ### Which session
@@ -216,10 +216,14 @@ through a symlinked `settings.json` and keeps its mode, and running it twice cha
 account or API key is needed. Spools untouched for seven days go when a follower starts. Installed
 hooks reach sessions already running.
 
-A hook that can't record a line it was due (a payload cut short, one naming no valid session, a spool
-write that failed) still exits 0, and leaves a marker the view reads: `hook-failed` in that session's
-spool folder, or in `~/.uluops/panes` when the payload named none. The view line then says
-`hooks failed to record`. An event the hooks don't keep is not a failure and leaves none.
+A hook that can't record a line it was due (a payload cut short, one naming no event or no valid
+session, a spool write that failed) leaves a marker the view reads: `hook-failed` in that session's
+spool folder, or in `~/.uluops/panes` when the payload named no session or the session's folder
+couldn't take it. The view line then says `hooks failed to record`. An event the hooks don't keep is
+not a failure and leaves none. The installed entry always exits 0; run by hand, the hook exits 1 when
+it could leave no marker at all. The marker is written by the same hook, in the same folder, as the
+line it stands for, so a full disk, an unwritable `~/.uluops`, or a hook killed mid-run loses both:
+then only `hooks silent` is left, and it sees only prompts someone answered Yes.
 
 Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
 shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: the

@@ -5,7 +5,7 @@
 // `fold` is `foldAll` of one event. A run is folded in batches because the only cost that grows with
 // the whole session is `seen`, and a batch copies it once: the prototype copied and scanned it per
 // event, which is what made its fold super-linear (MS-6).
-import type { Doc } from './gate.js';
+import { isDoc, type Doc } from './gate.js';
 import { count, FILE_TOOLS, HANDBACK, type PaneEvent } from './normalize.js';
 
 /** Tools known to have no side effects of their own, so any other tool counts as `other`. */
@@ -21,6 +21,7 @@ const QUIET: ReadonlySet<string> = new Set([
   'WebSearch',
 ]);
 const TOKEN_KEYS = ['input', 'cached_input', 'cache_creation', 'cache_read', 'output', 'thinking'] as const;
+const ACCURACIES = ['exact', 'estimated'] as const;
 
 type TokenKey = (typeof TOKEN_KEYS)[number];
 
@@ -179,6 +180,42 @@ const K = 512;
 const CLASSES: readonly ToolClass[] = ['read', 'write', 'bash', 'mcp', 'agent', 'other'];
 const OPS: readonly FileOp[] = ['read', 'search', 'glob', 'edit', 'write'];
 const READ_OPS: ReadonlySet<string> = new Set(['read', 'search', 'glob']);
+
+// Typed reads of event data, by the event contract (event-0.3, `schemas/`). Events come from this
+// package's own stages, so a wrong type means a stage or the schema moved: each read throws, inside
+// `foldAll`'s `try`, and the event is skipped and counted rather than folded with an `undefined` where a
+// string was promised (ship tracker run #24, type-safety-validator).
+function text(data: Doc, key: string): string {
+  const value = data[key];
+  if (typeof value !== 'string') throw new Error(`${key}: not a string`);
+  return value;
+}
+
+function whole(data: Doc, key: string): number {
+  const value = data[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${key}: not a number`);
+  return value;
+}
+
+function oneOf<T extends string>(data: Doc, key: string, values: readonly T[]): T {
+  const found = values.find((value) => value === data[key]);
+  if (found === undefined) throw new Error(`${key}: not one of ${values.join(', ')}`);
+  return found;
+}
+
+function docOf(data: Doc, key: string): Doc {
+  const value = data[key];
+  if (!isDoc(value)) throw new Error(`${key}: not an object`);
+  return value;
+}
+
+/** An optional list of objects: absent is empty; anything but an array of objects throws. */
+function docsOf(data: Doc, key: string): readonly Doc[] {
+  const value = data[key];
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every(isDoc)) throw new Error(`${key}: not a list of objects`);
+  return value;
+}
 const zeroes = <T extends string>(keys: readonly T[]) => Object.fromEntries(keys.map((k) => [k, 0])) as Record<T, number>;
 const EMPTY: Bucket = { starts: zeroes(CLASSES), busy: false, ops: zeroes(OPS), spend: 0 };
 
@@ -279,17 +316,15 @@ function traceWrite({ tools }: AgentFacts, { type, data, t_ms: t }: PaneEvent): 
     return spend === 0 ? null : { from: t, to: t, change: spent(spend) };
   }
   if (type === 'file_touched') {
-    const op = data['op'] as FileOp;
-    if (!OPS.includes(op)) throw new Error('unknown file op');
-    return { from: t, to: t, change: TOUCHED[op] };
+    return { from: t, to: t, change: TOUCHED[oneOf(data, 'op', OPS)] };
   }
   if (type !== 'tool_call') return null;
   if (data['phase'] === 'start') {
-    const tool = data['tool'] as string;
+    const tool = text(data, 'tool');
     return tool === HANDBACK ? null : { from: t, to: t, change: STARTED[classOf(tool)] };
   }
   // An end with no start writes nothing: `lostBlocks` counts the start lost to the gate.
-  const start = tools.open.get(data['call_id'] as string);
+  const start = tools.open.get(text(data, 'call_id'));
   if (start === undefined || start.tool === HANDBACK) return null;
   return { from: start.t, to: Math.max(start.t, t), change: busied };
 }
@@ -345,7 +380,7 @@ function written(trace: Trace, writes: readonly TraceWrite[]): Trace {
 function spawnedFacts(agent: AgentFacts, data: Doc): AgentFacts {
   // Merge, never reset: a later start with no label (a wake) can't erase what an earlier one carried.
   // `unknown` is the placeholder for no name, so it only fills a name that isn't set yet.
-  const { name, ...rest } = data['agent'] as Doc;
+  const { name, ...rest } = docOf(data, 'agent');
   const known = agent.identity['name'] !== '?';
   const task = Object.hasOwn(data, 'task_summary') ? { task_summary: data['task_summary'] } : {};
   return {
@@ -358,12 +393,12 @@ function tokenFacts(agent: AgentFacts, data: Doc): AgentFacts {
   const sum = (key: TokenKey) => agent.tokens[key] + count(data[key]);
   const added = Object.fromEntries(TOKEN_KEYS.map((key) => [key, sum(key)])) as Record<TokenKey, number>;
   // The canary's word on the run so far, not a latch: it clears when output falls (§5.5).
-  return { ...agent, tokens: { ...added, accuracy: data['accuracy'] as TokenFacts['accuracy'] } };
+  return { ...agent, tokens: { ...added, accuracy: oneOf(data, 'accuracy', ACCURACIES) } };
 }
 
 function fileFacts(agent: AgentFacts, data: Doc): AgentFacts {
-  const path = data['path'] as string;
-  const op = data['op'] as string;
+  const path = text(data, 'path');
+  const op = text(data, 'op'); // Which ops the contract allows is `traceWrite`'s check, on the same event, first.
   const old = agent.files.find((file) => file.path === path);
   const rows = agent.files.filter((file) => file.path !== path);
   const tool = (agent.latest ?? '').split(' ')[0] || op;
@@ -376,13 +411,13 @@ function fileFacts(agent: AgentFacts, data: Doc): AgentFacts {
 
 function toolFacts(agent: AgentFacts, data: Doc, t: number): AgentFacts {
   const { tools } = agent;
-  const call = data['call_id'] as string;
+  const call = text(data, 'call_id');
   const open = new Map(tools.open);
   if (data['phase'] !== 'start') {
     open.delete(call);
     return { ...agent, tools: { ...tools, open } };
   }
-  const tool = data['tool'] as string;
+  const tool = text(data, 'tool');
   const bash = isBash(tool);
   const mcp = isMcp(tool);
   const other = !bash && !mcp && !QUIET.has(tool);
@@ -401,17 +436,17 @@ function toolFacts(agent: AgentFacts, data: Doc, t: number): AgentFacts {
 }
 
 function reportFacts(agent: AgentFacts, data: Doc): AgentFacts {
-  const items = (data['items'] ?? []) as readonly Doc[];
+  const items = docsOf(data, 'items');
   // A later report replaces the earlier one, findings and all.
   return {
     ...agent,
-    findings: items.map((item) => ({ severity: item['severity'], title: item['title'] as string })),
+    findings: items.map((item) => ({ severity: item['severity'], title: text(item, 'title') })),
     report: {
       ready: true,
-      ref: data['report_id'] as string,
-      bytes: data['bytes'] as number,
-      store: data['store'] as string,
-      sha256_prefix: (data['sha256'] as string).slice(0, 8),
+      ref: text(data, 'report_id'),
+      bytes: whole(data, 'bytes'),
+      store: text(data, 'store'),
+      sha256_prefix: text(data, 'sha256').slice(0, 8),
       findings: data['findings'],
       cut: data['items_cut'] === true,
       verdict_summary: data['verdict_summary'],
@@ -433,11 +468,11 @@ function applied(agent: AgentFacts, event: PaneEvent): AgentFacts {
     case 'blocked':
       return {
         ...agent,
-        blocks: new Map(agent.blocks).set(data['block_id'] as string, { subject: data['subject'], t }),
+        blocks: new Map(agent.blocks).set(text(data, 'block_id'), { subject: data['subject'], t }),
       };
     case 'agent_error':
       // The latest kind rides into the full header's lead slot on `error` (D107).
-      return { ...agent, error_kind: data['kind'] as string };
+      return { ...agent, error_kind: text(data, 'kind') };
     case 'report_ready':
       return reportFacts(agent, data);
     default:
@@ -523,7 +558,10 @@ export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
     seen.add(event.event_id); // First, so a failed event that comes again counts once.
     const { t_ms: t, agent_instance_id: id } = event;
     if (event.type === 'session_ended') {
-      if (ended === null || t >= ended.t) ended = { t, reason: event.data['reason'] as string };
+      // Outside the per-agent `try`, so read without throwing: a reason that isn't a string counts as a skipped event.
+      const reason = event.data['reason'];
+      if (typeof reason !== 'string') skipped.set(id, (skipped.get(id) ?? 0) + 1);
+      else if (ended === null || t >= ended.t) ended = { t, reason };
       continue;
     }
     const agent = instances.get(id) ?? newAgent(id);

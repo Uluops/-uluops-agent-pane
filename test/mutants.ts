@@ -563,8 +563,8 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `replaced findings pile up`,
-    from: `findings: items.map((item) => ({ severity: item['severity'], title: item['title'] as string })),`,
-    to: `findings: [...agent.findings, ...items.map((item) => ({ severity: item['severity'], title: item['title'] as string }))],`,
+    from: `findings: items.map((item) => ({ severity: item['severity'], title: text(item, 'title') })),`,
+    to: `findings: [...agent.findings, ...items.map((item) => ({ severity: item['severity'], title: text(item, 'title') }))],`,
   },
   {
     file: FOLD,
@@ -742,9 +742,9 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a report title comes back`,
-    from: `      ref: data['report_id'] as string,
+    from: `      ref: text(data, 'report_id'),
 `,
-    to: `      ref: data['report_id'] as string,
+    to: `      ref: text(data, 'report_id'),
       title: data['title'],
 `,
   },
@@ -766,13 +766,13 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `the canary latches`,
-    from: `accuracy: data['accuracy'] as TokenFacts['accuracy']`,
-    to: `accuracy: agent.tokens.accuracy === 'estimated' ? 'estimated' : (data['accuracy'] as TokenFacts['accuracy'])`,
+    from: `accuracy: oneOf(data, 'accuracy', ACCURACIES)`,
+    to: `accuracy: agent.tokens.accuracy === 'estimated' ? 'estimated' : oneOf(data, 'accuracy', ACCURACIES)`,
   },
   {
     file: FOLD,
     name: `accuracy is never read`,
-    from: `accuracy: data['accuracy'] as TokenFacts['accuracy']`,
+    from: `accuracy: oneOf(data, 'accuracy', ACCURACIES)`,
     to: `accuracy: agent.tokens.accuracy`,
   },
   {
@@ -868,7 +868,7 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a block is not kept`,
-    from: `blocks: new Map(agent.blocks).set(data['block_id'] as string, { subject: data['subject'], t }),`,
+    from: `blocks: new Map(agent.blocks).set(text(data, 'block_id'), { subject: data['subject'], t }),`,
     to: `blocks: agent.blocks,`,
   },
   {
@@ -880,20 +880,20 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `an error kind is not kept`,
-    from: `return { ...agent, error_kind: data['kind'] as string };`,
+    from: `return { ...agent, error_kind: text(data, 'kind') };`,
     to: `return agent;`,
   },
   {
     file: FOLD,
     name: `the first error kind stands`,
-    from: `error_kind: data['kind'] as string`,
-    to: `error_kind: agent.error_kind ?? (data['kind'] as string)`,
+    from: `error_kind: text(data, 'kind')`,
+    to: `error_kind: agent.error_kind ?? text(data, 'kind')`,
   },
   {
     file: FOLD,
     name: `a report needs its items`,
-    from: `data['items'] ?? []`,
-    to: `data['items']`,
+    from: `  if (value === undefined) return [];`,
+    to: `  if (value === undefined) throw new Error('absent');`,
   },
   {
     file: FOLD,
@@ -936,10 +936,10 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a session end makes an instance`,
-    from: `      if (ended === null || t >= ended.t) ended = { t, reason: event.data['reason'] as string };
+    from: `      else if (ended === null || t >= ended.t) ended = { t, reason };
       continue;
 `,
-    to: `      if (ended === null || t >= ended.t) ended = { t, reason: event.data['reason'] as string };
+    to: `      else if (ended === null || t >= ended.t) ended = { t, reason };
 `,
   },
   {
@@ -6275,8 +6275,9 @@ const cacheText`,
   {
     file: FOLD,
     name: `an unknown op writes nothing and fails nothing`,
-    from: `if (!OPS.includes(op)) throw new Error('unknown file op');`,
-    to: `if (!OPS.includes(op)) return null;`,
+    from: `    return { from: t, to: t, change: TOUCHED[oneOf(data, 'op', OPS)] };`,
+    to: `    const op = data['op'];
+    return OPS.some((o) => o === op) ? { from: t, to: t, change: TOUCHED[op as FileOp] } : null;`,
   },
   {
     file: PROJECT,
@@ -7034,7 +7035,7 @@ const cacheText`,
   {
     file: TTY,
     name: `a hook failure never shows`,
-    from: `      ...((this.hookWatch?.failedAt?.(this.binding.sessionId) ?? -Infinity) >= this.openedAt ? [HOOK_FAILED] : []),
+    from: `      ...(this.hookFailed() ? [HOOK_FAILED] : []),
 `,
     to: ``,
   },
@@ -7042,8 +7043,8 @@ const cacheText`,
   {
     file: 'src/hook.ts',
     name: `an event the hook doesn't keep is a lost record`,
-    from: `if (typeof event !== 'string' || !HOOK_EVENTS.includes(event)) return { outcome: 'skipped' };`,
-    to: `if (typeof event !== 'string' || !HOOK_EVENTS.includes(event)) return { outcome: 'lost' };`,
+    from: `if (!HOOK_EVENTS.includes(event)) return { outcome: 'skipped' };`,
+    to: `if (!HOOK_EVENTS.includes(event)) return { outcome: 'lost' };`,
   },
   {
     file: 'src/hook.ts',
@@ -7168,8 +7169,8 @@ const cacheText`,
   {
     file: TTY,
     name: `the view asks about no session's marker`,
-    from: `this.hookWatch?.failedAt?.(this.binding.sessionId)`,
-    to: `this.hookWatch?.failedAt?.('')`,
+    from: `this.hookWatch?.failures?.(this.binding.sessionId)`,
+    to: `this.hookWatch?.failures?.('')`,
   },
   {
     file: TTY,
@@ -7193,5 +7194,76 @@ const cacheText`,
     name: `a failure code is read with String()`,
     from: `  const code = text(item['failure_code']);`,
     to: `  const code = String(item['failure_code'] || '');`,
+  },
+  // Ship run #24: fold's typed reads, Q3 (no event name is lost) and Q4 (a session's own marker always shows).
+  {
+    file: FOLD,
+    name: `a field that isn't a string is read as one`,
+    from: `  if (typeof value !== 'string') throw new Error(\`\${key}: not a string\`);`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `a field that isn't a number is read as one`,
+    from: `  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(\`\${key}: not a number\`);`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `a value outside the contract's list is read as one`,
+    from: `  if (found === undefined) throw new Error(\`\${key}: not one of \${values.join(', ')}\`);
+  return found;`,
+    to: `  return found ?? (data[key] as T);`,
+  },
+  {
+    file: FOLD,
+    name: `a field that isn't an object is read as one`,
+    from: `  if (!isDoc(value)) throw new Error(\`\${key}: not an object\`);`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `a list that isn't of objects is read as one`,
+    from: `  if (!Array.isArray(value) || !value.every(isDoc)) throw new Error(\`\${key}: not a list of objects\`);
+  return value;`,
+    to: `  return value as readonly Doc[];`,
+    equivalent: `whatever this check refuses throws at the next read anyway (a non-list has no map; a non-object finding fails text(item, 'title')), so the event is skipped either way; the check types the list and names the fault`,
+  },
+  {
+    file: FOLD,
+    name: `a session end's reason is taken whatever it is`,
+    from: `      if (typeof reason !== 'string') skipped.set(id, (skipped.get(id) ?? 0) + 1);
+      else if`,
+    to: `      if`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a payload naming no event is skipped`,
+    from: `if (typeof event !== 'string') return { outcome: 'lost', ...valid };`,
+    to: `if (typeof event !== 'string') return { outcome: 'skipped' };`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a payload naming no event marks no session`,
+    from: `if (typeof event !== 'string') return { outcome: 'lost', ...valid };`,
+    to: `if (typeof event !== 'string') return { outcome: 'lost' };`,
+  },
+  {
+    file: TTY,
+    name: `a session's own old failure is hidden`,
+    from: `return failures.session !== undefined || (failures.machine ?? -Infinity) >= this.openedAt;`,
+    to: `return (failures.session ?? -Infinity) >= this.openedAt || (failures.machine ?? -Infinity) >= this.openedAt;`,
+  },
+  {
+    file: TTY,
+    name: `an old machine-wide failure shows`,
+    from: `return failures.session !== undefined || (failures.machine ?? -Infinity) >= this.openedAt;`,
+    to: `return failures.session !== undefined || failures.machine !== undefined;`,
+  },
+  {
+    file: TTY,
+    name: `the notice names only BLOCKED`,
+    from: `text: 'hooks failed to record: a BLOCKED or the end may be missing'`,
+    to: `text: 'hooks failed to record: a BLOCKED may be missing'`,
   },
 ];

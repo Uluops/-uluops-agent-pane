@@ -97,6 +97,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `closeSync` cannot be made to fail without injecting it. `HookWatch` takes the panes root and gains
   `failedAt()`. Three mutants cover the marker, its link refusal and the notice.
 
+- **Fixes from ship tracker run #24 on `-uluops-agent-pane`, and Alex's rulings Q3 and Q4** (2026-11-20;
+  FAIL at anxiety-reader, 64 FRAGILITY_MASKED: the marker's mechanism held, its words claimed more than
+  it covers. Code-auditor 92 SOUND). Alex asked for the critical, high and medium findings; there were
+  no critical or high ones.
+  - A payload naming no event, or one whose `hook_event_name` isn't a string, is `lost`, and marks its
+    session when it names a valid one (Q3). The entry runs on the two events only, so such a payload is
+    the harness's shape moving, not an event nobody kept: a renamed field would otherwise have dropped
+    every record with no marker, and nothing else witnesses a lost `SessionEnd`. Under Q2 B as built it
+    was `skipped`, which matched the ruling's words and not D216's.
+  - This session's own marker shows whenever it is there (Q4). The view showed a marker only when it
+    was newer than the view's start, so a session's own loss from before `follow` opened stayed hidden
+    while the replay drew the history it may have cut short, and restarting `follow` cleared the notice
+    for good. The machine-wide marker still shows only when newer than the view, since it may be another
+    session's. `HookWatch.failures(session)` and `hookFailures` give the two scopes apart; `failedAt`
+    and `hookFailedAt` are gone.
+  - The notice reads `hooks failed to record: a BLOCKED or the end may be missing`. It named only
+    `BLOCKED`, while a lost `SessionEnd`, which has no other witness, marks the same way.
+  - README: the marker shares its writer with the line it stands for, so a full disk, an unwritable
+    `~/.uluops` or a killed hook loses both, leaving only `hooks silent` (answered Yes only). The
+    installed entry always exits 0; by hand the hook exits 1 when it left no marker. The machine-wide
+    marker also takes a session's failure when the session folder can't.
+  - `fold` reads event data by the event contract (event-0.3), not by `as` casts
+    (type-safety-validator, medium). A field of the wrong type throws inside `foldAll`'s `try`, so the
+    event is skipped and counted. Before, a tool end with no `call_id`, a file event with no path, an
+    accuracy outside `exact`/`estimated`, a block with no id, an error kind that is a number, a report's
+    bytes as text, or a finding title that is a number each folded as it came. A session end whose reason
+    isn't a string, read outside that `try`, is counted under `session` and ends nothing. The file op's
+    enum is checked once, in `traceWrite`, which reads the event first; `fileFacts` checks only that it is
+    a string, so the check has one mutant that can die.
+  - The marker tests are split one scenario a test (test-architect, low, touched anyway).
+
 - **Fixes from ship tracker run #23 on `-uluops-agent-pane`, and Alex's two rulings on the marker**
   (2026-11-19; FAIL at code-auditor, 88 UNSOUND, AF-002). Each behavioural change has a test, and each
   a mutant that dies.

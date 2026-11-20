@@ -30,7 +30,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { closeQuietly, safeOpen, statOf } from './safe_open.js';
-import { hookFailedAt, panesRoot } from './spool.js';
+import { hookFailures, panesRoot, type HookFailures } from './spool.js';
 
 export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
 const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
@@ -471,9 +471,9 @@ export class HookWatch {
     private readonly panes?: string,
   ) {}
 
-  /** When a hook last failed to record a payload, in ms, or undefined: this session's marker or the machine's. */
-  failedAt(sessionId?: string): number | undefined {
-    return this.panes === undefined ? undefined : hookFailedAt(this.panes, sessionId);
+  /** When a hook last failed to record a payload, in ms, by scope: this session's marker and the machine's. */
+  failures(sessionId: string): HookFailures {
+    return this.panes === undefined ? { session: undefined, machine: undefined } : hookFailures(this.panes, sessionId);
   }
 
   /**

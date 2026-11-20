@@ -208,14 +208,17 @@ function ownDir(path: string): boolean {
 }
 
 /**
- * When a hook last failed to record, in ms: the later of the machine-wide marker and, given a session,
- * that session's own (Q1 B: each view reads its session's marker and the machine one). Undefined when
- * neither is there.
+ * When a hook last failed to record, in ms, by scope (Q1 B): this session's own marker and the machine
+ * one, each undefined when it is not there. A session marker under a linked folder is not read.
  */
-export function hookFailedAt(panes: string, sessionId?: string): number | undefined {
+export interface HookFailures {
+  readonly session: number | undefined;
+  readonly machine: number | undefined;
+}
+
+export function hookFailures(panes: string, sessionId?: string): HookFailures {
   const own = sessionId !== undefined && SESSION_ID.test(sessionId) && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ? markedAt(markerPath(panes, sessionId)) : undefined;
-  const times = [markedAt(markerPath(panes)), own].filter((t): t is number => t !== undefined);
-  return times.length === 0 ? undefined : Math.max(...times);
+  return { session: own, machine: markedAt(markerPath(panes)) };
 }
 
 /** Removes one session's spool folder: the spool and its marker if each is a regular file, then the folder if empty. */
