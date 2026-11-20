@@ -297,7 +297,7 @@ async function follow(args: readonly string[]): Promise<number> {
     ...(given.has('--plain') ? { plain: true } : {}),
     depth: depthOf(process.env),
     ...(spoolPath === undefined ? {} : { spool: spoolPath }),
-    hooks: new HookWatch(settingsPath(process.env, homedir())),
+    hooks: new HookWatch(settingsPath(process.env, homedir()), panes),
     themes: [...own.themes, ...shipped.themes],
     themeNotices: themes.noticesOf([own, shipped]),
     versions: new versions.SpawnVersions(versions.spawnsPath(homedir()), versions.agentsRoot(homedir())),

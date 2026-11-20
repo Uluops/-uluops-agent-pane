@@ -29,6 +29,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { closeQuietly, safeOpen, statOf } from './safe_open.js';
+import { hookFailedAt } from './spool.js';
 
 export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
 const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
@@ -455,7 +456,16 @@ export class HookWatch {
   private checked: { key: string; state: HookState } | undefined;
   private changedMs: number | undefined;
 
-  constructor(private readonly path: string) {}
+  constructor(
+    private readonly path: string,
+    /** The panes root, where a hook that failed to record leaves its marker. */
+    private readonly panes?: string,
+  ) {}
+
+  /** When a hook last failed to record a payload, in ms, or undefined. */
+  failedAt(): number | undefined {
+    return this.panes === undefined ? undefined : hookFailedAt(this.panes);
+  }
 
   /**
    * When `settings.json` last changed, in ms: no earlier than the install. An answer stamped before

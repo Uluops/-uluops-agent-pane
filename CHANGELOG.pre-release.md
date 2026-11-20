@@ -85,6 +85,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A hook that loses a record now says so** (Alex 2026-11-19, from ship tracker run #21: code-auditor
+  UNSOUND, AF-002 on the spool's write path). The hook still exits 0 and prints nothing. When
+  `takePayload` returns `false` (a cut payload, a refused session, a failed append) or anything throws,
+  it leaves `<panes>/hook-failed`, opened with `O_NOFOLLOW` and refused when it is a link or not the
+  person's own. The follower's view line shows `⚠ hooks failed to record: a BLOCKED may be missing`
+  when the marker is newer than the view's start. Until now a lost `PermissionRequest` hid `BLOCKED`
+  with no sign anywhere. The D151 witness catches only prompts answered Yes, so a lost No, Esc or
+  `SessionEnd` was never seen. `appendSpool` returns `false` when the close fails, as `initTheme`
+  already treats a failed close, where it returned the write's `true`. That close path has no test:
+  `closeSync` cannot be made to fail without injecting it. `HookWatch` takes the panes root and gains
+  `failedAt()`. Three mutants cover the marker, its link refusal and the notice.
+
 - **Fixes from ship tracker run #21 on `-uluops-agent-pane`** (six mechanical findings on the recorder's
   P-c1b2 work; each behavioural one has a test shown failing against the old code first).
   - `gridOf` floors a straddling bucket's share at 0. A bucket that ended before a woken member's strip

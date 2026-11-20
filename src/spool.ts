@@ -118,20 +118,53 @@ export function appendSpool(panes: string, sessionId: string, line: string): boo
   } catch {
     return false; // ELOOP on a symlinked spool, ENXIO on a FIFO with no reader.
   }
+  let written: boolean;
   try {
     // One name, ours: a hard link planted at the spool name would take the append into the linked file.
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid?.()) return false;
+    const ours = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();
     const bytes = Buffer.from(line, 'utf8');
-    return writeSync(fd, bytes) === bytes.length; // One write, so O_APPEND keeps the line whole.
+    written = ours && writeSync(fd, bytes) === bytes.length; // One write, so O_APPEND keeps the line whole.
   } catch {
-    return false;
-  } finally {
+    written = false;
+  }
+  try {
+    closeSync(fd);
+  } catch {
+    return false; // A failed close can mean the bytes never landed (a full disk, a network home), as init.ts holds.
+  }
+  return written;
+}
+
+/** The marker a hook leaves when it could not record its payload (ship run #21, Alex 2026-11-19). */
+export const HOOK_FAILED_FILE = 'hook-failed';
+
+/**
+ * Leaves the marker: the hook still exits 0, but a lost record is not silent, since the follower reads
+ * the marker's time. Best effort and never throws, with the spool's refusals (a link, a file not ours).
+ */
+export function markHookFailed(panes: string): void {
+  try {
+    mkdirSync(panes, { recursive: true, mode: 0o700 });
+    const fd = openSync(join(panes, HOOK_FAILED_FILE), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
     try {
+      const stat = fstatSync(fd);
+      if (stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.()) writeSync(fd, `${Date.now()}\n`);
+    } finally {
       closeSync(fd);
-    } catch {
-      // Nothing left to lose.
     }
+  } catch {
+    // AUDIT-OK: this is the hook's last resort; nothing further can be recorded, and a hook never fails its caller.
+  }
+}
+
+/** When a hook last left the marker, in ms. Undefined when there is none, or it is a link or not ours. */
+export function hookFailedAt(panes: string): number | undefined {
+  try {
+    const stat = lstatSync(join(panes, HOOK_FAILED_FILE));
+    return stat.isFile() && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;
+  } catch {
+    return undefined;
   }
 }
 

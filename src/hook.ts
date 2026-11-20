@@ -2,7 +2,7 @@
 // Reads all of stdin, since a cut payload wouldn't parse and `BLOCKED` would be lost (D79), appends
 // the allow-listed fields to the spool, prints nothing, and exits 0 whatever happens.
 import { homedir } from 'node:os';
-import { appendSpool, panesRoot, spoolRecord } from './spool.js';
+import { appendSpool, markHookFailed, panesRoot, spoolRecord } from './spool.js';
 
 export async function readAll(stream: AsyncIterable<Buffer | string>): Promise<string> {
   const parts: Buffer[] = [];
@@ -24,11 +24,14 @@ export function takePayload(text: string, nowMs: number, home: string): boolean 
   return appendSpool(panesRoot(home), session, line);
 }
 
-export async function hook(stdin: AsyncIterable<Buffer | string>, nowMs: () => number = Date.now): Promise<0> {
+export async function hook(stdin: AsyncIterable<Buffer | string>, nowMs: () => number = Date.now, home: () => string = homedir): Promise<0> {
+  let recorded: boolean;
   try {
-    takePayload(await readAll(stdin), nowMs(), homedir());
+    recorded = takePayload(await readAll(stdin), nowMs(), home());
   } catch {
-    // A hook never fails its caller.
+    recorded = false;
   }
+  // A hook never fails its caller, but a lost record must not be silent: the follower shows the marker.
+  if (!recorded) markHookFailed(panesRoot(home()));
   return 0;
 }

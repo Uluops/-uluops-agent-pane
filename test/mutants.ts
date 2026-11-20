@@ -4851,8 +4851,8 @@ const cacheText`,
   {
     file: SPOOL,
     name: `a hard link takes the spool append`,
-    from: `stat.nlink !== 1 || `,
-    to: ``,
+    from: `const ours = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();`,
+    to: `const ours = stat.isFile() && stat.uid === process.getuid?.();`,
   },
   {
     file: SPOOL,
@@ -4870,8 +4870,8 @@ const cacheText`,
   {
     file: SPOOL,
     name: `a spool file of someone else's is appended to`,
-    from: ` || stat.uid !== process.getuid?.()) return false;`,
-    to: `) return false;`,
+    from: `const ours = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();`,
+    to: `const ours = stat.isFile() && stat.nlink === 1;`,
     equivalent: `a file owned by another user can't be made without root, so the suite can't present one`,
   },
   {
@@ -7016,5 +7016,26 @@ const cacheText`,
     from: `  const { key: _shown, ...rest } = move(ui, key, ids, view);
   return rest;`,
     to: `  return move(ui, key, ids, view);`,
+  },
+  // The hook failure marker (ship tracker run #21, Alex 2026-11-19).
+  {
+    file: 'src/hook.ts',
+    name: `a lost record leaves no marker`,
+    from: `  if (!recorded) markHookFailed(panesRoot(home()));
+`,
+    to: ``,
+  },
+  {
+    file: SPOOL,
+    name: `the marker follows a link`,
+    from: `constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);`,
+    to: `constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK, 0o600);`,
+  },
+  {
+    file: TTY,
+    name: `a hook failure never shows`,
+    from: `      ...((this.hookWatch?.failedAt?.() ?? -Infinity) >= this.openedAt ? [HOOK_FAILED] : []),
+`,
+    to: ``,
   },
 ];

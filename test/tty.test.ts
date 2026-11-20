@@ -1371,3 +1371,13 @@ test('a theme bound to another name changes nothing, and a skipped theme is on t
   // The only fault, so it takes the slot with ⚠.
   assert.ok(rows[0]?.includes('⚠ theme skipped: x.theme.json (symlink)'), rows[0]);
 });
+
+test('a hook failure since the view started shows; one from before it does not (ship run #21)', () => {
+  const home = session();
+  const fresh = follower(home, { plain: true, hooks: { state: () => 'ok' as const, failedAt: () => Date.now() + 1000 } });
+  settle(fresh);
+  assert.ok(fresh.notices(Date.now()).some((n) => n.text.startsWith('hooks failed to record')), 'a failure after the start');
+  const old = follower(home, { plain: true, hooks: { state: () => 'ok' as const, failedAt: () => 0 } });
+  settle(old);
+  assert.ok(!old.notices(Date.now()).some((n) => n.text.startsWith('hooks failed to record')), 'one from before it');
+});

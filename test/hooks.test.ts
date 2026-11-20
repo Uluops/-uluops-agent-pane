@@ -30,9 +30,9 @@ import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { readAll, takePayload } from '../src/hook.js';
+import { hook, readAll, takePayload } from '../src/hook.js';
 import { CHECK, commandOf, repinRefused, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, provenance, readSettings, Refused, serialize, withOurs, withoutOurs, workTreeOf, writeSettings } from '../src/install.js';
-import { appendSpool, dataRoot, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
+import { appendSpool, dataRoot, HOOK_FAILED_FILE, hookFailedAt, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
 import { cells } from '../src/cells.js';
 
 const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -1204,4 +1204,29 @@ test('after `brew upgrade` deletes the keg a Homebrew install named, its hooks r
   const again = provenance(link, pkg, tmp('cwd'));
   assert.ok(again.ok);
   assert.equal(again.target.node, realpathSync(next));
+});
+
+// A lost record is not silent (ship tracker run #21, Alex 2026-11-19): the hook still exits 0, but leaves
+// a marker the follower reads.
+test('a hook that cannot record its payload leaves the marker; one that records leaves none', async () => {
+  const home = tempDir('agent-pane-hookfail-');
+  const lines = async function* (text: string) {
+    yield text;
+  };
+  assert.equal(await hook(lines(JSON.stringify(permission())), () => 1, () => home), 0);
+  assert.equal(hookFailedAt(panesRoot(home)), undefined, 'recorded: no marker');
+  assert.equal(await hook(lines('{"cut'), () => 2, () => home), 0, 'still exits 0');
+  assert.ok(hookFailedAt(panesRoot(home)) !== undefined, 'a cut payload is a lost record: the marker is there');
+});
+
+test('the marker is never written through a link, and a link reads as no marker', () => {
+  const home = tempDir('agent-pane-hookfail-');
+  const panes = panesRoot(home);
+  mkdirSync(panes, { recursive: true });
+  const target = join(home, 'elsewhere');
+  writeFileSync(target, 'untouched');
+  symlinkSync(target, join(panes, HOOK_FAILED_FILE));
+  markHookFailed(panes);
+  assert.equal(readFileSync(target, 'utf8'), 'untouched');
+  assert.equal(hookFailedAt(panes), undefined);
 });

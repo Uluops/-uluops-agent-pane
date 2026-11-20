@@ -41,6 +41,8 @@ const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed since insta
 const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code changed since install' };
 /** D151: a person answered a prompt and the spool holds none for it. A fault, like refused: a `BLOCKED` can be lost. */
 const HOOK_SILENT: ViewNotice = { kind: 'drift', text: "hooks silent: a prompt wasn't recorded" };
+/** A hook ran and could not record its payload since this view started: a `BLOCKED` or the end may be missing. */
+const HOOK_FAILED: ViewNotice = { kind: 'drift', text: 'hooks failed to record: a BLOCKED may be missing' };
 /** D154: an entry in the old format. Information, like `no hooks`: it still runs. */
 const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run agent-pane hooks install' };
 /** How long the notice slot holds one notice before it turns to the next (D131). */
@@ -98,7 +100,9 @@ export class Follower {
   private shown: { readonly id: string; readonly key: string; readonly view: ReportView } | null = null;
   /** The frame last drawn, which a key is read against: what it drew is what the person saw. */
   private last: Frame | null = null;
-  private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined } | undefined;
+  private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined; failedAt?(): number | undefined } | undefined;
+  /** Wall time this view started: a marker older than it is a failure someone already saw, or another day's. */
+  private readonly openedAt = Date.now();
   private hookState: HookState = 'none';
   private readonly themeNotices: readonly ViewNotice[];
   private readonly versions: FollowOptions['versions'];
@@ -224,6 +228,7 @@ export class Follower {
       ...(this.hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       // A signature proves an install, not a running hook: the person's own answers are the witness (D151).
       ...(this.hookState === 'ok' && this.ingest.silent(now, this.hookWatch?.installedAt?.()) ? [HOOK_SILENT] : []),
+      ...((this.hookWatch?.failedAt?.() ?? -Infinity) >= this.openedAt ? [HOOK_FAILED] : []),
       ...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),
     ];
   }
