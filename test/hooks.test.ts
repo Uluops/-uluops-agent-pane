@@ -1318,6 +1318,13 @@ test('a hard link at the marker name is neither emptied nor written, and reads a
   assert.equal(hookFailures(panes).machine, undefined, 'a second name is not our marker');
 });
 
+test('a marker write that comes up short is not a marker left', () => {
+  const panes = panesRoot(tmp('hookfail'));
+  // A short write that reported success would let the hook exit 0 with no whole marker (ship run #24).
+  assert.equal(markHookFailed(panes, undefined, (fd, bytes) => writeSync(fd, bytes, 0, bytes.length - 1)), false);
+  assert.equal(markHookFailed(panes, undefined, (fd, bytes) => writeSync(fd, bytes)), true);
+});
+
 test('a session reads its own marker and never another session\'s (Q1 B)', () => {
   const panes = panesRoot(tmp('hookfail'));
   const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002';

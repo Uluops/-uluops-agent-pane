@@ -7266,4 +7266,10 @@ const cacheText`,
     from: `text: 'hooks failed to record: a BLOCKED or the end may be missing'`,
     to: `text: 'hooks failed to record: a BLOCKED may be missing'`,
   },
+  {
+    file: SPOOL,
+    name: `a short marker write counts as marked`,
+    from: `    marked = mine && write(fd, bytes) === bytes.length;`,
+    to: `    marked = mine && write(fd, bytes) >= 0;`,
+  },
 ];

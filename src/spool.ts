@@ -153,9 +153,10 @@ export function markerPath(panes: string, sessionId?: string): string {
  * Leaves the marker, with the spool's refusals: no link is followed, and a file that is not ours alone
  * (another owner, or a second name: a hard link) is left untouched. It is opened without `O_TRUNC` and
  * emptied only after that check, since truncating at the open would empty whatever a planted hard link
- * points at. True when the marker's time moved; never throws.
+ * points at. True when the whole marker was written; never throws. `write` is `writeSync`'s shape, a
+ * parameter so a test can make the write short.
  */
-export function markHookFailed(panes: string, sessionId?: string): boolean {
+export function markHookFailed(panes: string, sessionId?: string, write: (fd: number, bytes: Buffer) => number = writeSync): boolean {
   const session = sessionId !== undefined && SESSION_ID.test(sessionId) ? sessionId : undefined;
   try {
     mkdirSync(panes, { recursive: true, mode: 0o700 });
@@ -175,7 +176,7 @@ export function markHookFailed(panes: string, sessionId?: string): boolean {
     const mine = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();
     if (mine) ftruncateSync(fd);
     const bytes = Buffer.from(`${Date.now()}\n`, 'utf8');
-    marked = mine && writeSync(fd, bytes) === bytes.length;
+    marked = mine && write(fd, bytes) === bytes.length;
   } catch {
     marked = false;
   }

@@ -127,6 +127,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     enum is checked once, in `traceWrite`, which reads the event first; `fileFacts` checks only that it is
     a string, so the check has one mutant that can die.
   - The marker tests are split one scenario a test (test-architect, low, touched anyway).
+  - `markHookFailed` takes its write function as a parameter, so a short marker write is tested: it
+    returns `false`, and the hook goes on to the next scope (test-architect: the `=== bytes.length` check
+    survived all 854 tests).
 
 - **Fixes from ship tracker run #23 on `-uluops-agent-pane`, and Alex's two rulings on the marker**
   (2026-11-19; FAIL at code-auditor, 88 UNSOUND, AF-002). Each behavioural change has a test, and each
