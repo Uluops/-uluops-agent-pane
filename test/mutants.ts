@@ -5323,8 +5323,14 @@ const cacheText`,
   { file: VALIDATE, name: `the D136 and D137 words are a theme's`, from: String.raw`|failing|interrupted|in\s+tool|session\s+ended)\b/i;`, to: String.raw`|failing)\b/i;` },
   { file: VALIDATE, name: `keys are never checked as data`, from: `      yield [\`\${at}/<key>\`, key];
 `, to: `` },
-  { file: VALIDATE, name: `data-only is never checked`, from: `if (NOT_DATA.test(found)) out.push(`, to: `if (false) out.push(` },
-  { file: VALIDATE, name: `bidi and direction marks are data`, from: String.raw`\u007f-\u009f\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069])/i;`, to: String.raw`\u007f-\u009f])/i;` },
+  { file: VALIDATE, name: `data-only is never checked`, from: `if (notData(found)) out.push(`, to: `if (false) out.push(` },
+  { file: VALIDATE, name: `hidden characters are data (D229)`, from: `NOT_DATA.test(text) || hasHidden(text);`, to: `NOT_DATA.test(text);` },
+  { file: SANITIZE, name: `hasHidden never finds one`, from: `  return UNSAFE.test(text);
+}`, to: `  return false;
+}` },
+  { file: SANITIZE, name: `hasHidden keeps the last match position`, from: `  UNSAFE.lastIndex = 0;
+  return UNSAFE.test(text);`, to: `  return UNSAFE.test(text);` },
+  { file: THEMES, name: `a theme loads uncleaned (D229)`, from: `return { theme: cleanAll(value) as Theme };`, to: `return { theme: value as Theme };` },
   { file: VALIDATE, name: `the floor is never enforced`, from: `if (ratio < FLOOR[role]) out.push(`, to: `if (false) out.push(` },
   { file: VALIDATE, name: `the floor is checked at truecolor only`, from: `export const DEPTHS = ['truecolor', 'ansi256', 'ansi16'] as const;`, to: `export const DEPTHS = ['truecolor'] as const;` },
   { file: STYLE, name: `the grey ramp is off by one`, from: `const grey = 8 + 10 * (n - 232);`, to: `const grey = 8 + 10 * (n - 231);` },
