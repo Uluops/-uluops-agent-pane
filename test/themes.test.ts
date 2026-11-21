@@ -272,6 +272,22 @@ test('a folder without read permission is unreadable, not empty (D172)', { skip:
   assert.equal(user(dir).themes.length, 1, 'the same folder, readable again, loads');
 });
 
+test('a loaded theme is cleaned, so paint measures what compose draws (recorder spec D229)', () => {
+  const dir = folder();
+  const stacked = JSON.parse(SOCRATES) as Record<string, Record<string, unknown>>;
+  // Six combining acutes on one base: not hidden, so validation passes; cleaning caps the stack at four (D125).
+  (stacked['display'] as Record<string, unknown>)['epigraph'] = `e${'\u0301'.repeat(6)}`;
+  writeFileSync(join(dir, 'stacked.theme.json'), JSON.stringify(stacked));
+  const got = checkFile(join(dir, 'stacked.theme.json'), uid);
+  assert.ok('theme' in got, JSON.stringify(got));
+  assert.equal(got.theme.display?.epigraph, `e${'\u0301'.repeat(4)}`);
+  // A clean theme loads unchanged.
+  writeFileSync(join(dir, 'ok.theme.json'), SOCRATES);
+  const ok = checkFile(join(dir, 'ok.theme.json'), uid);
+  assert.ok('theme' in ok);
+  assert.deepEqual(ok.theme, JSON.parse(SOCRATES));
+});
+
 test('checkFile applies the load rules in order and keeps every problem for validate', () => {
   const dir = folder();
   writeFileSync(join(dir, 'ok.theme.json'), SOCRATES);

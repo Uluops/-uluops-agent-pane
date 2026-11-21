@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { cells } from '../src/cells.js';
 import { compose } from '../src/compose.js';
 import { reportEvents } from '../src/findings.js';
-import { clean, cleanAll, cleanBody } from '../src/sanitize.js';
+import { clean, cleanAll, cleanBody, hasHidden, HIDDEN } from '../src/sanitize.js';
 
 /** §7.4's list, and the rest of what reaches a terminal: OSC 8, OSC 52, title-set, CSI cursor and
  *  erase, SGR, 8-bit CSI and OSC, DCS, bidi overrides and isolates, invisibles, controls. */
@@ -111,4 +111,18 @@ test('HTML is text in a terminal: it passes as written, and nothing in it runs',
     assert.deepEqual(cleanBody(html), [html]);
     assert.deepEqual(breaks(compose([{ id: 'a', tier: 'tile', x: 0, y: 0, w: 120, h: 1, lines: [html] }], '', SCREEN).join('')), []);
   }
+});
+
+test('hasHidden is true for every range clean replaces, at both ends, and false for visible text (D229)', () => {
+  for (const [from, to] of HIDDEN) {
+    for (const code of [from, to]) {
+      if (code >= 0xd800 && code <= 0xdfff) continue; // A lone surrogate is not a string a JSON file can carry whole.
+      assert.equal(hasHidden(`a${String.fromCodePoint(code)}b`), true, code.toString(16));
+      assert.equal(clean(`a${String.fromCodePoint(code)}b`), 'a\ufffdb', code.toString(16));
+    }
+  }
+  for (const text of ['Socrates', 'TEXTS EXAMINED', 'e\u0301', 'Ünïcödé', '漢字', '']) assert.equal(hasHidden(text), false, text);
+  // Twice in a row: a global regex's lastIndex must not carry over between calls.
+  assert.equal(hasHidden('\u034f'), true);
+  assert.equal(hasHidden('\u034f'), true);
 });

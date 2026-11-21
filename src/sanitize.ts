@@ -2,8 +2,10 @@
 // `normalize` puts every event through here, so nothing past it needs to ask. `test/sanitize.test.ts`
 // is the suite: every sequence §7.4 names, run first through a stub that passes them, which must fail.
 
-/** Every format character (Cf), surrogate (Cs) and Default_Ignorable_Code_Point, as of Unicode 16.0. */
-const HIDDEN: readonly (readonly [number, number])[] = [
+/** Every format character (Cf), surrogate (Cs) and Default_Ignorable_Code_Point, as of Unicode 16.0.
+ *  Exported so `validate` refuses exactly what this replaces (recorder spec D229): a copied subset there
+ *  let hidden combining marks through, which measure 0 cells and are drawn as a 1-cell `�`. */
+export const HIDDEN: readonly (readonly [number, number])[] = [
   [0x0000, 0x001f],
   [0x007f, 0x009f],
   [0x00ad, 0x00ad],
@@ -36,6 +38,12 @@ const HIDDEN: readonly (readonly [number, number])[] = [
 
 const hex = (code: number) => `\\u{${code.toString(16)}}`;
 const UNSAFE = new RegExp(`[${HIDDEN.map(([a, b]) => `${hex(a)}-${hex(b)}`).join('')}]`, 'gu');
+
+/** Whether `text` holds a character `clean` would replace. */
+export function hasHidden(text: string): boolean {
+  UNSAFE.lastIndex = 0;
+  return UNSAFE.test(text);
+}
 
 /** D125: a run of combining marks past four after its base. Not stripped, since scripts need them;
  *  four covers the stacks real scripts use, and is a judgment, not a measurement. */

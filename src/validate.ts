@@ -8,6 +8,7 @@
 // It reads values and returns problems. Nothing here prints: `at` and `detail` can carry a file's own
 // keys, so a caller that shows them cleans them first, and a notice names only the rule.
 import { cells } from './cells.js';
+import { hasHidden } from './sanitize.js';
 import { ANSI16, colourOf, STATE_STYLE, XTERM16, xterm256, type Colour, type WrittenColour } from './style.js';
 
 export { xterm256 };
@@ -136,9 +137,14 @@ const THEME = closed(
   ['spec', 'theme_id', 'theme_version', 'agent', 'display', 'palette', 'sprite'],
 );
 
-// §8.8.3, data-only: as `validate_0_3.py` has it. Its `\b` is ASCII here, so a scheme behind a non-ASCII
-// letter is caught where Python lets it pass; nothing Python catches is let through.
-const NOT_DATA = /(\b[a-z][a-z0-9+.-]*:\/\/|javascript:|\bdata:[a-z]+\/|<\s*script|[\u0000-\u001f\u007f-\u009f\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069])/i;
+// §8.8.3, data-only: as `validate_0_3.py` has it, and wider. Its `\b` is ASCII here, so a scheme behind a
+// non-ASCII letter is caught where Python lets it pass; nothing Python catches is let through. Its
+// character class was a hand-copied subset of the sanitizer's hidden set, which let hidden combining
+// marks (U+034F, U+180B, U+FE0F, …) through: they measure 0 cells and draw as a 1-cell `�`, so a
+// title could push a pane's state cell out of view (recorder spec D229, review run #33). Every
+// character `clean` replaces is now refused, from the sanitizer's own table, so the two cannot drift.
+const NOT_DATA = /(\b[a-z][a-z0-9+.-]*:\/\/|javascript:|\bdata:[a-z]+\/|<\s*script)/i;
+const notData = (text: string): boolean => NOT_DATA.test(text) || hasHidden(text);
 
 /**
  * §8.2, §8.8.4: a `working` or `done` word may not spell a state the spec owns. The prototype's five,
@@ -302,7 +308,7 @@ export function validateTheme(value: unknown): Problem[] {
     if (typeof word === 'string' && SPEC_WORDS.test(word)) out.push({ rule: 'status word', at: `/status_words/${key}`, detail: 'spells a spec-owned state' });
   }
   for (const [at, found] of strings(value, '')) {
-    if (NOT_DATA.test(found)) out.push({ rule: 'data-only', at, detail: 'reads as a URL, script or control character' });
+    if (notData(found)) out.push({ rule: 'data-only', at, detail: 'reads as a URL, script or control character' });
   }
   for (const { depth, role, ratio, derived } of floorOf(value['palette'])) {
     const how = derived ? ' (derived from truecolor: write an ansi256 to choose one, D166)' : '';

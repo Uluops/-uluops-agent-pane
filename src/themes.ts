@@ -13,7 +13,7 @@ import { readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Candidate, Theme } from './resolve.js';
 import { closeQuietly, safeOpen } from './safe_open.js';
-import { clean } from './sanitize.js';
+import { clean, cleanAll } from './sanitize.js';
 import { validateTheme, type Problem, type Rule } from './validate.js';
 import type { ViewNotice } from './view_line.js';
 
@@ -145,7 +145,10 @@ export function checkFile(path: string, uid: number | undefined): Checked {
   const problems = validateTheme(value);
   const [broken] = problems;
   if (broken !== undefined) return { rule: broken.rule, problems };
-  return { theme: value as Theme };
+  // Cleaned at load (recorder spec D229), as `normalize` cleans every event: paint measures a theme's
+  // text, and compose cleans what it draws, so text paint measured uncleaned could draw wider than it
+  // measured. Validation already refuses every hidden character; this also caps stacked marks (D125).
+  return { theme: cleanAll(value) as Theme };
 }
 
 /** Never throws: a folder the follower can't read loads nothing and says so (D172), and one bad file

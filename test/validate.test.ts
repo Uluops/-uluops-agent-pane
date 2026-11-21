@@ -106,6 +106,14 @@ test("each of the prototype's planted themes is caught by the rule it breaks", (
     ['bidi in a value', at(SOCRATES, ['display', 'epigraph'], 'a\u202eb'), 'data-only'],
     ['C1 in a value', at(SOCRATES, ['display', 'epigraph'], 'a\u009bb'), 'data-only'],
     ['control in a key', at(SOCRATES, ['sprite', 'legend', '\u0007'], 'ink'), 'data-only'],
+    // Hidden combining marks measure 0 cells and draw as a 1-cell U+FFFD, so a 1-cell title could paint
+    // 32 and push the state cell out of the pane (recorder spec D229, review run #33).
+    ['grapheme joiners in a title', at(SOCRATES, ['display', 'title'], `A${'\u034f'.repeat(31)}`), 'data-only'],
+    ['a Mongolian selector in a label', at(SOCRATES, ['voice', 'labels', 'findings'], 'OBJ\u180bECTIONS'), 'data-only'],
+    ['a variation selector in a done word', at(SOCRATES, ['status_words', 'done'], 'aporia\ufe0f'), 'data-only'],
+    ['a supplementary selector in the closing', at(SOCRATES, ['voice', 'closing'], 'I know\u{e0100}'), 'data-only'],
+    ['a Hangul filler in the epigraph', at(SOCRATES, ['display', 'epigraph'], 'a\u3164b'), 'data-only'],
+    ['a zero-width space in a title', at(SOCRATES, ['display', 'title'], 'Soc\u200brates'), 'data-only'],
     ['working spells BLOCKED', at(SOCRATES, ['status_words', 'working'], 'BLOCKED'), 'status word'],
     ['done spells ERROR', at(SOCRATES, ['status_words', 'done'], 'error here'), 'status word'],
     ['done spells a cut stop (D137)', at(SOCRATES, ['status_words', 'done'], 'interrupted'), 'status word'],
