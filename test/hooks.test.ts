@@ -580,8 +580,12 @@ test('install over an entry of ours re-pins only when the version changed; same 
   appendFileSync(spoolJs, '\n// changed without a release\n');
   const refused = w.run(['hooks', 'install']);
   assert.equal(refused.status, 2);
-  assert.match(refused.stderr, /the hook's code changed but its version didn't; reinstall the package or look at what changed it/);
+  assert.match(refused.stderr, /the hook's code changed but its version didn't\. After a new build of the same version .*run `agent-pane hooks uninstall`, then `agent-pane hooks install`; otherwise look at what changed it/);
   assert.equal(readFileSync(w.settings, 'utf8'), installed, 'nothing was written');
+  // The way through the message and README give for a new build of the same version (ship run #27).
+  assert.equal(w.run(['hooks', 'uninstall']).status, 0);
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  assert.equal(new HookWatch(w.settings).state(), 'ok', 'the new build is the one pinned');
   // A different version: the package was reinstalled, so the new pin is the one to take.
   const manifest = join(w.pkg, 'package.json');
   const meta = JSON.parse(readFileSync(manifest, 'utf8'));
@@ -1363,6 +1367,17 @@ test('no later failure, named or not, erases a session\'s stand-in (ship run #26
   assert.equal(typeof hookFailures(panes, OTHER).session, 'number');
 });
 
+test('a session\'s own marker and its stand-in: the later one is the session\'s time, in either order', () => {
+  for (const [own, stand] of [[1000, 2000], [2000, 1000]] as const) {
+    const panes = panesRoot(tmp('hookfail'));
+    assert.equal(markHookFailed(panes, { session: SID }), true);
+    assert.equal(markHookFailed(panes, { standIn: SID }), true);
+    utimesSync(markerPath(panes, SID), own, own);
+    utimesSync(standInPath(panes, SID) as string, stand, stand);
+    assert.equal(hookFailures(panes, SID).session, Math.max(own, stand) * 1000, `own ${own}, stand-in ${stand}`);
+  }
+});
+
 test('a stand-in for an id the pattern refuses is the machine marker, and writes nothing named for it', () => {
   const panes = panesRoot(tmp('hookfail'));
   assert.equal(standInPath(panes, '../x'), undefined);
@@ -1467,6 +1482,37 @@ test('retention takes an old stand-in, keeps a fresh one and the bound session\'
   for (const name of strays) assert.equal(existsSync(join(panes, name)), true, `${name} is not a stand-in`);
   sweepSpools(panes, now, 'all');
   assert.equal(existsSync(standInPath(panes, OTHER) as string), false, 'uninstall takes every one');
+});
+
+test('a live session keeps its stand-in however old the stand-in is; once both are old, both go (ship run #27)', () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const now = Date.now();
+  const old = (now - RETENTION_MS - 60_000) / 1000;
+  takePayload(JSON.stringify(permission()), 1, home); // SID's spool, written now: the session is live.
+  assert.equal(markHookFailed(panes, { standIn: SID }), true);
+  utimesSync(standInPath(panes, SID) as string, old, old);
+  // Another session's follower sweeps. The stand-in went on its own age alone (ship run #27, code-auditor).
+  sweepSpools(panes, now, undefined, OTHER);
+  assert.equal(existsSync(standInPath(panes, SID) as string), true, 'the session was touched: its stand-in stays');
+  assert.equal(typeof hookFailures(panes, SID).session, 'number', 'and the view still shows it');
+  utimesSync(spoolPath(panes, SID) as string, old, old);
+  utimesSync(join(dataRoot(panes), SID), old, old);
+  assert.equal(sweepSpools(panes, now, undefined, OTHER), 1, 'all old: the folder goes');
+  assert.equal(existsSync(standInPath(panes, SID) as string), false, 'and its stand-in with it');
+});
+
+test('a fresh stand-in keeps its session\'s old folder, as the session\'s own marker would', () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const now = Date.now();
+  const old = (now - RETENTION_MS - 60_000) / 1000;
+  takePayload(JSON.stringify(permission()), 1, home);
+  utimesSync(spoolPath(panes, SID) as string, old, old);
+  utimesSync(join(dataRoot(panes), SID), old, old);
+  assert.equal(markHookFailed(panes, { standIn: SID }), true); // Fresh: the session's latest failure.
+  assert.equal(sweepSpools(panes, now, undefined, OTHER), 0, 'the stand-in touched the session');
+  assert.equal(existsSync(spoolPath(panes, SID) as string), true);
 });
 
 test('retention never sweeps stand-ins through a panes root that is a link', () => {

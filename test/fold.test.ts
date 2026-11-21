@@ -6,6 +6,7 @@ import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
 import { DORMANT_MS, fold, foldAll, NO_FACTS, wakeOf, type AgentFacts, type Facts } from '../src/fold.js';
 import { Ingest } from '../src/ingest.js';
+import { isSeverity } from '../src/severity.js';
 import { EMPTY_CARRY, normalize, type Carry, type HookRecord, type PaneEvent, type StageRecord } from '../src/normalize.js';
 
 const root = new URL('../../', import.meta.url);
@@ -330,6 +331,17 @@ test('report bytes of 0, and of the largest safe integer, are counts (ship run #
     assert.equal(facts.skipped.get('a'), undefined, String(bytes));
     assert.equal(facts.instances.get('a')?.report?.bytes, bytes);
   }
+});
+
+// Spelled out here, not read from SEVERITIES: a word dropped from the shared list must fail a test
+// (ship run #27, test-architect: removing 'info' passed the whole suite).
+const CONTRACT_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
+
+test('every severity the event contract names survives the fold; a word outside it does not', () => {
+  for (const word of CONTRACT_SEVERITIES) assert.equal(isSeverity(word), true, word);
+  for (const word of ['unrated', 'HIGH', '', undefined, 1]) assert.equal(isSeverity(word), false, String(word));
+  const facts = foldAll(NO_FACTS, [start(1), report('r', CONTRACT_SEVERITIES.map((severity) => ({ title: severity, severity })))]);
+  assert.deepEqual(facts.instances.get('a')?.findings.map((f) => f.severity), CONTRACT_SEVERITIES);
 });
 
 test('a finding with no severity keeps none; one in the contract keeps it', () => {

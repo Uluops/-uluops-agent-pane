@@ -277,15 +277,49 @@ function touched(dir: string): number {
   return Math.max(...times);
 }
 
+/** A stand-in's mtime when it is a regular file: a link or anything else is no stand-in. */
+function standInTime(panes: string, sessionId: string): number | undefined {
+  const path = standInPath(panes, sessionId);
+  const stat = path === undefined ? undefined : lstatSync(path, { throwIfNoEntry: false });
+  return stat?.isFile() === true ? stat.mtimeMs : undefined;
+}
+
+/** A session folder's `touched()`, when it is a real directory; undefined when absent or not one. */
+function folderTime(panes: string, sessionId: string): number | undefined {
+  const dir = join(dataRoot(panes), sessionId);
+  try {
+    return lstatSync(dir).isDirectory() ? touched(dir) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * When a session was last touched, for retention: the newest of its folder, spool and own marker
+ * (`touched()`) and its stand-in. One clock for both, so a stand-in lives as long as its session and a
+ * fresh stand-in keeps an old folder, as the session's own marker does. Ship run #27 (code-auditor) found
+ * the stand-in going on its own age alone: another session's follower erased a live session's notice.
+ */
+function sessionTime(panes: string, sessionId: string): number | undefined {
+  const times = [folderTime(panes, sessionId), standInTime(panes, sessionId)].filter((t): t is number => t !== undefined);
+  return times.length === 0 ? undefined : Math.max(...times);
+}
+
 /**
  * Retention (§5.3): only real directories under the data root whose names match the id pattern are
  * touched, and nothing is followed. `'all'` removes every one (uninstall). Returns
  * how many went. A data root that is a link is left alone. `keep` names a session whose folder is never
- * removed (the follower's bound session, read right after the sweep). Stand-in markers go by the same
- * rule, and are not counted: they are a session's marker, not its spool.
+ * removed (the follower's bound session, read right after the sweep). A session's age is `sessionTime`:
+ * its folder and its stand-in go together. Stand-ins are not counted: they are a session's marker, not
+ * its spool.
  */
 export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 'all' = RETENTION_MS, keep?: string): number {
+  const removed = sweepFolders(panes, nowMs, olderThanMs, keep);
   sweepStandIns(panes, nowMs, olderThanMs, keep);
+  return removed;
+}
+
+function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all', keep: string | undefined): number {
   const root = dataRoot(panes);
   let entries;
   try {
@@ -300,7 +334,7 @@ export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 
     if (entry.name === keep) continue; // The session the follower is bound to stays, however old its spool.
     const dir = join(root, entry.name);
     try {
-      if (olderThanMs !== 'all' && nowMs - touched(dir) < olderThanMs) continue;
+      if (olderThanMs !== 'all' && nowMs - Math.max(touched(dir), standInTime(panes, entry.name) ?? -Infinity) < olderThanMs) continue;
     } catch {
       continue;
     }
@@ -309,7 +343,10 @@ export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 
   return removed;
 }
 
-/** The stand-ins' share of retention: regular files named for a valid id, in a panes root that is a real directory. */
+/**
+ * The stand-ins' share of retention: regular files named for a valid id, in a panes root that is a real
+ * directory, aged by `sessionTime`, so a live session's folder keeps its stand-in.
+ */
 function sweepStandIns(panes: string, nowMs: number, olderThanMs: number | 'all', keep: string | undefined): void {
   let entries;
   try {
@@ -323,7 +360,7 @@ function sweepStandIns(panes: string, nowMs: number, olderThanMs: number | 'all'
     if (!entry.isFile() || id === undefined || !SESSION_ID.test(id) || id === keep) continue;
     const file = join(panes, entry.name);
     try {
-      if (olderThanMs === 'all' || nowMs - lstatSync(file).mtimeMs >= olderThanMs) unlinkSync(file);
+      if (olderThanMs === 'all' || nowMs - (sessionTime(panes, id) ?? lstatSync(file).mtimeMs) >= olderThanMs) unlinkSync(file);
     } catch {
       // Gone already, or not ours to remove: the next sweep tries again.
     }

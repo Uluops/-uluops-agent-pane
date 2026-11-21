@@ -75,7 +75,10 @@ const NOT_INSTALLED: Readonly<Record<ProvenanceRefusal, string>> = {
 };
 
 /** Fixed text (D150): the entry's pin differs and its version doesn't, so something changed the code without a release. */
-const REPIN_REFUSED = "the hook's code changed but its version didn't; reinstall the package or look at what changed it";
+// Ship run #27 (anxiety F1): this said "reinstall the package", which cannot help after a new build of
+// the same version, and every pre-release build is 0.0.0. Uninstall then install is the way through.
+const REPIN_REFUSED =
+  "the hook's code changed but its version didn't. After a new build of the same version (every 0.0.0 pre-release), run `agent-pane hooks uninstall`, then `agent-pane hooks install`; otherwise look at what changed it";
 
 const SETTINGS_REFUSED = {
   unparseable: 'settings.json is not valid JSON; nothing was changed',

@@ -4737,8 +4737,8 @@ const cacheText`,
   {
     file: SPOOL,
     name: `retention ignores age`,
-    from: `if (olderThanMs !== 'all' && nowMs - touched(dir) < olderThanMs) continue;`,
-    to: `if (olderThanMs !== 'all' && false) continue;`,
+    from: `if (olderThanMs !== 'all' && nowMs - Math.max(`,
+    to: `if (olderThanMs !== 'all' && false && nowMs - Math.max(`,
   },
   {
     file: SPOOL,
@@ -4919,8 +4919,8 @@ const cacheText`,
   {
     file: SPOOL,
     name: `retention keeps a folder exactly at the limit`,
-    from: `nowMs - touched(dir) < olderThanMs`,
-    to: `nowMs - touched(dir) <= olderThanMs`,
+    from: `standInTime(panes, entry.name) ?? -Infinity) < olderThanMs`,
+    to: `standInTime(panes, entry.name) ?? -Infinity) <= olderThanMs`,
   },
   {
     file: INSTALL,
@@ -7326,8 +7326,34 @@ const cacheText`,
   {
     file: SPOOL,
     name: `a fresh stand-in is swept`,
-    from: `nowMs - lstatSync(file).mtimeMs >= olderThanMs`,
+    from: `nowMs - (sessionTime(panes, id) ?? lstatSync(file).mtimeMs) >= olderThanMs`,
     to: `true`,
+  },
+  // Ship run #27: a session and its stand-in share one retention clock; the session's time is the later
+  // of its marker and stand-in; every contract severity is one.
+  {
+    file: SPOOL,
+    name: `a live session does not keep its stand-in`,
+    from: `(sessionTime(panes, id) ?? lstatSync(file).mtimeMs)`,
+    to: `lstatSync(file).mtimeMs`,
+  },
+  {
+    file: SPOOL,
+    name: `a fresh stand-in does not keep its session's folder`,
+    from: `Math.max(touched(dir), standInTime(panes, entry.name) ?? -Infinity)`,
+    to: `touched(dir)`,
+  },
+  {
+    file: SPOOL,
+    name: `the session's failure time is the earlier of its marker and stand-in`,
+    from: `Math.max(...times), machine:`,
+    to: `Math.min(...times), machine:`,
+  },
+  {
+    file: 'src/severity.ts',
+    name: `'info' is not a severity`,
+    from: `'low', 'info']`,
+    to: `'low']`,
   },
   {
     file: SPOOL,

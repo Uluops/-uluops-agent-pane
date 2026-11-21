@@ -97,6 +97,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `closeSync` cannot be made to fail without injecting it. `HookWatch` takes the panes root and gains
   `failedAt()`. Three mutants cover the marker, its link refusal and the notice.
 
+- **Fixes from ship tracker run #27 on `-uluops-agent-pane`** (2026-11-20; PASS, every gate:
+  anxiety-reader 78, code-auditor 92, test-architect 81, security 100, release-readiness 96. Alex chose
+  to fix these before the full mutant pass, since any src or test change voids it.)
+  - A stand-in marker now lives as long as its session. Retention aged it on its own mtime, while the
+    session's own marker lives as long as its spool folder is touched, and the docstring claimed one
+    rule for both. A follower bound to another session therefore deleted a live session's stand-in, and
+    its `⚠ hooks failed` notice went with it (code-auditor reproduced it). Now both go by
+    `sessionTime`: the newest of the folder, spool, own marker and stand-in. So a fresh stand-in also
+    keeps an old folder, as the own marker always did. Two tests, both shown failing on the old code.
+  - Install's re-pin refusal no longer says "reinstall the package". Every pre-release build is
+    `0.0.0`, so after any new build `hooks install` is refused (same version, new pin, D150), and
+    reinstalling the same tarball changes nothing: the README's Upgrade steps looped (anxiety-reader
+    F1). The message and Upgrade now give the way through, `hooks uninstall` then `hooks install`, and
+    say what it costs: uninstall removes every spool, so recorded prompts and session ends are
+    forgotten. The D150 test now walks that path. Whether pre-release builds should carry distinct
+    versions, or install should take an explicit re-pin, is left for a decision.
+  - Tests now pin what two mutants showed loose (test-architect): each of the five contract
+    severities, spelled out rather than read from `SEVERITIES`, survives `findingsOf` and the fold
+    (removing `'info'` passed the suite); and a session's failure time is the later of its marker and
+    stand-in, in either order (`Math.min` passed). Four mutants added for these and the retention clock.
 - **Fixes from ship tracker run #26 on `-uluops-agent-pane`, Alex's rulings, and a probe of the
   installed entry** (2026-11-20; every gate passed but the last: anxiety-reader 76 CONFIDENCE_WARRANTED,
   code-auditor 96, security 100. Release-readiness failed, NOT_READY, on a stale `dist` in a review

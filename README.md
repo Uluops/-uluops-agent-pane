@@ -52,6 +52,12 @@ again after every upgrade. An entry pins the code it was installed with, and an 
 doesn't match it, so the hooks do nothing until you do. The same goes after `brew upgrade node`, or
 after removing the nvm version they were installed with.
 
+Install re-pins only when the version changed. Every pre-release build is `0.0.0`, so from one build
+to the next install refuses: it can't tell a new build of the same version from code changed in
+place. For a new pre-release build, run `agent-pane hooks uninstall`, then `agent-pane hooks install`.
+Uninstall also removes every spool, so the pane forgets the prompts and session ends recorded until
+then; the transcripts, and so the panes, are untouched.
+
 ### Uninstall
 
 Run `agent-pane hooks uninstall` first, if you installed them, then
@@ -274,7 +280,7 @@ work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out o
 
 Running install again over our entry re-pins only when the package's version changed since the last
 pin. The same version with different code is refused, since re-pinning would bless whatever changed
-it. Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
+it. A pre-release build is the same version as the last one: see [Upgrade](#upgrade). Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
 refuse to let an agent run `hooks install`, as self-modification: run it yourself, or approve it.
 
 ## Hardening (optional)
