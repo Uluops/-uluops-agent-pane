@@ -380,7 +380,8 @@ keys, so clean them before showing them to anyone else. The module also exports 
 Themes load once, when `follow` starts. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
 over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't one letter, digit or
-ASCII mark other than `~`, a URL or control character anywhere, a `working` or `done` word that spells
+ASCII mark other than `~`, a URL, or a control or invisible character anywhere (one the pane would
+not draw as itself), a `working` or `done` word that spells
 a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the contrast
 floor. At most 64 files are read. A themes folder that is there but can't be listed is said on the
 view line too, and `validate` exits 2 for a file in it, since nothing there loads; a missing one says
