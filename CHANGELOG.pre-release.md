@@ -13,6 +13,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A clock at the right edge of the view line, `2026-11-20 16:42` (Alex 2026-11-20: "It just fits";
+  he chose the place and the format from three of each). It shows the view's `now`: the wall clock
+  live, the newest source time while catching up, so a replayed screen says when it was true, not
+  when it was drawn. Local date and minutes, not seconds, so it changes once a minute and never
+  flickers. `clockText` formats it in `src/clock.ts`, the shell's side, since the stages may not
+  read `Date`; the stages only place a string. It yields to everything else on the line: the session,
+  a main `BLOCKED`, the notice and the counts keep their place, and the clock drops whole rather than
+  cutting one of them. The long key form gives way to it, then the short one. A printed `preview`
+  carries none. Six mutants hold the place, the priority and the format; five view-line and shell
+  mutants were re-anchored.
 - The flight recorder's fact, `AgentFacts.trace` (recorder spec v0.4.2 P-a, D184, D199). Per agent:
   buckets of `1 s × 2^level` keyed from the epoch, each holding call starts by class (`read`,
   `write`, `bash`, `mcp`, `agent`, `other`), `busy` (a call was open), file ops and spend on the

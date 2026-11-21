@@ -86,6 +86,13 @@ test('the notice slot on the view line turns with the wall clock, every four sec
   for (const wall of [0, 4000, 8000]) assert.ok(!line(wall).includes('no hooks'), 'information takes no turn from a fault (D135)');
 });
 
+test('the live view line ends with the clock of its own now', () => {
+  const f = follower(session(), { plain: true });
+  f.step();
+  const line = f.draw({ cols: 120, rows: 4 }, Date.UTC(2026, 10, 20, 16, 42))[0] ?? '';
+  assert.match(line, / \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/, line);
+});
+
 test('a label replaces the slug, cleaned (plain is observable from U13)', () => {
   const f = follower(session(), { label: 'my\u001bview', plain: true });
   f.step();

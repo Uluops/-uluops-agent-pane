@@ -158,6 +158,10 @@ Each region names its glyphs on its own header line. All of them:
 `⚠` marks something to look at. With more than one, the slot turns every four seconds and says
 which it shows, `(2/3)`. The rest is information, shown only when nothing is wrong.
 
+The right edge holds the date and time the screen shows, `2026-11-20 16:42`, in local time. Live it
+is now; while `catching up` it is the newest moment read so far, so it says when that screen was
+true. It gives way to everything else on the line, so a narrow terminal or a long notice drops it.
+
 | It says | Meaning |
 |---|---|
 | `main ⏸ BLOCKED 20s` | a prompt in the main thread, which has no pane; shown ahead of anything else (see [Hooks](#hooks)) |

@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
-import { viewNow } from '../src/clock.js';
+import { clockText, viewNow } from '../src/clock.js';
 import { faultsOf, ShapeGate } from '../src/gate.js';
 import { Ingest, type LineRecord } from '../src/ingest.js';
 
@@ -243,6 +243,23 @@ test('a version that fails its pattern is never kept', () => {
   gate.admit('a', user('u', 0, { version: '2.1.316' }));
   gate.admit('a', user('u', 0, { version: '2.1.316 evil' }));
   assert.equal(gate.version, '2.1.316');
+});
+
+test('the clock reads local date and minutes, padded, in the shell\'s time zone (Alex 2026-11-20)', () => {
+  const before = process.env['TZ'];
+  try {
+    const at = Date.UTC(2026, 10, 20, 16, 42, 59);
+    process.env['TZ'] = 'UTC';
+    assert.equal(clockText(at), '2026-11-20 16:42', 'minutes, not seconds: 59 s is still :42');
+    assert.equal(clockText(Date.UTC(2026, 0, 5, 3, 7)), '2026-01-05 03:07', 'every field padded');
+    process.env['TZ'] = 'Pacific/Honolulu'; // UTC-10, no daylight saving.
+    assert.equal(clockText(at), '2026-11-20 06:42', 'local time, not UTC');
+    assert.equal(clockText(Date.UTC(2026, 10, 21, 5, 0)), '2026-11-20 19:00', 'and the local date with it');
+    assert.equal(clockText(Number.NaN), '', 'no time, no clock');
+  } finally {
+    if (before === undefined) delete process.env['TZ'];
+    else process.env['TZ'] = before;
+  }
 });
 
 test('now follows the wall clock live and the capped source time in replay (D111)', () => {

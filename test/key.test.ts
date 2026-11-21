@@ -183,6 +183,30 @@ test('c8: with an open pane no strip is drawn, so there is no key and no hint', 
   assert.ok(!(f.rows[0] ?? '').includes('? key'));
 });
 
+test('the clock sits at the right edge; the long keys give way to it, and it gives way to everything else (Alex 2026-11-20)', () => {
+  const CLOCK = '2026-11-20 16:42';
+  const base: ViewState = { session: 'abcdef0123', label: 'abc', running: 3, finished: 0, hidden: 0, replaying: false, notices: [] };
+  const text = viewLine({ ...base, keys: false }, 200); // What the line says, with no keys and no clock.
+  const wide = viewLine({ ...base, clock: CLOCK }, 100);
+  assert.equal(cells(wide), 100, 'flush to the edge');
+  assert.ok(wide.endsWith(` ${CLOCK}`) && wide.includes('←→ pane'), wide);
+  const at80 = viewLine({ ...base, clock: CLOCK }, 80);
+  assert.equal(cells(at80), 80);
+  assert.ok(at80.endsWith(` ${CLOCK}`) && at80.includes('   q quit') && !at80.includes('←→'), `the long keys went first: ${at80}`);
+  const tight = cells(text) + 3 + cells(CLOCK);
+  assert.equal(viewLine({ ...base, clock: CLOCK }, tight), `${text}   ${CLOCK}`, 'room for the clock alone: no keys');
+  const less = viewLine({ ...base, clock: CLOCK }, tight - 1);
+  assert.ok(!less.includes('16:42') && less.startsWith(text.slice(0, 20)), `one cell short, the clock goes, never the line: ${less}`);
+  const notices = [{ kind: 'bind', text: 'bound by guess: -Users-me-project-agent-pane-with-a-long-name' }];
+  const busy = viewLine({ ...base, notices, clock: CLOCK }, 80);
+  assert.ok(busy.includes('⚠ bound by guess') && !busy.includes('16:42'), `a notice outranks the clock: ${busy}`);
+  assert.ok(viewLine({ ...base, keys: false, clock: CLOCK }, 80).endsWith(` ${CLOCK}`), 'a printed frame with a clock still shows it');
+  assert.equal(viewLine({ ...base, clock: '' }, 80), viewLine(base, 80), 'an empty clock is none');
+  // Through `frame`: the status carries it to the top row.
+  const f = at(2, { cols: 120, rows: 24 }, {}, { ...STATUS, clock: CLOCK });
+  assert.ok((f.rows[0] ?? '').endsWith(` ${CLOCK}`), f.rows[0]);
+});
+
 test('c8: with the key behind ?, the view line takes forms 1 to 4 in order', () => {
   const view = (label: string): ViewState => ({ session: 'abcdef0123', label, running: 3, finished: 0, hidden: 0, replaying: false, notices: [], keyHint: true });
   const end = (label: string, cols = 80) => viewLine(view(label), cols).replace(/^.*?finished/, '');

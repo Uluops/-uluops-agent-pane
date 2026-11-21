@@ -26,6 +26,8 @@ export interface Status {
   readonly mainBlocked?: string | null;
   /** False where no key works, as in `preview`'s printed frame (D170). */
   readonly keys?: boolean;
+  /** The view line's clock, formatted by the shell from `now` (`clockText`). Absent, none. */
+  readonly clock?: string;
 }
 
 export interface Looks {
@@ -213,6 +215,7 @@ export function frame(
       mainBlocked: status.mainBlocked ?? null,
       keys: status.keys ?? true,
       keyHint: hinted,
+      ...(status.clock === undefined ? {} : { clock: status.clock }),
     },
     viewport.cols,
   );

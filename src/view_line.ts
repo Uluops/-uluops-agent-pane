@@ -39,7 +39,13 @@ export interface ViewState {
   readonly keys?: boolean;
   /** Strips are drawn and no row is free for their key, so `?` shows it (recorder spec §5.4). */
   readonly keyHint?: boolean;
+  /** The date and time the screen describes, already formatted (`2026-11-20 16:42`), at the right edge.
+   *  Absent or empty, no clock (a printed preview carries none). */
+  readonly clock?: string;
 }
+
+/** The least space between what the line says and its clock. */
+const CLOCK_GAP = 3;
 
 function rank({ kind }: ViewNotice): number {
   const at = kind === undefined ? -1 : NOTICE_RANK.indexOf(kind);
@@ -67,6 +73,14 @@ export function viewLine(view: ViewState, cols: number): string {
   if (view.hidden > 0) parts.push(`+${view.hidden} off screen`);
   const text = parts.join(' · ');
   const offers = view.keyHint === true ? HINTED : KEYS;
-  const keys = view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= cols) ?? '');
-  return fit(text + keys, cols);
+  const pick = (room: number) => (view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= room) ?? ''));
+  // The clock sits at the right edge (Alex 2026-11-20). It yields to everything before it, the session,
+  // a main BLOCKED, the notice and the counts, so it shows only when the line fits whole beside it; it
+  // stays ahead of the keys, whose long form gives way to it first.
+  const clock = view.clock ?? '';
+  if (clock !== '' && cells(text) + CLOCK_GAP + cells(clock) <= cols) {
+    const keys = pick(cols - CLOCK_GAP - cells(clock));
+    return text + keys + ' '.repeat(cols - cells(text + keys) - cells(clock)) + clock;
+  }
+  return fit(text + pick(cols), cols);
 }
