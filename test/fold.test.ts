@@ -6,6 +6,7 @@ import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
 import { DORMANT_MS, fold, foldAll, NO_FACTS, wakeOf, type AgentFacts, type Facts } from '../src/fold.js';
 import { Ingest } from '../src/ingest.js';
+import { isSeverity } from '../src/severity.js';
 import { EMPTY_CARRY, normalize, type Carry, type HookRecord, type PaneEvent, type StageRecord } from '../src/normalize.js';
 
 const root = new URL('../../', import.meta.url);
@@ -292,6 +293,68 @@ test('a session end belongs to the session: it makes no instance, and the latest
   assert.equal(facts.instances.size, 0);
   assert.equal(foldAll(facts, [ended(8, 'later')]).ended?.reason, 'later');
   assert.equal(foldAll(NO_FACTS, [ended(3, 'older'), ended(5, 'first')]).ended?.reason, 'first');
+});
+
+test('event data of the wrong type is skipped and counted, never folded (ship run #24)', () => {
+  // Each of these folded before, as an undefined or a number where the contract (event-0.3) has a string.
+  const cases: [string, PaneEvent][] = [
+    ['tool start with no tool', event('tool_call', 2, { call_id: 'c1', phase: 'start' })],
+    ['tool end with no call id', event('tool_call', 2, { phase: 'end' })],
+    ['file with no path', event('file_touched', 2, { op: 'read' })],
+    ['file op not in the contract', event('file_touched', 2, { path: '/w/a', op: 'chmod' })],
+    ['tokens with an unknown accuracy', tokens(2, 1, { accuracy: 'roughly' })],
+    ['block with no id', event('blocked', 2, { subject: 'Bash' })],
+    ['error kind that is a number', event('agent_error', 2, { kind: 7 })],
+    ['report bytes as text', { ...report('r', [{ title: 'x' }]), data: { ...report('r', [{ title: 'x' }]).data, bytes: '7' } }],
+    ['finding title that is a number', report('r', [{ title: 5 }])],
+    ['finding severity outside the contract', report('r', [{ title: 'x', severity: 'urgent' }])],
+    ['report bytes below 0', { ...report('r', []), data: { ...report('r', []).data, bytes: -1 } }],
+    ['report bytes not whole', { ...report('r', []), data: { ...report('r', []).data, bytes: 1.5 } }],
+    ['report bytes not a number', { ...report('r', []), data: { ...report('r', []).data, bytes: Number.NaN } }],
+    ['report bytes infinite', { ...report('r', []), data: { ...report('r', []).data, bytes: Number.POSITIVE_INFINITY } }],
+    ['report bytes past the safe integers', { ...report('r', []), data: { ...report('r', []).data, bytes: Number.MAX_SAFE_INTEGER + 1 } }],
+    ['findings that are not a list', { ...report('r', []), data: { ...report('r', []).data, items: { title: 'x' } } }],
+    ['spawn with no agent object', event('agent_spawned', 2, { agent: 'scout' })],
+  ];
+  for (const [what, bad] of cases) {
+    const before = foldAll(NO_FACTS, [start(1)]);
+    const after = foldAll(before, [bad]);
+    assert.equal(after.skipped.get('a'), 1, what);
+    assert.deepEqual(after.instances.get('a'), before.instances.get('a'), `${what}: no fact moved`);
+  }
+});
+
+test('report bytes of 0, and of the largest safe integer, are counts (ship run #26)', () => {
+  // The other side of the boundary the wrong-type table pins: a check of `<= 0` would refuse an empty report.
+  for (const bytes of [0, Number.MAX_SAFE_INTEGER]) {
+    const facts = foldAll(NO_FACTS, [start(1), { ...report('r', []), data: { ...report('r', []).data, bytes } }]);
+    assert.equal(facts.skipped.get('a'), undefined, String(bytes));
+    assert.equal(facts.instances.get('a')?.report?.bytes, bytes);
+  }
+});
+
+// Spelled out here, not read from SEVERITIES: a word dropped from the shared list must fail a test
+// (ship run #27, test-architect: removing 'info' passed the whole suite).
+const CONTRACT_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
+
+test('every severity the event contract names survives the fold; a word outside it does not', () => {
+  for (const word of CONTRACT_SEVERITIES) assert.equal(isSeverity(word), true, word);
+  for (const word of ['unrated', 'HIGH', '', undefined, 1]) assert.equal(isSeverity(word), false, String(word));
+  const facts = foldAll(NO_FACTS, [start(1), report('r', CONTRACT_SEVERITIES.map((severity) => ({ title: severity, severity })))]);
+  assert.deepEqual(facts.instances.get('a')?.findings.map((f) => f.severity), CONTRACT_SEVERITIES);
+});
+
+test('a finding with no severity keeps none; one in the contract keeps it', () => {
+  const facts = foldAll(NO_FACTS, [start(1), report('r', [{ title: 'a' }, { title: 'b', severity: 'high' }])]);
+  assert.deepEqual(facts.instances.get('a')?.findings, [{ severity: undefined, title: 'a' }, { severity: 'high', title: 'b' }]);
+});
+
+test('a session end whose reason is not a string still ends the session, as unknown', () => {
+  // As normalize reads a missing reason: losing the end over its label would hide a finished session.
+  const facts = foldAll(NO_FACTS, [event('session_ended', 5, { reason: 7 }, { agent_instance_id: 'session' })]);
+  assert.deepEqual(facts.ended, { t: 5, reason: 'unknown' });
+  assert.equal(facts.skipped.size, 0);
+  assert.deepEqual(foldAll(NO_FACTS, [event('session_ended', 5, { reason: 'exit' }, { agent_instance_id: 'session' })]).ended, { t: 5, reason: 'exit' });
 });
 
 test('an event that fails is skipped and counted once, half-done work is dropped, and the run goes on', () => {

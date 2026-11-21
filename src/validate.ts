@@ -12,12 +12,17 @@ import { ANSI16, colourOf, STATE_STYLE, XTERM16, xterm256, type Colour, type Wri
 
 export { xterm256 };
 
+/** Which check a problem broke: the closed shape (`schema`), the sprite's legend, the one-character
+ *  glyph, data-only strings (no URL or control character), a theme word that spells a state
+ *  (`status word`), or the contrast floor (`legibility`). */
 export type Rule = 'schema' | 'legend' | 'glyph' | 'data-only' | 'status word' | 'legibility';
 
+/** One thing wrong with a theme file. */
 export interface Problem {
   readonly rule: Rule;
   /** A JSON pointer into the file. Its keys are the file's own: clean before showing. */
   readonly at: string;
+  /** What is wrong, in words. It can quote the file's own keys: clean before showing. */
   readonly detail: string;
 }
 
@@ -163,10 +168,13 @@ function* strings(value: unknown, at: string): Generator<readonly [string, strin
   }
 }
 
-// §8.8.1, the floor. The sixteen are read as xterm's defaults (`XTERM16`): terminal themes remap them, so
-// this is a floor.
+/** The contrast floor (§8.8.1): the least ratio each palette role must reach against the ground, at
+ *  every depth in {@link DEPTHS}. The sixteen are read as xterm's defaults (`XTERM16`): terminal themes
+ *  remap them, so this is a floor. */
 export const FLOOR = { ink: 4.5, accent: 3.0, alert: 3.0, muted: 3.0 } as const;
+/** The colour depths the floor is checked at. */
 export const DEPTHS = ['truecolor', 'ansi256', 'ansi16'] as const;
+/** One of {@link DEPTHS}. */
 export type CheckedDepth = (typeof DEPTHS)[number];
 
 function luminance(hex: string): number {
@@ -177,12 +185,26 @@ function luminance(hex: string): number {
   return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
 }
 
-/** WCAG's ratio, lighter over darker. */
+/**
+ * WCAG's contrast ratio of two colours, lighter over darker.
+ *
+ * @param a A colour as `#rrggbb`.
+ * @param b Another, in the same form. The order does not matter.
+ * @returns The ratio, from 1 (the same luminance) to 21 (black on white).
+ */
 export function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/**
+ * The colour a palette entry draws as at a depth.
+ *
+ * @param c A palette colour with all three depths written or derived.
+ * @param depth The depth to read it at.
+ * @returns `#rrggbb`: the truecolor value, the ansi256 index through xterm's palette, or the ansi16
+ *   name through xterm's sixteen.
+ */
 export function hexAt(c: Colour, depth: CheckedDepth): string {
   if (depth === 'truecolor') return c.truecolor;
   return depth === 'ansi256' ? xterm256(c.ansi256) : (XTERM16[ANSI16.indexOf(c.ansi16)] as string);
@@ -195,6 +217,7 @@ function measurable(value: unknown): value is WrittenColour {
   return problems.length === 0;
 }
 
+/** One role's ratio against the ground at one depth, as {@link floorOf} reports it. */
 export interface FloorRatio {
   readonly depth: CheckedDepth;
   readonly role: keyof typeof FLOOR;
@@ -203,7 +226,14 @@ export interface FloorRatio {
   readonly derived: boolean;
 }
 
-/** Every role against the ground at every depth, derived values included: the worst is what a summary prints. */
+/**
+ * Every role against the ground at every depth, derived values included: the worst is what a summary
+ * prints.
+ *
+ * @param palette A theme's `palette` value, unchecked.
+ * @returns One ratio per role and depth. Empty when the palette, its ground or a role is not a
+ *   colour the schema takes.
+ */
 export function floorOf(palette: unknown): FloorRatio[] {
   if (!isDoc(palette)) return [];
   const written = palette['ground'];
@@ -221,7 +251,12 @@ export function floorOf(palette: unknown): FloorRatio[] {
   );
 }
 
-/** §8.8: the validator checks the state table too. Each tone clears 4.5:1 at every depth. */
+/**
+ * The package's own state colours against the contrast floor (§8.8): each tone must clear 4.5:1 at
+ * every depth. It reads no theme; a theme cannot change these colours.
+ *
+ * @returns A `legibility` problem for each tone and depth under 4.5:1. Empty in a sound build.
+ */
 export function toneProblems(): Problem[] {
   const out: Problem[] = [];
   for (const [tone, { fg, bg }] of Object.entries(STATE_STYLE)) {
@@ -233,7 +268,17 @@ export function toneProblems(): Problem[] {
   return out;
 }
 
-/** Everything wrong with a parsed theme file; none means it loads. */
+/**
+ * Everything wrong with a parsed theme file; none means it loads.
+ *
+ * @param value The file's parsed JSON. Anything is accepted: a non-object is a `schema` problem.
+ * @returns Every problem found, in no promised order. Empty when the theme loads.
+ * @example
+ * const problems = validateTheme(JSON.parse(text));
+ * if (problems.length === 0) console.log('loads');
+ * // A glyph of two letters breaks two rules at one pointer:
+ * // [{ rule: 'schema', at: '/sprite/glyph', … }, { rule: 'glyph', at: '/sprite/glyph', … }]
+ */
 export function validateTheme(value: unknown): Problem[] {
   const out: Problem[] = [];
   THEME(value, '', out);

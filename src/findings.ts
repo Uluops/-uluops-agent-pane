@@ -5,8 +5,8 @@
 import { isDoc, type Doc } from './gate.js';
 import type { PaneEvent } from './normalize.js';
 import { clean, cleanAll } from './sanitize.js';
+import { isSeverity } from './severity.js';
 
-const SEVERITIES: readonly string[] = ['critical', 'high', 'medium', 'low', 'info'];
 /** A failure code's last segment grades a finding that gives no severity of its own. */
 const GRADE: ReadonlyMap<string, string> = new Map([
   ['/C', 'critical'],
@@ -73,11 +73,16 @@ export interface ReportRead {
   readonly source: 'handback' | 'final_text' | 'transcript_tail';
 }
 
+/** Only a string is read: `String()` on an agent-written object can throw (`{"toString": 1}`). */
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
 function severityOf(item: Doc): string | undefined {
-  const own = String(item['severity'] || '').toLowerCase();
-  if (SEVERITIES.includes(own)) return own;
+  const own = text(item['severity']).toLowerCase();
+  if (isSeverity(own)) return own;
   // No usable severity: a failure code's last segment (/C /H /M /L /I) grades it. Neither leaves it absent.
-  const code = String(item['failure_code'] || '');
+  const code = text(item['failure_code']);
   return code.slice(-2, -1) === '/' ? GRADE.get(code.slice(-2)) : undefined;
 }
 

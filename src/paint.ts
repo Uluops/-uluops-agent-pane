@@ -18,7 +18,7 @@ import type {
   TokenNode,
 } from './apply_layout.js';
 import { cells, fit, fitTail } from './cells.js';
-import { stripCells, type Scale, type StripSpan } from './recorder.js';
+import { stripCells, type KeyPart, type Scale, type StripSpan } from './recorder.js';
 import { clean } from './sanitize.js';
 import type { Span, StyledLine } from './style.js';
 import { layoutBody } from './table.js';
@@ -411,32 +411,55 @@ export function paint(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK)
 
 /** The band's own `try` (recorder spec §4): a throw costs the band one line, never the pane. The cause is
  *  cleaned and capped as the CLI's `follow stopped` is, since an internal error can carry a path. */
-function recorderLines(node: RecorderNode, span: StripSpan, width: number, scale: Scale | undefined): string[] {
+function recorderLines(node: RecorderNode, span: StripSpan, width: number, scale: Scale | undefined): { lines: string[]; axis?: string; key?: readonly KeyPart[] } {
   try {
-    return [...stripCells(node, span, width, scale).lines];
+    const { lines, axis, key } = stripCells(node, span, width, scale);
+    return { lines: [...lines], ...(axis === undefined ? {} : { axis }), ...(key === undefined ? {} : { key }) };
   } catch (error) {
-    return [`recorder failed: ${clean(String(error), 400)}`];
+    return { lines: [`recorder failed: ${clean(String(error), 400)}`] };
   }
+}
+
+/** A pane's lines, and the axis its bottom border carries, where it has a `line` strip (recorder spec §5.5). */
+export interface PaintedLines {
+  readonly lines: readonly StyledLine[];
+  readonly bottom?: string;
+  /** The key parts of the strip it drew, for the grid's key (§5.4). Absent where no strip shows. */
+  readonly key?: readonly KeyPart[];
 }
 
 /** `paint`, with each line's spans: today, where its state cell is. */
 export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK): StyledLine[] {
+  return [...paintPane(tree, surface, look).lines];
+}
+
+export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK): PaintedLines {
   const { width, rows } = surface;
   const find = <T extends RegionNode>(kind: T['region']) => tree.regions.find((r) => r.region === kind) as T | undefined;
   const header = tree.regions[0] as HeaderNode;
   const found = find<FindingsNode>('findings');
   if (header.mode === 'inline') {
     const line = surface.columns === undefined ? row(header, find<TokenNode>('token_meter'), found, width) : tableRow(tree, surface.columns, width);
-    return [fitLine(line, width)];
+    return { lines: [fitLine(line, width)] };
   }
   const inline = found?.mode === 'inline' ? found : undefined;
+  // A grid pane's strip (recorder spec §5.2), drawn where `frame` passes a span. It is placed after the
+  // regions, so the rows it needs are kept from them first: a card's two at its foot; a tile's one, unless
+  // its tally carries `~`, which then keeps its row and the strip goes (D210).
+  const band = find<RecorderNode>('recorder');
+  const strip = band !== undefined && band.mode !== 'full' && surface.span !== undefined ? recorderLines(band, surface.span, width, surface.scale) : null;
+  const drawn = strip !== null && strip.lines.length > 0 ? strip : null;
+  const reserve = drawn === null || band === undefined ? 0 : band.mode === 'line' ? drawn.lines.length : band.partial ? 0 : 1;
   const lines: (string | StyledLine)[] = [];
+  let headed = 0;
+  let action: number | null = null;
   for (const region of tree.regions) {
     // Neither the header nor the band takes a caption: the band's lane words name it (recorder spec §4).
     const cap = region.region === 'header' || region.region === 'recorder' ? '' : caption(tree, look, region);
     switch (region.region) {
       case 'header':
         lines.push(...(region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));
+        headed = lines.length;
         break;
       case 'token_meter':
         lines.push(...(region.mode === 'full' ? meterLines(region, cap, width) : [facts(region.total.text, cacheText(region), inline?.brief, width)]));
@@ -449,16 +472,42 @@ export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN
         lines.push(...ledgerLines(region, cap, width));
         break;
       case 'counters':
-        lines.push(...(region.mode === 'full' ? countersFull(region, cap, width) : countersLines(region, width, rows !== undefined && lines.length + 2 <= rows)));
+        lines.push(...(region.mode === 'full' ? countersFull(region, cap, width) : countersLines(region, width, rows !== undefined && lines.length + 2 + reserve <= rows)));
+        action = lines.length - 1;
         break;
       case 'report':
         lines.push(...reportLines(region, cap, tree.voice, look, surface.report, width));
         break;
       case 'recorder':
-        // Drawn only where `frame` passes a span: the open pane, until P-c (recorder spec §4).
-        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale));
+        // The band where `frame` passes a span: under the header, not pinned (recorder spec §4, §5.2).
+        if (region.mode === 'full' && surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale).lines);
         break;
     }
   }
-  return lines.map((line) => fitLine(line, width));
+  if (drawn === null || band === undefined) return { lines: lines.map((line) => fitLine(line, width)) };
+  if (band.mode === 'inline') {
+    // Where a row is left; a 3-row tile, or a partial agent's 4-row one, has none.
+    if (rows === undefined || lines.length + drawn.lines.length > rows) return { lines: lines.map((line) => fitLine(line, width)) };
+    lines.push(...drawn.lines);
+    return { lines: lines.map((line) => fitLine(line, width)), ...(drawn.key === undefined ? {} : { key: drawn.key }) };
+  }
+  // Pinned to the foot (D210). Too many lines above: cut upward from the one over the action, never the
+  // header or the action. Still too many, and they run past `rows`: `compose` then says `↓ N more`.
+  if (rows !== undefined) {
+    const room = rows - drawn.lines.length;
+    let over = action ?? lines.length;
+    while (lines.length > room && over - 1 >= headed) {
+      lines.splice(over - 1, 1);
+      over -= 1;
+    }
+    while (lines.length < room) lines.push('');
+  }
+  lines.push(...drawn.lines);
+  // A strip run past `rows` is under `↓ N more`, not on screen, so the key does not name it.
+  const shown = rows === undefined || lines.length <= rows;
+  return {
+    lines: lines.map((line) => fitLine(line, width)),
+    ...(drawn.axis === undefined ? {} : { bottom: drawn.axis }),
+    ...(drawn.key === undefined || !shown ? {} : { key: drawn.key }),
+  };
 }

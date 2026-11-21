@@ -68,6 +68,23 @@ test('only a string is a title; then the category; then untitled', () => {
   assert.deepEqual((data['items'] as { title: string }[]).map((x) => x.title), ['untitled', 'cat', 'untitled', 'untitled', 'untitled', 'kept']);
 });
 
+test('a severity or failure code String() would throw on is no severity, never a throw (ship run #23)', () => {
+  // JSON can make an object whose toString isn't callable: String() on it throws, and one such report
+  // ended `follow` on every replay of its session.
+  const block = JSON.parse('{"issues":[{"title":"a","severity":{"toString":1}},{"title":"b","failure_code":{"toString":1,"valueOf":1}},{"title":"c","severity":"high"}]}') as unknown;
+  const data = only(block);
+  assert.deepEqual(
+    (data['items'] as { title: string; severity?: string }[]).map((x) => [x.title, x.severity]),
+    [['a', undefined], ['b', undefined], ['c', 'high']],
+  );
+});
+
+test('each of the five contract severities is kept as a finding\'s own (ship run #27)', () => {
+  const words = ['critical', 'high', 'medium', 'low', 'info']; // Literal: a word dropped from SEVERITIES must fail here.
+  const data = only({ issues: words.map((severity) => ({ title: severity, severity })) });
+  assert.deepEqual((data['items'] as { severity?: string }[]).map((x) => x.severity), words);
+});
+
 test('severity: its own if it is one of five, else a failure code grades it, else none', () => {
   const data = only({
     issues: [

@@ -2,12 +2,14 @@
 // `test/fixtures/default.layout.json`, by `test/frame.test.ts`. Moved forward from U20 because the
 // shell (U12) is the first thing that draws. Format 0.2 (recorder spec D195) adds `recorder` at
 // `focus`, directly under the header (D183); the specs folder keeps `layout-0.1/` as the prototype's.
+// Document 1.2.0 (recorder spec D209) puts it last at `tile`, `card` and `standard` too, as a strip:
+// `inline` is the tools lane alone, `line` spend and tools. The format stays 0.2.
 import type { Layout } from './apply_layout.js';
 
 export const DEFAULT_LAYOUT: Layout & { readonly spec: string; readonly layout_id: string; readonly layout_version: string } = {
   spec: 'agent-pane-layout/0.2',
   layout_id: 'default',
-  layout_version: '1.1.0',
+  layout_version: '1.2.0',
   labels: {
     token_meter: 'TOKENS',
     file_ledger: 'FILES',
@@ -63,6 +65,10 @@ export const DEFAULT_LAYOUT: Layout & { readonly spec: string; readonly layout_i
         {
           region: 'counters',
           mode: 'line'
+        },
+        {
+          region: 'recorder',
+          mode: 'inline'
         }
       ]
     },
@@ -87,6 +93,10 @@ export const DEFAULT_LAYOUT: Layout & { readonly spec: string; readonly layout_i
         },
         {
           region: 'counters',
+          mode: 'line'
+        },
+        {
+          region: 'recorder',
           mode: 'line'
         }
       ]
@@ -116,6 +126,10 @@ export const DEFAULT_LAYOUT: Layout & { readonly spec: string; readonly layout_i
         },
         {
           region: 'counters'
+        },
+        {
+          region: 'recorder',
+          mode: 'line'
         }
       ]
     },

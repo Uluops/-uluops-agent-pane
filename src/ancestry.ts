@@ -79,7 +79,8 @@ export function parsePs(text: string): Map<number, Proc> {
   for (const row of text.split('\n')) {
     const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/.exec(row);
     if (match === null) continue;
-    const [, pid, ppid, name, args] = match as unknown as [string, string, string, string, string];
+    // Every group is mandatory, so the defaults never apply: they type the tuple without a cast.
+    const [, pid = '', ppid = '', name = '', args = ''] = match;
     table.set(Number(pid), { ppid: Number(ppid), name, args });
   }
   return table;

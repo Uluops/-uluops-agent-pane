@@ -6,7 +6,8 @@ it has read and written, and what it is doing now.
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
 rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only
 the state coloured. A theme you put in `~/.uluops/panes/` sets an agent's title, words and glyph, not
-its colours yet. `agent-pane hooks install` adds `BLOCKED` and the session's end. Not yet: shipped
+its colours yet. `agent-pane hooks install` adds `BLOCKED` and the session's end (not when it is killed with
+`SIGKILL`: see [Hooks](#hooks)). Not yet: shipped
 themes and `--host-surface`. Not published: it will go out restricted and unlicensed until it is
 polished. Claude Code on macOS and Linux only.
 
@@ -20,7 +21,7 @@ else, see [Hooks](#hooks)):
 
 ```bash
 git clone git@github.com:Uluops/-uluops-agent-pane.git    # private for now
-cd -uluops-agent-pane
+cd ./-uluops-agent-pane                                    # ./ since a leading - reads as an option
 npm ci
 npm run build                                              # npm pack does not build
 npm pack                                                   # writes uluops-agent-pane-0.0.0.tgz
@@ -42,7 +43,7 @@ refuses. A `node` from nvm, nodejs.org or Homebrew works. Once the package is pu
    `q` quits.
 
 `follow` reads the session's transcripts and needs nothing else. The hooks are optional and add only
-`BLOCKED` and the session's end.
+`BLOCKED` and the session's end, when it ends by a way that runs them ([Hooks](#hooks)).
 
 ### Upgrade
 
@@ -50,6 +51,12 @@ Install the new tarball the same way. If you installed the hooks, run `agent-pan
 again after every upgrade. An entry pins the code it was installed with, and an upgraded package
 doesn't match it, so the hooks do nothing until you do. The same goes after `brew upgrade node`, or
 after removing the nvm version they were installed with.
+
+Install re-pins only when the version changed. Every pre-release build is `0.0.0`, so from one build
+to the next install refuses: it can't tell a new build of the same version from code changed in
+place. For a new pre-release build, run `agent-pane hooks uninstall`, then `agent-pane hooks install`.
+Uninstall also removes every spool, so the pane forgets the prompts and session ends recorded until
+then; the transcripts, and so the panes, are untouched.
 
 ### Uninstall
 
@@ -63,7 +70,7 @@ removes them.
 ```bash
 agent-pane follow                      # started from inside a session: that session
                                        # anywhere else: the newest launched from this folder; says it guessed
-agent-pane follow --session 56a1c0de   # one session, by id or a unique prefix
+agent-pane follow --session 56a1c0de   # one session, by id or a unique prefix of 8+ characters
 agent-pane follow --label auth-work    # the view line's name for it
 agent-pane follow --plain              # plain words everywhere
 agent-pane follow --no-mouse           # leave the mouse to the terminal: no wheel scrolling
@@ -76,6 +83,7 @@ NO_COLOR=1 agent-pane follow           # no colour at all
 | `⏎` | open the cursor's pane at the full width, the others as rows below it |
 | `esc` | back to the grid |
 | `↑` `↓`, the wheel, `PgUp` `PgDn` or space | scroll an open pane, the wheel a line per turn; `↓ 12 more` on its bottom edge says what is below |
+| `?` | show the strips' key over the grid's top row, where no row is free for it; any other key puts it away |
 | `q`, ctrl-c | quit |
 
 It draws in the terminal's alternate screen, and `q` or ctrl-c gives the terminal back. The wheel
@@ -112,20 +120,27 @@ Each region names its glyphs on its own header line. All of them:
 | `⏸` `═` `┄` `≈` | recorder, `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
 
 - **The recorder** is the open pane's band, under the header, from the agent's first tool call: an
-  axis, four lanes over the agent's own life, and a key naming only the marks drawn. Each cell is a
-  power of two seconds wide, the smallest that fits; `≥64s` at the axis's left says the record's own
-  buckets are wider than a cell, so finer detail isn't there. `~` before a lane word marks it short or
-  estimated, as on the meter and tally, and before `waits` that every ended wait is inferred.
-  At 80×24 the band takes 8 rows and the regions below it scroll. Grid `focus` panes draw it too, on
-  their wave's clock: agents whose lives overlap share one axis, so a column is one moment in every
-  pane, and `■` marks each agent's own stop. A woken agent's wave starts at its wake. Smaller grid
-  panes draw no band yet.
+  axis, four lanes over the agent's own life, and a key naming the marks drawn. Each cell is a power
+  of two seconds wide, the smallest that fits; `≥64s` left of the axis says the record is coarser than
+  a cell. `~` before a lane word marks it approximate (see Totals); before `waits`, that every ended
+  wait is inferred. At 80×24 the band takes 8 rows and the regions below it scroll.
+- **Grid panes share a clock.** Agents whose lives overlap form a wave and share one axis, so a column
+  is one moment in every pane. `■` marks each agent's own stop, and a woken agent's wave starts at its
+  wake. Grid `focus` panes draw the full band.
+- **Strips.** Smaller grid panes draw the recorder as a strip, with no lane words and no `~` of its
+  own. A card or standard pane pins spend over tools to its last two rows, with the axis in its bottom
+  border; `↓ N more` there instead means lines were lost below. A tile draws the tools lane alone,
+  where it has a row for it. One key serves every strip: in the first free row below the grid, or
+  behind `?` when there is none.
 - **The title** is the name Claude Code reports for the agent. A theme binds to that name.
 - **Colour** marks the state only, from a fixed table, so it reads the same on every pane: 16, 256 or
   truecolor by what `TERM` and `COLORTERM` say, none with `NO_COLOR` or `TERM=dumb`.
-- **Size.** Panes are rows or tiles by how many fit. A pane's size follows its width and height,
-  never what it says.
-- **Totals.** `~` marks a total known to be short. `—` is a value that isn't known: not read yet, or
+- **Size.** Panes take the largest tier at which they all fit: rows, tiles, cards, standard panes or
+  `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier, and
+  an open pane is always drawn at `focus`. A pane's size follows its width and height, never what it
+  says.
+- **Totals.** `~` marks a value the pane could not count exactly: records were skipped, a counter
+  was approximated, or a wait's end was inferred. Read it as approximate, not as a floor. `—` is a value that isn't known: not read yet, or
   nothing could record it (a wait, with no hooks).
 - **Findings** read `pending` until the agent's report is read (`findings pending` on a card or a
   row). `not counted` means the report has no JSON block the pane knows, which is true of every
@@ -143,6 +158,11 @@ Each region names its glyphs on its own header line. All of them:
 `⚠` marks something to look at. With more than one, the slot turns every four seconds and says
 which it shows, `(2/3)`. The rest is information, shown only when nothing is wrong.
 
+The right edge holds the date and time the screen shows, `2026-11-20 16:42`, in local time. Live it
+is now; while `catching up` it is the newest moment read so far, so it says when that screen was
+true. It gives way to everything else on the line: when the date doesn't fit, it shows the time
+alone, `16:42`, and a narrower terminal or a long notice drops it.
+
 | It says | Meaning |
 |---|---|
 | `main ⏸ BLOCKED 20s` | a prompt in the main thread, which has no pane; shown ahead of anything else (see [Hooks](#hooks)) |
@@ -151,7 +171,8 @@ which it shows, `(2/3)`. The rest is information, shown only when nothing is wro
 | `n themes overridden` | see [Themes](#themes) |
 | `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, so the hooks do nothing. Expected after an upgrade (see [Upgrade](#upgrade)); otherwise find out what changed it |
 | `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file |
-| `⚠ hooks silent: a prompt wasn't recorded` | someone answered Yes to a prompt since the hooks were installed (a transcript result carrying `permissionDecision.source: user_temporary`), more than 5 s ago, and the spool holds no `PermissionRequest` at or before it, while the hooks read healthy. A signature proves an install, not a running hook: this is the witness. It catches a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, and a `HOME` the follower doesn't share. A `BLOCKED` can be lost |
+| `⚠ hooks silent: a prompt wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
+| `⚠ hooks failed to record 3m ago: a BLOCKED or the end may be missing` | a hook could not write a line it was due, this long ago (see [Hooks](#hooks)). This session's failures show whatever their age; one that named no session shows only when newer than the view |
 | `bound by guess: …`, `session env ignored` | see [Which session](#which-session) |
 
 ### Which session
@@ -195,11 +216,17 @@ and only names and file times, never a transcript's content.
 
 ```bash
 agent-pane hooks install     # PermissionRequest and SessionEnd, in ~/.claude/settings.json
+                             # ($CLAUDE_CONFIG_DIR/settings.json when that is set)
 agent-pane hooks uninstall   # removes them, and every spool
 ```
 
 Two hooks, both optional: everything else comes from transcripts. They show `BLOCKED` and the
-session's end, and they make `waited` mean something. Each is `async`, prints nothing, exits 0, and
+session's end, and they make `waited` mean something. The end is recorded when the session ends by
+`/exit`, Ctrl-C twice, Ctrl-D, its terminal closing (`SIGHUP`) or `SIGTERM` (measured through the
+installed entry on Claude Code 2.1.316). A session killed with `SIGKILL`, or one that crashes or loses
+power, runs no hook, so nothing records its end: the view can't tell it from a session sitting idle,
+and if a prompt stood when it died, its `BLOCKED` stays up, its age growing, since nothing in the view
+checks that the session is still alive. Each is `async`, prints nothing, exits 0, and
 appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
 name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool input, no path. Install
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
@@ -207,11 +234,31 @@ through a symlinked `settings.json` and keeps its mode, and running it twice cha
 account or API key is needed. Spools untouched for seven days go when a follower starts. Installed
 hooks reach sessions already running.
 
+A hook that can't record a line it was due (a payload cut short, one naming no event or no valid
+session, a spool write that failed) leaves a marker the view reads: `hook-failed` in that session's
+spool folder; `hook-failed.<session>` in `~/.uluops/panes` when that folder couldn't take it, one file
+per session, so its views still show it whatever fails after; `hook-failed` in `~/.uluops/panes` when
+the payload named no session. The view line then says `hooks failed to record` and how long ago, so a
+later loss reads as a fresh one. An event the hooks don't keep is not a failure and leaves none. The
+installed entry always exits 0. The marker is written by the same hook, in the same folder, as the
+line it stands for, so a full disk, an unwritable `~/.uluops`, or a hook killed mid-run loses both:
+then only `hooks silent` is left, and it sees only prompts someone answered Yes after `settings.json`
+last changed, since an answer before that had no hook to record it. Any edit to that file, by you or
+by another tool's install, starts that window again. Nor does a failure before the hook's own code
+runs leave a marker: the entry checks the package against what install pinned, reads it to do so, and
+loads it, and any of those failing does nothing, by design (see the list below). One that repeats, a
+changed package or `node`, shows as `hooks refused` or `hooks changed since install`; a passing read
+error there shows as nothing.
+
 Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
 shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: the
 asking call's line arriving (it lands a few seconds after the answer, so `BLOCKED` can stand that
-long), a result, an interrupt, a new request, or the session's end. An unanswered call from an
-earlier message, still running and stamped within 5 s, can clear a prompt early.
+long), a result, an interrupt, a new request, or the session's end. Any call stamped within 5 s
+before the prompt with no result yet is taken for the asking one, and any result after the prompt not
+already matched to one is taken for its answer, so either can clear a prompt early: a call still
+running from an earlier message, or one made in parallel with the asking call in the same message, or
+such a call's result. The hook can't tell them apart: Claude Code's `PermissionRequest` payload
+carries no call id.
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
 entry runs:
@@ -238,7 +285,7 @@ work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out o
 
 Running install again over our entry re-pins only when the package's version changed since the last
 pin. The same version with different code is refused, since re-pinning would bless whatever changed
-it. Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
+it. A pre-release build is the same version as the last one: see [Upgrade](#upgrade). Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
 refuse to let an agent run `hooks install`, as self-modification: run it yourself, or approve it.
 
 ## Hardening (optional)
@@ -312,7 +359,23 @@ agent-pane preview ~/.uluops/panes/my-reviewer.theme.json
 `init` takes lower-case letters, digits, `_` and `-`, at most 64, since the name is both the theme's
 and the agent's. It writes the file 0600, makes the folder 0700 if it is missing, and never
 overwrites; if the write fails, it removes the file it made. A file that isn't JSON gets one more line
-from `validate`: empty, not UTF-8, or the parser's message. The package's validator is also importable, `@uluops/agent-pane/validate`, with types.
+from `validate`: empty, not UTF-8, or the parser's message.
+
+The validator is also importable, with types:
+
+```js
+import { readFileSync } from 'node:fs';
+import { validateTheme } from '@uluops/agent-pane/validate';
+
+const problems = validateTheme(JSON.parse(readFileSync('my-reviewer.json', 'utf8'))); // [] means it loads
+for (const { rule, at, detail } of problems) console.log(rule, at, detail);
+```
+
+Each problem has a `rule` (`schema`, `legend`, `glyph`, `data-only`, `status word` or `legibility`),
+`at`, a JSON pointer into the file, and `detail`. Both `at` and `detail` can carry the file's own
+keys, so clean them before showing them to anyone else. The module also exports the contrast helpers
+`validate` prints its summary from (`contrast`, `floorOf`, `FLOOR`, `DEPTHS`, `hexAt`, `xterm256`) and
+`toneProblems`, the same floor checked on the package's own state colours.
 
 Themes load once, when `follow` starts. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
@@ -360,5 +423,9 @@ npm run test:mutants   # the hand mutants, on a temp copy: run when a stage chan
 ```
 
 The design spec lives in `uluops-specifications/specs/cross-repo/drafts/agent-panes/`, a private
-repository for now; build units are its §11. The `D` numbers in the CHANGELOG and in code comments
-are rows of its decision table.
+repository for now; build units are its §11. The `D` numbers in `CHANGELOG.pre-release.md` and in
+code comments are rows of its decision table.
+
+Two changelogs. `CHANGELOG.pre-release.md` is the development record from before the first publish,
+review provenance and all; it stays in the repository and does not ship. `CHANGELOG.md` records
+changes from the first public release on, and until then holds only `[Unreleased]`.

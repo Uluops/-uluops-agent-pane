@@ -22,6 +22,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeSync,
@@ -29,6 +30,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { closeQuietly, safeOpen, statOf } from './safe_open.js';
+import { hookFailures, panesRoot, type HookFailures } from './spool.js';
 
 export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
 const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
@@ -241,7 +243,9 @@ const ENV = '/usr/bin/env -i HOME="$HOME"';
  * D150: the module the entry runs with `node --input-type=module -e`. It lives in `settings.json`, not in
  * `dist`, so a write to `npm root -g` can't change what checks it. `node -e` leaves the first argument at
  * `process.argv[1]`: the package folder, then the pin install computed. It hashes what `pinOf` hashes and
- * imports `dist/cli.js` as `hook` only when the two are equal; any failure is silent. One line, and no
+ * imports `dist/cli.js` as `hook` only when the two are equal; any failure is silent, and leaves no
+ * hook-failed marker, since nothing that writes one has loaded yet (ship run #26). The watch sees what
+ * repeats (a changed pin reads `refused`, a moved `node` `drift`); a passing read error goes unseen. One line, and no
  * single quote, `$` or backtick, so it is literal inside the entry's single quotes (a test asserts it).
  * macOS's `shasum` is Perl, which a project's `PERL5OPT` could reach; node under `env -i` reads nothing.
  */
@@ -271,11 +275,14 @@ const ENTRY = new RegExp(
 export function parseCommand(command: string): Parsed | undefined {
   const entry = ENTRY.exec(command);
   const sig = SIGNATURE.exec(command);
-  if (entry === null || sig === null || entry[3] !== sig[1]) return undefined; // The pin argument is the pin recorded.
-  const [, pin, node, uid, smode, nmode, ver] = sig as unknown as [string, string, string, string, string, string, string];
+  if (entry === null || sig === null) return undefined;
+  // Every group in both patterns is mandatory, so the defaults never apply: they type the tuples without a cast.
+  const [, nodePath = '', root = '', pinned = ''] = entry;
+  const [, pin = '', node = '', uid = '', smode = '', nmode = '', ver = ''] = sig;
+  if (pinned !== pin) return undefined; // The pin argument is the pin recorded.
   return {
-    node: entry[1] as string,
-    script: join(entry[2] as string, 'dist', 'cli.js'),
+    node: nodePath,
+    script: join(root, 'dist', 'cli.js'),
     signature: { pin, node, uid: Number(uid), smode: parseInt(smode, 8), nmode: parseInt(nmode, 8), ver },
   };
 }
@@ -377,22 +384,48 @@ export function serialize(value: Json): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-/** A temp file beside the target, then a rename over it: a reader sees the old file or the new, never half. */
-export function writeAtomic(path: string, text: string, fileMode: number): void {
+/**
+ * A temp file beside the target, then a rename over it: a reader sees the old file or the new, never half.
+ * Every byte is written before the rename (a write may take fewer than offered, and a short file renamed
+ * over `settings.json` would cut the person's settings), and the temp file is removed on any failure.
+ * `write` is `writeSync`'s shape, a parameter so a test can make writes short.
+ */
+export function writeAtomic(path: string, text: string, fileMode: number, write: (fd: number, bytes: Buffer, at: number) => number = writeSync): void {
   const temp = join(dirname(path), `.${basename(path)}.agent-pane-${process.pid}-${Date.now()}`);
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  // The first failure is the one reported: a close or a cleanup that fails after it must not replace it.
+  let failure: { readonly error: unknown } | undefined;
   try {
     const bytes = Buffer.from(text, 'utf8');
-    writeSync(fd, bytes);
+    for (let at = 0; at < bytes.length; ) {
+      const took = write(fd, bytes, at);
+      if (took <= 0) throw new Error('a write took no bytes'); // Looping on it would never end.
+      at += took;
+    }
     fsyncSync(fd);
   } catch (error) {
-    closeSync(fd);
-    unlinkSync(temp);
-    throw error;
+    failure = { error };
   }
-  closeSync(fd);
-  chmodSync(temp, fileMode);
-  renameSync(temp, path);
+  try {
+    closeSync(fd);
+  } catch (error) {
+    failure ??= { error }; // A close can be where a full disk first says so.
+  }
+  if (failure === undefined) {
+    try {
+      chmodSync(temp, fileMode);
+      renameSync(temp, path);
+      return;
+    } catch (error) {
+      failure = { error };
+    }
+  }
+  try {
+    rmSync(temp, { force: true }); // O_EXCL made the temp file for this call: nothing of the person's.
+  } catch (cleanup) {
+    throw new AggregateError([failure.error, cleanup], `${String(failure.error)}; the temp file ${basename(temp)} is left beside it`);
+  }
+  throw failure.error;
 }
 
 /** `conflict`: the file is not what `read` saw, so nothing was written. */
@@ -452,7 +485,16 @@ export class HookWatch {
   private checked: { key: string; state: HookState } | undefined;
   private changedMs: number | undefined;
 
-  constructor(private readonly path: string) {}
+  constructor(
+    private readonly path: string,
+    /** The panes root, where a hook that failed to record leaves its marker. */
+    private readonly panes?: string,
+  ) {}
+
+  /** When a hook last failed to record a payload, in ms, by scope: this session's marker and the machine's. */
+  failures(sessionId: string): HookFailures {
+    return this.panes === undefined ? { session: undefined, machine: undefined } : hookFailures(this.panes, sessionId);
+  }
 
   /**
    * When `settings.json` last changed, in ms: no earlier than the install. An answer stamped before
@@ -494,6 +536,14 @@ export class HookWatch {
     if (this.checked?.key !== joined) this.checked = { key: joined, state: verify(first, packageDir) };
     return this.checked.state;
   }
+}
+
+/**
+ * The watch a follower runs: `settings.json` where Claude Code reads it, and the panes root, where a hook
+ * that lost a record leaves its marker. One function, so the wiring is tested here rather than in the CLI.
+ */
+export function watchHooks(env: NodeJS.ProcessEnv, home: string): HookWatch {
+  return new HookWatch(settingsPath(env, home), panesRoot(home));
 }
 
 function sameSignature(a: Signature, b: Signature): boolean {

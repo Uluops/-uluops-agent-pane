@@ -7,6 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   chmodSync,
+  closeSync,
   copyFileSync,
   cpSync,
   existsSync,
@@ -24,15 +25,16 @@ import {
   unlinkSync,
   utimesSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { readAll, takePayload } from '../src/hook.js';
-import { CHECK, commandOf, repinRefused, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, provenance, readSettings, Refused, serialize, withOurs, withoutOurs, workTreeOf, writeSettings } from '../src/install.js';
-import { appendSpool, dataRoot, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, sweepSpools } from '../src/spool.js';
+import { hook, readAll, takePayload } from '../src/hook.js';
+import { CHECK, commandOf, repinRefused, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, provenance, readSettings, Refused, serialize, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
+import { appendSpool, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
 import { cells } from '../src/cells.js';
 
 const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -40,6 +42,8 @@ const AGENT = 'a16c5fbf1e4addb06';
 const BUILT = new URL('../../', import.meta.url).pathname;
 
 const tmp = (tag: string) => realpathSync(tempDir(`agent-pane-${tag}-`));
+/** A write that takes at most three bytes: what a short write looks like. */
+const writeSyncShort = (fd: number, bytes: Buffer, at: number) => writeSync(fd, bytes, at, Math.min(3, bytes.length - at));
 
 const permission = (extra: Record<string, unknown> = {}) => ({
   hook_event_name: 'PermissionRequest',
@@ -62,7 +66,7 @@ function spoolLines(home: string, sid = SID): unknown[] {
 test('a payload with a prompt and tool_input leaves neither in the spool: the allow-list only', () => {
   const home = tmp('hook');
   const payload = permission({ prompt: 'SECRET-PROMPT', tool_input: { command: 'SECRET-INPUT' }, permission_suggestions: ['x'] });
-  assert.equal(takePayload(JSON.stringify(payload), 1_700_000_000_123, home), true);
+  assert.equal(takePayload(JSON.stringify(payload), 1_700_000_000_123, home).outcome, 'recorded');
   const text = readFileSync(spoolPath(panesRoot(home), SID) as string, 'utf8');
   assert.ok(!text.includes('SECRET'));
   assert.ok(!text.includes('/Users/me'), 'no paths: transcript_path and cwd are dropped');
@@ -91,7 +95,7 @@ test('only the two hooks, and only a valid session id, write anything', () => {
 
 test('a session_id of ../../x writes nothing anywhere', () => {
   const home = tmp('hook');
-  assert.equal(takePayload(JSON.stringify(permission({ session_id: '../../x' })), 1, home), false);
+  assert.equal(takePayload(JSON.stringify(permission({ session_id: '../../x' })), 1, home).outcome, 'lost');
   assert.equal(existsSync(join(home, '.uluops')), false);
 });
 
@@ -143,7 +147,7 @@ test('a 2 MiB PermissionRequest payload is read whole and still writes its recor
   for (let n = 0; n < text.length; n += 65_536) chunks.push(Buffer.from(text.slice(n, n + 65_536)));
   const read = await readAll(Readable.from(chunks));
   assert.equal(read.length, text.length);
-  assert.equal(takePayload(read, 1, home), true);
+  assert.equal(takePayload(read, 1, home).outcome, 'recorded');
   assert.equal(spoolLines(home).length, 1);
 });
 
@@ -229,7 +233,7 @@ test('a dotfile-managed ~/.uluops/panes is followed once, at the root', () => {
   mkdirSync(join(home, '.uluops'));
   symlinkSync(real, join(home, '.uluops', 'panes'));
   assert.equal(panesRoot(home), real);
-  assert.equal(takePayload(JSON.stringify(permission()), 1, home), true);
+  assert.equal(takePayload(JSON.stringify(permission()), 1, home).outcome, 'recorded');
   assert.ok(existsSync(join(real, 'data', SID, 'spool.jsonl')));
 });
 
@@ -262,6 +266,21 @@ test('retention: matching folders untouched for 7 days go; fresh ones, odd names
   assert.equal(sweepSpools(panes, now, 'all'), 2);
   assert.equal(existsSync(join(dataRoot(panes), SID)), false);
   assert.equal(readFileSync(join(target, 'spool.jsonl'), 'utf8'), 'theirs\n', 'not even for uninstall');
+});
+
+test('retention keeps the bound session\'s spool even when it is old; another old one still goes (tracker run #21)', () => {
+  const home = tmp('ret');
+  const panes = panesRoot(home);
+  const now = Date.now();
+  const old = (now - RETENTION_MS - 86_400_000) / 1000;
+  const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002';
+  for (const sid of [SID, OTHER]) {
+    appendSpool(panes, sid, spoolRecord(permission({ session_id: sid }), 1) as string);
+    for (const p of [spoolPath(panes, sid) as string, join(dataRoot(panes), sid)]) utimesSync(p, old, old);
+  }
+  assert.equal(sweepSpools(panes, now, RETENTION_MS, SID), 1);
+  assert.ok(existsSync(join(dataRoot(panes), SID)), 'the kept session survives');
+  assert.equal(existsSync(join(dataRoot(panes), OTHER)), false, 'another one of the same age is removed');
 });
 
 test('retention boundary: a folder exactly RETENTION_MS old goes, one second younger stays', () => {
@@ -561,8 +580,12 @@ test('install over an entry of ours re-pins only when the version changed; same 
   appendFileSync(spoolJs, '\n// changed without a release\n');
   const refused = w.run(['hooks', 'install']);
   assert.equal(refused.status, 2);
-  assert.match(refused.stderr, /the hook's code changed but its version didn't; reinstall the package or look at what changed it/);
+  assert.match(refused.stderr, /the hook's code changed but its version didn't\. After a new build of the same version .*run `agent-pane hooks uninstall`, then `agent-pane hooks install`; otherwise look at what changed it/);
   assert.equal(readFileSync(w.settings, 'utf8'), installed, 'nothing was written');
+  // The way through the message and README give for a new build of the same version (ship run #27).
+  assert.equal(w.run(['hooks', 'uninstall']).status, 0);
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  assert.equal(new HookWatch(w.settings).state(), 'ok', 'the new build is the one pinned');
   // A different version: the package was reinstalled, so the new pin is the one to take.
   const manifest = join(w.pkg, 'package.json');
   const meta = JSON.parse(readFileSync(manifest, 'utf8'));
@@ -1079,15 +1102,27 @@ test('hooks install into a missing config folder exits 2 with fixed text: no sta
   assert.equal(existsSync(missing), false);
 });
 
-/** The built CLI in a folder of its own, with one module taken out: an import that fails is a rejection. */
-function brokenCli(without: string) {
+/**
+ * The built CLI in a folder of its own, with one module taken out: an import that fails is a rejection.
+ * It runs with a temp HOME, so nothing reaches the real one.
+ */
+function brokenCli(without: string, home: string = tmp('broken-home')) {
   const root = tmp('broken');
   mkdirSync(join(root, 'dist'));
   cpSync(join(BUILT, 'dist'), join(root, 'dist'), { recursive: true });
   copyFileSync(join(BUILT, 'package.json'), join(root, 'package.json'));
   unlinkSync(join(root, 'dist', without));
-  return (...args: string[]) => spawnSync(process.execPath, [join(root, 'dist', 'cli.js'), ...args], { encoding: 'utf8', input: '{}', env: { PATH: '/usr/bin:/bin' } });
+  return (...args: string[]) => spawnSync(process.execPath, [join(root, 'dist', 'cli.js'), ...args], { encoding: 'utf8', input: '{}', env: { PATH: '/usr/bin:/bin', HOME: home } });
 }
+
+test('a hooks error that is not file I/O shows its cause: one cleaned, capped line, exit 2 (tracker run #21)', () => {
+  const r = brokenCli('install.js')('hooks', 'install');
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /^agent-pane: hooks not changed: [^\n]*install\.js[^\n]*\n$/, r.stderr);
+  assert.ok(!r.stderr.includes('could not be read or written'), 'not the I/O text');
+  assert.ok(!/\n\s+at /.test(r.stderr), 'no stack');
+  assert.ok(r.stderr.length <= 'agent-pane: hooks not changed: '.length + 400 + 1, `capped: ${r.stderr.length}`);
+});
 
 test('an internal failure ends as one capped, cleaned line and exit 1; a hook stays silent and exits 0', () => {
   const sessions = brokenCli('sessions.js')('sessions');
@@ -1095,8 +1130,9 @@ test('an internal failure ends as one capped, cleaned line and exit 1; a hook st
   assert.match(sessions.stderr, /^agent-pane: failed: [^\n]+\n$/, 'one line');
   assert.ok(!/\n\s+at /.test(sessions.stderr), 'no stack');
   assert.ok(sessions.stderr.length <= 'agent-pane: failed: '.length + 400 + 1, `capped: ${sessions.stderr.length}`);
+  // With the spool module gone there is nowhere to leave a marker either: silent, and 1 (D216).
   const hook = brokenCli('spool.js')('hook');
-  assert.deepEqual([hook.status, hook.stdout, hook.stderr], [0, '', ''], 'the hook never fails its caller (§5.2)');
+  assert.deepEqual([hook.status, hook.stdout, hook.stderr], [1, '', ''], 'silent, and the status says nothing was left');
 });
 
 test('provenance: a prefix whose bin/node links to the running node is that node\'s own (Homebrew, D181)', () => {
@@ -1180,4 +1216,372 @@ test('after `brew upgrade` deletes the keg a Homebrew install named, its hooks r
   const again = provenance(link, pkg, tmp('cwd'));
   assert.ok(again.ok);
   assert.equal(again.target.node, realpathSync(next));
+});
+
+// A lost record is not silent (ship tracker run #21, Alex 2026-11-19): the hook still exits 0, but leaves
+// a marker the follower reads. Q1 B: the marker is the session's when the payload named one, else the
+// machine's. Q2 B: only a lost record marks; a skipped one (an event this hook doesn't keep) does not.
+const lines = async function* (text: string) {
+  yield text;
+};
+
+const NONE = { session: undefined, machine: undefined };
+const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002';
+
+test('takePayload: recorded, and skipped only for an event name it does not keep (Q2 B)', () => {
+  const home = tmp('take');
+  assert.deepEqual(takePayload(JSON.stringify(permission()), 1, home), { outcome: 'recorded', session: SID });
+  assert.deepEqual(takePayload(JSON.stringify(permission({ hook_event_name: 'PreToolUse' })), 1, home), { outcome: 'skipped' });
+});
+
+test('takePayload: a cut payload, a non-object, or no valid session is lost', () => {
+  const home = tmp('take');
+  for (const text of ['{"cut', '42', 'null', '[]', JSON.stringify(permission({ session_id: '../x' })), JSON.stringify(permission({ session_id: 7 }))]) {
+    assert.deepEqual(takePayload(text, 1, home), { outcome: 'lost' }, text);
+  }
+});
+
+test('takePayload: no event name, or one that is not a string, is lost, with its session (Q3)', () => {
+  const home = tmp('take');
+  // The entry runs on the two events only: a payload naming none is the harness's shape moving.
+  assert.deepEqual(takePayload(JSON.stringify({ session_id: SID }), 1, home), { outcome: 'lost', session: SID });
+  assert.deepEqual(takePayload(JSON.stringify(permission({ hook_event_name: 7 })), 1, home), { outcome: 'lost', session: SID });
+  assert.deepEqual(takePayload(JSON.stringify({ session_id: '../x' }), 1, home), { outcome: 'lost' }, 'no valid session to mark');
+});
+
+test('takePayload: a failed append is lost, with its session', () => {
+  const home = tmp('take');
+  mkdirSync(spoolPath(panesRoot(home), SID) as string, { recursive: true }); // A folder where the spool should be.
+  assert.deepEqual(takePayload(JSON.stringify(permission()), 1, home), { outcome: 'lost', session: SID });
+});
+
+test('a recorded or skipped payload leaves no marker', async () => {
+  const home = tmp('hookfail');
+  assert.equal(await hook(lines(JSON.stringify(permission())), () => 1, () => home), 0);
+  assert.equal(await hook(lines(JSON.stringify(permission({ hook_event_name: 'PreToolUse' }))), () => 1, () => home), 0);
+  assert.deepEqual(hookFailures(panesRoot(home), SID), NONE);
+});
+
+test('a lost record that named its session marks that session, not the machine', async () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  mkdirSync(spoolPath(panes, SID) as string, { recursive: true }); // The append fails.
+  assert.equal(await hook(lines(JSON.stringify(permission())), () => 1, () => home), 0);
+  assert.ok(existsSync(markerPath(panes, SID)), 'the session marker');
+  assert.equal(existsSync(markerPath(panes)), false, 'not the machine one');
+});
+
+test('a cut payload names no session, so it marks the machine', async () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  assert.equal(await hook(lines('{"cut'), () => 1, () => home), 0);
+  assert.ok(existsSync(markerPath(panes)));
+});
+
+test('a session marker that cannot be left falls back to the session\'s stand-in, not the machine one', async () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const elsewhere = join(home, 'elsewhere');
+  writeFileSync(elsewhere, 'untouched');
+  mkdirSync(spoolPath(panes, SID) as string, { recursive: true }); // The append fails.
+  symlinkSync(elsewhere, markerPath(panes, SID)); // And so does the session marker.
+  assert.equal(await hook(lines(JSON.stringify(permission())), () => 1, () => home), 0);
+  assert.ok(existsSync(standInPath(panes, SID) as string), 'the stand-in took it');
+  assert.equal(existsSync(markerPath(panes)), false, 'not the machine marker');
+  assert.equal(readFileSync(elsewhere, 'utf8'), 'untouched');
+});
+
+test('a stand-in that cannot be left either falls back to the machine marker', async () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const elsewhere = join(home, 'elsewhere');
+  writeFileSync(elsewhere, 'untouched');
+  mkdirSync(spoolPath(panes, SID) as string, { recursive: true });
+  symlinkSync(elsewhere, markerPath(panes, SID));
+  symlinkSync(elsewhere, standInPath(panes, SID) as string);
+  assert.equal(await hook(lines(JSON.stringify(permission())), () => 1, () => home), 0);
+  assert.ok(existsSync(markerPath(panes)), 'the machine marker took it');
+  assert.equal(readFileSync(elsewhere, 'utf8'), 'untouched');
+});
+
+test('with no marker left anywhere, or no home, the hook exits 1', async () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const elsewhere = join(home, 'elsewhere');
+  writeFileSync(elsewhere, 'untouched');
+  mkdirSync(spoolPath(panes, SID) as string, { recursive: true });
+  symlinkSync(elsewhere, markerPath(panes, SID));
+  symlinkSync(elsewhere, standInPath(panes, SID) as string);
+  symlinkSync(elsewhere, markerPath(panes));
+  assert.equal(await hook(lines(JSON.stringify(permission())), () => 1, () => home), 1);
+  assert.equal(readFileSync(elsewhere, 'utf8'), 'untouched');
+  assert.equal(await hook(lines(JSON.stringify(permission())), () => 2, () => { throw new Error('no home'); }), 1);
+});
+
+test('the marker is never written through a link, and a link reads as no marker', () => {
+  const home = tempDir('agent-pane-hookfail-');
+  const panes = panesRoot(home);
+  mkdirSync(panes, { recursive: true });
+  const target = join(home, 'elsewhere');
+  writeFileSync(target, 'untouched');
+  symlinkSync(target, join(panes, HOOK_FAILED_FILE));
+  assert.equal(markHookFailed(panes), false);
+  assert.equal(readFileSync(target, 'utf8'), 'untouched');
+  assert.equal(hookFailures(panes).machine, undefined);
+});
+
+test('a hard link at the marker name is neither emptied nor written, and reads as no marker', () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  mkdirSync(panes, { recursive: true });
+  const target = join(home, 'precious');
+  writeFileSync(target, 'keep me');
+  linkSync(target, markerPath(panes));
+  // Truncating at the open, before the check, emptied this file (ship run #23, code-auditor).
+  assert.equal(markHookFailed(panes), false);
+  assert.equal(readFileSync(target, 'utf8'), 'keep me');
+  assert.equal(hookFailures(panes).machine, undefined, 'a second name is not our marker');
+});
+
+test('the stand-in is its session\'s own at any age, and no other session\'s', async () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const elsewhere = join(home, 'elsewhere');
+  writeFileSync(elsewhere, 'untouched');
+  mkdirSync(spoolPath(panes, SID) as string, { recursive: true }); // The append fails,
+  symlinkSync(elsewhere, markerPath(panes, SID)); // and so does the session's own marker.
+  assert.equal(await hook(lines(JSON.stringify(permission())), () => 1, () => home), 0);
+  utimesSync(standInPath(panes, SID) as string, 1000, 1000);
+  assert.deepEqual(hookFailures(panes, SID), { session: 1_000_000, machine: undefined }, 'its own, through the stand-in');
+  assert.deepEqual(hookFailures(panes, OTHER), NONE, "another session's view: nothing");
+});
+
+test('no later failure, named or not, erases a session\'s stand-in (ship run #26)', () => {
+  const panes = panesRoot(tmp('hookfail'));
+  assert.equal(markHookFailed(panes, { standIn: SID }), true);
+  utimesSync(standInPath(panes, SID) as string, 1000, 1000);
+  // The first form named the session inside the machine marker, so either of these erased it.
+  assert.equal(markHookFailed(panes), true, 'a later loss that named no session');
+  assert.equal(markHookFailed(panes, { standIn: OTHER }), true, "another session's stand-in");
+  assert.equal(hookFailures(panes, SID).session, 1_000_000);
+  assert.equal(typeof hookFailures(panes, OTHER).session, 'number');
+});
+
+test('a session\'s own marker and its stand-in: the later one is the session\'s time, in either order', () => {
+  for (const [own, stand] of [[1000, 2000], [2000, 1000]] as const) {
+    const panes = panesRoot(tmp('hookfail'));
+    assert.equal(markHookFailed(panes, { session: SID }), true);
+    assert.equal(markHookFailed(panes, { standIn: SID }), true);
+    utimesSync(markerPath(panes, SID), own, own);
+    utimesSync(standInPath(panes, SID) as string, stand, stand);
+    assert.equal(hookFailures(panes, SID).session, Math.max(own, stand) * 1000, `own ${own}, stand-in ${stand}`);
+  }
+});
+
+test('a stand-in for an id the pattern refuses is the machine marker, and writes nothing named for it', () => {
+  const panes = panesRoot(tmp('hookfail'));
+  assert.equal(standInPath(panes, '../x'), undefined);
+  assert.equal(markHookFailed(panes, { standIn: '../x' }), true);
+  assert.deepEqual(readdirSync(panes), [HOOK_FAILED_FILE], 'only the machine marker');
+  assert.equal(hookFailures(panes, SID).session, undefined);
+});
+
+test('a stand-in that is a link, or has a second name, is neither written nor read', () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  mkdirSync(panes, { recursive: true });
+  const target = join(home, 'precious');
+  writeFileSync(target, 'keep me');
+  linkSync(target, standInPath(panes, SID) as string);
+  assert.equal(markHookFailed(panes, { standIn: SID }), false);
+  assert.equal(readFileSync(target, 'utf8'), 'keep me');
+  assert.equal(hookFailures(panes, SID).session, undefined, 'a second name is not our marker');
+  symlinkSync(target, standInPath(panes, OTHER) as string);
+  assert.equal(markHookFailed(panes, { standIn: OTHER }), false);
+  assert.equal(readFileSync(target, 'utf8'), 'keep me');
+  assert.equal(hookFailures(panes, OTHER).session, undefined, 'a link is not our marker');
+});
+
+test('a marker write that comes up short is not a marker left', () => {
+  const panes = panesRoot(tmp('hookfail'));
+  // A short write that reported success would let the hook exit 0 with no whole marker (ship run #24).
+  assert.equal(markHookFailed(panes, undefined, (fd, bytes) => writeSync(fd, bytes, 0, bytes.length - 1)), false);
+  assert.equal(markHookFailed(panes, undefined, (fd, bytes) => writeSync(fd, bytes)), true);
+});
+
+test('a session reads its own marker and never another session\'s (Q1 B)', () => {
+  const panes = panesRoot(tmp('hookfail'));
+  assert.equal(markHookFailed(panes, { session: OTHER }), true);
+  assert.deepEqual(hookFailures(panes, SID), NONE);
+  assert.equal(typeof hookFailures(panes, OTHER).session, 'number');
+});
+
+test('the two scopes are read apart, each at its own time', () => {
+  const panes = panesRoot(tmp('hookfail'));
+  assert.equal(markHookFailed(panes, { session: SID }), true);
+  assert.equal(markHookFailed(panes), true);
+  utimesSync(markerPath(panes, SID), 1000, 1000);
+  utimesSync(markerPath(panes), 2000, 2000);
+  assert.deepEqual(hookFailures(panes, SID), { session: 1_000_000, machine: 2_000_000 });
+});
+
+test('a session folder that is a link is not read through', () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const THIRD = 'cccccccc-0000-4000-8000-000000000003';
+  const real = join(home, 'real-session');
+  mkdirSync(real);
+  writeFileSync(join(real, HOOK_FAILED_FILE), '1\n');
+  mkdirSync(dataRoot(panes), { recursive: true });
+  symlinkSync(real, join(dataRoot(panes), THIRD));
+  assert.equal(hookFailures(panes, THIRD).session, undefined);
+});
+
+test('the follower watch reads the marker under the panes root of the home it was given', () => {
+  const home = tmp('hookfail');
+  const watch = watchHooks({ CLAUDE_CONFIG_DIR: join(home, 'cc') }, home);
+  assert.deepEqual(watch.failures(SID), NONE);
+  assert.equal(markHookFailed(panesRoot(home), { session: SID }), true);
+  assert.equal(typeof watch.failures(SID).session, 'number', 'the session marker');
+  assert.equal(watch.state(), 'none', 'and settings.json where CLAUDE_CONFIG_DIR puts it');
+});
+
+test('retention takes a session folder holding a marker, and a fresh marker keeps it', () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const now = Date.now();
+  const old = (now - RETENTION_MS - 60_000) / 1000;
+  takePayload(JSON.stringify(permission()), 1, home);
+  assert.equal(markHookFailed(panes, { session: SID }), true);
+  const dir = join(dataRoot(panes), SID);
+  utimesSync(spoolPath(panes, SID) as string, old, old);
+  utimesSync(dir, old, old);
+  assert.equal(sweepSpools(panes, now), 0, 'the marker is fresh: the folder was touched');
+  utimesSync(markerPath(panes, SID), old, old);
+  assert.equal(sweepSpools(panes, now), 1, 'all old: the folder goes, marker and all');
+  assert.equal(existsSync(dir), false);
+});
+
+test('retention takes an old stand-in, keeps a fresh one and the bound session\'s, and touches nothing else', () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const now = Date.now();
+  const old = (now - RETENTION_MS - 60_000) / 1000;
+  const THIRD = 'cccccccc-0000-4000-8000-000000000003';
+  for (const id of [SID, OTHER, THIRD]) assert.equal(markHookFailed(panes, { standIn: id }), true);
+  utimesSync(standInPath(panes, SID) as string, old, old);
+  utimesSync(standInPath(panes, THIRD) as string, old, old);
+  const strays = [`${HOOK_FAILED_FILE}.short`, `${HOOK_FAILED_FILE}.${'d'.repeat(8)}-dir`];
+  writeFileSync(join(panes, strays[0] as string), '1\n');
+  mkdirSync(join(panes, strays[1] as string));
+  for (const name of strays) utimesSync(join(panes, name), old, old);
+  assert.equal(sweepSpools(panes, now, undefined, THIRD), 0, 'stand-ins are not counted as spool folders');
+  assert.equal(existsSync(standInPath(panes, SID) as string), false, 'old: gone');
+  assert.equal(existsSync(standInPath(panes, OTHER) as string), true, 'fresh: kept');
+  assert.equal(existsSync(standInPath(panes, THIRD) as string), true, 'the bound session: kept');
+  for (const name of strays) assert.equal(existsSync(join(panes, name)), true, `${name} is not a stand-in`);
+  sweepSpools(panes, now, 'all');
+  assert.equal(existsSync(standInPath(panes, OTHER) as string), false, 'uninstall takes every one');
+});
+
+test('a live session keeps its stand-in however old the stand-in is; once both are old, both go (ship run #27)', () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const now = Date.now();
+  const old = (now - RETENTION_MS - 60_000) / 1000;
+  takePayload(JSON.stringify(permission()), 1, home); // SID's spool, written now: the session is live.
+  assert.equal(markHookFailed(panes, { standIn: SID }), true);
+  utimesSync(standInPath(panes, SID) as string, old, old);
+  // Another session's follower sweeps. The stand-in went on its own age alone (ship run #27, code-auditor).
+  sweepSpools(panes, now, undefined, OTHER);
+  assert.equal(existsSync(standInPath(panes, SID) as string), true, 'the session was touched: its stand-in stays');
+  assert.equal(typeof hookFailures(panes, SID).session, 'number', 'and the view still shows it');
+  utimesSync(spoolPath(panes, SID) as string, old, old);
+  utimesSync(join(dataRoot(panes), SID), old, old);
+  assert.equal(sweepSpools(panes, now, undefined, OTHER), 1, 'all old: the folder goes');
+  assert.equal(existsSync(standInPath(panes, SID) as string), false, 'and its stand-in with it');
+});
+
+test('a fresh stand-in keeps its session\'s old folder, as the session\'s own marker would', () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  const now = Date.now();
+  const old = (now - RETENTION_MS - 60_000) / 1000;
+  takePayload(JSON.stringify(permission()), 1, home);
+  utimesSync(spoolPath(panes, SID) as string, old, old);
+  utimesSync(join(dataRoot(panes), SID), old, old);
+  assert.equal(markHookFailed(panes, { standIn: SID }), true); // Fresh: the session's latest failure.
+  assert.equal(sweepSpools(panes, now, undefined, OTHER), 0, 'the stand-in touched the session');
+  assert.equal(existsSync(spoolPath(panes, SID) as string), true);
+});
+
+test('retention never sweeps stand-ins through a panes root that is a link', () => {
+  const home = tmp('hookfail');
+  const real = join(home, 'real-panes');
+  mkdirSync(real);
+  const file = join(real, `${HOOK_FAILED_FILE}.${SID}`);
+  writeFileSync(file, '1\n');
+  const old = (Date.now() - RETENTION_MS - 60_000) / 1000;
+  utimesSync(file, old, old);
+  const panes = panesRoot(home);
+  mkdirSync(dirname(panes), { recursive: true });
+  symlinkSync(real, panes);
+  sweepSpools(panes, Date.now(), 'all');
+  assert.equal(existsSync(file), true);
+});
+
+test('writeAtomic refuses a write that takes no bytes, or reports fewer than none, rather than looping on it', () => {
+  const dir = tmp('atomic');
+  const path = join(dir, 'settings.json');
+  writeFileSync(path, 'old');
+  for (const took of [0, -1]) {
+    // Bounded, so a guard that lets this through fails the test instead of hanging it (ship run #26).
+    let calls = 0;
+    const write = () => {
+      calls += 1;
+      if (calls > 100) throw new Error('looped');
+      return took;
+    };
+    assert.throws(() => writeAtomic(path, 'new', 0o600, write), /took no bytes/, String(took));
+    assert.equal(readFileSync(path, 'utf8'), 'old');
+    assert.deepEqual(readdirSync(dir), ['settings.json'], 'no temp file left');
+  }
+});
+
+test('writeAtomic reports the first failure, not a close that fails after it', () => {
+  const dir = tmp('atomic');
+  const path = join(dir, 'settings.json');
+  writeFileSync(path, 'old');
+  // The write fails and takes the descriptor with it, so the close after it fails too (EBADF).
+  const failing = (fd: number) => {
+    closeSync(fd);
+    throw new Error('ENOSPC: no space left on device');
+  };
+  assert.throws(() => writeAtomic(path, 'new', 0o600, failing), /ENOSPC/);
+  assert.deepEqual(readdirSync(dir), ['settings.json']);
+});
+
+test('a hook whose own module fails to load still leaves the machine marker', () => {
+  // hook() never throws, so the CLI's last resort is reached only through a broken install.
+  const home = tmp('broken-home');
+  const run = brokenCli('hook.js', home)('hook');
+  assert.deepEqual([run.status, run.stdout, run.stderr], [0, '', ''], 'silent, and the marker was left');
+  assert.ok(existsSync(markerPath(panesRoot(home))));
+});
+
+test('writeAtomic writes every byte when writes come short, and leaves no temp file when it fails', () => {
+  const dir = tmp('atomic');
+  const path = join(dir, 'settings.json');
+  writeFileSync(path, 'old');
+  const text = `${'x'.repeat(10_000)}\n`;
+  writeAtomic(path, text, 0o600, (fd, bytes, at) => writeSyncShort(fd, bytes, at));
+  assert.equal(readFileSync(path, 'utf8'), text, 'three bytes a write, and still whole');
+  assert.throws(() => writeAtomic(path, 'new', 0o600, () => { throw new Error('ENOSPC'); }), /ENOSPC/);
+  assert.equal(readFileSync(path, 'utf8'), text, 'the file is untouched');
+  assert.deepEqual(readdirSync(dir), ['settings.json'], 'no temp file left');
+  // The rename fails (a non-empty folder where the file should be): no temp file left either.
+  const blocked = join(dir, 'blocked');
+  mkdirSync(join(blocked, 'inside'), { recursive: true });
+  assert.throws(() => writeAtomic(blocked, 'new', 0o600));
+  assert.deepEqual(readdirSync(dir).sort(), ['blocked', 'settings.json']);
 });

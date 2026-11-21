@@ -563,8 +563,8 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `replaced findings pile up`,
-    from: `findings: items.map((item) => ({ severity: item['severity'], title: item['title'] as string })),`,
-    to: `findings: [...agent.findings, ...items.map((item) => ({ severity: item['severity'], title: item['title'] as string }))],`,
+    from: `findings: items.map((item) => ({ severity: maybeOneOf(item, 'severity', SEVERITIES), title: text(item, 'title') })),`,
+    to: `findings: [...agent.findings, ...items.map((item) => ({ severity: maybeOneOf(item, 'severity', SEVERITIES), title: text(item, 'title') }))],`,
   },
   {
     file: FOLD,
@@ -742,9 +742,9 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a report title comes back`,
-    from: `      ref: data['report_id'] as string,
+    from: `      ref: text(data, 'report_id'),
 `,
-    to: `      ref: data['report_id'] as string,
+    to: `      ref: text(data, 'report_id'),
       title: data['title'],
 `,
   },
@@ -766,13 +766,13 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `the canary latches`,
-    from: `accuracy: data['accuracy'] as TokenFacts['accuracy']`,
-    to: `accuracy: agent.tokens.accuracy === 'estimated' ? 'estimated' : (data['accuracy'] as TokenFacts['accuracy'])`,
+    from: `accuracy: oneOf(data, 'accuracy', ACCURACIES)`,
+    to: `accuracy: agent.tokens.accuracy === 'estimated' ? 'estimated' : oneOf(data, 'accuracy', ACCURACIES)`,
   },
   {
     file: FOLD,
     name: `accuracy is never read`,
-    from: `accuracy: data['accuracy'] as TokenFacts['accuracy']`,
+    from: `accuracy: oneOf(data, 'accuracy', ACCURACIES)`,
     to: `accuracy: agent.tokens.accuracy`,
   },
   {
@@ -868,7 +868,7 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a block is not kept`,
-    from: `blocks: new Map(agent.blocks).set(data['block_id'] as string, { subject: data['subject'], t }),`,
+    from: `blocks: new Map(agent.blocks).set(text(data, 'block_id'), { subject: data['subject'], t }),`,
     to: `blocks: agent.blocks,`,
   },
   {
@@ -880,20 +880,20 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `an error kind is not kept`,
-    from: `return { ...agent, error_kind: data['kind'] as string };`,
+    from: `return { ...agent, error_kind: text(data, 'kind') };`,
     to: `return agent;`,
   },
   {
     file: FOLD,
     name: `the first error kind stands`,
-    from: `error_kind: data['kind'] as string`,
-    to: `error_kind: agent.error_kind ?? (data['kind'] as string)`,
+    from: `error_kind: text(data, 'kind')`,
+    to: `error_kind: agent.error_kind ?? text(data, 'kind')`,
   },
   {
     file: FOLD,
     name: `a report needs its items`,
-    from: `data['items'] ?? []`,
-    to: `data['items']`,
+    from: `  if (value === undefined) return [];`,
+    to: `  if (value === undefined) throw new Error('absent');`,
   },
   {
     file: FOLD,
@@ -936,10 +936,10 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a session end makes an instance`,
-    from: `      if (ended === null || t >= ended.t) ended = { t, reason: event.data['reason'] as string };
+    from: `      if (ended === null || t >= ended.t) ended = { t, reason: typeof reason === 'string' ? reason : 'unknown' };
       continue;
 `,
-    to: `      if (ended === null || t >= ended.t) ended = { t, reason: event.data['reason'] as string };
+    to: `      if (ended === null || t >= ended.t) ended = { t, reason: typeof reason === 'string' ? reason : 'unknown' };
 `,
   },
   {
@@ -2447,8 +2447,8 @@ function count(value: number): string {
   {
     file: PAINT,
     name: `paint ignores width`,
-    from: `return lines.map((line) => fitLine(line, width));`,
-    to: `return lines.map((line) => (typeof line === 'string' ? { text: line, spans: [] } : line));`,
+    from: `if (drawn === null || band === undefined) return { lines: lines.map((line) => fitLine(line, width)) };`,
+    to: `if (drawn === null || band === undefined) return { lines: lines.map((line) => (typeof line === 'string' ? { text: line, spans: [] } : line)) };`,
   },
   {
     file: PAINT,
@@ -2625,8 +2625,8 @@ const cacheText`,
   {
     file: PAINT,
     name: `a row's line can overrun`,
-    from: `    return [fitLine(line, width)];`,
-    to: `    return [typeof line === 'string' ? { text: line, spans: [] } : line];`,
+    from: `    return { lines: [fitLine(line, width)] };`,
+    to: `    return { lines: [typeof line === 'string' ? { text: line, spans: [] } : line] };`,
   },
   {
     file: PAINT,
@@ -2650,7 +2650,7 @@ const cacheText`,
   {
     file: PAINT,
     name: `a tile drops its counters`,
-    from: `        lines.push(...(region.mode === 'full' ? countersFull(region, cap, width) : countersLines(region, width, rows !== undefined && lines.length + 2 <= rows)));
+    from: `        lines.push(...(region.mode === 'full' ? countersFull(region, cap, width) : countersLines(region, width, rows !== undefined && lines.length + 2 + reserve <= rows)));
 `,
     to: ``,
   },
@@ -2687,14 +2687,14 @@ const cacheText`,
   {
     file: PAINT,
     name: `a spare row goes unused`,
-    from: `rows !== undefined && lines.length + 2 <= rows`,
+    from: `rows !== undefined && lines.length + 2 + reserve <= rows`,
     to: `false`,
   },
   {
     file: PAINT,
     name: `the action takes a row it hasn't got`,
-    from: `rows !== undefined && lines.length + 2 <= rows`,
-    to: `rows !== undefined && lines.length + 1 <= rows`,
+    from: `rows !== undefined && lines.length + 2 + reserve <= rows`,
+    to: `rows !== undefined && lines.length + 1 + reserve <= rows`,
   },
   {
     file: PAINT,
@@ -2841,7 +2841,7 @@ const cacheText`,
   {
     file: COMPOSE,
     name: `the bottom border is missed`,
-    from: `put(canvas, marks, x, y + h - 1, \`└\${below(pane.lines.length - from - (h - 2), w - 2, line)}┘\`);`,
+    from: `put(canvas, marks, x, y + h - 1, \`└\${below(pane.lines.length - from - (h - 2), w - 2, line, pane.bottom)}┘\`);`,
     to: ``,
   },
   {
@@ -3354,7 +3354,7 @@ const cacheText`,
   {
     file: PROJECT,
     name: `an unknown findings word passes through`,
-    from: `FINDINGS.includes(said as FindingsState) ? (said as FindingsState) : 'unavailable'`,
+    from: `isFindingsState(said) ? said : 'unavailable'`,
     to: `(said as FindingsState)`,
   },
   {
@@ -3437,8 +3437,8 @@ const cacheText`,
   {
     file: TTY,
     name: `the shell never turns the slot`,
-    from: `turn: Math.floor(wallMs / TURN_MS), mainBlocked }`,
-    to: `turn: 0, mainBlocked }`,
+    from: `turn: Math.floor(wallMs / TURN_MS), mainBlocked,`,
+    to: `turn: 0, mainBlocked,`,
   },
   {
     file: TTY,
@@ -3512,20 +3512,20 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `view line overruns`,
-    from: `return fit(text + keys, cols);`,
-    to: `return text + keys;`,
+    from: `return fit(text + pick(cols), cols);`,
+    to: `return text + pick(cols);`,
   },
   {
     file: VIEW_LINE,
     name: `keys always print`,
-    from: `const keys = view.keys === false ? '' : (KEYS.find((offer) => cells(text + offer) <= cols) ?? '');`,
-    to: `const keys = KEYS[0];`,
+    from: `(view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= room) ?? ''));`,
+    to: `(offers[0] ?? '') + (room < 0 ? '' : '');`,
   },
   {
     file: VIEW_LINE,
     name: `keys never print`,
-    from: `const keys = view.keys === false ? '' : (KEYS.find((offer) => cells(text + offer) <= cols) ?? '');`,
-    to: `const keys = '';`,
+    from: `(view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= room) ?? ''));`,
+    to: `(room < 0 ? '' : '');`,
   },
   {
     file: VIEW_LINE,
@@ -4303,8 +4303,8 @@ const cacheText`,
   {
     file: FINDINGS,
     name: `failure code outranks severity`,
-    from: `if (SEVERITIES.includes(own)) return own;`,
-    to: `if (SEVERITIES.includes(own) && !item['failure_code']) return own;`,
+    from: `if (isSeverity(own)) return own;`,
+    to: `if (isSeverity(own) && !item['failure_code']) return own;`,
   },
   {
     file: FINDINGS,
@@ -4731,14 +4731,14 @@ const cacheText`,
   {
     file: SPOOL,
     name: `a linked spool folder is used`,
-    from: `return stat.isDirectory() && stat.uid`,
-    to: `return (stat.isDirectory() || stat.isSymbolicLink()) && stat.uid`,
+    from: `return stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode`,
+    to: `return (stat.isDirectory() || stat.isSymbolicLink()) && stat.uid === process.getuid?.() && (stat.mode`,
   },
   {
     file: SPOOL,
     name: `retention ignores age`,
-    from: `if (olderThanMs !== 'all' && nowMs - touched(dir) < olderThanMs) continue;`,
-    to: `if (olderThanMs !== 'all' && false) continue;`,
+    from: `if (olderThanMs !== 'all' && nowMs - Math.max(`,
+    to: `if (olderThanMs !== 'all' && false && nowMs - Math.max(`,
   },
   {
     file: SPOOL,
@@ -4851,8 +4851,8 @@ const cacheText`,
   {
     file: SPOOL,
     name: `a hard link takes the spool append`,
-    from: `stat.nlink !== 1 || `,
-    to: ``,
+    from: `const ours = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();`,
+    to: `const ours = stat.isFile() && stat.uid === process.getuid?.();`,
   },
   {
     file: SPOOL,
@@ -4870,8 +4870,8 @@ const cacheText`,
   {
     file: SPOOL,
     name: `a spool file of someone else's is appended to`,
-    from: ` || stat.uid !== process.getuid?.()) return false;`,
-    to: `) return false;`,
+    from: `const ours = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();`,
+    to: `const ours = stat.isFile() && stat.nlink === 1;`,
     equivalent: `a file owned by another user can't be made without root, so the suite can't present one`,
   },
   {
@@ -4919,8 +4919,8 @@ const cacheText`,
   {
     file: SPOOL,
     name: `retention keeps a folder exactly at the limit`,
-    from: `nowMs - touched(dir) < olderThanMs`,
-    to: `nowMs - touched(dir) <= olderThanMs`,
+    from: `standInTime(panes, entry.name) ?? -Infinity) < olderThanMs`,
+    to: `standInTime(panes, entry.name) ?? -Infinity) <= olderThanMs`,
   },
   {
     file: INSTALL,
@@ -5445,7 +5445,7 @@ const cacheText`,
   { file: PREVIEW, name: `a terminal with no size is 0 wide`, from: `return tty && columns !== undefined && columns > 0 ? columns : PREVIEW_COLS;`, to: `return tty ? (columns ?? PREVIEW_COLS) : PREVIEW_COLS;` },
   { file: PREVIEW, name: `a printed frame offers keys`, from: `notices: [], keys: false };`, to: `notices: [] };` },
   { file: FRAME, name: `the frame always offers keys`, from: `      keys: status.keys ?? true,`, to: `      keys: true,` },
-  { file: VIEW_LINE, name: `keys are offered where none works`, from: `const keys = view.keys === false ? '' :`, to: `const keys =` },
+  { file: VIEW_LINE, name: `keys are offered where none works`, from: `(room: number) => (view.keys === false ? '' :`, to: `(room: number) => (` },
   { file: CHECK, name: `preview draws what its folder refuses`, from: `return report.loads && report.checked !== undefined`, to: `return report.checked !== undefined` },
   { file: CHECK, name: `the cap is matched on the printed name`, from: `skip.raw === listed && skip.rule`, to: `skip.file === name && skip.rule` },
   { file: CHECK, name: `overridden-by is matched on the printed name`, from: `if (rawFile === listed) lines`, to: `if (file === name) lines` },
@@ -6275,8 +6275,9 @@ const cacheText`,
   {
     file: FOLD,
     name: `an unknown op writes nothing and fails nothing`,
-    from: `if (!OPS.includes(op)) throw new Error('unknown file op');`,
-    to: `if (!OPS.includes(op)) return null;`,
+    from: `    return { from: t, to: t, change: TOUCHED[oneOf(data, 'op', OPS)] };`,
+    to: `    const op = data['op'];
+    return OPS.some((o) => o === op) ? { from: t, to: t, change: TOUCHED[op as FileOp] } : null;`,
   },
   {
     file: PROJECT,
@@ -6365,9 +6366,9 @@ const cacheText`,
   {
     file: PAINT,
     name: `the band prints its caption`,
-    from: `if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale));`,
+    from: `if (region.mode === 'full' && surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale).lines);`,
     to: `lines.push(caption(tree, look, region as never));
-        if (surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale));`,
+        if (region.mode === 'full' && surface.span !== undefined) lines.push(...recorderLines(region, surface.span, width, surface.scale).lines);`,
   },
   {
     file: RECORDER,
@@ -6503,20 +6504,20 @@ const cacheText`,
   {
     file: RECORDER,
     name: `the key drops its last part, not its lowest`,
-    from: `kept = kept.filter(({ rank }) => rank !== lowest);`,
-    to: `kept = kept.slice(0, -1);`,
+    from: `ranks = ranks.filter((rank) => rank !== lowest);`,
+    to: `ranks = ranks.slice(0, -1);`,
   },
   {
     file: RECORDER,
     name: `the key keeps a part that does not fit`,
-    from: `while (kept.length > 0 && cells(joined()) > n) {`,
-    to: `while (kept.length > 0 && cells(joined()) > n + 40) {`,
+    from: `while (ranks.length > 0 && cells(joined()) > n) {`,
+    to: `while (ranks.length > 0 && cells(joined()) > n + 40) {`,
   },
   {
     file: PAINT,
     name: `a band that throws takes the pane`,
     from: `  } catch (error) {
-    return [\`recorder failed: \${clean(String(error), 400)}\`];`,
+    return { lines: [\`recorder failed: \${clean(String(error), 400)}\`] };`,
     to: `  } catch (error) {
     throw error;`,
   },
@@ -6643,7 +6644,7 @@ const cacheText`,
   {
     file: RECORDER,
     name: `a straddling bucket gives all its spend`,
-    from: `const share = late && key * w < s ? ((key + 1) * w - s) / w : 1;`,
+    from: `const share = late && key * w < s ? Math.max(0, ((key + 1) * w - s) / w) : 1;`,
     to: `const share = 1;`,
   },
   {
@@ -6705,8 +6706,8 @@ const cacheText`,
   {
     file: RECORDER,
     name: `the stop parts of the key while running`,
-    from: `...(node.stop !== null ? [\`\${STOP} stop\`] : []),`,
-    to: `...[\`\${STOP} stop\`],`,
+    from: `if (node.stop !== null) parts.push({ rank: 3, order: FINDING_ORDER.length, glyph: STOP, text: \`\${STOP} stop\` });`,
+    to: `parts.push({ rank: 3, order: FINDING_ORDER.length, glyph: STOP, text: \`\${STOP} stop\` });`,
   },
   {
     file: FRAME,
@@ -6731,5 +6732,731 @@ const cacheText`,
     name: `a grid pane draws no band`,
     from: `      return { tree, band, span: waves.get(placement.id) ?? null };`,
     to: `      return { tree, band, span: null };`,
+  },
+  // P-c1b1 (recorder spec c4's strip clauses, c5, c6, c7, c9).
+  {
+    file: RECORDER,
+    name: `a strip keeps the band's label column`,
+    from: `(node.mode === 'full' ? width - LABEL : width)`,
+    to: `(width - LABEL)`,
+  },
+  {
+    file: RECORDER,
+    name: `a tile strip sets the top`,
+    from: `if (node.mode === 'inline' || n < FLOOR) return 0;`,
+    to: `if (n < FLOOR) return 0;`,
+  },
+  {
+    file: RECORDER,
+    name: `a line strip draws tools over spend`,
+    from: `lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)]`,
+    to: `lines: [cellsOf(tools), node.tokens ? cellsOf(spend) : '—'.repeat(n)]`,
+  },
+  {
+    file: RECORDER,
+    name: `a strip without tokens draws blank spend`,
+    from: `lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)]`,
+    to: `lines: [node.tokens ? cellsOf(spend) : ' '.repeat(n), cellsOf(tools)]`,
+  },
+  {
+    file: RECORDER,
+    name: `a line strip draws no axis`,
+    from: `c, top, axis: axisOf(strip, n, m, at), key: parts };`,
+    to: `c, top, key: parts };`,
+  },
+  {
+    file: RECORDER,
+    name: `strip cells counted from the span start, not the epoch`,
+    from: `    const from = Math.floor((key * w) / c) - first;
+    const to = Math.floor(((key + 1) * w - 1) / c) - first;`,
+    to: `    const from = Math.floor((key * w - s) / c);
+    const to = Math.floor(((key + 1) * w - 1 - s) / c);`,
+  },
+  {
+    file: COMPOSE,
+    name: `the axis offset by one cell`,
+    from: `const shown = fit(axis, Math.max(0, width));`,
+    to: `const shown = \` \${fit(axis, Math.max(0, width - 1))}\`;`,
+  },
+  {
+    file: COMPOSE,
+    name: `the axis keeps its blanks`,
+    from: `return shown.replaceAll(' ', line) + line.repeat(Math.max(0, width - cells(shown)));`,
+    to: `return shown + line.repeat(Math.max(0, width - cells(shown)));`,
+  },
+  {
+    file: COMPOSE,
+    name: `the axis loses the cursor's edge`,
+    from: `return shown.replaceAll(' ', line) + line.repeat(Math.max(0, width - cells(shown)));`,
+    to: `return shown.replaceAll(' ', '─') + line.repeat(Math.max(0, width - cells(shown)));`,
+  },
+  {
+    file: COMPOSE,
+    name: `the axis outranks lost lines`,
+    from: `if (more <= 0 && axis !== undefined) {`,
+    to: `if (axis !== undefined) {`,
+  },
+  {
+    file: PAINT,
+    name: `the tally keeps its row from a tile strip`,
+    from: `countersLines(region, width, rows !== undefined && lines.length + 2 + reserve <= rows)`,
+    to: `countersLines(region, width, rows !== undefined && lines.length + 2 <= rows)`,
+  },
+  {
+    file: PAINT,
+    name: `a tile strip takes the action's row`,
+    from: `    if (rows === undefined || lines.length + drawn.lines.length > rows) return { lines: lines.map((line) => fitLine(line, width)) };
+    lines.push(...drawn.lines);`,
+    to: `    if (rows === undefined) return { lines: lines.map((line) => fitLine(line, width)) };
+    if (lines.length + drawn.lines.length > rows) lines.pop();
+    lines.push(...drawn.lines);`,
+  },
+  {
+    file: PAINT,
+    name: `a 3-row tile draws a strip`,
+    from: `if (rows === undefined || lines.length + drawn.lines.length > rows) return`,
+    to: `if (rows === undefined || lines.length > rows) return`,
+  },
+  {
+    file: PAINT,
+    name: `a tile strip takes a partial agent's tally row`,
+    from: `band.mode === 'line' ? drawn.lines.length : band.partial ? 0 : 1;`,
+    to: `band.mode === 'line' ? drawn.lines.length : 1;`,
+  },
+  {
+    file: PAINT,
+    name: `a card strip appended, not pinned`,
+    from: `    while (lines.length < room) lines.push('');
+`,
+    to: ``,
+  },
+  {
+    file: PAINT,
+    name: `a card's cut taken from the end`,
+    from: `let over = action ?? lines.length;`,
+    to: `let over = lines.length;`,
+  },
+  {
+    file: PAINT,
+    name: `a card's cut takes the header`,
+    from: `while (lines.length > room && over - 1 >= headed) {`,
+    to: `while (lines.length > room && over - 1 >= 0) {`,
+  },
+  {
+    file: FRAME,
+    name: `the frame drops a card's axis`,
+    from: `spans: lines.map((l) => l.spans), ...(bottom === undefined ? {} : { bottom }) };`,
+    to: `spans: lines.map((l) => l.spans) };`,
+  },
+  {
+    file: LAYOUT,
+    name: `a strip forgets its mode`,
+    from: `    region: 'recorder',
+    mode: entry.mode ?? 'full',`,
+    to: `    region: 'recorder',
+    mode: 'full',`,
+  },
+  // P-c1b2: the grid's key (recorder spec §5.4, D214; c8, c11). The first five are c8's named controls.
+  {
+    file: FRAME,
+    name: `the key is placed as a pane`,
+    from: `placed.push({ id: '', tier: 'key', x: 0, y, w: viewport.cols, h: 1, lines: [line] });`,
+    to: `placed.push({ id: 'key', tier: 'key', x: 0, y, w: viewport.cols, h: 1, lines: [line] });`,
+  },
+  {
+    file: FRAME,
+    name: `the key goes over the bottom row`,
+    from: `const top = Math.min(...plan.placements.map((p) => p.y));`,
+    to: `const top = Math.max(...plan.placements.map((p) => p.y + p.h - 1));`,
+  },
+  {
+    file: RECORDER,
+    name: `the key names a class the strip never drew`,
+    from: `    if (drawn(tools, LETTER[k])) parts.push({ rank: 5, order, glyph: LETTER[k], text: \`\${LETTER[k]} \${CLASS_WORD[k]}\` });`,
+    to: `    if (k !== 'other') parts.push({ rank: 5, order, glyph: LETTER[k], text: \`\${LETTER[k]} \${CLASS_WORD[k]}\` });`,
+  },
+  {
+    file: RECORDER,
+    name: `the classes are one compound part, merged by text`,
+    from: `  CLASS_KEY.forEach((k, order) => {
+    if (drawn(tools, LETTER[k])) parts.push({ rank: 5, order, glyph: LETTER[k], text: \`\${LETTER[k]} \${CLASS_WORD[k]}\` });
+  });`,
+    to: `  const letters = CLASS_KEY.filter((k) => drawn(tools, LETTER[k])).map((k) => \`\${LETTER[k]} \${CLASS_WORD[k]}\`);
+  if (letters.length > 0) parts.push({ rank: 5, order: 0, glyph: '', text: letters.join(' ') });`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `? key on the long form only`,
+    from: `const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0] as string, '   ? key  q quit', KEYS[1] as string];`,
+    to: `const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0] as string, KEYS[1] as string];`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `? key ahead of the long form`,
+    from: `const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0] as string, '   ? key  q quit', KEYS[1] as string];`,
+    to: `const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', '   ? key  q quit', KEYS[0] as string, KEYS[1] as string];`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `the hint is never read`,
+    from: `const offers = view.keyHint === true ? HINTED : KEYS;`,
+    to: `const offers = KEYS;`,
+  },
+  {
+    file: FRAME,
+    name: `the merge keys by text`,
+    from: `const at = part.glyph === '' ? \`text:\${part.text}\` : part.glyph;`,
+    to: `const at = part.text;`,
+  },
+  {
+    file: FRAME,
+    name: `the merge keeps every pane's parts`,
+    from: `if (!parts.has(at)) parts.set(at,`,
+    to: `parts.set(\`\${parts.size}\`,`,
+  },
+  {
+    file: FRAME,
+    name: `the scale is the first pane's, not the frame's`,
+    from: `part.glyph === '▇' && scale !== undefined ? scalePart(scale) : part`,
+    to: `part`,
+  },
+  {
+    file: FRAME,
+    name: `the heading is a free row`,
+    from: `const covered = (y: number) => y === plan.heading || plan.placements`,
+    to: `const covered = (y: number) => plan.placements`,
+  },
+  {
+    file: FRAME,
+    name: `a free row is ignored`,
+    from: `const y = free ?? (ui.key === true ? top : undefined);`,
+    to: `const y = ui.key === true ? top : undefined;`,
+  },
+  {
+    file: FRAME,
+    name: `? is ignored`,
+    from: `const y = free ?? (ui.key === true ? top : undefined);`,
+    to: `const y = free;`,
+  },
+  {
+    file: FRAME,
+    name: `the hint is never set`,
+    from: `hinted = free === undefined;`,
+    to: `hinted = false;`,
+  },
+  {
+    file: FRAME,
+    name: `the key is not padded over the top row`,
+    from: `const line = text + ' '.repeat(Math.max(0, viewport.cols - 2 - cells(text)));`,
+    to: `const line = text;`,
+  },
+  {
+    file: FRAME,
+    name: `the frame drops the panes' key parts`,
+    from: `if (key !== undefined) keyed.push(key);`,
+    to: ``,
+  },
+  {
+    file: RECORDER,
+    name: `glyphs sharing a word stay apart`,
+    from: `if (glyph !== '' && last !== undefined && last.glyphs !== '' && last.word === word) last.glyphs += glyph;`,
+    to: `if (false) last.glyphs += glyph;`,
+  },
+  {
+    file: RECORDER,
+    name: `the key drops the highest rank first`,
+    from: `    const lowest = Math.max(...ranks);`,
+    to: `    const lowest = Math.min(...ranks);`,
+  },
+  {
+    file: RECORDER,
+    name: `the files part loses its prefix`,
+    from: `const PREFIX: Readonly<Partial<Record<Rank, string>>> = { 6: 'files ' };`,
+    to: `const PREFIX: Readonly<Partial<Record<Rank, string>>> = {};`,
+  },
+  {
+    file: RECORDER,
+    name: `a rank's parts ignore their order`,
+    from: `for (const { glyph, text } of [...parts].sort((a, b) => a.order - b.order)) {`,
+    to: `for (const { glyph, text } of parts) {`,
+  },
+  {
+    file: RECORDER,
+    name: `a tile keys a scale it never drew`,
+    from: `const spent = node.tokens && top > 0 && node.mode !== 'inline';`,
+    to: `const spent = node.tokens && top > 0;`,
+  },
+  {
+    file: PAINT,
+    name: `a strip under ↓ N more still keys`,
+    from: `...(drawn.key === undefined || !shown ? {} : { key: drawn.key }),`,
+    to: `...(drawn.key === undefined ? {} : { key: drawn.key }),`,
+  },
+  {
+    file: PAINT,
+    name: `a tile with no row for its strip still keys`,
+    from: `    if (rows === undefined || lines.length + drawn.lines.length > rows) return { lines: lines.map((line) => fitLine(line, width)) };`,
+    to: `    if (rows === undefined || lines.length + drawn.lines.length > rows) return { lines: lines.map((line) => fitLine(line, width)), ...(drawn.key === undefined ? {} : { key: drawn.key }) };`,
+  },
+  {
+    file: INTERACT,
+    name: `? is not a key`,
+    from: `  '?': 'key',
+`,
+    to: ``,
+  },
+  {
+    file: INTERACT,
+    name: `? only ever shows the key`,
+    from: `if (key === 'key') return { ...ui, key: ui.key !== true };`,
+    to: `if (key === 'key') return { ...ui, key: true };`,
+  },
+  {
+    file: INTERACT,
+    name: `another action leaves the key up`,
+    from: `  const { key: _shown, ...rest } = move(ui, key, ids, view);
+  return rest;`,
+    to: `  return move(ui, key, ids, view);`,
+  },
+  // The hook failure marker (ship tracker run #21, Alex 2026-11-19).
+  {
+    file: 'src/hook.ts',
+    name: `a lost record leaves no marker`,
+    from: `  if (session !== undefined && (markHookFailed(panes, { session }) || markHookFailed(panes, { standIn: session }))) return 0;
+  return markHookFailed(panes) ? 0 : 1;`,
+    to: `  return 0;`,
+  },
+  {
+    file: SPOOL,
+    name: `the marker follows a link`,
+    from: `constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);`,
+    to: `constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK, 0o600);`,
+  },
+  {
+    file: TTY,
+    name: `a hook failure never shows`,
+    from: `      ...(failedAt === undefined ? [] : [hookFailed(`,
+    to: `      ...(true ? [] : [hookFailed(`,
+  },
+  // Ship run #23 and Alex's 2026-11-19 rulings (Q1 B per-session marker, Q2 B recorded / skipped / lost).
+  {
+    file: 'src/hook.ts',
+    name: `an event the hook doesn't keep is a lost record`,
+    from: `if (!HOOK_EVENTS.includes(event)) return { outcome: 'skipped' };`,
+    to: `if (!HOOK_EVENTS.includes(event)) return { outcome: 'lost' };`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a bad session id is skipped, not lost`,
+    from: `if (typeof session !== 'string' || !SESSION_ID.test(session)) return { outcome: 'lost' };`,
+    to: `if (typeof session !== 'string' || !SESSION_ID.test(session)) return { outcome: 'skipped' };`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a failed append is not lost`,
+    from: `  if (line === undefined || !appendSpool(panesRoot(home), session, line)) return { outcome: 'lost', session };`,
+    to: `  if (line === undefined) return { outcome: 'lost', session };
+  appendSpool(panesRoot(home), session, line);`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a lost record never marks its session`,
+    from: `(markHookFailed(panes, { session }) || markHookFailed(panes, { standIn: session }))`,
+    to: `markHookFailed(panes, { standIn: session })`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a session marker that fails is not retried elsewhere`,
+    from: `  if (session !== undefined && (markHookFailed(panes, { session }) || markHookFailed(panes, { standIn: session }))) return 0;`,
+    to: `  if (session !== undefined) return markHookFailed(panes, { session }) ? 0 : 1;`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `nowhere to mark still exits 0`,
+    from: `  return markHookFailed(panes) ? 0 : 1;`,
+    to: `  markHookFailed(panes);
+  return 0;`,
+  },
+  {
+    file: SPOOL,
+    name: `every marker is the machine's`,
+    from: `  return sessionId !== undefined && SESSION_ID.test(sessionId) ? join(dataRoot(panes), sessionId, HOOK_FAILED_FILE) : join(panes, HOOK_FAILED_FILE);`,
+    to: `  return join(panes, HOOK_FAILED_FILE);`,
+  },
+  {
+    file: SPOOL,
+    name: `the marker is emptied before it is checked`,
+    from: `    if (mine) ftruncateSync(fd);`,
+    to: `    ftruncateSync(fd);`,
+  },
+  {
+    file: SPOOL,
+    name: `a hard link takes the marker`,
+    from: `const mine = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();`,
+    to: `const mine = stat.isFile() && stat.uid === process.getuid?.();`,
+  },
+  {
+    file: SPOOL,
+    name: `a marker of someone else's is written`,
+    from: `const mine = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();`,
+    to: `const mine = stat.isFile() && stat.nlink === 1;`,
+    equivalent: `a file owned by another user can't be made without root, so the suite can't present one`,
+  },
+  {
+    file: SPOOL,
+    name: `a hard-linked marker is read`,
+    from: `    return stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
+    to: `    return stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
+  },
+  {
+    file: SPOOL,
+    name: `a marker of someone else's is read`,
+    from: `    return stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
+    to: `    return stat.nlink === 1 ? stat.mtimeMs : undefined;`,
+    equivalent: `a file owned by another user can't be made without root, so the suite can't present one`,
+  },
+  {
+    file: SPOOL,
+    name: `a view never reads its session's marker`,
+    from: `? readMarker(markerPath(panes, sessionId)) : undefined;`,
+    to: `? undefined : undefined;`,
+  },
+  {
+    file: SPOOL,
+    name: `a session marker is read through a linked folder`,
+    from: `const own = valid && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ?`,
+    to: `const own = valid ?`,
+  },
+  {
+    file: SPOOL,
+    name: `retention leaves a session folder holding a marker`,
+    from: `  try {
+    for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {`,
+    to: `  try {
+    for (const name of [SPOOL_FILE]) {`,
+  },
+  {
+    file: SPOOL,
+    name: `a fresh marker doesn't keep its folder`,
+    from: `  const times = [lstatSync(dir).mtimeMs];
+  for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {`,
+    to: `  const times = [lstatSync(dir).mtimeMs];
+  for (const name of [SPOOL_FILE]) {`,
+  },
+  {
+    file: INSTALL,
+    name: `the follower's watch has no panes root`,
+    from: `  return new HookWatch(settingsPath(env, home), panesRoot(home));`,
+    to: `  return new HookWatch(settingsPath(env, home));`,
+  },
+  {
+    file: INSTALL,
+    name: `a short settings write is renamed into place`,
+    from: `      const took = write(fd, bytes, at);
+      if (took <= 0) throw new Error('a write took no bytes'); // Looping on it would never end.
+      at += took;
+    }`,
+    to: `      write(fd, bytes, at);
+      break;
+    }`,
+  },
+  {
+    file: INSTALL,
+    name: `a failed settings write leaves its temp file`,
+    from: `    rmSync(temp, { force: true }); // O_EXCL made the temp file for this call: nothing of the person's.`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `the view asks about no session's marker`,
+    from: `this.hookWatch?.failures?.(this.binding.sessionId)`,
+    to: `this.hookWatch?.failures?.('')`,
+  },
+  {
+    file: TTY,
+    name: `one report that throws ends the follower`,
+    from: `      } catch {
+        this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
+      }`,
+    to: `      } catch (error) {
+        throw error;
+      }`,
+    equivalent: `no read is known to throw once severityOf takes only strings (its own mutant holds that); the guard is for the next agent-written shape that does`,
+  },
+  {
+    file: FINDINGS,
+    name: `a severity is read with String()`,
+    from: `  const own = text(item['severity']).toLowerCase();`,
+    to: `  const own = String(item['severity'] || '').toLowerCase();`,
+  },
+  {
+    file: FINDINGS,
+    name: `a failure code is read with String()`,
+    from: `  const code = text(item['failure_code']);`,
+    to: `  const code = String(item['failure_code'] || '');`,
+  },
+  // Ship run #24: fold's typed reads, Q3 (no event name is lost) and Q4 (a session's own marker always shows).
+  {
+    file: FOLD,
+    name: `a field that isn't a string is read as one`,
+    from: `  if (typeof value !== 'string') throw new Error(\`\${key}: not a string\`);`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `a field that isn't a number is read as one`,
+    from: `  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(\`\${key}: not a count\`);`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `a value outside the contract's list is read as one`,
+    from: `  if (found === undefined) throw new Error(\`\${key}: not one of \${values.join(', ')}\`);
+  return found;`,
+    to: `  return found ?? (data[key] as T);`,
+  },
+  {
+    file: FOLD,
+    name: `a field that isn't an object is read as one`,
+    from: `  if (!isDoc(value)) throw new Error(\`\${key}: not an object\`);`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `a list that isn't of objects is read as one`,
+    from: `  if (!Array.isArray(value) || !value.every(isDoc)) throw new Error(\`\${key}: not a list of objects\`);
+  return value;`,
+    to: `  return value as readonly Doc[];`,
+    equivalent: `whatever this check refuses throws at the next read anyway (a non-list has no map; a non-object finding fails text(item, 'title')), so the event is skipped either way; the check types the list and names the fault`,
+  },
+  {
+    file: FOLD,
+    name: `a session end's reason is taken whatever it is`,
+    from: `reason: typeof reason === 'string' ? reason : 'unknown' };`,
+    to: `reason: reason as string };`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a payload naming no event is skipped`,
+    from: `if (typeof event !== 'string') return { outcome: 'lost', ...valid };`,
+    to: `if (typeof event !== 'string') return { outcome: 'skipped' };`,
+  },
+  {
+    file: 'src/hook.ts',
+    name: `a payload naming no event marks no session`,
+    from: `if (typeof event !== 'string') return { outcome: 'lost', ...valid };`,
+    to: `if (typeof event !== 'string') return { outcome: 'lost' };`,
+  },
+  {
+    file: TTY,
+    name: `a session's own old failure is hidden`,
+    from: `    const times = [failures.session, machine].filter((t): t is number => t !== undefined);`,
+    to: `    const times = [failures.session !== undefined && failures.session >= this.openedAt ? failures.session : undefined, machine].filter((t): t is number => t !== undefined);`,
+  },
+  {
+    file: TTY,
+    name: `an old machine-wide failure shows`,
+    from: `const machine = failures.machine !== undefined && failures.machine >= this.openedAt ? failures.machine : undefined;`,
+    to: `const machine = failures.machine;`,
+  },
+  {
+    file: TTY,
+    name: `the notice names only BLOCKED`,
+    from: `ago: a BLOCKED or the end may be missing\` });`,
+    to: `ago: a BLOCKED may be missing\` });`,
+  },
+  {
+    file: SPOOL,
+    name: `a short marker write counts as marked`,
+    from: `    marked = mine && write(fd, bytes) === bytes.length;`,
+    to: `    marked = mine && write(fd, bytes) >= 0;`,
+  },
+  // Ship run #25: the fallback names its session, the notice's age, the fold lows, writeAtomic's progress and first error.
+  // Ship run #26: the stand-in is one file per session, so no later failure erases it.
+  {
+    file: 'src/hook.ts',
+    name: `the fallback goes machine-wide, not to the session's stand-in`,
+    from: ` || markHookFailed(panes, { standIn: session })`,
+    to: ``,
+  },
+  {
+    file: SPOOL,
+    name: `the stand-in is never read`,
+    from: `const standIn = standInFile === undefined ? undefined : readMarker(standInFile);`,
+    to: `const standIn = undefined;`,
+  },
+  {
+    file: SPOOL,
+    name: `stand-ins share one file`,
+    from: "join(panes, `${HOOK_FAILED_FILE}.${sessionId}`)",
+    to: `join(panes, HOOK_FAILED_FILE)`,
+  },
+  {
+    file: SPOOL,
+    name: `a stand-in is named for any id`,
+    from: `  return SESSION_ID.test(sessionId) ? join(panes,`,
+    to: `  return true ? join(panes,`,
+  },
+  {
+    file: SPOOL,
+    name: `a session's own marker wins over a stand-in it was given`,
+    from: `const standIn = session === undefined && at.standIn !== undefined ?`,
+    to: `const standIn = at.standIn !== undefined ?`,
+    equivalent: `hook() passes standIn only after the session's own marker failed, never both at once`,
+  },
+  {
+    file: SPOOL,
+    name: `stand-ins are never swept`,
+    from: `  sweepStandIns(panes, nowMs, olderThanMs, keep);
+`,
+    to: ``,
+  },
+  {
+    file: SPOOL,
+    name: `the bound session's stand-in is swept`,
+    from: `|| id === keep) continue;`,
+    to: `) continue;`,
+  },
+  {
+    file: SPOOL,
+    name: `a stand-in name with an invalid id is swept`,
+    from: `id === undefined || !SESSION_ID.test(id) ||`,
+    to: `id === undefined ||`,
+  },
+  {
+    file: SPOOL,
+    name: `a fresh stand-in is swept`,
+    from: `nowMs - (sessionTime(panes, id) ?? lstatSync(file).mtimeMs) >= olderThanMs`,
+    to: `true`,
+  },
+  // Ship run #27: a session and its stand-in share one retention clock; the session's time is the later
+  // of its marker and stand-in; every contract severity is one.
+  {
+    file: SPOOL,
+    name: `a live session does not keep its stand-in`,
+    from: `(sessionTime(panes, id) ?? lstatSync(file).mtimeMs)`,
+    to: `lstatSync(file).mtimeMs`,
+  },
+  {
+    file: SPOOL,
+    name: `a fresh stand-in does not keep its session's folder`,
+    from: `Math.max(touched(dir), standInTime(panes, entry.name) ?? -Infinity)`,
+    to: `touched(dir)`,
+  },
+  {
+    file: SPOOL,
+    name: `the session's failure time is the earlier of its marker and stand-in`,
+    from: `Math.max(...times), machine:`,
+    to: `Math.min(...times), machine:`,
+  },
+  {
+    file: 'src/severity.ts',
+    name: `'info' is not a severity`,
+    from: `'low', 'info']`,
+    to: `'low']`,
+  },
+  // The view line's clock (Alex 2026-11-20): right edge, yields to the line, the long keys yield to it.
+  {
+    file: VIEW_LINE,
+    name: `the clock shows one cell short of room`,
+    from: `cells(text) + CLOCK_GAP + cells(form) <= cols);`,
+    to: `cells(text) + CLOCK_GAP + cells(form) <= cols + 1);`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `the keys never give way to the clock`,
+    from: `const keys = pick(cols - CLOCK_GAP - cells(clock));`,
+    to: `const keys = pick(cols);`,
+  },
+  {
+    file: FRAME,
+    name: `the frame drops the clock`,
+    from: `      ...(status.clock === undefined ? {} : { clock: status.clock }),
+`,
+    to: ``,
+  },
+  {
+    file: TTY,
+    name: `the live view carries no clock`,
+    from: `mainBlocked, clock: clockForms(now) };`,
+    to: `mainBlocked };`,
+  },
+  {
+    file: 'src/clock.ts',
+    name: `the clock's month is off by one`,
+    from: `two(at.getMonth() + 1)`,
+    to: `two(at.getMonth())`,
+  },
+  {
+    file: 'src/clock.ts',
+    name: `the clock reads UTC, not local time`,
+    from: `two(at.getHours())`,
+    to: `two(at.getUTCHours())`,
+  },
+  {
+    file: 'src/clock.ts',
+    name: `the clock has no short form`,
+    from: ' ${time}`, time];',
+    to: ' ${time}`];',
+  },
+  {
+    file: VIEW_LINE,
+    name: `the clock takes its narrowest form first`,
+    from: `const clock = (view.clock ?? []).find(`,
+    to: `const clock = [...(view.clock ?? [])].reverse().find(`,
+  },
+  {
+    file: SPOOL,
+    name: `the sweep follows a linked panes root`,
+    from: `    if (!lstatSync(panes).isDirectory()) return;`,
+    to: `    if (false) return;`,
+  },
+  {
+    file: TTY,
+    name: `the notice gives no age`,
+    from: `text: \`hooks failed to record \${ago} ago: a BLOCKED`,
+    to: `text: \`hooks failed to record: a BLOCKED`,
+  },
+  {
+    file: TTY,
+    name: `a machine-wide marker at the view's start is hidden`,
+    from: `failures.machine >= this.openedAt ? failures.machine : undefined;`,
+    to: `failures.machine > this.openedAt ? failures.machine : undefined;`,
+  },
+  {
+    file: TTY,
+    name: `the notice ages by the transcript clock`,
+    from: `notices: this.notices(now, wallMs), turn:`,
+    to: `notices: this.notices(now), turn:`,
+  },
+  {
+    file: FOLD,
+    name: `a severity outside the contract is kept`,
+    from: `severity: maybeOneOf(item, 'severity', SEVERITIES)`,
+    to: `severity: item['severity'] as Severity`,
+  },
+  {
+    file: FOLD,
+    name: `a count may be negative`,
+    from: `!Number.isSafeInteger(value) || value < 0)`,
+    to: `!Number.isSafeInteger(value))`,
+  },
+  {
+    file: FOLD,
+    name: `a count may be fractional`,
+    from: `!Number.isSafeInteger(value) || value < 0)`,
+    to: `!Number.isFinite(value) || value < 0)`,
+  },
+  {
+    file: INSTALL,
+    name: `a write that takes no bytes is looped on`,
+    from: `      if (took <= 0) throw new Error('a write took no bytes'); // Looping on it would never end.\n`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `a close failure replaces the first`,
+    from: `    failure ??= { error }; // A close can be where a full disk first says so.`,
+    to: `    failure = { error };`,
   },
 ];

@@ -161,8 +161,11 @@ export interface MainFacts {
  * result, and D149 alone kept `BLOCKED` up for the whole run. Nor is the person's answer always marked: a
  * Yes carries `permissionDecision.source`, but a No or an Esc writes an `is_error` result with none, then
  * the interrupt marker, and no new message. Hence any result, and the marker, close a prompt here too.
- * Limits: `BLOCKED` stands for the seconds the call takes to land, and an unanswered call from an earlier
- * message, still running and stamped within 5 s, can close a prompt early.
+ * Limits: `BLOCKED` stands for the seconds the call takes to land, and any call stamped within 5 s before
+ * the prompt with no result yet can close it early: one from an earlier message still running, or a
+ * sibling made in parallel in the same message. Matching the prompt to its own call would need the call's
+ * id, and the `PermissionRequest` payload carries none (measured on 2.1.314 and again on 2.1.316,
+ * 2026-11-20; `PreToolUse` carries `tool_use_id`, but listening to it means a third hook, D63).
  */
 export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
   const left = [...results].sort((a, b) => a.t - b.t);

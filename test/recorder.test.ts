@@ -34,6 +34,7 @@ const traceOf = (parts: Record<number, Part>, level = 0) => ({
 });
 const node = (more: Partial<RecorderNode> = {}): RecorderNode => ({
   region: 'recorder',
+  mode: 'full',
   trace: traceOf({ 0: { starts: { read: 1 }, spend: 10 } }),
   open: null,
   spans: [],
@@ -318,6 +319,20 @@ test('c2: a woken member\'s strip clips what came before it: no block, no ⏸ in
   assert.equal(peakRate(straddle, wave(0, 39), W), 640 / 40, 'from the birth, the whole bucket over the 40 cells it covers (§3.2)');
 });
 
+test('c2: a bucket that ended before a woken member\'s strip start adds no spend, even inside cell 0 (tracker run #21)', () => {
+  // Strip from T0 + 601.5 s: 2 s cells, so cell 0 starts at T0 + 600 s and takes the bucket of second 600,
+  // which ended at T0 + 601 s, before the strip. Its share was (601 - 601.5) / 1 = -0.5, so it took 200 out of
+  // cell 0's 50.
+  const real = { 601: { starts: { read: 1 }, spend: 100 } }; // straddles the start: half its spend is the strip's, in cell 0
+  const without = node({ born: T0, trace: traceOf(real) });
+  const withPre = node({ born: T0, trace: traceOf({ 600: { spend: 400 }, ...real }) });
+  const span: StripSpan = { start: T0 + 601_500, end: T0 + 601_500 + 60_000, live: true, held: true };
+  const expected = peakRate(without, span, W);
+  assert.ok(expected > 0, `the case without the pre-wake bucket has spend: ${expected}`);
+  assert.equal(peakRate(withPre, span, W), expected, 'a pre-wake bucket adds nothing to the scale');
+  assert.deepEqual(lane(band(withPre, span), 'spend'), lane(band(without, span), 'spend'), 'nor to the spend lane');
+});
+
 test('c4: a cell\'s rate is its spend per second, one top serves every strip, and the key says it as a rate', () => {
   const n = node({ trace: traceOf({ 0: { starts: { read: 1 }, spend: 400 }, 1: { spend: 100 } }) });
   assert.equal(peakRate(n, live(39), W), 400);
@@ -372,6 +387,17 @@ test('b1: no band before the first tool start, and the rows below sit where they
   const rows = shown(spawned, { cols: 80, rows: 24 }, { cursor: 'a', selected: 'a' }, T0 + 1000);
   assert.ok(!hasBand(rows), rows.join('\n'));
   assert.ok(rows.some((r) => r.includes('TOKENS')), 'the meter where it was');
+});
+
+test('c2: a span whose end is before its start (a clock stepped back) with a call open draws, no failure (tracker run #21)', () => {
+  const open = [ev('a', 'agent_spawned', T0, { agent: { name: 'scout-a', agent_type: 'explorer' }, task_summary: 'look' }), ev('a', 'tool_call', T0 + 1000, { call_id: 'c', tool: 'Read', phase: 'start' })];
+  const back = T0 - 5000;
+  const single = shown(open, { cols: 80, rows: 24 }, { cursor: 'a', selected: 'a' }, back);
+  assert.ok(!single.some((r) => r.includes('recorder failed')), single.join('\n'));
+  const two = [...open, ...agentRun('b', T0 + 500)];
+  const grid = shown(two, { cols: 200, rows: 50 }, {}, back);
+  assert.ok(!grid.some((r) => r.includes('recorder failed')), grid.join('\n'));
+  assert.ok(hasBand(grid), 'the grid still draws its bands');
 });
 
 test('b1, P-c: grid focus panes draw the band on their wave\'s span, and an inside width of 14 draws none', () => {

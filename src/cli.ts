@@ -75,7 +75,10 @@ const NOT_INSTALLED: Readonly<Record<ProvenanceRefusal, string>> = {
 };
 
 /** Fixed text (D150): the entry's pin differs and its version doesn't, so something changed the code without a release. */
-const REPIN_REFUSED = "the hook's code changed but its version didn't; reinstall the package or look at what changed it";
+// Ship run #27 (anxiety F1): this said "reinstall the package", which cannot help after a new build of
+// the same version, and every pre-release build is 0.0.0. Uninstall then install is the way through.
+const REPIN_REFUSED =
+  "the hook's code changed but its version didn't. After a new build of the same version (every 0.0.0 pre-release), run `agent-pane hooks uninstall`, then `agent-pane hooks install`; otherwise look at what changed it";
 
 const SETTINGS_REFUSED = {
   unparseable: 'settings.json is not valid JSON; nothing was changed',
@@ -157,8 +160,21 @@ const HOOKS_IO_FAILED =
 async function hooksCommand(args: readonly string[]): Promise<number> {
   try {
     return await hooksRun(args);
-  } catch {
-    process.stderr.write(`agent-pane: ${HOOKS_IO_FAILED}\n`);
+  } catch (error) {
+    // A system error (it has a `syscall`) is real I/O: fixed text, since its message carries a path. Anything
+    // else is not what the fixed text says, so it shows its cause, cleaned and capped as `follow stopped` is.
+    if (typeof (error as { syscall?: unknown } | null)?.syscall === 'string') {
+      process.stderr.write(`agent-pane: ${HOOKS_IO_FAILED}\n`);
+      return 2;
+    }
+    let cause = 'internal failure';
+    try {
+      const { clean } = await import('./sanitize.js');
+      cause = clean(String(error), FAILURE_CAP);
+    } catch {
+      // The fixed text stands.
+    }
+    process.stderr.write(`agent-pane: hooks not changed: ${cause}\n`);
     return 2;
   }
 }
@@ -244,7 +260,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { HookWatch, settingsPath }, spool, themes, versions] =
+  const [{ bind, bindingNotices }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions] =
     await Promise.all([
       import('./binding.js'),
       import('./sanitize.js'),
@@ -274,7 +290,7 @@ async function follow(args: readonly string[]): Promise<number> {
   }
   const label = given.get('--label');
   const panes = spool.panesRoot(homedir());
-  spool.sweepSpools(panes, Date.now()); // Retention runs at follower start (§5.3).
+  spool.sweepSpools(panes, Date.now(), undefined, result.binding.sessionId); // Retention runs at follower start (§5.3); the bound session's spool is read next, so it stays.
   const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
   // Themes load once, here (§8.4.2): the person's own, which must be theirs, then the package's.
   const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
@@ -284,7 +300,7 @@ async function follow(args: readonly string[]): Promise<number> {
     ...(given.has('--plain') ? { plain: true } : {}),
     depth: depthOf(process.env),
     ...(spoolPath === undefined ? {} : { spool: spoolPath }),
-    hooks: new HookWatch(settingsPath(process.env, homedir())),
+    hooks: watchHooks(process.env, homedir()),
     themes: [...own.themes, ...shipped.themes],
     themeNotices: themes.noticesOf([own, shipped]),
     versions: new versions.SpawnVersions(versions.spawnsPath(homedir()), versions.agentsRoot(homedir())),
@@ -394,11 +410,14 @@ function finish(code: number): void {
 
 /**
  * The last resort: whatever got here is an internal failure, and can carry a path, so it is printed
- * the way `follow`'s is: through `clean`, capped, one line, exit 1. A `hook` prints nothing and exits
- * 0 whatever happens (§5.2).
+ * the way `follow`'s is: through `clean`, capped, one line, exit 1. A `hook` prints nothing: it got here
+ * only if `hook.js` failed to load after this module did, so its record is lost, and it leaves the
+ * machine marker as `hook()` does, with 1 only when none could be left (D216; the installed entry
+ * discards the status). A failure before this module runs, in the entry's `CHECK` or loading `cli.js`
+ * itself, never reaches here and leaves no marker (ship run #26): `CHECK` swallows it by design.
  */
 async function failed(error: unknown): Promise<number> {
-  if (process.argv[2] === 'hook') return 0;
+  if (process.argv[2] === 'hook') return hookLost();
   let text = 'internal failure';
   try {
     const { clean } = await import('./sanitize.js');
@@ -408,6 +427,15 @@ async function failed(error: unknown): Promise<number> {
   }
   process.stderr.write(`agent-pane: failed: ${text}\n`);
   return 1;
+}
+
+async function hookLost(): Promise<number> {
+  try {
+    const { markHookFailed, panesRoot } = await import('./spool.js');
+    return markHookFailed(panesRoot(homedir())) ? 0 : 1;
+  } catch {
+    return 1; // The marker's own module failed too: nothing is left to record with.
+  }
 }
 
 // An async wrapper, so a throw before `main` returns is a rejection too.

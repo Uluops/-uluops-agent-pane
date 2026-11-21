@@ -4,6 +4,7 @@
 // only the state cell is coloured (D140); `none` draws plain text.
 import { age } from './apply_layout.js';
 import type { Binding, Notice } from './binding.js';
+import { clockForms } from './clock.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
 import { atEnd, derive, finished, mainBlock, stoppedAt } from './derive.js';
@@ -12,6 +13,7 @@ import { foldAll, NO_FACTS, type Facts } from './fold.js';
 import { frame, type Frame, type Looks } from './frame.js';
 import { Ingest } from './ingest.js';
 import type { HookState } from './install.js';
+import type { HookFailures } from './spool.js';
 import { interact, keys, type Action, type Ui } from './interact.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
 import type { ReportView } from './paint.js';
@@ -41,12 +43,18 @@ const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed since insta
 const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code changed since install' };
 /** D151: a person answered a prompt and the spool holds none for it. A fault, like refused: a `BLOCKED` can be lost. */
 const HOOK_SILENT: ViewNotice = { kind: 'drift', text: "hooks silent: a prompt wasn't recorded" };
+/** A hook could not record a payload: this session's at any time, or one naming no session since this view
+ *  started. A lost `SessionEnd` has no other witness (D216), so the text names the end as well as `BLOCKED`.
+ *  It says how long ago the latest was, so a later loss shows as a fresh one, not as the old notice. */
+const hookFailed = (ago: string): ViewNotice => ({ kind: 'drift', text: `hooks failed to record ${ago} ago: a BLOCKED or the end may be missing` });
 /** D154: an entry in the old format. Information, like `no hooks`: it still runs. */
 const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run agent-pane hooks install' };
 /** How long the notice slot holds one notice before it turns to the next (D131). */
 export const TURN_MS = 4000;
 
 export interface FollowOptions {
+  /** The wall clock, read once for the view's start (a parameter for tests). */
+  readonly clock?: () => number;
   /** `--label`: the view line's name for the session (D114). Cleaned and capped like a name. */
   readonly label?: string;
   /** `--plain`: voice off, so plain words everywhere (layout spec §6). */
@@ -98,7 +106,9 @@ export class Follower {
   private shown: { readonly id: string; readonly key: string; readonly view: ReportView } | null = null;
   /** The frame last drawn, which a key is read against: what it drew is what the person saw. */
   private last: Frame | null = null;
-  private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined } | undefined;
+  private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined; failures?(sessionId: string): HookFailures } | undefined;
+  /** Wall time this view started: a machine-wide marker older than it may be another session's, or another day's. */
+  private readonly openedAt: number;
   private hookState: HookState = 'none';
   private readonly themeNotices: readonly ViewNotice[];
   private readonly versions: FollowOptions['versions'];
@@ -108,6 +118,7 @@ export class Follower {
     private readonly bindNotices: readonly Notice[],
     options: FollowOptions = {},
   ) {
+    this.openedAt = (options.clock ?? Date.now)();
     this.ingest = new Ingest(binding, options.spool);
     this.hookWatch = options.hooks;
     this.label = options.label === undefined ? binding.label : clean(options.label, LABEL_CAP);
@@ -156,16 +167,22 @@ export class Follower {
       const consumed = this.ingest.consumed(id);
       if (consumed === undefined || this.readAt.get(id) === consumed) continue;
       this.readAt.set(id, consumed);
-      const locator = `${sessionId}/${id}`;
-      const path = locatorPath(this.folder, sessionId, locator);
-      const read = path === undefined ? undefined : readBody(path);
-      // Nothing readable makes no report: findings stay pending, and opening the pane says why.
-      if (read === undefined || !read.ok) continue;
-      const { source, text, lastMs } = read.body;
-      const { bytes, sha256 } = measure(text);
-      const t = lastMs ?? stoppedAt(raw.life) ?? 0;
-      const report = { t_ms: t, session_id: sessionId, agent: id, report_id: `${id}-${sha256.slice(0, 12)}`, bytes, sha256, locator, source };
-      events.push(...reportEvents(report, blockOf(text)));
+      // A report is agent-written: one that breaks its read is counted against its agent, and the
+      // others are still read. Unguarded, one bad report ended `follow` on every replay of the session.
+      try {
+        const locator = `${sessionId}/${id}`;
+        const path = locatorPath(this.folder, sessionId, locator);
+        const read = path === undefined ? undefined : readBody(path);
+        // Nothing readable makes no report: findings stay pending, and opening the pane says why.
+        if (read === undefined || !read.ok) continue;
+        const { source, text, lastMs } = read.body;
+        const { bytes, sha256 } = measure(text);
+        const t = lastMs ?? stoppedAt(atEnd(raw, this.facts.ended).life) ?? 0;
+        const report = { t_ms: t, session_id: sessionId, agent: id, report_id: `${id}-${sha256.slice(0, 12)}`, bytes, sha256, locator, source };
+        events.push(...reportEvents(report, blockOf(text)));
+      } catch {
+        this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
+      }
     }
     if (events.length > 0) this.facts = foldAll(this.facts, events);
   }
@@ -210,7 +227,25 @@ export class Follower {
     return { tokens, hooks, skipped: all, lostBlocks, versions };
   }
 
-  notices(now: number): ViewNotice[] {
+  /**
+   * The latest hook failure this view reports, in wall ms (Q4, Alex 2026-11-20): this session's own,
+   * whenever it happened, since the replay draws the history it may have cut short and nobody may have
+   * been watching; a machine-wide one only when newer than this view, since it may be another session's.
+   */
+  private hookFailedAt(): number | undefined {
+    const failures = this.hookWatch?.failures?.(this.binding.sessionId);
+    if (failures === undefined) return undefined;
+    const machine = failures.machine !== undefined && failures.machine >= this.openedAt ? failures.machine : undefined;
+    const times = [failures.session, machine].filter((t): t is number => t !== undefined);
+    return times.length === 0 ? undefined : Math.max(...times);
+  }
+
+  /**
+   * `now` is the view's clock (transcript time while replaying); `wallMs` dates a hook's marker. Both are
+   * required: a default of `now` aged a marker on transcript time during a replay (ship run #26).
+   */
+  notices(now: number, wallMs: number): ViewNotice[] {
+    const failedAt = this.hookFailedAt();
     const failed = [...this.failed.values()].reduce((sum, n) => sum + n, 0);
     return [
       ...this.bindNotices,
@@ -224,6 +259,7 @@ export class Follower {
       ...(this.hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       // A signature proves an install, not a running hook: the person's own answers are the witness (D151).
       ...(this.hookState === 'ok' && this.ingest.silent(now, this.hookWatch?.installedAt?.()) ? [HOOK_SILENT] : []),
+      ...(failedAt === undefined ? [] : [hookFailed(age(Math.max(0, Math.floor((wallMs - failedAt) / 1000))) ?? '0s')]),
       ...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),
     ];
   }
@@ -232,7 +268,7 @@ export class Follower {
     const now = this.ingest.now(wallMs);
     const since = mainBlock(this.ingest.mainThread);
     const mainBlocked = since === null ? null : age(Math.max(0, Math.floor((now - since) / 1000)));
-    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now), turn: Math.floor(wallMs / TURN_MS), mainBlocked };
+    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, clock: clockForms(now) };
     this.last = frame(this.facts, this.health(), now, viewport, this.ui, status, this.looks, this.bodies(now));
     return screenRows(this.last.canvas, this.depth);
   }
