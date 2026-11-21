@@ -7359,8 +7359,8 @@ const cacheText`,
   {
     file: VIEW_LINE,
     name: `the clock shows one cell short of room`,
-    from: `cells(text) + CLOCK_GAP + cells(clock) <= cols)`,
-    to: `cells(text) + CLOCK_GAP + cells(clock) <= cols + 1)`,
+    from: `cells(text) + CLOCK_GAP + cells(form) <= cols);`,
+    to: `cells(text) + CLOCK_GAP + cells(form) <= cols + 1);`,
   },
   {
     file: VIEW_LINE,
@@ -7378,7 +7378,7 @@ const cacheText`,
   {
     file: TTY,
     name: `the live view carries no clock`,
-    from: `mainBlocked, clock: clockText(now) };`,
+    from: `mainBlocked, clock: clockForms(now) };`,
     to: `mainBlocked };`,
   },
   {
@@ -7392,6 +7392,18 @@ const cacheText`,
     name: `the clock reads UTC, not local time`,
     from: `two(at.getHours())`,
     to: `two(at.getUTCHours())`,
+  },
+  {
+    file: 'src/clock.ts',
+    name: `the clock has no short form`,
+    from: ' ${time}`, time];',
+    to: ' ${time}`];',
+  },
+  {
+    file: VIEW_LINE,
+    name: `the clock takes its narrowest form first`,
+    from: `const clock = (view.clock ?? []).find(`,
+    to: `const clock = [...(view.clock ?? [])].reverse().find(`,
   },
   {
     file: SPOOL,

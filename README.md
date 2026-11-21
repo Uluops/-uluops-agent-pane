@@ -160,7 +160,8 @@ which it shows, `(2/3)`. The rest is information, shown only when nothing is wro
 
 The right edge holds the date and time the screen shows, `2026-11-20 16:42`, in local time. Live it
 is now; while `catching up` it is the newest moment read so far, so it says when that screen was
-true. It gives way to everything else on the line, so a narrow terminal or a long notice drops it.
+true. It gives way to everything else on the line: when the date doesn't fit, it shows the time
+alone, `16:42`, and a narrower terminal or a long notice drops it.
 
 | It says | Meaning |
 |---|---|

@@ -26,8 +26,8 @@ export interface Status {
   readonly mainBlocked?: string | null;
   /** False where no key works, as in `preview`'s printed frame (D170). */
   readonly keys?: boolean;
-  /** The view line's clock, formatted by the shell from `now` (`clockText`). Absent, none. */
-  readonly clock?: string;
+  /** The view line's clock, its forms widest first, formatted by the shell from `now` (`clockForms`). Absent, none. */
+  readonly clock?: readonly string[];
 }
 
 export interface Looks {

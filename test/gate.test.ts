@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
-import { clockText, viewNow } from '../src/clock.js';
+import { clockForms, clockText, viewNow } from '../src/clock.js';
 import { faultsOf, ShapeGate } from '../src/gate.js';
 import { Ingest, type LineRecord } from '../src/ingest.js';
 
@@ -256,6 +256,8 @@ test('the clock reads local date and minutes, padded, in the shell\'s time zone 
     assert.equal(clockText(at), '2026-11-20 06:42', 'local time, not UTC');
     assert.equal(clockText(Date.UTC(2026, 10, 21, 5, 0)), '2026-11-20 19:00', 'and the local date with it');
     assert.equal(clockText(Number.NaN), '', 'no time, no clock');
+    assert.deepEqual(clockForms(at), ['2026-11-20 06:42', '06:42'], 'widest first, then the time alone');
+    assert.deepEqual(clockForms(Number.NaN), []);
   } finally {
     if (before === undefined) delete process.env['TZ'];
     else process.env['TZ'] = before;

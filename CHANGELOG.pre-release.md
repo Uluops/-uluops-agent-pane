@@ -23,6 +23,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cutting one of them. The long key form gives way to it, then the short one. A printed `preview`
   carries none. Six mutants hold the place, the priority and the format; five view-line and shell
   mutants were re-anchored.
+  - **The time alone when the date won't fit** (Alex 2026-11-21, from c13). At 80 columns a
+    typical session's line (`62e5006f -Users-aself-uluops · no hooks · 0 running · 9 finished`, 65
+    cells) left no room for the 16-cell form, so the clock never showed where it was most wanted.
+    `clockForms` gives the forms widest first, `2026-11-20 16:42` then `16:42`, and the line draws the
+    widest that fits beside everything else; with the short form, `q quit` fits again on that line.
+    Two mutants added (no short form; narrowest first).
 - The flight recorder's fact, `AgentFacts.trace` (recorder spec v0.4.2 P-a, D184, D199). Per agent:
   buckets of `1 s × 2^level` keyed from the epoch, each holding call starts by class (`read`,
   `write`, `bash`, `mcp`, `agent`, `other`), `busy` (a call was open), file ops and spend on the
