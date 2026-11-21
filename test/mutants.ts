@@ -3354,7 +3354,7 @@ const cacheText`,
   {
     file: PROJECT,
     name: `an unknown findings word passes through`,
-    from: `FINDINGS.includes(said as FindingsState) ? (said as FindingsState) : 'unavailable'`,
+    from: `isFindingsState(said) ? said : 'unavailable'`,
     to: `(said as FindingsState)`,
   },
   {
@@ -4303,8 +4303,8 @@ const cacheText`,
   {
     file: FINDINGS,
     name: `failure code outranks severity`,
-    from: `if (SEVERITIES.includes(own)) return own;`,
-    to: `if (SEVERITIES.includes(own) && !item['failure_code']) return own;`,
+    from: `if (isSeverity(own)) return own;`,
+    to: `if (isSeverity(own) && !item['failure_code']) return own;`,
   },
   {
     file: FINDINGS,
@@ -7022,8 +7022,8 @@ const cacheText`,
   {
     file: 'src/hook.ts',
     name: `a lost record leaves no marker`,
-    from: `  if (taken.session !== undefined && markHookFailed(panes, { session: taken.session })) return 0;
-  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;`,
+    from: `  if (session !== undefined && (markHookFailed(panes, { session }) || markHookFailed(panes, { standIn: session }))) return 0;
+  return markHookFailed(panes) ? 0 : 1;`,
     to: `  return 0;`,
   },
   {
@@ -7061,23 +7061,20 @@ const cacheText`,
   {
     file: 'src/hook.ts',
     name: `a lost record never marks its session`,
-    from: `  if (taken.session !== undefined && markHookFailed(panes, { session: taken.session })) return 0;
-`,
-    to: ``,
+    from: `(markHookFailed(panes, { session }) || markHookFailed(panes, { standIn: session }))`,
+    to: `markHookFailed(panes, { standIn: session })`,
   },
   {
     file: 'src/hook.ts',
-    name: `a session marker that fails is not retried machine-wide`,
-    from: `  if (taken.session !== undefined && markHookFailed(panes, { session: taken.session })) return 0;
-  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;`,
-    to: `  if (taken.session !== undefined) return markHookFailed(panes, { session: taken.session }) ? 0 : 1;
-  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;`,
+    name: `a session marker that fails is not retried elsewhere`,
+    from: `  if (session !== undefined && (markHookFailed(panes, { session }) || markHookFailed(panes, { standIn: session }))) return 0;`,
+    to: `  if (session !== undefined) return markHookFailed(panes, { session }) ? 0 : 1;`,
   },
   {
     file: 'src/hook.ts',
     name: `nowhere to mark still exits 0`,
-    from: `  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;`,
-    to: `  markHookFailed(panes, { names: taken.session });
+    from: `  return markHookFailed(panes) ? 0 : 1;`,
+    to: `  markHookFailed(panes);
   return 0;`,
   },
   {
@@ -7108,20 +7105,20 @@ const cacheText`,
   {
     file: SPOOL,
     name: `a hard-linked marker is read`,
-    from: `    if (stat.nlink !== 1 || stat.uid !== process.getuid?.()) return undefined;`,
-    to: `    if (stat.uid !== process.getuid?.()) return undefined;`,
+    from: `    return stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
+    to: `    return stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
   },
   {
     file: SPOOL,
     name: `a marker of someone else's is read`,
-    from: `    if (stat.nlink !== 1 || stat.uid !== process.getuid?.()) return undefined;`,
-    to: `    if (stat.nlink !== 1) return undefined;`,
+    from: `    return stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;`,
+    to: `    return stat.nlink === 1 ? stat.mtimeMs : undefined;`,
     equivalent: `a file owned by another user can't be made without root, so the suite can't present one`,
   },
   {
     file: SPOOL,
     name: `a view never reads its session's marker`,
-    from: `? readMarker(markerPath(panes, sessionId))?.t : undefined;`,
+    from: `? readMarker(markerPath(panes, sessionId)) : undefined;`,
     to: `? undefined : undefined;`,
   },
   {
@@ -7275,30 +7272,68 @@ const cacheText`,
     to: `    marked = mine && write(fd, bytes) >= 0;`,
   },
   // Ship run #25: the fallback names its session, the notice's age, the fold lows, writeAtomic's progress and first error.
+  // Ship run #26: the stand-in is one file per session, so no later failure erases it.
   {
     file: 'src/hook.ts',
-    name: `the fallback marker names no session`,
-    from: `  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;`,
-    to: `  return markHookFailed(panes) ? 0 : 1;`,
+    name: `the fallback goes machine-wide, not to the session's stand-in`,
+    from: ` || markHookFailed(panes, { standIn: session })`,
+    to: ``,
   },
   {
     file: SPOOL,
-    name: `the machine marker is never a session's own`,
-    from: `const standIn = valid && machine?.names === sessionId ? machine.t : undefined;`,
+    name: `the stand-in is never read`,
+    from: `const standIn = standInFile === undefined ? undefined : readMarker(standInFile);`,
     to: `const standIn = undefined;`,
   },
   {
     file: SPOOL,
-    name: `an invalid id is written into the machine marker`,
-    from: `&& at.names !== undefined && SESSION_ID.test(at.names) ?`,
-    to: `&& at.names !== undefined ?`,
+    name: `stand-ins share one file`,
+    from: "join(panes, `${HOOK_FAILED_FILE}.${sessionId}`)",
+    to: `join(panes, HOOK_FAILED_FILE)`,
   },
   {
     file: SPOOL,
-    name: `the session marker names a session too`,
-    from: `const names = session === undefined && at.names`,
-    to: `const names = at.names`,
-    equivalent: `hook() names a session only on the machine fallback, never with a session of its own, and the session marker is read only for its time`,
+    name: `a stand-in is named for any id`,
+    from: `  return SESSION_ID.test(sessionId) ? join(panes,`,
+    to: `  return true ? join(panes,`,
+  },
+  {
+    file: SPOOL,
+    name: `a session's own marker wins over a stand-in it was given`,
+    from: `const standIn = session === undefined && at.standIn !== undefined ?`,
+    to: `const standIn = at.standIn !== undefined ?`,
+    equivalent: `hook() passes standIn only after the session's own marker failed, never both at once`,
+  },
+  {
+    file: SPOOL,
+    name: `stand-ins are never swept`,
+    from: `  sweepStandIns(panes, nowMs, olderThanMs, keep);
+`,
+    to: ``,
+  },
+  {
+    file: SPOOL,
+    name: `the bound session's stand-in is swept`,
+    from: `|| id === keep) continue;`,
+    to: `) continue;`,
+  },
+  {
+    file: SPOOL,
+    name: `a stand-in name with an invalid id is swept`,
+    from: `id === undefined || !SESSION_ID.test(id) ||`,
+    to: `id === undefined ||`,
+  },
+  {
+    file: SPOOL,
+    name: `a fresh stand-in is swept`,
+    from: `nowMs - lstatSync(file).mtimeMs >= olderThanMs`,
+    to: `true`,
+  },
+  {
+    file: SPOOL,
+    name: `the sweep follows a linked panes root`,
+    from: `    if (!lstatSync(panes).isDirectory()) return;`,
+    to: `    if (false) return;`,
   },
   {
     file: TTY,

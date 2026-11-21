@@ -408,8 +408,10 @@ function finish(code: number): void {
 /**
  * The last resort: whatever got here is an internal failure, and can carry a path, so it is printed
  * the way `follow`'s is: through `clean`, capped, one line, exit 1. A `hook` prints nothing: it got here
- * only if its own module failed to load, so its record is lost, and it leaves the machine marker as
- * `hook()` does, with 1 only when none could be left (D216; the installed entry discards the status).
+ * only if `hook.js` failed to load after this module did, so its record is lost, and it leaves the
+ * machine marker as `hook()` does, with 1 only when none could be left (D216; the installed entry
+ * discards the status). A failure before this module runs, in the entry's `CHECK` or loading `cli.js`
+ * itself, never reaches here and leaves no marker (ship run #26): `CHECK` swallows it by design.
  */
 async function failed(error: unknown): Promise<number> {
   if (process.argv[2] === 'hook') return hookLost();

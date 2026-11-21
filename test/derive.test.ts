@@ -405,7 +405,9 @@ test('the known limit: a sibling made in parallel in the same message closes the
   // The asking call is not on disk while its prompt is pending (P-W2 Finding 4), so a long sibling from the
   // same message, stamped with it, is the only call in the window, and it is taken for the asking one. The
   // PermissionRequest payload carries no tool_use_id to tell them apart (2.1.316, measured 2026-11-20).
-  // This pins today's behaviour so a change to it is seen; it is not the behaviour wanted.
+  // This pins today's behaviour so a change to it is seen; it is not the behaviour wanted. KNOWN-LIMIT: if
+  // a change makes this fail by keeping the prompt open, that is the limit lifted, not a regression: flip
+  // the expectation to 10_000 and say so in the README's Hooks section.
   assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_964, 'long-sibling')] })), null);
 });
 

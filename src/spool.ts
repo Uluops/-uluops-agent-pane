@@ -3,7 +3,7 @@
 // `0700` and files `0600`; an existing symlink at the data root, the session folder or the file is
 // refused (D98: `O_NOFOLLOW` guards the leaf, and each directory is lstat'd before it's used). The
 // panes root itself is resolved once, so a dotfile-managed `~/.uluops/panes` works (D91).
-import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { cells } from './cells.js';
 import { closeQuietly, safeOpen } from './safe_open.js';
@@ -150,22 +150,35 @@ export function markerPath(panes: string, sessionId?: string): string {
   return sessionId !== undefined && SESSION_ID.test(sessionId) ? join(dataRoot(panes), sessionId, HOOK_FAILED_FILE) : join(panes, HOOK_FAILED_FILE);
 }
 
+/** `hook-failed.<session>`: a stand-in marker in the panes root, one file per session (D216). */
+const STAND_IN = new RegExp(`^${HOOK_FAILED_FILE}\\.(.+)$`);
+
+/**
+ * The stand-in for a session whose own folder couldn't take its marker (Alex 2026-11-20): in the panes
+ * root, one file per session, so no later failure, named or not, overwrites it. Ship run #26 found the
+ * first form, the machine marker naming the session, erased by the next machine-wide write: the very
+ * last-writer shape D216 rejects. Undefined for an id the pattern refuses.
+ */
+export function standInPath(panes: string, sessionId: string): string | undefined {
+  return SESSION_ID.test(sessionId) ? join(panes, `${HOOK_FAILED_FILE}.${sessionId}`) : undefined;
+}
+
 /**
  * Leaves the marker, with the spool's refusals: no link is followed, and a file that is not ours alone
  * (another owner, or a second name: a hard link) is left untouched. It is opened without `O_TRUNC` and
  * emptied only after that check, since truncating at the open would empty whatever a planted hard link
- * points at. `session` writes the session's own marker; without it, the machine one, which `names` the
- * session it stands in for when that session's folder couldn't take the marker (Alex 2026-11-20), so a
- * view of that session still shows it at any age. True when the whole marker was written; never throws.
- * `write` is `writeSync`'s shape, a parameter so a test can make the write short.
+ * points at. `session` writes the session's own marker; else `standIn` writes that session's stand-in in
+ * the panes root, for when its folder couldn't take the marker, so a view of it still shows it at any
+ * age; else the machine one. An id the pattern refuses counts as none. True when the whole marker was
+ * written; never throws. `write` is `writeSync`'s shape, a parameter so a test can make the write short.
  */
 export function markHookFailed(
   panes: string,
-  at: { readonly session?: string | undefined; readonly names?: string | undefined } = {},
+  at: { readonly session?: string | undefined; readonly standIn?: string | undefined } = {},
   write: (fd: number, bytes: Buffer) => number = writeSync,
 ): boolean {
   const session = at.session !== undefined && SESSION_ID.test(at.session) ? at.session : undefined;
-  const names = session === undefined && at.names !== undefined && SESSION_ID.test(at.names) ? ` ${at.names}` : '';
+  const standIn = session === undefined && at.standIn !== undefined ? standInPath(panes, at.standIn) : undefined;
   try {
     mkdirSync(panes, { recursive: true, mode: 0o700 });
   } catch {
@@ -174,7 +187,7 @@ export function markHookFailed(
   if (session !== undefined && !(ensureDir(dataRoot(panes)) && ensureDir(join(dataRoot(panes), session)))) return false;
   let fd: number;
   try {
-    fd = openSync(markerPath(panes, session), constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+    fd = openSync(standIn ?? markerPath(panes, session), constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
   } catch {
     return false; // ELOOP on a link, ENXIO on a FIFO with no reader.
   }
@@ -183,7 +196,7 @@ export function markHookFailed(
     const stat = fstatSync(fd);
     const mine = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();
     if (mine) ftruncateSync(fd);
-    const bytes = Buffer.from(`${Date.now()}${names}\n`, 'utf8');
+    const bytes = Buffer.from(`${Date.now()}\n`, 'utf8');
     marked = mine && write(fd, bytes) === bytes.length;
   } catch {
     marked = false;
@@ -196,25 +209,16 @@ export function markHookFailed(
   return marked;
 }
 
-/** A marker is a time and, for the machine one, at most a session id: well under this. */
-const MARKER_BYTES = 128;
-
-/** A marker's time, and the session it names if any: a regular file of ours with one name, never a link. */
-function readMarker(path: string): { readonly t: number; readonly names: string | undefined } | undefined {
+/**
+ * A marker's time, its mtime: a regular file of ours with one name, never a link. What it holds is not
+ * read: the scope is in its path, and the time in its contents is for a person looking at the file.
+ */
+function readMarker(path: string): number | undefined {
   const opened = safeOpen(path);
   if (!opened.ok) return undefined;
   try {
     const { stat } = opened;
-    if (stat.nlink !== 1 || stat.uid !== process.getuid?.()) return undefined;
-    let text = '';
-    try {
-      const buffer = Buffer.alloc(MARKER_BYTES);
-      text = buffer.toString('utf8', 0, readSync(opened.fd, buffer, 0, MARKER_BYTES, 0));
-    } catch {
-      text = ''; // Unreadable contents name no session; the marker's time still stands.
-    }
-    // Only ever compared with a view's own, valid, session id, so an id here needs no check of its own.
-    return { t: stat.mtimeMs, names: text.trim().split(' ')[1] };
+    return stat.nlink === 1 && stat.uid === process.getuid?.() ? stat.mtimeMs : undefined;
   } finally {
     closeQuietly(opened.fd);
   }
@@ -232,9 +236,8 @@ function ownDir(path: string): boolean {
 
 /**
  * When a hook last failed to record, in ms, by scope (Q1 B). `session` is this session's own failure:
- * its marker, or the machine one when that names this session (the fallback). `machine` is the machine
- * marker whatever it names. Each is undefined when it is not there. A session marker under a linked
- * folder is not read.
+ * its marker or its stand-in, the later. `machine` is the marker of a payload that named no session.
+ * Each is undefined when it is not there. A session marker under a linked folder is not read.
  */
 export interface HookFailures {
   readonly session: number | undefined;
@@ -243,11 +246,11 @@ export interface HookFailures {
 
 export function hookFailures(panes: string, sessionId?: string): HookFailures {
   const valid = sessionId !== undefined && SESSION_ID.test(sessionId);
-  const own = valid && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ? readMarker(markerPath(panes, sessionId))?.t : undefined;
-  const machine = readMarker(markerPath(panes));
-  const standIn = valid && machine?.names === sessionId ? machine.t : undefined;
+  const own = valid && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ? readMarker(markerPath(panes, sessionId)) : undefined;
+  const standInFile = sessionId === undefined ? undefined : standInPath(panes, sessionId);
+  const standIn = standInFile === undefined ? undefined : readMarker(standInFile);
   const times = [own, standIn].filter((t): t is number => t !== undefined);
-  return { session: times.length === 0 ? undefined : Math.max(...times), machine: machine?.t };
+  return { session: times.length === 0 ? undefined : Math.max(...times), machine: readMarker(markerPath(panes)) };
 }
 
 /** Removes one session's spool folder: the spool and its marker if each is a regular file, then the folder if empty. */
@@ -278,9 +281,11 @@ function touched(dir: string): number {
  * Retention (§5.3): only real directories under the data root whose names match the id pattern are
  * touched, and nothing is followed. `'all'` removes every one (uninstall). Returns
  * how many went. A data root that is a link is left alone. `keep` names a session whose folder is never
- * removed (the follower's bound session, read right after the sweep).
+ * removed (the follower's bound session, read right after the sweep). Stand-in markers go by the same
+ * rule, and are not counted: they are a session's marker, not its spool.
  */
 export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 'all' = RETENTION_MS, keep?: string): number {
+  sweepStandIns(panes, nowMs, olderThanMs, keep);
   const root = dataRoot(panes);
   let entries;
   try {
@@ -302,4 +307,25 @@ export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 
     if (removeSpool(dir)) removed += 1;
   }
   return removed;
+}
+
+/** The stand-ins' share of retention: regular files named for a valid id, in a panes root that is a real directory. */
+function sweepStandIns(panes: string, nowMs: number, olderThanMs: number | 'all', keep: string | undefined): void {
+  let entries;
+  try {
+    if (!lstatSync(panes).isDirectory()) return;
+    entries = readdirSync(panes, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const id = STAND_IN.exec(entry.name)?.[1];
+    if (!entry.isFile() || id === undefined || !SESSION_ID.test(id) || id === keep) continue;
+    const file = join(panes, entry.name);
+    try {
+      if (olderThanMs === 'all' || nowMs - lstatSync(file).mtimeMs >= olderThanMs) unlinkSync(file);
+    } catch {
+      // Gone already, or not ours to remove: the next sweep tries again.
+    }
+  }
 }

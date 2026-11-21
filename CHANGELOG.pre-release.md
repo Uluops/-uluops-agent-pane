@@ -97,6 +97,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `closeSync` cannot be made to fail without injecting it. `HookWatch` takes the panes root and gains
   `failedAt()`. Three mutants cover the marker, its link refusal and the notice.
 
+- **Fixes from ship tracker run #26 on `-uluops-agent-pane`, Alex's rulings, and a probe of the
+  installed entry** (2026-11-20; every gate passed but the last: anxiety-reader 76 CONFIDENCE_WARRANTED,
+  code-auditor 96, security 100. Release-readiness failed, NOT_READY, on a stale `dist` in a review
+  worktree: the review's setup, not the package.)
+  - The fallback marker is one file per session, `~/.uluops/panes/hook-failed.<session>` (`standInPath`;
+    `markHookFailed` takes `{ standIn }` where it took `{ names }`). The run #25 form wrote the session's
+    id into the machine marker, so the next machine-wide write, named or not, erased it, and the session's
+    view went quiet over its own lost record: the last-writer shape D216 rejects (code-auditor and
+    anxiety-reader, independently). The machine marker now holds only a time and is never a session's
+    own; `readMarker` reads the mtime alone. If the stand-in can't be written either, the hook still tries
+    the machine marker before exiting 1. Retention sweeps stand-ins by the spools' age rule, keeps the
+    bound session's, takes all on uninstall, and never sweeps through a panes root that is a link.
+  - Documented, not marked (Alex): a failure inside the entry's `CHECK`, before any of the package's code
+    runs, leaves no marker. `failed()`'s comment had implied a module that fails to load is marked; that
+    holds only for `hook.js`, after `cli.js` loaded. README and the `CHECK` comment say what the watch sees
+    instead.
+  - README: a session that dies with a prompt up keeps its `BLOCKED`, its age growing; nothing checks the
+    session is alive (spec D217, open). The exit list rests on a new probe through the installed entry,
+    not the python probe hook: the same six exits, plus a real terminal close, record the end; `SIGKILL`
+    doesn't (PROBE-RESULTS §18). Also: the install step's `cd ./-uluops-agent-pane` (a leading `-` read as
+    an option), `$CLAUDE_CONFIG_DIR` for the settings file, results as well as calls can close a main
+    prompt early, and "killed" now says `SIGKILL`.
+  - `check:pack` refuses a `dist` older than `src`. It had passed on a day-old build.
+  - One list of finding severities, `src/severity.ts`, for `findings` and `fold`: two could drift apart and
+    turn every report using the dropped word into a skipped record. The view keeps `unknown` for a
+    finding's severity, as D175 ruled (a report's word that is none of ours reads unrated).
+  - `Follower.notices` takes the wall clock as a required argument; a default of the view's clock would
+    age a marker on transcript time during a replay. `isFindingsState` replaces a cast.
+  - Tests: report `bytes` of 0 and of the largest safe integer fold, NaN, infinity and past-safe don't;
+    `writeAtomic` with a write reporting -1, bounded so a broken guard fails instead of hanging; the
+    stand-in's link and second-name refusals; the known-limit derive test says how to read its failure.
+
 - **Fixes from ship tracker run #25 on `-uluops-agent-pane`, Alex's ruling on the fallback, and two
   probes** (2026-11-20; FAIL at anxiety-reader, 67 FRAGILITY_MASKED: the marker now earned its words,
   and the gap had moved to two older claims. Every other stage passed: 97, 95, 93, 94, code-auditor 92).

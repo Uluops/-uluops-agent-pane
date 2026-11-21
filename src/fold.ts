@@ -7,6 +7,9 @@
 // event, which is what made its fold super-linear (MS-6).
 import { isDoc, type Doc } from './gate.js';
 import { count, FILE_TOOLS, HANDBACK, type PaneEvent } from './normalize.js';
+import { SEVERITIES, type Severity } from './severity.js';
+
+export type { Severity } from './severity.js';
 
 /** Tools known to have no side effects of their own, so any other tool counts as `other`. */
 const QUIET: ReadonlySet<string> = new Set([
@@ -22,9 +25,6 @@ const QUIET: ReadonlySet<string> = new Set([
 ]);
 const TOKEN_KEYS = ['input', 'cached_input', 'cache_creation', 'cache_read', 'output', 'thinking'] as const;
 const ACCURACIES = ['exact', 'estimated'] as const;
-const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
-
-export type Severity = (typeof SEVERITIES)[number];
 
 type TokenKey = (typeof TOKEN_KEYS)[number];
 

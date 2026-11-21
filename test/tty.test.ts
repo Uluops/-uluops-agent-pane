@@ -55,9 +55,9 @@ test('a follower replays a session to its end, then draws it', () => {
 test('no hooks is said whenever no signature is installed, before any agent and with none ever (D151)', () => {
   const f = follower(session());
   // Before the first step nothing has been read, so no agent has been seen: the notice shows all the same.
-  assert.equal(f.notices(0).filter((n) => n.kind === 'hooks').length, 1);
+  assert.equal(f.notices(0, 0).filter((n) => n.kind === 'hooks').length, 1);
   f.step();
-  assert.equal(f.notices(0).filter((n) => n.kind === 'hooks').length, 1);
+  assert.equal(f.notices(0, 0).filter((n) => n.kind === 'hooks').length, 1);
   assert.equal(f.health().hooks, false);
   // A session with no subagent at all: the hooks speak for the main thread too (D147).
   const home = session();
@@ -65,7 +65,7 @@ test('no hooks is said whenever no signature is installed, before any agent and 
   const bare = follower(home);
   settle(bare);
   assert.equal((bare as unknown as { facts: { instances: Map<string, unknown> } }).facts.instances.size, 0, 'no subagent was seen');
-  assert.deepEqual(bare.notices(0).filter((n) => n.kind === 'hooks').map((n) => n.text), ['no hooks']);
+  assert.deepEqual(bare.notices(0, 0).filter((n) => n.kind === 'hooks').map((n) => n.text), ['no hooks']);
 });
 
 test('the notice slot on the view line turns with the wall clock, every four seconds (D131)', () => {
@@ -111,7 +111,7 @@ test('a record normalize throws on is skipped and counted, never fatal, even one
   const inner = f as unknown as { facts: { skipped: ReadonlyMap<string, number> } };
   inner.facts = { ...inner.facts, skipped: new Map([[AGENT, 2]]) };
   assert.equal(f.health().skipped.get(AGENT), 3);
-  assert.ok(f.notices(0).some((n) => n.text === '2 records failed to read'));
+  assert.ok(f.notices(0, 0).some((n) => n.text === '2 records failed to read'));
   assert.ok(f.draw({ cols: 80, rows: 6 }, 0).length === 6, 'and the view still draws');
 });
 
@@ -833,7 +833,7 @@ test('a report String() would throw on is still read, and the follower never thr
   const f = replayed(session(handedBack(3, poisoned)));
   const text = f.draw(bigView, WALL + 60_000).join('\n');
   assert.ok(text.includes('1 reported') && text.includes('REPORT  ready'), text);
-  assert.ok(!f.notices(WALL).some((n) => n.kind === 'skipped'), 'nothing failed to read');
+  assert.ok(!f.notices(WALL, WALL).some((n) => n.kind === 'skipped'), 'nothing failed to read');
 });
 
 test('a finished agent’s transcript that is gone says so, never a blank pane', () => {
@@ -927,7 +927,7 @@ test('a PermissionRequest from the spool blocks its agent, and a SessionEnd ends
   const rows = f.draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 9));
   assert.ok(rows.some((r) => /blocked/i.test(r)), rows.join('\n'));
   assert.equal(f.health().hooks, true);
-  assert.deepEqual(f.notices(0).filter((n) => n.kind === 'hooks'), [], 'a live install says nothing');
+  assert.deepEqual(f.notices(0, 0).filter((n) => n.kind === 'hooks'), [], 'a live install says nothing');
   appendFileSync(spool, `${JSON.stringify({ event: 'SessionEnd', t_recv: sec(10), payload: { session_id: SID, reason: 'prompt_input_exit' } })}\n`);
   f.step();
   const after = f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 11))[0] ?? '';
@@ -965,7 +965,7 @@ test('a spool line that is not what the hook writes is skipped and counted, neve
   settle(f);
   const rows = f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 9));
   assert.ok(!rows.some((r) => /blocked/i.test(r)), rows.join('\n'));
-  assert.ok(f.notices(0).some((n) => n.text === '7 records skipped'), JSON.stringify(f.notices(0)));
+  assert.ok(f.notices(0, 0).some((n) => n.text === '7 records skipped'), JSON.stringify(f.notices(0, 0)));
 });
 
 test('the hook state speaks: none and dead say no hooks; drift is a fault that outranks the guess', () => {
@@ -979,7 +979,7 @@ test('the hook state speaks: none and dead say no hooks; drift is a fault that o
   ] as const) {
     const f = follower(session(), { hooks: hooksAre(state) });
     f.step();
-    const said = f.notices(0).filter((n) => n.kind === 'hooks' || n.kind === 'drift').map((n) => n.text);
+    const said = f.notices(0, 0).filter((n) => n.kind === 'hooks' || n.kind === 'drift').map((n) => n.text);
     assert.deepEqual(said, notice === undefined ? [] : [notice], state);
     assert.equal(f.health().hooks, hooks, state);
   }
@@ -1193,7 +1193,7 @@ test('a broken main line with no tool in it stops no source: only tool lines are
   appendFileSync(mainFile(home), '{"type":"assistant","message":{"usage": broken\n');
   const f = follower(home, { plain: true, hooks: hooksAre('ok') });
   settle(f);
-  assert.deepEqual(f.notices(0).filter((n) => n.kind === 'source'), []);
+  assert.deepEqual(f.notices(0, 0).filter((n) => n.kind === 'source'), []);
   assert.equal(f.health().tokens, true);
 });
 
@@ -1213,7 +1213,7 @@ test('a subagent prompt blocks its pane and never the main segment', () => {
 // --- D151: a hook that ran leaves a prompt in the spool; an answer with none says it was silent --------
 
 const silentText = "hooks silent: a prompt wasn't recorded";
-const silentAt = (f: Follower, s: number) => f.notices(Date.UTC(2026, 10, 7, 0, 0, 0) + s * 1000).filter((n) => n.text === silentText);
+const silentAt = (f: Follower, s: number) => f.notices(Date.UTC(2026, 10, 7, 0, 0, 0) + s * 1000, Date.UTC(2026, 10, 7, 0, 0, 0) + s * 1000).filter((n) => n.text === silentText);
 /** A subagent's result with a person's source on it, as the agent file holds it. */
 const agentAnswer = (s: number, source?: string) => ({
   type: 'user',
@@ -1375,7 +1375,7 @@ test('a theme bound to another name changes nothing, and a skipped theme is on t
   for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
   const rows = f.draw({ cols: 120, rows: 24 }, Date.UTC(2026, 10, 7, 0, 0, 3));
   assert.ok(!rows.join('\n').includes('Scout Prime'));
-  assert.ok(f.notices(0).some((n) => n.text === notice.text));
+  assert.ok(f.notices(0, 0).some((n) => n.text === notice.text));
   // The only fault, so it takes the slot with ⚠.
   assert.ok(rows[0]?.includes('⚠ theme skipped: x.theme.json (symlink)'), rows[0]);
 });

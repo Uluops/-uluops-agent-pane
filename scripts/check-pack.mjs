@@ -2,7 +2,7 @@
 // binary from there. This is what `files`-field and bin mistakes look like before npm sees them;
 // a run from the checkout can't catch them, because the checkout holds everything.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -20,6 +20,22 @@ const REQUIRED = [
 // The pre-release changelog is the repository's development record and never ships: npm's packer
 // can add changelog-named files whatever `files` says, so this is checked, not assumed.
 const FORBIDDEN = /(^|\/)(src|test|dist-test|scripts)\/|\.test\.|\.map$|(^|\/)CHANGELOG\.pre-release\.md$/;
+
+// `dist` is gitignored, so a checkout moved to another commit keeps its last build, and this packed it:
+// ship run #26 passed check:pack on a build a day older than the source it claimed to check.
+const stale = readdirSync('src')
+  .filter((name) => name.endsWith('.ts'))
+  .filter((name) => {
+    try {
+      return statSync(join('dist', name.replace(/\.ts$/, '.js'))).mtimeMs < statSync(join('src', name)).mtimeMs;
+    } catch {
+      return true; // No build of it at all.
+    }
+  });
+if (stale.length > 0) {
+  console.error(`check:pack: dist is older than src, run npm run build first: ${stale.join(', ')}`);
+  process.exit(1);
+}
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
 const dir = mkdtempSync(join(tmpdir(), 'agent-pane-pack-'));

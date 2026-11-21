@@ -239,8 +239,11 @@ export class Follower {
     return times.length === 0 ? undefined : Math.max(...times);
   }
 
-  /** `now` is the view's clock (transcript time while replaying); `wallMs` dates a hook's marker. */
-  notices(now: number, wallMs: number = now): ViewNotice[] {
+  /**
+   * `now` is the view's clock (transcript time while replaying); `wallMs` dates a hook's marker. Both are
+   * required: a default of `now` aged a marker on transcript time during a replay (ship run #26).
+   */
+  notices(now: number, wallMs: number): ViewNotice[] {
     const failedAt = this.hookFailedAt();
     const failed = [...this.failed.values()].reduce((sum, n) => sum + n, 0);
     return [

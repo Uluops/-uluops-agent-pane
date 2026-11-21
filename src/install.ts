@@ -243,7 +243,9 @@ const ENV = '/usr/bin/env -i HOME="$HOME"';
  * D150: the module the entry runs with `node --input-type=module -e`. It lives in `settings.json`, not in
  * `dist`, so a write to `npm root -g` can't change what checks it. `node -e` leaves the first argument at
  * `process.argv[1]`: the package folder, then the pin install computed. It hashes what `pinOf` hashes and
- * imports `dist/cli.js` as `hook` only when the two are equal; any failure is silent. One line, and no
+ * imports `dist/cli.js` as `hook` only when the two are equal; any failure is silent, and leaves no
+ * hook-failed marker, since nothing that writes one has loaded yet (ship run #26). The watch sees what
+ * repeats (a changed pin reads `refused`, a moved `node` `drift`); a passing read error goes unseen. One line, and no
  * single quote, `$` or backtick, so it is literal inside the entry's single quotes (a test asserts it).
  * macOS's `shasum` is Perl, which a project's `PERL5OPT` could reach; node under `env -i` reads nothing.
  */

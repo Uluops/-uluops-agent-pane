@@ -51,8 +51,9 @@ export function takePayload(text: string, nowMs: number, home: string): Taken {
 
 /**
  * The hook. `home` is read once and passed down (a parameter for tests). A lost record marks its own
- * session's folder, or the panes root when that can't be written (naming the session, so its views still
- * show it) or it named no session; 1 means neither marker could be left.
+ * session's folder; when that can't be written, the session's stand-in in the panes root, so its views
+ * still show it; when it named no session, or neither of those could be written, the machine marker.
+ * 1 means no marker could be left.
  */
 export async function hook(stdin: AsyncIterable<Buffer | string>, nowMs: () => number = Date.now, home: () => string = homedir): Promise<0 | 1> {
   let at: string;
@@ -69,6 +70,7 @@ export async function hook(stdin: AsyncIterable<Buffer | string>, nowMs: () => n
     taken = { outcome: 'lost' }; // stdin failed mid-read: whatever it carried is not in the spool.
   }
   if (taken.outcome !== 'lost') return 0;
-  if (taken.session !== undefined && markHookFailed(panes, { session: taken.session })) return 0;
-  return markHookFailed(panes, { names: taken.session }) ? 0 : 1;
+  const { session } = taken;
+  if (session !== undefined && (markHookFailed(panes, { session }) || markHookFailed(panes, { standIn: session }))) return 0;
+  return markHookFailed(panes) ? 0 : 1;
 }

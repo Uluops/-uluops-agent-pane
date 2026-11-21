@@ -53,6 +53,7 @@ export interface RecorderView {
 
 export type FindingsState = 'pending' | 'known' | 'unavailable';
 const FINDINGS: readonly FindingsState[] = ['pending', 'known', 'unavailable'];
+const isFindingsState = (value: unknown): value is FindingsState => (FINDINGS as readonly unknown[]).includes(value);
 
 export interface PaneView {
   readonly identity: Doc & { readonly version: string | null };
@@ -150,7 +151,7 @@ export function project(agent: AgentFacts, signals: Signals, health: ViewHealth)
   const said = report?.findings;
   // A report's own word for its findings, if it is one of ours; anything else reads unavailable, never pending.
   const state: FindingsState =
-    report === null || !finished(life) ? 'pending' : FINDINGS.includes(said as FindingsState) ? (said as FindingsState) : 'unavailable';
+    report === null || !finished(life) ? 'pending' : isFindingsState(said) ? said : 'unavailable';
   const shown = state === 'known' ? agent.findings : [];
   return {
     identity: { ...identity, version: typeof version === 'string' ? version : null },

@@ -309,6 +309,9 @@ test('event data of the wrong type is skipped and counted, never folded (ship ru
     ['finding severity outside the contract', report('r', [{ title: 'x', severity: 'urgent' }])],
     ['report bytes below 0', { ...report('r', []), data: { ...report('r', []).data, bytes: -1 } }],
     ['report bytes not whole', { ...report('r', []), data: { ...report('r', []).data, bytes: 1.5 } }],
+    ['report bytes not a number', { ...report('r', []), data: { ...report('r', []).data, bytes: Number.NaN } }],
+    ['report bytes infinite', { ...report('r', []), data: { ...report('r', []).data, bytes: Number.POSITIVE_INFINITY } }],
+    ['report bytes past the safe integers', { ...report('r', []), data: { ...report('r', []).data, bytes: Number.MAX_SAFE_INTEGER + 1 } }],
     ['findings that are not a list', { ...report('r', []), data: { ...report('r', []).data, items: { title: 'x' } } }],
     ['spawn with no agent object', event('agent_spawned', 2, { agent: 'scout' })],
   ];
@@ -317,6 +320,15 @@ test('event data of the wrong type is skipped and counted, never folded (ship ru
     const after = foldAll(before, [bad]);
     assert.equal(after.skipped.get('a'), 1, what);
     assert.deepEqual(after.instances.get('a'), before.instances.get('a'), `${what}: no fact moved`);
+  }
+});
+
+test('report bytes of 0, and of the largest safe integer, are counts (ship run #26)', () => {
+  // The other side of the boundary the wrong-type table pins: a check of `<= 0` would refuse an empty report.
+  for (const bytes of [0, Number.MAX_SAFE_INTEGER]) {
+    const facts = foldAll(NO_FACTS, [start(1), { ...report('r', []), data: { ...report('r', []).data, bytes } }]);
+    assert.equal(facts.skipped.get('a'), undefined, String(bytes));
+    assert.equal(facts.instances.get('a')?.report?.bytes, bytes);
   }
 });
 
