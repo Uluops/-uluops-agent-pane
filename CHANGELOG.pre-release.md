@@ -101,6 +101,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The region painters moved from `paint.ts` to `src/regions.ts`** (recorder spec v0.6.4 §6.10,
+  P-c2a0, the first part of P-c2). Nothing a pane draws changes. P-c2's open pane composes its
+  header and the rows under its band in a new `open_pane.ts` from the same painters `paint` uses, and
+  `open_pane.ts` cannot import `paint.ts`, which will import it. The move is verbatim: every line of the
+  old `paint.ts` is in one of the two files, and the only new lines are imports, re-exports and the
+  header comment. `paint.ts` keeps the row and table forms (`row`, `rowColumns`, `rowHeading`,
+  `headerLine`, `findingsLine`, `countersLines`) and `paintPane`, and re-exports every type it
+  exported before (`Surface`, `ReportView`, `Look`, `Captioned`, `RowColumns`, `PaintedLines`), so no
+  importer changes.
+  - **Three more than the spec listed.** §6.10 names the constants "they read" and then lists eight.
+    The moved painters also read `INDENT` and `BAR_FLOOR`, and `Surface` refers to `RowColumns`, so
+    those three moved as well. Left in `paint.ts`, they would have had `regions.ts` import `paint.ts`
+    back, the cycle the move exists to avoid.
+  - **Mutants re-pointed.** All 127 of `paint.ts`'s mutants were matched by anchor: 71 now name
+    `regions.ts` and 56 stay. Every one of the 1,335 anchors occurs exactly once in its file. No
+    mutant was added or changed.
+  - **`apply_layout.ts`'s opening comment** said that only the header sees the profile, "so a theme
+    can't reach a data region". `paint` draws a theme's captions over data regions and the report's
+    closing, so the comment now says that no theme text enters a data region's node, and that a theme
+    reaches one only in `paint`, as a caption or the closing.
+  - `regions` joins the stages that `test/stages.test.ts` holds to local imports, no clock and no
+    module memory. madge still finds the two older cycles (`derive > fold > normalize > ingest`,
+    `normalize > ingest`) and no new one. Frame cost is unchanged (tiles 4.89 ms, cards 1.70, focus
+    2.29, against 16).
+
 - **A hook that loses a record now says so** (Alex 2026-11-19, from ship tracker run #21: code-auditor
   UNSOUND, AF-002 on the spool's write path). The hook still exits 0 and prints nothing. When
   `takePayload` returns `false` (a cut payload, a refused session, a failed append) or anything throws,
