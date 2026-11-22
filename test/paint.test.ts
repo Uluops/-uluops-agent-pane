@@ -347,7 +347,8 @@ test('the full header shows a themed title, the lead, the name, and status at th
   assert.equal(cells(top as string), 54);
   assert.deepEqual([lead, name, task], ['"An unexamined life is not worth living."', 'socrates-analyst', 'Examine the auth design']);
   const failed = at(tweak({ status: { signal: 'error', error_kind: 'server_error' } }), 'standard', 54, socrates);
-  assert.equal(failed[1], '"server_error"', 'on error the lead is what went wrong (D107)');
+  assert.equal(failed[1], 'server_error', 'on error the lead is what went wrong, a fact, not quoted (D107; Alex 2026-11-22)');
+  assert.equal(at(view, 'standard', 54, socrates)[1], '"An unexamined life is not worth living."', 'the epigraph keeps its quotes');
   const stopped = at(tweak({ status: { signal: 'done', stop: 'interrupt' } }), 'standard', 54, socrates);
   assert.ok(stopped[0]?.endsWith('■ INTERRUPTED'), stopped[0]);
   assert.ok(!stopped.includes('interrupted'), 'no separate stop line: the state says it (D137)');
@@ -490,8 +491,11 @@ test('captions come from the theme only where the tier carries voice', () => {
 
 test('the meter takes no caption, even from a hand-built look (D163)', () => {
   const look = { labels: { token_meter: 'WORDS SPENT' }, closing: null } as unknown as Look;
-  const lines = at(view, 'focus', 60, socrates, look);
-  assert.ok(lines.length > 0 && !lines.some((line) => line.includes('WORDS SPENT')), lines.join('\n'));
+  // `standard` draws the meter's caption through `caption()`; H's meter row reads the meter's own label (§6.3).
+  for (const tier of ['standard', 'focus']) {
+    const lines = at(view, tier, 60, socrates, look);
+    assert.ok(lines.some((line) => line.includes('TOKENS')) && !lines.some((line) => line.includes('WORDS SPENT')), `${tier}\n${lines.join('\n')}`);
+  }
 });
 
 test('the band takes no caption, even from a hand-built look (recorder spec b2)', () => {

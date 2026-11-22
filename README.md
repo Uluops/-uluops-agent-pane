@@ -119,6 +119,20 @@ Each region names its glyphs on its own header line. All of them:
 | `▁`…`▇` | recorder, `spend` | tokens spent in the cell, per second of it, on a square-root scale; the key gives the full height as a rate (`▇ 9.8k/s`), one scale for every band on screen; `—` across the lane when the meter is stopped |
 | `⏸` `═` `┄` `≈` | recorder, `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
 
+- **The open pane's header.** At its left is a 12 × 6 space kept for the agent's sprite, with the
+  glyph in its corner. Beside it, the first row holds the title, `#2` when agents share a definition,
+  the name Claude Code reports and the version, and at its right how long the agent has existed
+  (`10m 41s`: from its spawn to its stop, or to now while it runs) and its state. Then the
+  epigraph, or on `error` what went wrong; the task; the counts (`ACTIVITY 29 tools  0.0s waited
+  FILES 3`); while it runs, what it is doing (`› Grep 41s`); the read and write tally; and the
+  tokens (`TOKENS 36.5k · cache read 56%`). A name too long for the first row takes a row of its
+  own, cut from the left so its end shows, and never reaches the state's columns. On a terminal of
+  about 154 columns or more, the token bar and its legend sit on the tokens row; narrower, they draw
+  under the band. Below about 54 columns the space goes and the header is the plain one, with the
+  time before the state. Rows change only when the state changes or a fact arrives (the task, the
+  name), so the band does not move as numbers grow. An agent quiet for 6 hours, even one holding a
+  prompt, has its time end at its last event: the time drops back there, and the state beside it
+  says why (`⏸ BLOCKED 7h`).
 - **The recorder** is the open pane's band, under the header, from the agent's first tool call: an
   axis, four lanes over the agent's own life, and a key naming the marks drawn. Each cell is a power
   of two seconds wide, the smallest that fits; `≥64s` left of the axis says the record is coarser than

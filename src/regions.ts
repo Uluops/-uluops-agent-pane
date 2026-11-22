@@ -155,6 +155,15 @@ export function whole(parts: readonly string[], width: number, gap = GAP): strin
   return '';
 }
 
+/** The lead row: on `error`, what went wrong, as the fact it is; else the theme's epigraph, quoted as the
+ *  theme's voice (D107). Quotes on an error kind made an observed fact read as a line a theme wrote
+ *  (Alex 2026-11-22: no quotes on the error kind, at every tier). */
+export function leadText(header: HeaderNode): string | null {
+  if (header.lead === null) return null;
+  const failed = header.status.signal === 'error' && header.lead === header.status.error_kind;
+  return failed ? header.lead : `"${header.lead}"`;
+}
+
 /** The full header, as text until sprites draw (D139): title and version, the state cell at the right,
  *  the lead, the name and the task. The stop's cause is in the state word (D137). A `focus` pane too
  *  narrow for H draws this, with its elapsed time before the state cell (recorder spec §6.3). */
@@ -168,7 +177,8 @@ export function headLines(header: HeaderNode, width: number, elapsed = ''): (str
   // With no room for a title, status stands alone: padding it would cut it for nothing.
   const at = (left === '' ? 0 : cells(left) + Math.max(GAP.length, width - cells(left) - cells(clock) - cells(status))) + cells(clock);
   const top = stated(`${left}${' '.repeat(at - cells(clock) - cells(left))}${clock}${status}`, at, status, header);
-  const lead = header.lead === null ? [] : [`"${header.lead}"`];
+  const said = leadText(header);
+  const lead = said === null ? [] : [said];
   // With no theme the title is the harness's name (D121), and a second line saying it again says nothing.
   const name = header.name === header.title ? [] : [header.name];
   return [top, ...lead, ...name, ...(header.task === null ? [] : [header.task])];

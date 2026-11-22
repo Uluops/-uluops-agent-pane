@@ -372,3 +372,27 @@ test('d4: the §6.2 rows H draws', () => {
     assert.equal(/[█▓▒▚]{20}/.test(all), /█ input 12/.test(all), `${w}`);
   }
 });
+
+test('b4, P-c2a1: a live open pane one second later changes only its times: the elapsed time, the action\'s age, the band\'s axis', () => {
+  let serial = 0;
+  const T0 = 1_794_873_600_000;
+  const ev = (type: string, t: number, data: object = {}): PaneEvent => ({ spec: 'agent-pane-event/0.3', event_id: `s${(serial += 1)}`, t_ms: t, session_id: 's', agent_instance_id: 'a', type, data: data as PaneEvent['data'] });
+  const events = [
+    ev('agent_spawned', T0, { agent: { name: 'scout', agent_type: 'explorer' }, task_summary: 'look' }),
+    ev('tool_call', T0 + 1000, { call_id: 'c1', tool: 'Read', phase: 'start' }),
+    ev('tool_call', T0 + 2500, { call_id: 'c1', phase: 'end' }),
+  ];
+  const HEALTH: ViewHealth = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
+  const STATUS: Status = { session: 'abcdef0123', label: 'demo', replaying: false, notices: [] };
+  const LOOKS: Looks = { layout: DEFAULT_LAYOUT, themes: [], archetypes: new Map<unknown, Theme>([['default', { theme_id: 'archetype/default', sprite: { glyph: 'o' } }]]) };
+  const rows = (now: number) => frame(foldAll(NO_FACTS, events), HEALTH, now, { cols: 120, rows: 40 }, { cursor: 'a', selected: 'a' }, STATUS, LOOKS).rows;
+  const a = rows(T0 + 20_000);
+  const b = rows(T0 + 21_000);
+  const changed = a.map((row, n) => (row === b[n] ? null : n)).filter((n) => n !== null);
+  const top = a.findIndex((r) => r.includes('scout'));
+  const action = a.findIndex((r) => r.includes('› Read'));
+  const axis = a.findIndex((r) => /│ +0s .*now/.test(r));
+  assert.deepEqual(changed, [top, action, axis], `rows ${changed.join(', ')} changed\n${a.join('\n')}\n---\n${b.join('\n')}`);
+  assert.equal((a[top] ?? '').replace(' 20s ', ' 21s '), b[top], 'row 1: the elapsed time, and nothing else');
+  assert.equal((a[action] ?? '').replace('Read 17s', 'Read 18s'), b[action], 'the action: its age, and nothing else');
+});

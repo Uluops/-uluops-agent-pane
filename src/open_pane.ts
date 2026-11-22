@@ -16,6 +16,7 @@ import {
   doing,
   GAP,
   headLines,
+  leadText,
   legendPart,
   stated,
   tallyText,
@@ -177,9 +178,8 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
   const meter = find<TokenNode>('token_meter');
   const ledger = tree.regions.find((r) => r.region === 'file_ledger') as FilesNode | undefined;
   const live = header.status.signal !== 'done';
-  // The lead: what went wrong on `error`, as a fact; else the epigraph, quoted (D107).
-  const failed = header.status.signal === 'error' && header.lead !== null && header.lead === header.status.error_kind;
-  const lead = header.lead === null ? [] : [fit(failed ? header.lead : `"${header.lead}"`, width)];
+  const said = leadText(header);
+  const lead = said === null ? [] : [fit(said, width)];
   const task = header.task === null ? [] : [fit(header.task, width)];
   const activity =
     counters === undefined
