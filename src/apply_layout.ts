@@ -2,7 +2,8 @@
 // the tier decides content, so a title's length can't decide whether a fact shows. The tree's shape is
 // what a painter may truncate by (D83): `status` never clips, `tally` prints whole or not at all, and
 // every other text may clip. Each region function sees only its own slice of the view, and only the
-// header sees the profile, so a theme can't reach a data region.
+// header sees the profile, so no theme text enters a data region's node. A theme reaches a data region
+// only in `paint`, as the caption over it or the report's closing (`regions.ts`, recorder spec §6.10).
 //
 // Rounding is JavaScript's, ties up: the Python prototype's printf rounds them to even, so `1250` is
 // `1.3k` here and `1.2k` there. Every painter prints the tree's text, so this is the one rounding.
