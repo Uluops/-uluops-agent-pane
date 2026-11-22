@@ -138,3 +138,25 @@ export function wrap(text: string, width: number): string[] {
   }
   return line === '' && out.length > 0 ? out : [...out, indent + line];
 }
+
+/** The longest a duration draws: `998d 23h`. Row 1 reserves it (recorder spec §6.5). */
+export const DURATION_CELLS = 8;
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * How long a span ran, from milliseconds, for the open pane's elapsed time (recorder spec §6.4): `41s`,
+ * `1m 00s`, `1h 00m`, `1d 00h`, and `999d+` from 999 days, the `+` meaning "at least" as on a findings
+ * count (D79), so a forged year-0001 start cannot widen row 1. Never more than `DURATION_CELLS`. `age()`
+ * cannot serve: it rounds to minutes, and a live header ticks seconds. A span that is not finite, or ends
+ * before it starts, is `—`.
+ */
+export function duration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${pad2(s % 60)}s`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${pad2(Math.floor(s / 60) % 60)}m`;
+  const days = Math.floor(s / 86400);
+  return days >= 999 ? '999d+' : `${days}d ${pad2(Math.floor(s / 3600) % 24)}h`;
+}

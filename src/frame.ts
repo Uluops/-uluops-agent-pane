@@ -13,7 +13,8 @@ import { cells } from './cells.js';
 import { keyLine, peakRate, scalePart, type KeyPart, type Scale, type StripSpan } from './recorder.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
 import { viewLine, type ViewNotice } from './view_line.js';
-import { member, waveSpans, type Member } from './wave.js';
+import { H_TIER } from './open_pane.js';
+import { lifeOf, member, waveSpans, type Member } from './wave.js';
 
 export interface Status {
   readonly session: string;
@@ -130,21 +131,30 @@ export function frame(
     }
   });
   const waves = waveSpans(members);
-  // Each placed pane's tree once, and its band's span: the open pane's own life (D190), a grid pane's wave.
-  const trees = plan.placements.map((placement): { tree: PaneTree; band: RecorderNode | null; span: StripSpan | null } | null => {
+  // A `focus` pane's own life (recorder spec §6.4, D222): the header's elapsed time, and the open pane's
+  // band span, one value so the two cannot disagree. A grid member's ends by D212's stalled clause too.
+  const lifeSpan = (id: string, grid: boolean): StripSpan | null => {
+    const { agent, signals, view } = of(id);
+    const own = lifeOf(agent.life, signals, view.recorder?.open ?? null, grid);
+    return own === null ? null : { start: own.start, end: own.end ?? now, live: own.end === null, held: own.end === null };
+  };
+  // Each placed pane's tree once, its life at `focus`, and its band's span: the open pane's own life
+  // (D190), a grid pane's wave.
+  const trees = plan.placements.map((placement): { tree: PaneTree; band: RecorderNode | null; span: StripSpan | null; life: StripSpan | null } | null => {
     try {
       const tree = treeOf(placement.id, placement.tier);
+      const open = placement.scroll !== undefined;
+      const life = placement.tier === H_TIER ? lifeSpan(placement.id, !open) : null;
       const band = (tree.regions.find((r) => r.region === 'recorder') as RecorderNode | undefined) ?? null;
-      if (band === null) return { tree, band, span: null };
-      if (placement.scroll !== undefined) {
-        const stopped = band.stop !== null;
-        return { tree, band, span: { start: band.born, end: band.stop ?? now, live: !stopped, held: !stopped } };
-      }
-      return { tree, band, span: waves.get(placement.id) ?? null };
+      if (band === null) return { tree, band, span: null, life };
+      if (open) return { tree, band, span: life, life };
+      return { tree, band, span: waves.get(placement.id) ?? null, life };
     } catch {
       return null;
     }
   });
+  // Row 1 reserves the widest ordinal in the view, since a late name can change a pane's own (§6.5).
+  const ordinal = Math.max(0, ...[...numbers.values()].map((n) => (n === null ? 0 : cells(`#${n}`))));
   // One spend scale for every pane that draws spend (§5.3): the band and the `line` strips, not tiles
   // (`peakRate` says 0 for them). Each pane is tried alone.
   let scale: Scale | undefined;
@@ -165,11 +175,12 @@ export function frame(
       const theme = resolve(agent.identity, looks.themes, looks.archetypes);
       const entry = trees[k];
       if (entry === undefined || entry === null) throw new Error('no tree');
-      const { tree, span } = entry;
+      const { tree, span, life } = entry;
       const body = bodies.get(placement.id);
       const space = placement.tier === rowTier && columns !== undefined ? { ...inner(placement), columns } : inner(placement);
       const banded = span === null ? {} : { span, ...(scale === undefined ? {} : { scale }) };
-      const { lines, bottom, key } = paintPane(tree, { ...space, ...banded, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
+      const lived = placement.tier !== H_TIER ? {} : { ordinal, ...(life === null ? {} : { life }) };
+      const { lines, bottom, key } = paintPane(tree, { ...space, ...banded, ...lived, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
       if (key !== undefined) keyed.push(key);
       return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans), ...(bottom === undefined ? {} : { bottom }) };
     } catch {

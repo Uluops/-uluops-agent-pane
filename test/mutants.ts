@@ -22,6 +22,7 @@ const CELLS = 'src/cells.ts';
 const LAYOUT = 'src/apply_layout.ts';
 const PAINT = 'src/paint.ts';
 const REGIONS = 'src/regions.ts';
+const OPEN_PANE = 'src/open_pane.ts';
 const RECORDER = 'src/recorder.ts';
 const COMPOSE = 'src/compose.ts';
 const FRAME = 'src/frame.ts';
@@ -3182,8 +3183,8 @@ const cacheText`,
   {
     file: REGIONS,
     name: `status leaves the right edge`,
-    from: `const at = left === '' ? 0 : cells(left) + Math.max(GAP.length, width - cells(left) - cells(status));`,
-    to: `const at = left === '' ? 0 : cells(left) + GAP.length;`,
+    from: `const at = (left === '' ? 0 : cells(left) + Math.max(GAP.length, width - cells(left) - cells(clock) - cells(status))) + cells(clock);`,
+    to: `const at = (left === '' ? 0 : cells(left) + GAP.length) + cells(clock);`,
   },
   {
     file: REGIONS,
@@ -3251,8 +3252,8 @@ const cacheText`,
   {
     file: PAINT,
     name: `the full header is the line header`,
-    from: `lines.push(...(region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));`,
-    to: `lines.push(headerLine(region, width));`,
+    from: `lines.push(...(open !== null ? open.lines : region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));`,
+    to: `lines.push(...(open !== null ? open.lines : [headerLine(region, width)]));`,
   },
   {
     file: REGIONS,
@@ -3275,8 +3276,8 @@ const cacheText`,
   {
     file: REGIONS,
     name: `a lone status is padded`,
-    from: `const at = left === '' ? 0 :`,
-    to: `const at = false ? 0 :`,
+    from: `const at = (left === '' ? 0 :`,
+    to: `const at = (false ? 0 :`,
   },
   {
     file: PAINT,
@@ -3811,8 +3812,8 @@ const cacheText`,
   {
     file: REGIONS,
     name: `the full header marks its title as state`,
-    from: `const top = stated(\`\${left}\${' '.repeat(at - cells(left))}\${status}\`, at, status, header);`,
-    to: `const top = stated(\`\${left}\${' '.repeat(at - cells(left))}\${status}\`, 0, status, header);`,
+    from: `const top = stated(\`\${left}\${' '.repeat(at - cells(clock) - cells(left))}\${clock}\${status}\`, at, status, header);`,
+    to: `const top = stated(\`\${left}\${' '.repeat(at - cells(clock) - cells(left))}\${clock}\${status}\`, 0, status, header);`,
   },
   {
     file: REGIONS,
@@ -5576,8 +5577,8 @@ const cacheText`,
   {
     file: REGIONS,
     name: `the legend names nothing`,
-    from: `side.map((s) => \`\${glyph(s)} \${NAMES[s.component] ?? s.component} \${s.text}\`)`,
-    to: `side.map((s) => \`\${glyph(s)} \${s.text}\`)`,
+    from: `return \`\${BLOCKS[s.component] ?? '?'} \${NAMES[s.component] ?? s.component} \${s.text}\`;`,
+    to: `return \`\${BLOCKS[s.component] ?? '?'} \${s.text}\`;`,
   },
   {
     file: REGIONS,
@@ -6531,16 +6532,14 @@ const cacheText`,
   {
     file: FRAME,
     name: `every pane gets a span`,
-    from: `      if (placement.scroll !== undefined) {
-        const stopped = band.stop !== null;`,
-    to: `      if (false) {
-        const stopped = band.stop !== null;`,
+    from: `if (open) return { tree, band, span: life, life };`,
+    to: `if (false) return { tree, band, span: life, life };`,
   },
   {
-    file: FRAME,
+    file: WAVE,
     name: `a stopped band runs to now`,
-    from: `end: band.stop ?? now, live: !stopped, held: !stopped`,
-    to: `end: now, live: !stopped, held: !stopped`,
+    from: `if (finished(life)) return { start: life.born_t, end: stoppedAt(life) };`,
+    to: `if (finished(life)) return { start: life.born_t, end: null };`,
   },
   {
     file: FOLD,
@@ -6602,8 +6601,8 @@ const cacheText`,
   {
     file: WAVE,
     name: `no cap on a live member`,
-    from: `silent || quiet >= LIVE_CAP_MS`,
-    to: `silent`,
+    from: `return { born, end: silent || quiet >= LIVE_CAP_MS ? (raw.last_t as number) : null };`,
+    to: `return { born, end: silent ? (raw.last_t as number) : null };`,
   },
   {
     file: WAVE,
@@ -6737,8 +6736,8 @@ const cacheText`,
   {
     file: FRAME,
     name: `a grid pane draws no band`,
-    from: `      return { tree, band, span: waves.get(placement.id) ?? null };`,
-    to: `      return { tree, band, span: null };`,
+    from: `return { tree, band, span: waves.get(placement.id) ?? null, life };`,
+    to: `return { tree, band, span: null, life };`,
   },
   // P-c1b1 (recorder spec c4's strip clauses, c5, c6, c7, c9).
   {
@@ -7466,4 +7465,57 @@ const cacheText`,
     from: `    failure ??= { error }; // A close can be where a full disk first says so.`,
     to: `    failure = { error };`,
   },
+  // P-c2a1: the open pane's header as q8d H (recorder spec §6.3-§6.5; d1-d7's controls, and the rows H builds).
+  { file: OPEN_PANE, name: `the harness name drawn when it equals the title (d1)`, from: `const named = header.name !== header.title;`, to: `const named = true;` },
+  { file: OPEN_PANE, name: `H_FLOOR set to 30 (d1)`, from: `export const H_FLOOR = TITLE_MIN + cells(ORDINAL_AT_FLOOR) + GAP.length + DURATION_CELLS + GAP.length + STATE_RESERVE;`, to: `export const H_FLOOR = 30;` },
+  { file: OPEN_PANE, name: `spans left unshifted beside the sprite (d1)`, from: `spans: line.spans.map((span) => ({ ...span, at: span.at + COLUMN_AT }))`, to: `spans: line.spans` },
+  { file: OPEN_PANE, name: `row 1a decided on the current elapsed width (d2)`, from: `const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;`, to: `const left = width - GAP.length - cells(elapsed(surface)) - GAP.length - STATE_RESERVE;` },
+  { file: OPEN_PANE, name: `the state cell cut before the title (d7)`, from: `const status = stateCell(header);`, to: `const status = fit(stateCell(header), 5);` },
+  {
+    file: OPEN_PANE,
+    name: `a fit that reads a label's width (d6)`,
+    from: `          countsRow(tree, look, counters, ledger, width),`,
+    to: `          ...(cells(caption(tree, look, counters)) > 8 ? [caption(tree, look, counters)] : []),
+          countsRow(tree, look, counters, ledger, width),`,
+  },
+  { file: OPEN_PANE, name: `a fit that reads the title's width (d6)`, from: `const floor = Math.min(cells(header.title), TITLE_MIN);`, to: `const floor = cells(header.title);` },
+  {
+    file: OPEN_PANE,
+    name: `a fit that reads the legend's width (d2)`,
+    from: `const barBeside = meter !== undefined && meter.available && width >= BAR_BESIDE;`,
+    to: `const barBeside = meter !== undefined && meter.available && width >= cells(meterHead(meter, width)) + 64 + cells(meter.segments.filter((s) => s.value > 0).map(legendPart).join(GAP));`,
+  },
+  { file: OPEN_PANE, name: `a themed word past the reserve is kept (d7)`, from: `const shown = cells(own) <= STATE_RESERVE ? own : \`\${glyph} \${specWord(signal, stop).toUpperCase()}\`;`, to: `const shown = own;` },
+  {
+    file: OPEN_PANE,
+    name: `an age past the state reserve is kept`,
+    from: `  return cells(aged) <= STATE_RESERVE ? aged : shown;`,
+    to: `  return aged;`,
+    equivalent: `Only \`blocked\` and \`long_tool\` carry an age, and both draw spec words (\`STATE\` gives them one, which wins over a theme's): \`⏸ BLOCKED 1000h\` is 15 cells, under the 19-cell reserve \`■ SESSION ENDED 23h\` sets. Kept as §6.5's rule for a state that gains an age and a narrower spec word later.`,
+  },
+  { file: OPEN_PANE, name: `row 1a reaches the state cell's columns (d7, D232)`, from: `const room1a = width - STATE_RESERVE - GAP.length;`, to: `const room1a = width;` },
+  { file: OPEN_PANE, name: `the error kind quoted as an epigraph (D107)`, from: `fit(failed ? header.lead : \`"\${header.lead}"\`, width)`, to: `fit(\`"\${header.lead}"\`, width)` },
+  { file: OPEN_PANE, name: `a done pane keeps its action row (d1)`, from: `...(live ? [doing(counters, width)] : []),`, to: `doing(counters, width),` },
+  { file: OPEN_PANE, name: `a tally too wide is cut, not blank (D128)`, from: `cells(tallyText(counters.tally)) <= width ? tallyText(counters.tally) : '',`, to: `tallyText(counters.tally),` },
+  { file: OPEN_PANE, name: `a default caption is cut like a theme's`, from: `text !== null && text !== plain && cells(text) > TITLE_MIN;`, to: `text !== null && cells(text) > TITLE_MIN;` },
+  { file: OPEN_PANE, name: `the glyph leaves its corner (D192)`, from: `const corner = row === 0 && header.glyph !== null ? header.glyph : '';`, to: `const corner = '';` },
+  { file: OPEN_PANE, name: `counters removed from BESIDE at focus (d5)`, from: `focus: ['token_meter', 'counters'],`, to: `focus: ['token_meter'],` },
+  { file: OPEN_PANE, name: `the widest ordinal not reserved`, from: `surface.ordinal === undefined || surface.ordinal === 0 ? 0 : surface.ordinal + 1`, to: `0` },
+  { file: WAVE, name: `the open pane ends a stall at its last event (d3)`, from: `const silent = grid && signals.active.includes('stalled') && open === null;`, to: `const silent = signals.active.includes('stalled') && open === null;` },
+  { file: WAVE, name: `a life from the latest tool start (d3)`, from: `if (finished(life)) return { start: life.born_t, end: stoppedAt(life) };`, to: `if (finished(life)) return { start: life.start_t ?? life.born_t, end: stoppedAt(life) };` },
+  { file: WAVE, name: `a life with no 6-hour cap (d3)`, from: `return { start: life.born_t, end: silent || quiet >= LIVE_CAP_MS ? (life.last_t as number) : null };`, to: `return { start: life.born_t, end: silent ? (life.last_t as number) : null };` },
+  { file: CELLS, name: `a minute reads as seconds`, from: `  if (s < 60) return \`\${s}s\`;`, to: `  if (s <= 60) return \`\${s}s\`;` },
+  { file: CELLS, name: `a duration's seconds lose their pad`, from: `\${Math.floor(s / 60)}m \${pad2(s % 60)}s`, to: `\${Math.floor(s / 60)}m \${s % 60}s` },
+  { file: CELLS, name: `999 days drawn as days`, from: `return days >= 999 ? '999d+'`, to: `return days > 999 ? '999d+'` },
+  { file: REGIONS, name: `the elapsed time pushes the state cell into a cut`, from: `const clock = elapsed === '' || cells(elapsed) + GAP.length + cells(status) > width ? '' : \`\${elapsed}\${GAP}\`;`, to: `const clock = elapsed === '' ? '' : \`\${elapsed}\${GAP}\`;` },
+  {
+    file: FRAME,
+    name: `the open band keeps its own span, not the life (d3)`,
+    from: `if (open) return { tree, band, span: life, life };`,
+    to: `if (open) return { tree, band, span: { start: band.born, end: band.stop ?? now, live: band.stop === null, held: band.stop === null }, life };`,
+  },
+  { file: FRAME, name: `grid focus members get no life (d3)`, from: `const life = placement.tier === H_TIER ? lifeSpan(placement.id, !open) : null;`, to: `const life = open ? lifeSpan(placement.id, false) : null;` },
+  { file: FRAME, name: `frame reserves no ordinal`, from: `const ordinal = Math.max(0, ...[...numbers.values()].map((n) => (n === null ? 0 : cells(\`#\${n}\`))));`, to: `const ordinal = 0;` },
+  { file: PAINT, name: `the beside regions drawn again under the band (d5)`, from: `if (open !== null && open.beside.has(region.region)) {`, to: `if (false) {` },
+  { file: PAINT, name: `the meter's bar under the band while it is beside (d1)`, from: `region.mode === 'full' && !open.barBeside)`, to: `region.mode === 'full')` },
 ];

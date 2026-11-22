@@ -1,0 +1,374 @@
+// P-c2a1: the open pane's header as q8d H (recorder spec §6.3-§6.5, checks d1, d2, d3, d5's `focus` half,
+// d6 and d7, and the §6.2 rows this part builds, d4). `paint` is driven with a hand-built `Surface`, so a
+// check names its life and its width; d3 then runs whole frames from events, where `frame` builds the life.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { applyLayout, type Layout } from '../src/apply_layout.js';
+import { cells, duration, DURATION_CELLS } from '../src/cells.js';
+import { DEFAULT_LAYOUT } from '../src/default_layout.js';
+import { foldAll, NO_FACTS } from '../src/fold.js';
+import { frame, lookOf, type Looks, type Status } from '../src/frame.js';
+import type { PaneEvent } from '../src/normalize.js';
+import { BAR_BESIDE, BESIDE, COLUMN_AT, H_FLOOR, STATE_RESERVE } from '../src/open_pane.js';
+import { paint, paintStyled, type Surface } from '../src/paint.js';
+import type { PaneView, ViewHealth } from '../src/project.js';
+import type { StripSpan } from '../src/recorder.js';
+import type { Theme } from '../src/resolve.js';
+
+const root = new URL('../../', import.meta.url);
+const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;
+const layout = json<Layout>('default.layout.json');
+const socrates = json<Theme>('socrates.theme.json');
+const plain: Theme = { theme_id: 'plain', sprite: { glyph: 'o' } };
+const sample = json<PaneView>('sample.view.json');
+const view: PaneView = { ...sample, status: { ...sample.status, error_kind: null, stop: null }, activity: { ...sample.activity, tally_estimated: false } };
+type Tweak = { [K in keyof PaneView]?: Partial<PaneView[K]> };
+const tweak = (changes: Tweak, from: PaneView = view): PaneView => ({
+  ...from,
+  ...Object.fromEntries(Object.entries(changes).map(([key, part]) => [key, { ...(from[key as keyof PaneView] as object), ...part }])),
+});
+const born = (sample.recorder as NonNullable<PaneView['recorder']>).born;
+const lived = (ms: number, live = true): StripSpan => ({ start: born, end: born + ms, live, held: live });
+
+/** An open pane `inside` cells wide (a terminal two wider), its life `ms` long. */
+const open = (v: PaneView, inside: number, profile: Theme = plain, more: Partial<Surface> & { ordinal?: number } = {}, ms = 641_000) => {
+  const theme = profile;
+  const life = more.life ?? lived(ms, v.status.signal !== 'done');
+  return paint(applyLayout(layout, v, theme, { tier: 'focus', ordinal: more.ordinal ?? null }), { width: inside, life, ...more }, lookOf(theme));
+};
+/** The header column's rows: each line's text from `COLUMN_AT`, until the first line that is not in the
+ *  column (the band's rule, the meter's bar, a region's caption). */
+const column = (lines: readonly string[]): string[] => {
+  const out: string[] = [];
+  for (const [n, line] of lines.entries()) {
+    if (n > 0 && line !== '' && !line.startsWith(' '.repeat(COLUMN_AT))) break;
+    out.push(line.slice(COLUMN_AT));
+  }
+  return out;
+};
+/** Where the band starts: its top rule. */
+const bandRow = (lines: readonly string[]) => lines.findIndex((l) => l.startsWith('─'));
+const withBand = (v: PaneView, inside: number, profile: Theme = plain, ms = 41_000, more: Partial<Surface> = {}) => {
+  const span = lived(ms, v.status.signal !== 'done');
+  return open(v, inside, profile, { span, life: span, ...more }, ms);
+};
+
+test('duration: the elapsed time\'s forms, never wider than its reserve, and `—` for no span (§6.4)', () => {
+  const s = 1000;
+  const cases: [number, string][] = [
+    [0, '0s'], [41 * s, '41s'], [59_999, '59s'], [60 * s, '1m 00s'], [(59 * 60 + 59) * s, '59m 59s'], [3600 * s, '1h 00m'],
+    [(23 * 3600 + 59 * 60 + 59) * s, '23h 59m'], [86400 * s, '1d 00h'], [(998 * 86400 + 23 * 3600) * s, '998d 23h'],
+    [999 * 86400 * s, '999d+'], [Date.UTC(2026, 0, 1) - Date.UTC(1, 0, 1), '999d+'],
+    [Number.NaN, '—'], [Number.POSITIVE_INFINITY, '—'], [-1, '—'],
+  ];
+  for (const [ms, want] of cases) assert.equal(duration(ms), want, String(ms));
+  for (let ms = 0; ms < 1000 * 86400 * s; ms = ms * 3 + 7919) assert.ok(cells(duration(ms)) <= DURATION_CELLS, `${ms}: ${duration(ms)}`);
+});
+
+test('H_FLOOR, BAR_BESIDE and the state reserve are derived, and their values are these (§6.3)', () => {
+  // `■ SESSION ENDED 23h`; 3 + ` #99` + 2 + 8 + 2 + 19; the meter's widest head, 30 cells and the widest legend.
+  assert.deepEqual({ STATE_RESERVE, H_FLOOR, BAR_BESIDE }, { STATE_RESERVE: 19, H_FLOOR: 38, BAR_BESIDE: 138 });
+  // The meter's widest row fits `BAR_BESIDE` exactly: every legend part drawn, no cut.
+  const widest = tweak({ tokens: { accuracy: 'estimated', uncached_input: 999_949_999, cache_creation: 999_949_999, output: 1_999_899_998, thinking: 999_949_999, total_effective: 999_949_999, cache_share: 1 } });
+  const meter = column(open(widest, BAR_BESIDE + COLUMN_AT)).find((l) => l.startsWith('TOKENS')) ?? '';
+  assert.equal(cells(meter), BAR_BESIDE, meter);
+  assert.match(meter, /thinking 999\.9M$/, 'the last legend part, whole');
+});
+
+test('d1: the H rows at 80, 120 and 160 columns, live and done, themed and plain', () => {
+  const at120 = column(open(view, 118));
+  assert.match(at120[0] ?? '', /^socrates-analyst {2}1\.3\.5 +10m 41s {2}● WORKING$/);
+  assert.equal(cells(at120[0] ?? ''), 118 - COLUMN_AT, 'row 1 fills the header column');
+  assert.deepEqual(at120.slice(1, 6), [
+    'Examine the auth design',
+    'ACTIVITY 11 tools  4.2s waited   FILES 6',
+    '› Read src/auth/session.ts',
+    '5 read · 1 written · +41 bash',
+    'TOKENS 51.0k · cache read 93%',
+  ]);
+  const themed = column(open(view, 118, socrates));
+  assert.deepEqual(themed.slice(1, 7), [
+    '"An unexamined life is not worth living."',
+    'Examine the auth design',
+    'QUESTIONS ASKED 11 tools  4.2s waited   TEXTS EXAMINED 6',
+    '› Read src/auth/session.ts',
+    '5 read · 1 written · +41 bash',
+    'TOKENS 51.0k · cache read 93%',
+  ], 'six rows beside the space, the meter the seventh, in the column under the sprite');
+  assert.match(themed[0] ?? '', /^Socrates  socrates-analyst  1\.3\.5 +10m 41s  ● QUESTIONING$/);
+  const done = column(open(tweak({ status: { signal: 'done', stop: 'handback' } }), 118, socrates));
+  assert.ok(!done.some((l) => l.startsWith('›')), `done: no action row\n${done.join('\n')}`);
+  assert.ok(done.includes('5 read · 1 written · +41 bash'), 'done keeps the tally');
+  for (const inside of [78, 118, 158]) {
+    for (const lines of [open(view, inside), open(view, inside, socrates), open(tweak({ status: { signal: 'done', stop: 'handback' } }), inside, socrates)]) {
+      for (const line of lines) assert.ok(cells(line) <= inside, `${inside}: ${line}`);
+      assert.match(lines[0]?.slice(0, COLUMN_AT) ?? '', /^[o?] {13}$/, `${inside}: the glyph alone in the corner`);
+    }
+  }
+});
+
+test('d1: the state cell\'s span lands on its drawn columns beside the sprite', () => {
+  for (const inside of [52, 78, 118, 158]) {
+    const [top] = paintStyled(applyLayout(layout, view, socrates, { tier: 'focus' }), { width: inside, life: lived(641_000) }, lookOf(socrates));
+    const span = top?.spans[0];
+    assert.ok(span !== undefined, `${inside}: a span`);
+    assert.equal([...(top?.text ?? '')].slice(span.at, span.at + span.cells).join(''), '● QUESTIONING', `${inside}: ${top?.text}`);
+  }
+});
+
+test('d1: the meter carries its bar and legend beside the sprite from BAR_BESIDE, and draws them under the band below it', () => {
+  const at = (inside: number) => withBand(view, inside);
+  const beside = at(BAR_BESIDE + COLUMN_AT);
+  const row = column(beside).find((l) => l.startsWith('TOKENS')) ?? '';
+  assert.match(row, /^TOKENS 51\.0k · cache read 93% {2}[█▓▒▚]{30} {2}█ input 12 {2}▓ cache write 41\.2k {2}▒ output 5\.1k {2}▚ thinking 4\.7k$/, row);
+  assert.ok(!beside.slice(bandRow(beside)).some((l) => /[█▓▒▚]{5}/.test(l)), 'nothing of the meter under the band');
+  const under = at(BAR_BESIDE + COLUMN_AT - 1);
+  assert.equal(column(under).find((l) => l.startsWith('TOKENS')), 'TOKENS 51.0k · cache read 93%');
+  const below = under.slice(bandRow(under));
+  const bar = below.findIndex((l) => /^[█▓▒▚]{30,}$/.test(l));
+  assert.ok(bar > 0 && below[bar + 1]?.startsWith('█ input 12'), `the bar, then its legend, under the band:\n${below.join('\n')}`);
+  const off = column(open(tweak({ tokens: { available: false } }), BAR_BESIDE + COLUMN_AT));
+  assert.ok(off.includes('TOKENS —'), `no figures: TOKENS — and no bar\n${off.join('\n')}`);
+});
+
+test('d1: H draws from H_FLOOR with row 1\'s protected parts whole, and below it the header is headLines with the elapsed time', () => {
+  const blocked = tweak({ status: { signal: 'blocked', block_s: 86_000 } });
+  for (let inside = H_FLOOR + COLUMN_AT; inside <= 200; inside += 1) {
+    const top = open(blocked, inside, plain, { ordinal: 12 }, 641_000)[0] ?? '';
+    assert.ok(top.endsWith('10m 41s  ⏸ BLOCKED 23h'), `${inside}: ${top}`);
+    assert.ok(top.startsWith('o '.padEnd(COLUMN_AT)), `${inside}: the space and its glyph`);
+  }
+  const atFloor = open(view, H_FLOOR + COLUMN_AT, plain, { ordinal: 2 }, 641_000);
+  assert.match(atFloor[0] ?? '', /^o {13}\S.* #2 +10m 41s {2}● WORKING$/, atFloor[0]);
+  const under = open(view, H_FLOOR + COLUMN_AT - 1, plain, {}, 641_000);
+  assert.ok(!(under[0] ?? '').startsWith('o '.padEnd(COLUMN_AT)), `below H_FLOOR, no space: ${under[0]}`);
+  assert.match(under[0] ?? '', /^o socrates-analyst.* {2}10m 41s {2}● WORKING$/, under[0]);
+  // A pane too narrow for the elapsed time beside the state cell drops it: status is never cut.
+  assert.equal(open(blocked, 13)[0], '⏸ BLOCKED 23h');
+});
+
+test('d2: rows follow state; values that change continuously never move the band', () => {
+  const inside = 118;
+  const base = withBand(view, inside, plain, 41_000);
+  const at = bandRow(base);
+  assert.ok(at > 0, base.join('\n'));
+  const longer = tweak({ status: { signal: 'long_tool', quiet_s: 59 } });
+  const frames: [string, string[]][] = [
+    ['a legend part grows', withBand(tweak({ tokens: { uncached_input: 0 } }), inside)],
+    ['the tally grows `+3 bash`', withBand(tweak({ activity: { bash: 0 } }), inside)],
+    ['59s', withBand(view, inside, plain, 59_000)],
+    ['1m 00s', withBand(view, inside, plain, 60_000)],
+    ['59m 59s', withBand(view, inside, plain, 3_599_000)],
+    ['1h 00m', withBand(view, inside, plain, 3_600_000)],
+    ['the task changes', withBand(tweak({ identity: { task_summary: 'Something else entirely, much longer than before' } }), inside)],
+    ['a wait of 25200.0s', withBand(tweak({ activity: { waited_ms: 25_200_000 } }), inside)],
+  ];
+  for (const [what, lines] of frames) assert.equal(bandRow(lines), at, what);
+  // The state cell gains an age while the state holds.
+  assert.equal(bandRow(withBand(longer, inside)), bandRow(withBand(tweak({ status: { signal: 'long_tool', quiet_s: 7200 } }), inside)), 'an age');
+  // A change of state may add a row: an error with no epigraph adds the lead.
+  const failed = withBand(tweak({ status: { signal: 'error', error_kind: 'server_error' } }), inside);
+  assert.equal(bandRow(failed), at + 1, `the lead row, exactly\n${failed.join('\n')}`);
+  // Done removes the action row; the space keeps six rows, so the band moves only past six.
+  const meterUnder = (inside: number) => bandRow(withBand(view, inside)) - bandRow(withBand(view, inside + 1));
+  assert.equal(meterUnder(BAR_BESIDE + COLUMN_AT - 1), 0, 'one cell either side of BAR_BESIDE: the header keeps its rows');
+  // Where the meter's bar draws reads `W` only: below `BAR_BESIDE` a legend short enough to fit beside the
+  // sprite still draws under the band, as the full one does.
+  const form = (v: PaneView) => column(withBand(v, BAR_BESIDE + COLUMN_AT - 1)).some((l) => /[█▓▒▚]{20}/.test(l));
+  assert.equal(form(tweak({ tokens: { uncached_input: 0, cache_creation: 0, thinking: 0 } })), false, 'a one-part legend under the band');
+  assert.equal(form(view), false, 'the full legend under the band');
+});
+
+test('the counts row: theme captions cut first, then the default captions, then the wait, never a count', () => {
+  const row = (v: PaneView, profile: Theme) => column(open(v, H_FLOOR + COLUMN_AT, profile)).find((l) => / tools/.test(l));
+  // The default captions are the spec's words and are never cut: at `H_FLOOR` the 40-cell row drops its wait.
+  assert.equal(row(view, plain), 'ACTIVITY 11 tools   FILES 6');
+  assert.equal(column(open(view, 40 + COLUMN_AT))[2], 'ACTIVITY 11 tools  4.2s waited   FILES 6', 'with room, the wait');
+  assert.equal(row(view, socrates), 'QUES… 11 tools  4.2s waited   TEXTS… 6', 'the theme captions cut, the wider first');
+  const busy = tweak({ activity: { tool_calls: 1_000_000, waited_ms: 25_200_000 } });
+  assert.equal(row(busy, socrates), 'ACTIVITY 1000000 tools   FILES 6', 'then the default captions, then the wait dropped whole');
+  assert.equal(row(busy, plain), 'ACTIVITY 1000000 tools   FILES 6');
+  const vast = tweak({ activity: { tool_calls: 10 ** 15 } });
+  assert.equal(row(vast, plain), '1000000000000000 tools   FILES 6', 'then the activity caption; the counts never cut');
+});
+
+test('frame passes the widest ordinal in the view, which row 1 reserves', () => {
+  let serial = 0;
+  const T0 = 1_794_873_600_000;
+  const ev = (agent: string, type: string, t: number, data: object = {}): PaneEvent => ({ spec: 'agent-pane-event/0.3', event_id: `w${(serial += 1)}`, t_ms: t, session_id: 's', agent_instance_id: agent, type, data: data as PaneEvent['data'] });
+  const name = 'n'.repeat(90);
+  const spawn = (agent: string, t: number) => ev(agent, 'agent_spawned', t, { agent: { name, agent_type: 'explorer' }, task_summary: 'look' });
+  const HEALTH: ViewHealth = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
+  const STATUS: Status = { session: 'abcdef0123', label: 'demo', replaying: false, notices: [] };
+  const LOOKS: Looks = { layout: DEFAULT_LAYOUT, themes: [], archetypes: new Map<unknown, Theme>([['default', { theme_id: 'archetype/default', sprite: { glyph: 'o' } }]]) };
+  const top = (events: PaneEvent[]) => frame(foldAll(NO_FACTS, events), HEALTH, T0 + 5_000, { cols: 80, rows: 30 }, { cursor: 'a', selected: 'a' }, STATUS, LOOKS).rows.find((r) => r.includes('nnn')) ?? '';
+  const alone = top([spawn('a', T0)]);
+  const shared = top([spawn('a', T0), spawn('b', T0 + 100)]);
+  assert.equal(alone.indexOf('…') - shared.indexOf('…'), cells(' #2'), `agent a has no ordinal; its title gives #2's reserve\n${alone}\n${shared}`);
+});
+
+test('row 1 reserves the widest ordinal in the view, so a late name cannot change the title\'s cut', () => {
+  const titled: Theme = { theme_id: 't', display: { title: 'T'.repeat(80) } };
+  const cut = (more: Partial<Surface>) => (column(open(view, 78, titled, more))[0] ?? '').indexOf('…');
+  assert.equal(cut({}) - cut({ ordinal: cells('#12') }), cells(' #12'), 'the title gives the reserve its cells');
+});
+
+test('d2: row 1a is decided against the elapsed reserve, not the current elapsed time', () => {
+  // A name that fits beside a 3-cell elapsed time and not beside the 8-cell reserve, at 80 columns.
+  const inside = 78;
+  const left = inside - COLUMN_AT - 2 - DURATION_CELLS - 2 - STATE_RESERVE;
+  const name = 'n'.repeat(left - 3 - 2 + 4);
+  const v = tweak({ identity: { name } });
+  const theme: Theme = { theme_id: 't', display: { title: 'Title' } };
+  const rows = (ms: number) => column(open(v, inside, theme, {}, ms));
+  assert.deepEqual(rows(41_000).length, rows(3_599_000).length);
+  assert.equal(rows(41_000)[1]?.trim(), name, 'the name on row 1a at 41s as at 59m 59s');
+});
+
+test('d3: the header\'s elapsed time and the open band read one life', () => {
+  const T0 = 1_794_873_600_000;
+  let serial = 0;
+  const ev = (agent: string, type: string, t: number, data: object = {}): PaneEvent => ({ spec: 'agent-pane-event/0.3', event_id: `o${(serial += 1)}`, t_ms: t, session_id: 's', agent_instance_id: agent, type, data: data as PaneEvent['data'] });
+  const calls = (agent: string, t: number, n: number) =>
+    Array.from({ length: n }, (_, i) => [
+      ev(agent, 'tool_call', t + 1000 + i * 4000, { call_id: `${agent}${i}`, tool: 'Read', phase: 'start' }),
+      ev(agent, 'tool_call', t + 2500 + i * 4000, { call_id: `${agent}${i}`, phase: 'end' }),
+    ]).flat();
+  const spawn = (agent: string, t: number) => ev(agent, 'agent_spawned', t, { agent: { name: `scout-${agent}`, agent_type: 'explorer' }, task_summary: 'look' });
+  const HEALTH: ViewHealth = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
+  const STATUS: Status = { session: 'abcdef0123', label: 'demo', replaying: false, notices: [] };
+  const LOOKS: Looks = { layout: DEFAULT_LAYOUT, themes: [], archetypes: new Map<unknown, Theme>([['default', { theme_id: 'archetype/default', sprite: { glyph: 'o' } }]]) };
+  const rows = (events: PaneEvent[], now: number, ui: object = { cursor: 'a', selected: 'a' }, vp = { cols: 120, rows: 40 }) => frame(foldAll(NO_FACTS, events), HEALTH, now, vp, ui, STATUS, LOOKS).rows;
+  const top = (r: readonly string[]) => r.find((l) => /scout-a/.test(l)) ?? '';
+  const hasNow = (r: readonly string[]) => r.some((l) => /│ +0s .* now/.test(l));
+  // Done: the life ends at the stop, however long after it is looked at.
+  const done = [spawn('a', T0), ...calls('a', T0, 3), ev('a', 'agent_done', T0 + 641_000)];
+  for (const now of [T0 + 700_000, T0 + 9_000_000]) assert.match(top(rows(done, now)), /10m 41s {2}■ DONE│$/, String(now));
+  assert.ok(!hasNow(rows(done, T0 + 700_000)), 'a done band does not say now');
+  // Live: the header ticks and the band says now.
+  const live = [spawn('a', T0), ...calls('a', T0, 3)];
+  assert.match(top(rows(live, T0 + 41_000)), / 41s  ● WORKING│$/);
+  assert.match(top(rows(live, T0 + 42_000)), / 42s  ● WORKING│$/);
+  assert.ok(hasNow(rows(live, T0 + 41_000)));
+  // A bandless agent has a life all the same.
+  assert.match(top(rows([spawn('a', T0)], T0 + 5_000)), / 5s  ● WORKING│$/);
+  // Stalled with no call open, 11 quiet minutes: the open pane runs to now; its grid member ends at its last event.
+  const quiet = T0 + 12_500 + 11 * 60_000;
+  assert.match(top(rows(live, quiet)), / 11m 12s  ◌ STALLED│$/, top(rows(live, quiet)));
+  assert.ok(hasNow(rows(live, quiet)), 'the open band still says now');
+  const grid = rows([...live, spawn('b', T0 + 500), ...calls('b', T0 + 500, 3)], quiet, {}, { cols: 200, rows: 50 });
+  assert.match(top(grid), / 10s  ◌ STALLED│/, `the grid member ends at its last event, +10.5 s (D212)\n${grid.join('\n')}`);
+  // Quiet 6 hours, holding a prompt: the life ends at the last event, on the open pane and as a grid member.
+  const asking = [...live, ev('a', 'blocked', T0 + 12_600, { block_id: 'p', subject: 'Bash' })];
+  const late = T0 + 12_600 + 7 * 3_600_000;
+  assert.match(top(rows(asking, late)), / 12s  ⏸ BLOCKED 7h│$/, top(rows(asking, late)));
+  assert.ok(!hasNow(rows(asking, late)), 'capped: the band no longer says now');
+  const lateGrid = rows([...asking, spawn('b', T0 + 500), ...calls('b', T0 + 500, 3)], late, {}, { cols: 200, rows: 50 });
+  assert.match(top(lateGrid), / 12s  ⏸ BLOCKED 7h│/, lateGrid.join('\n'));
+  // A grid focus member whose wave outlives it draws its own life, not the wave's.
+  const wave = [spawn('a', T0), ...calls('a', T0, 1), ev('a', 'agent_done', T0 + 5_000), spawn('b', T0 + 1_000), ...calls('b', T0 + 1_000, 20)];
+  assert.match(top(rows(wave, T0 + 90_000, {}, { cols: 200, rows: 50 })), / 5s {2}■ DONE│/);
+  // No span, or a backwards one, draws `—`.
+  assert.match(open(view, 118, plain, { life: { start: born, end: born - 1, live: false, held: false } })[0] ?? '', / — {2}● WORKING$/);
+  assert.match(open(view, 118, plain, { life: { start: born, end: Number.NaN, live: false, held: false } })[0] ?? '', / — {2}● WORKING$/);
+});
+
+test('d5 (focus): BESIDE\'s regions draw in the header\'s column, every other under the band', () => {
+  assert.deepEqual(BESIDE, { focus: ['token_meter', 'counters'] });
+  const lines = withBand(view, 118);
+  const at = bandRow(lines);
+  const above = lines.slice(0, at).join('\n');
+  const below = lines.slice(at).join('\n');
+  for (const part of ['ACTIVITY 11 tools', '› Read src/auth/session.ts', '5 read · 1 written', 'TOKENS 51.0k']) {
+    assert.ok(above.includes(part) && !below.includes(part), `${part} beside the sprite, once`);
+  }
+  for (const part of ['FINDINGS  2 reported', 'FILES  6', 'REPORT  ready']) assert.ok(below.includes(part) && !above.includes(part), `${part} under the band`);
+  assert.equal(DEFAULT_LAYOUT.spec, 'agent-pane-layout/0.2', 'the layout format is unchanged (D224)');
+});
+
+test('d6: two themes with the same fields draw the same rows in the same places', () => {
+  const wide: Theme = {
+    theme_id: 'wide',
+    display: { title: 'Ｗ'.repeat(16), epigraph: 'e'.repeat(60) },
+    status_words: { working: 'w'.repeat(20) },
+    voice: { labels: { counters: 'C'.repeat(20), file_ledger: 'F'.repeat(20), findings: 'G'.repeat(20), report: 'R'.repeat(20) } },
+  };
+  const narrow: Theme = { theme_id: 'narrow', display: { title: 'Abc', epigraph: 'eee' }, status_words: { working: 'wrk' }, voice: { labels: { counters: 'Ctr', file_ledger: 'Fil', findings: 'Fnd', report: 'Rpt' } } };
+  const shape = (lines: readonly string[]) => lines.map((l) => (l === '' ? 'blank' : l.startsWith(' '.repeat(COLUMN_AT)) ? 'column' : l.startsWith('─') ? 'rule' : 'body'));
+  for (const inside of [78, 118, 158]) {
+    const a = withBand(view, inside, wide);
+    const b = withBand(view, inside, narrow);
+    assert.deepEqual(shape(a.slice(0, bandRow(a) + 1)), shape(b.slice(0, bandRow(b) + 1)), `${inside}\n${a.join('\n')}\n---\n${b.join('\n')}`);
+    assert.equal(bandRow(a), bandRow(b), `${inside}: the band starts on one row`);
+  }
+});
+
+test('d7: row 1 at 80 columns', () => {
+  const inside = 78;
+  const W = inside - COLUMN_AT;
+  const long = 'x'.repeat(100) + 'agent-tail-end-0123456789';
+  const theme: Theme = { theme_id: 't', display: { title: 'A very long themed title that cannot fit beside' } };
+  const v = tweak({ identity: { name: long } });
+  const [top, nameRow] = column(open(v, inside, theme, { ordinal: 2 }, 641_000));
+  // The name has moved to row 1a, so the title only shrinks: the version stays (§6.5's cut order).
+  assert.match(top ?? '', /^A very long .*… #2 {2}1\.3\.5 +10m 41s {2}● WORKING$/, `the title cut, the ordinal, elapsed and state whole: ${top}`);
+  const room = W - STATE_RESERVE - 2;
+  assert.equal(cells(nameRow ?? ''), room, 'row 1a ends left of the state cell\'s reserve');
+  assert.ok(nameRow?.endsWith(long.slice(-(room - 1))) && nameRow.trimStart().startsWith('…'), `cut from the left, its end intact: ${nameRow}`);
+  assert.deepEqual(column(open(v, inside, theme, { ordinal: 2 }, 41_000)).slice(0, 2).map((l) => l.trim().length > 0), [true, true], 'the same choice at 41s');
+  // A name exactly as wide as row 1 holds beside the reserves stays; one cell wider moves.
+  const left = W - 2 - DURATION_CELLS - 2 - STATE_RESERVE;
+  const fits = 'f'.repeat(left - 3 - cells(' #2') - 2);
+  const short: Theme = { theme_id: 's', display: { title: 'Abc' } };
+  const stays = column(open(tweak({ identity: { name: fits } }), inside, short, { ordinal: 2 }));
+  assert.match(stays[0] ?? '', new RegExp(`^Abc #2  ${fits} `), stays[0]);
+  const moves = column(open(tweak({ identity: { name: `${fits}f` } }), inside, short, { ordinal: 2 }));
+  assert.equal(moves[1]?.trim(), `${fits}f`, 'one cell wider: row 1a');
+  // A themed working word of 24 characters gives way to the spec's word and does not move the name.
+  const wordy: Theme = { theme_id: 'w', display: { title: 'Abc' }, status_words: { working: 'w'.repeat(24) } };
+  const fallen = column(open(tweak({ identity: { name: fits } }), inside, wordy, { ordinal: 2 }));
+  assert.match(fallen[0] ?? '', / {2}● WORKING$/, fallen[0]);
+  assert.match(fallen[0] ?? '', new RegExp(`^Abc #2  ${fits} `), 'the name stays');
+});
+
+test('d4: the §6.2 rows H draws', () => {
+  const inside = 118;
+  const rows = (v: PaneView, profile: Theme = plain, more: Partial<Surface> & { ordinal?: number } = {}) => column(open(v, inside, profile, more));
+  // D74: the version goes before the title is cut under 3 cells.
+  const narrow = H_FLOOR + COLUMN_AT;
+  const titled: Theme = { theme_id: 't', display: { title: 'Titled' } };
+  const versioned = column(open(view, narrow, titled, { ordinal: 2 }));
+  assert.ok(!versioned[0]?.includes('1.3.5') && /^Ti/.test(versioned[0] ?? ''), `the version dropped, the title at its floor: ${versioned[0]}`);
+  // D83, D129: `#2` drawn when the title is cut.
+  assert.match(versioned[0] ?? '', /^\S+ #2 /);
+  // D128: a tally that does not fit leaves its row blank, the rows under it unmoved.
+  const heavy = tweak({ activity: { reads: 10 ** 12, writes: 10 ** 12, bash: 10 ** 12, mcp: 10 ** 12, other: 10 ** 12 } });
+  const blank = column(open(heavy, narrow));
+  const at = blank.findIndex((l) => l.startsWith('›')) + 1;
+  assert.equal(blank[at], '', 'the tally row kept blank');
+  assert.ok(blank[at + 1]?.startsWith('TOKENS'), 'the meter row where it was');
+  // D107: the error kind on the lead row, as a fact, not quoted.
+  assert.equal(rows(tweak({ status: { signal: 'error', error_kind: 'server_error' } }), socrates)[1], 'server_error');
+  // D121: `Agent` with no theme and no name.
+  assert.match(rows(tweak({ identity: { name: '?' } }))[0] ?? '', /^Agent {2}\? /);
+  // D130: the action on its own row, the tally's row under it.
+  const r = rows(view);
+  assert.equal(r[r.findIndex((l) => l.startsWith('› Read')) + 1], '5 read · 1 written · +41 bash');
+  // D138, D192: the glyph in the space's corner, the space kept six rows.
+  const space = open(view, inside, socrates);
+  assert.equal(space[0]?.slice(0, COLUMN_AT), '?'.padEnd(COLUMN_AT));
+  for (const line of space.slice(1, 6)) assert.equal(line.slice(0, COLUMN_AT).trim(), '', 'nothing else in the space');
+  // D124, D205: `~` and `— waited` on the counts row.
+  assert.ok(rows(tweak({ activity: { tally_estimated: true, waited_estimated: true } })).some((l) => /^ACTIVITY ~11 tools {2}~4\.2s waited {3}FILES 6$/.test(l)));
+  assert.ok(rows(tweak({ activity: { waited_ms: null } })).some((l) => /^ACTIVITY 11 tools {2}— waited {3}FILES 6$/.test(l)));
+  // D163: `TOKENS` under a theme with labels.
+  assert.ok(rows(view, socrates).some((l) => l.startsWith('TOKENS 51.0k')));
+  // D38, D57, D136, D137: `■ INTERRUPTED` under a theme with a done word.
+  assert.match(rows(tweak({ status: { signal: 'done', stop: 'interrupt' } }), socrates)[0] ?? '', / {2}■ INTERRUPTED$/);
+  // D26, D175, D182: no bar without its legend, in either form.
+  for (const w of [118, BAR_BESIDE + COLUMN_AT]) {
+    const all = open(view, w).join('\n');
+    assert.equal(/[█▓▒▚]{20}/.test(all), /█ input 12/.test(all), `${w}`);
+  }
+});
