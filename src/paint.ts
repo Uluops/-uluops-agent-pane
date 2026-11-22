@@ -8,6 +8,7 @@
 // state cell, and the painter colours it from the fixed table (§8.8, U13b), so `paint` imports types only.
 import type { CountersNode, FindingsNode, HeaderNode, PaneTree, RecorderNode, RegionNode, TokenNode } from './apply_layout.js';
 import { cells, fit } from './cells.js';
+import { H_TIER, openHead } from './open_pane.js';
 import {
   ACTION_FLOOR,
   caption,
@@ -197,12 +198,20 @@ export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_L
   const lines: (string | StyledLine)[] = [];
   let headed = 0;
   let action: number | null = null;
+  // The open pane's header as q8d H (recorder spec §6.3): what it draws beside the sprite is not drawn again.
+  const open = tree.tier === H_TIER && header.mode === 'full' ? openHead(tree, header, surface, look) : null;
   for (const region of tree.regions) {
     // Neither the header nor the band takes a caption: the band's lane words name it (recorder spec §4).
     const cap = region.region === 'header' || region.region === 'recorder' ? '' : caption(tree, look, region);
+    if (open !== null && open.beside.has(region.region)) {
+      // Beside the sprite the meter's row carries its head; its bar and legend draw here, under the band,
+      // until the header is wide enough to carry them too (`BAR_BESIDE`).
+      if (region.region === 'token_meter' && region.mode === 'full' && !open.barBeside) lines.push(...meterLines(region, cap, width).slice(1));
+      continue;
+    }
     switch (region.region) {
       case 'header':
-        lines.push(...(region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));
+        lines.push(...(open !== null ? open.lines : region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));
         headed = lines.length;
         break;
       case 'token_meter':

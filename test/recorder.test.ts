@@ -453,5 +453,5 @@ test('the band\'s own try: a throw costs it one line, never the pane', () => {
   const lines = paint(tree, { width: 60, span: { start: T0, end: T0 + 30_000, live: true, held: true } });
   const failed = lines.filter((l) => l.startsWith('recorder failed: '));
   assert.equal(failed.length, 1, lines.join('\n'));
-  assert.ok(lines.some((l) => l.startsWith('TOKENS')), 'the rest of the pane still paints');
+  assert.ok(lines.some((l) => l.includes('TOKENS')), 'the rest of the pane still paints');
 });

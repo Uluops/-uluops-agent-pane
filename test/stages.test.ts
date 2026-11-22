@@ -9,8 +9,8 @@ import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
 
 const root = new URL('../../', import.meta.url);
-const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'apply_layout', 'paint', 'regions', 'compose', 'frame', 'default_layout', 'view_line', 'sanitize', 'cells', 'style', 'sprite', 'interact', 'tape', 'table', 'recorder', 'wave', 'severity'];
-const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js', './arrange.js', './project.js', './resolve.js', './apply_layout.js', './compose.js', './paint.js', './regions.js', './view_line.js', './style.js', './interact.js', './tape.js', './table.js', './recorder.js', './wave.js', './severity.js']);
+const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'apply_layout', 'paint', 'regions', 'open_pane', 'compose', 'frame', 'default_layout', 'view_line', 'sanitize', 'cells', 'style', 'sprite', 'interact', 'tape', 'table', 'recorder', 'wave', 'severity'];
+const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js', './arrange.js', './project.js', './resolve.js', './apply_layout.js', './compose.js', './paint.js', './regions.js', './open_pane.js', './view_line.js', './style.js', './interact.js', './tape.js', './table.js', './recorder.js', './wave.js', './severity.js']);
 const CLOCKS = /\bDate\.|\bnew Date\b|\bperformance\.|\bprocess\.|\bMath\.random\b|\bconsole\.|\bsetTimeout\b|\bsetInterval\b|\brequire\(|\bfetch\(/;
 
 /** Comments may talk about clocks. Code may not. */
@@ -23,10 +23,31 @@ function impure(source: string): string[] {
     ...imports.filter((from) => !LOCAL.has(from)).map((from) => `imports ${from}`),
     ...(CLOCKS.test(body) ? ['reaches outside'] : []),
     ...(/^(?:export )?(?:let|var) /m.test(body) ? ['keeps module memory'] : []),
-    // `derive` reads time, and `frame` takes it only to hand it to `derive` and the recorder's spans. No other stage may.
-    ...(/function \w+\([^)]*\bnow\b/.test(body) && !body.includes('export function derive(') && !body.includes('export function frame(') ? ['takes the clock'] : []),
+    // `derive` reads time, and `frame` takes it only to hand it to `derive` and to build each `focus` pane's
+    // life (recorder spec §6.4). No other stage may: `Surface.life` rests on that (D190).
+    ...(takesClock(body) && !body.includes('export function derive(') && !body.includes('export function frame(') ? ['takes the clock'] : []),
   ];
 }
+
+/** A clock's names: `now`, `nowMs`, `wallMs`, `clock` and the like. A local `const now` (`normalize`'s token
+ *  totals) and the drawn word `'now'` are not parameters, so neither counts. */
+const CLOCK_NAME = /^(?:now|now[A-Z_]\w*|\w*Now|wall|wall[A-Z_]\w*|\w*Wall|clock|clock[A-Z_]\w*|\w*Clock)$/;
+
+/** The parameter names of every function form: declarations, expressions, methods and arrows. A name is an
+ *  identifier at a binding position, not after `.` or a type's `:`. */
+function parameterNames(body: string): string[] {
+  const lists = [
+    ...[...body.matchAll(/\bfunction\b\s*\w*\s*(?:<[^>]*>)?\s*\(([^)]*)\)/g)].map((m) => m[1] as string),
+    ...[...body.matchAll(/\(([^()]*)\)\s*(?::\s*[^=;{]+?)?\s*=>/g)].map((m) => m[1] as string),
+    ...[...body.matchAll(/(?:^|[^\w.$])([A-Za-z_$][\w$]*)\s*=>/g)].map((m) => m[1] as string),
+  ];
+  return lists.flatMap((list) => [...list.matchAll(/(?<![.\w$])(?<!:\s*)([A-Za-z_$][\w$]*)\s*(?=[?]?\s*[:,=)}]|$)/g)].map((m) => m[1] as string));
+}
+
+/** A stage takes the clock when it reads one off an object (`ctx.now`, `performance.now()`) or names a
+ *  parameter for one, whatever the function's form (recorder spec §6.10: the check matched only a
+ *  declaration's parameter named `now`). */
+const takesClock = (body: string) => /\.now\b/.test(body) || parameterNames(body).some((name) => CLOCK_NAME.test(name));
 
 test('a stage imports only other stages, reads no clock, and keeps no module memory', () => {
   for (const stage of STAGES) {
@@ -37,10 +58,21 @@ test('a stage imports only other stages, reads no clock, and keeps no module mem
 
 test('the purity check can fail', () => {
   assert.deepEqual(impure("import fs from 'node:fs';"), ['imports node:fs']);
-  assert.deepEqual(impure('const now = Date.now();'), ['reaches outside']);
+  assert.deepEqual(impure('const now = Date.now();'), ['reaches outside', 'takes the clock']);
   assert.deepEqual(impure('const x = Math.random();'), ['reaches outside']);
   assert.deepEqual(impure('let seen = 0;'), ['keeps module memory']);
   assert.deepEqual(impure('function viewLine(view, cols, now = 0) {}'), ['takes the clock']);
+  // P-c2a1 (recorder spec §6.10): each form the old check missed.
+  assert.deepEqual(impure('const end = ctx.now;'), ['takes the clock'], 'a clock read off an object');
+  assert.deepEqual(impure('const t = Date.now();'), ['reaches outside', 'takes the clock'], 'Date.now() read below frame');
+  assert.deepEqual(impure('export function life(span: Span, wallMs: number) {}'), ['takes the clock'], 'a parameter named otherwise');
+  assert.deepEqual(impure('function life(span: Span, nowMs = 0) {}'), ['takes the clock'], 'a parameter named otherwise, with a default');
+  assert.deepEqual(impure('const life = (span: Span, now: number): number => span.end;'), ['takes the clock'], 'an arrow function');
+  assert.deepEqual(impure('const life = now => now;'), ['takes the clock'], 'a bare arrow parameter');
+  assert.deepEqual(impure('function life({ start, now }: Span) {}'), ['takes the clock'], 'a destructured parameter');
+  assert.deepEqual(impure('class P { life(view: View, clock: number) { return clock; } }'), [], 'a method is not a function form the check reads');
+  // Not a clock: a local named `now` (normalize's token totals), the word the band draws, a field typed `now`.
+  assert.deepEqual(impure("const now = tokensOf(usage); const word = 'now'; const n = (x: number, at: number) => x + at;"), []);
   assert.deepEqual(impure('// Date.now() in a comment is fine\n/* let x */'), []);
 });
 

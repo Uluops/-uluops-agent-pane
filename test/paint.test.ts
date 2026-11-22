@@ -341,13 +341,15 @@ test('a standard pane is its header, then each region under its caption (U13a)',
 });
 
 test('the full header shows a themed title, the lead, the name, and status at the right edge', () => {
-  const [top, lead, name, task] = at(view, 'focus', 54, socrates);
+  // `headLines`, which `standard` and `card` draw, and `focus` below `H_FLOOR` (recorder spec §6.3).
+  const [top, lead, name, task] = at(view, 'standard', 54, socrates);
   assert.equal(top, '? Socrates 1.3.5                         ● QUESTIONING');
   assert.equal(cells(top as string), 54);
   assert.deepEqual([lead, name, task], ['"An unexamined life is not worth living."', 'socrates-analyst', 'Examine the auth design']);
-  const failed = at(tweak({ status: { signal: 'error', error_kind: 'server_error' } }), 'focus', 54, socrates);
-  assert.equal(failed[1], '"server_error"', 'on error the lead is what went wrong (D107)');
-  const stopped = at(tweak({ status: { signal: 'done', stop: 'interrupt' } }), 'focus', 54, socrates);
+  const failed = at(tweak({ status: { signal: 'error', error_kind: 'server_error' } }), 'standard', 54, socrates);
+  assert.equal(failed[1], 'server_error', 'on error the lead is what went wrong, a fact, not quoted (D107; Alex 2026-11-22)');
+  assert.equal(at(view, 'standard', 54, socrates)[1], '"An unexamined life is not worth living."', 'the epigraph keeps its quotes');
+  const stopped = at(tweak({ status: { signal: 'done', stop: 'interrupt' } }), 'standard', 54, socrates);
   assert.ok(stopped[0]?.endsWith('■ INTERRUPTED'), stopped[0]);
   assert.ok(!stopped.includes('interrupted'), 'no separate stop line: the state says it (D137)');
 });
@@ -356,7 +358,8 @@ test('the expanded tally prints whole or not at all, where the prototype cut it 
   const tally = '5 read · 1 written · +41 bash';
   for (const [tier, width] of [['standard', 36], ['focus', 54]] as const) {
     const shown = at(named('scout'), tier, width);
-    assert.ok(shown.includes(`  ${tally}`), `${tier} ${width}: ${shown.join(' | ')}`);
+    // `standard` indents it under the counts; `focus` draws it in H's column, beside the sprite.
+    assert.ok(shown.some((line) => line.endsWith(`  ${tally}`)), `${tier} ${width}: ${shown.join(' | ')}`);
   }
   const long = tweak({ activity: { reads: 120, writes: 88, bash: 41, mcp: 12, other: 3 } });
   for (let width = 20; width <= 80; width += 1) {
@@ -384,9 +387,10 @@ test('no number and no reported count is cut mid-token at any width or expanded 
   }
 });
 
-/** The lines between the bar and the next region. */
+/** The lines between the bar and the next region. `standard` draws the meter whole; at `focus` H draws its
+ *  head beside the sprite (recorder spec §6.3), and its own tests are in `test/open-pane.test.ts`. */
 const legendOf = (v: PaneView, width: number): string[] => {
-  const shown = at(v, 'focus', width);
+  const shown = at(v, 'standard', width);
   const from = shown.findIndex((line) => line.startsWith('TOKENS')) + 2;
   return shown.slice(from, shown.findIndex((line, n) => n >= from && line.startsWith('FINDINGS')));
 };
@@ -395,19 +399,19 @@ test('the meter bar is as long as the legend, at least 30 where it fits, shared 
   const barOf = (shown: string[]) => shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 1] ?? '';
   // 9 to 30: the whole pane, since the bar starts at the caption's column (D182); 52 and 62: the longer of two legend
   // lines, 31; 63, 80 and 200: the legend's one line, 63.
-  assert.deepEqual([9, 15, 19, 30, 52, 62, 63, 80, 200].map((width) => cells(barOf(at(view, 'focus', width)))), [9, 15, 19, 30, 31, 31, 63, 63, 63]);
-  for (const width of [9, 40, 80]) assert.match(barOf(at(view, 'focus', width)), /^[█▓▒▚]/, `${width}: the bar starts under the T of TOKENS`);
-  assert.ok(!(at(view, 'focus', 15).find((line) => line.includes('▓')) ?? '').includes('…'), 'a narrow pane draws a short bar, never a cut one');
+  assert.deepEqual([9, 15, 19, 30, 52, 62, 63, 80, 200].map((width) => cells(barOf(at(view, 'standard', width)))), [9, 15, 19, 30, 31, 31, 63, 63, 63]);
+  for (const width of [9, 40, 80]) assert.match(barOf(at(view, 'standard', width)), /^[█▓▒▚]/, `${width}: the bar starts under the T of TOKENS`);
+  assert.ok(!(at(view, 'standard', 15).find((line) => line.includes('▓')) ?? '').includes('…'), 'a narrow pane draws a short bar, never a cut one');
   // A placement under 2 columns leaves `inner()` a negative width (compose.ts). From -2 down an unguarded bar
   // repeats a block a negative number of times, which throws; -1 truncates to zero and can't tell.
-  assert.deepEqual(at(view, 'focus', -5).filter((line) => line !== ''), [], 'a pane with no room paints nothing, and does not throw');
+  assert.deepEqual(at(view, 'standard', -5).filter((line) => line !== ''), [], 'a pane with no room paints nothing, and does not throw');
   const legend = legendOf(view, 80)[0] as string;
-  assert.equal(cells(barOf(at(view, 'focus', 80))), cells(legend), 'the bar and the legend end together');
+  assert.equal(cells(barOf(at(view, 'standard', 80))), cells(legend), 'the bar and the legend end together');
   const short = tweak({ tokens: { uncached_input: 0, cache_creation: 0, thinking: 0 } });
-  assert.equal(cells(barOf(at(short, 'focus', 80))), 30, 'a one-part legend still gets a 30-cell bar');
+  assert.equal(cells(barOf(at(short, 'standard', 80))), 30, 'a one-part legend still gets a 30-cell bar');
   const even = tweak({ tokens: { uncached_input: 1, cache_creation: 1, output: 2, thinking: 1, total_effective: 3 } });
-  assert.equal(barOf(at(even, 'focus', 10)), '███▓▓▓▒▒▚▚', 'four equal shares of 10 cells: the remainder goes to the first two');
-  const off = at(tweak({ tokens: { available: false } }), 'focus', 60);
+  assert.equal(barOf(at(even, 'standard', 10)), '███▓▓▓▒▒▚▚', 'four equal shares of 10 cells: the remainder goes to the first two');
+  const off = at(tweak({ tokens: { available: false } }), 'standard', 60);
   const from = off.findIndex((line) => line.startsWith('TOKENS'));
   assert.equal(off[from], 'TOKENS   —', 'a stopped meter has no bar and no legend');
   assert.ok(off[from + 1]?.startsWith('FINDINGS'));
@@ -487,8 +491,11 @@ test('captions come from the theme only where the tier carries voice', () => {
 
 test('the meter takes no caption, even from a hand-built look (D163)', () => {
   const look = { labels: { token_meter: 'WORDS SPENT' }, closing: null } as unknown as Look;
-  const lines = at(view, 'focus', 60, socrates, look);
-  assert.ok(lines.length > 0 && !lines.some((line) => line.includes('WORDS SPENT')), lines.join('\n'));
+  // `standard` draws the meter's caption through `caption()`; H's meter row reads the meter's own label (§6.3).
+  for (const tier of ['standard', 'focus']) {
+    const lines = at(view, tier, 60, socrates, look);
+    assert.ok(lines.some((line) => line.includes('TOKENS')) && !lines.some((line) => line.includes('WORDS SPENT')), `${tier}\n${lines.join('\n')}`);
+  }
 });
 
 test('the band takes no caption, even from a hand-built look (recorder spec b2)', () => {
@@ -501,9 +508,13 @@ test('the band takes no caption, even from a hand-built look (recorder spec b2)'
 });
 
 test('an estimated tally marks its calls and its counts', () => {
-  const shown = at(tweak({ activity: { tally_estimated: true } }), 'focus', 60);
+  const shown = at(tweak({ activity: { tally_estimated: true } }), 'standard', 60);
   assert.ok(shown.includes('ACTIVITY  ~11 tools  4.2s waited'), shown.join(' | '));
   assert.ok(shown.includes('  ~5 read · ~1 written · +~41 bash'));
+  // H's counts row and tally row carry the same marks beside the sprite (recorder spec §6.2, D205).
+  const open = at(tweak({ activity: { tally_estimated: true } }), 'focus', 80).map((line) => line.trim());
+  assert.ok(open.includes('ACTIVITY ~11 tools  4.2s waited   FILES 6'), open.join(' | '));
+  assert.ok(open.includes('~5 read · ~1 written · +~41 bash'), open.join(' | '));
 });
 
 test('the findings line on a card keeps its count whole and gives the top finding what is left', () => {
@@ -522,7 +533,7 @@ test('the report id prints whole or not at all', () => {
 });
 
 test('the legend leaves out a part with nothing in it', () => {
-  const shown = at(tweak({ tokens: { thinking: 0, output: 9800 } }), 'focus', 80);
+  const shown = at(tweak({ tokens: { thinking: 0, output: 9800 } }), 'standard', 80);
   const legend = shown[shown.findIndex((line) => line.startsWith('TOKENS')) + 2] ?? '';
   assert.ok(legend.includes('▒ output 9.8k') && !legend.includes('▚') && !legend.includes('thinking'), legend);
 });

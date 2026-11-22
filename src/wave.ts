@@ -2,7 +2,7 @@
 // one's strip spans. A wave is a run of agents whose lives overlap, chained by when each was born against
 // the running end, so panes of one wave share a clock and read down a column. No clock comes in here: a
 // member that runs to now says so with `end: null`, and `frame`, which holds `now`, fills it in.
-import type { Signals } from './derive.js';
+import { finished, stoppedAt, type Signals } from './derive.js';
 import { wakeOf, type Facts, type Life } from './fold.js';
 import type { PaneView } from './project.js';
 import type { StripSpan } from './recorder.js';
@@ -40,6 +40,26 @@ export function member(view: PaneView, signals: Signals, raw: Life, ended: Facts
   const quiet = (signals.age_s ?? 0) * 1000;
   const silent = signals.active.includes('stalled') && band.open === null;
   return { born, end: silent || quiet >= LIVE_CAP_MS ? (raw.last_t as number) : null };
+}
+
+/**
+ * A `focus` pane's own life, for its header's elapsed time and the open pane's band (recorder spec §6.4,
+ * D222): from its birth, never a wake, so a woken agent's time includes its dormancy. `life` is after
+ * `atEnd`. The end, in order:
+ * 1. its stop, while it is finished;
+ * 2. its last event, once it has been quiet `LIVE_CAP_MS`, whatever it holds; and for a grid member only,
+ *    also when it is stalled with no call open, which is `member`'s rule (D212). The open pane has no
+ *    stalled clause (Alex 2026-11-21): its elapsed time runs to now through a stall rather than dropping
+ *    back 10 minutes and jumping forward at the next event;
+ * 3. otherwise `null`: it runs to now, which `frame` fills in.
+ * Null when it has no events at all, which the header draws as `—`.
+ */
+export function lifeOf(life: Life, signals: Signals, open: number | null, grid: boolean): { start: number; end: number | null } | null {
+  if (life.born_t === null) return null;
+  if (finished(life)) return { start: life.born_t, end: stoppedAt(life) };
+  const quiet = (signals.age_s ?? 0) * 1000;
+  const silent = grid && signals.active.includes('stalled') && open === null;
+  return { start: life.born_t, end: silent || quiet >= LIVE_CAP_MS ? (life.last_t as number) : null };
 }
 
 /** Each member's span, its wave's: from the earliest born to the latest end, live while any member is

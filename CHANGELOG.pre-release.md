@@ -13,6 +13,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The open pane's header as mockup q8d H** (recorder spec v0.6.4 §6.3-§6.5, P-c2a1; Alex chose H
+  2026-11-17, D183). A new stage, `src/open_pane.ts`, draws the `focus` header beside the kept 12×6
+  sprite space, with the glyph in its corner (D192). The rows are: identity; the name on its own
+  row when it does not fit; the lead (the error kind on `error`, unquoted, else the epigraph); the
+  task; the counts (`ACTIVITY 11 tools  4.2s waited   FILES 6`); the action, while live; the tally;
+  and the meter (`TOKENS 51.0k · cache read 93%`). Until now the expanded header was text, and the
+  meter and counters drew under the band; they no longer draw there twice.
+  - **Row 1** reserves the state cell at its widest spec-owned form (`■ SESSION ENDED 23h`, 19
+    cells), the elapsed time at 8 cells, and the view's widest ordinal. Its choices therefore read
+    `W` and the name's width, never the clock or a themed word. A themed state word wider than the
+    reserve falls back to the spec's word. The title is cut to a 3-cell floor before the version
+    goes.
+  - **Row 1a.** A harness name that does not fit beside the reserves moves to its own row, cut from
+    the left with `fitTail`. It is drawn in `W` less the state reserve, so it cannot reach the state
+    cell's columns whatever it holds (D232).
+  - **`H_FLOOR` (38) and `BAR_BESIDE` (138)** are computed at load from the reserves and from the
+    meter's own formatters: `count()` is exported for it, along with `specWord()`, `SPEC_STATES` and
+    `DEFAULT_LABELS`. A terminal of about 54 columns draws H; below that the header is `headLines`
+    with the elapsed time before the state cell, and the time yields to the state cell, which is
+    never cut. From about 154 columns, the bar and legend sit on the meter's row. The choice reads
+    the width only, so a growing legend never moves the bar.
+  - **The counts row** cuts theme captions first, the wider a cell at a time and neither under three
+    cells, then drops the wait under the default captions, then the activity caption. The default
+    captions are never cut, and the counts never are.
+  - **Rows follow state** (Alex 2026-11-21). A change of state or a fact's arrival can add or remove
+    a row. A value that grows (elapsed time, age, wait, tally, legend) cannot, so the band starts on
+    the same row. A tally too wide for its row leaves the row blank.
+- **Each `focus` pane's life, built by `frame`** (`Surface.life`, recorder spec §6.4, D222). It runs
+  from birth to the stop, else to now, else to the last event once the agent has been quiet for 6
+  hours (`LIVE_CAP_MS`, imported from `wave.ts`). A grid member also ends at its last event when
+  stalled with no call open, D212's rule; the open pane does not (Alex 2026-11-21), so its clock
+  runs through a stall. The open pane's band span is now this life, so the band and the header read
+  one value. One change follows for the open band: an agent quiet for 6 hours no longer draws `now`
+  forever, and a dead session's header stops ticking. `lifeOf` in `wave.ts` is pure; `frame` fills
+  in `now`.
+- **`duration()`** in `cells.ts` gives `41s`, `1m 00s`, `1h 00m`, `1d 00h`, and `999d+` from 999
+  days, never more than 8 cells, and `—` for a span that is not finite or runs backwards.
+- **The stages' clock check** (`test/stages.test.ts`) matched only a function declaration's
+  parameter named `now`. It now also catches a `.now` read (`ctx.now`, `performance.now()`) and a
+  clock-named parameter (`now`, `nowMs`, `wallMs`, `clock…`) in a declaration, an expression or an
+  arrow, destructured or not. Methods are not read, and no stage has a class. Each new form has a
+  control, and the old regex misses all four.
+- **Tests:** `test/open-pane.test.ts` covers checks d1, d2, d3, d5's `focus` half, d6, d7 and the
+  §6.2 rows H draws (d4). Tests that used `focus` to exercise a region painter (the meter, the
+  legend, the expanded tally, `headLines`) now use `standard`, which draws the same painters. 30
+  mutants are new and 9 were re-anchored, one of them (`a stopped band runs to now`) moved to
+  `wave.ts`.
+
 - A clock at the right edge of the view line, `2026-11-20 16:42` (Alex 2026-11-20: "It just fits";
   he chose the place and the format from three of each). It shows the view's `now`: the wall clock
   live, the newest source time while catching up, so a replayed screen says when it was true, not
@@ -100,6 +148,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test lists it; consumers of `Life` gain a key.
 
 ### Changed
+
+- **The error kind is no longer quoted, at every tier** (Alex 2026-11-22). On `error` the lead row
+  shows what went wrong (D107). The full header quoted it as it quotes an epigraph, so
+  `"server_error"` read as a line the theme wrote rather than a fact the pane observed, and the
+  open pane's H header, which drew it bare, disagreed with `standard` and `card`. Both headers now
+  take the lead from one function, `leadText` in `regions.ts`: the error kind bare, the epigraph
+  still quoted. The D107 test now expects `server_error`. Two mutants hold it: the error kind
+  quoted, and the epigraph left unquoted.
 
 - **The region painters moved from `paint.ts` to `src/regions.ts`** (recorder spec v0.6.4 §6.10,
   P-c2a0, the first part of P-c2). Nothing a pane draws changes. P-c2's open pane composes its

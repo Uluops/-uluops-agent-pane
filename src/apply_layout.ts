@@ -223,7 +223,20 @@ const STOPPED: ReadonlyMap<unknown, string> = new Map([
   ['session', 'session ended'],
 ]);
 
-const DEFAULT_LABELS: Readonly<Record<Labelled, string>> = {
+/** The spec's own word for a state, which row 1 falls back to when a themed word outgrows its reserve
+ *  (recorder spec §6.5). The tree's `word` is the themed one; this is the one no theme reaches. */
+export function specWord(signal: Signal, stop: StopCause | null): string {
+  return STATE[signal].word || (signal === 'done' ? STOPPED.get(stop) : undefined) || signal;
+}
+
+/** Every spec-owned state cell, glyph and word, for row 1's state reserve (recorder spec §6.5). */
+export const SPEC_STATES: readonly { readonly glyph: string; readonly word: string }[] = [
+  ...Object.entries(STATE).map(([signal, { glyph, word }]) => ({ glyph, word: word ?? signal })),
+  ...[...STOPPED.values()].map((word) => ({ glyph: STATE.done.glyph, word })),
+];
+
+/** The captions a layout's labels replace; the open pane measures `BAR_BESIDE` from `token_meter`'s. */
+export const DEFAULT_LABELS: Readonly<Record<Labelled, string>> = {
   token_meter: 'TOKENS',
   file_ledger: 'FILES',
   findings: 'FINDINGS',
@@ -234,7 +247,9 @@ const DEFAULT_LABELS: Readonly<Record<Labelled, string>> = {
 /** The harness's words for "no name": `fold`'s placeholder and `normalize`'s. */
 const NAMELESS: readonly string[] = ['?', 'unknown'];
 
-function count(value: number): string {
+/** Tokens as the meter prints them. Exported for the open pane's `BAR_BESIDE`, which measures the meter's
+ *  widest row from this formatter rather than a hand-copied width (recorder spec §6.3). */
+export function count(value: number): string {
   if (value < 1000) return String(value);
   // 999,950 and up would round to `1000.0k`: it is `1.0M` from there.
   if (value < 999_950) return `${(value / 1000).toFixed(1)}k`;

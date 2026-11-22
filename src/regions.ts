@@ -37,6 +37,12 @@ export interface Surface {
   readonly span?: StripSpan;
   /** The frame's one spend scale (recorder spec §5.3, D190). Absent, the band scales to its own top. */
   readonly scale?: Scale;
+  /** A `focus` pane's own life, built by `frame` (recorder spec §6.4, D222): the header's elapsed time,
+   *  and on the open pane the band's span too. Absent, the elapsed time draws `—`. */
+  readonly life?: StripSpan;
+  /** The widest ordinal in the view, `#N`, in cells: row 1 reserves it, since a late name can change a
+   *  pane's own once (recorder spec §6.5). Absent, the pane's own. */
+  readonly ordinal?: number;
 }
 
 /**
@@ -149,17 +155,30 @@ export function whole(parts: readonly string[], width: number, gap = GAP): strin
   return '';
 }
 
+/** The lead row: on `error`, what went wrong, as the fact it is; else the theme's epigraph, quoted as the
+ *  theme's voice (D107). Quotes on an error kind made an observed fact read as a line a theme wrote
+ *  (Alex 2026-11-22: no quotes on the error kind, at every tier). */
+export function leadText(header: HeaderNode): string | null {
+  if (header.lead === null) return null;
+  const failed = header.status.signal === 'error' && header.lead === header.status.error_kind;
+  return failed ? header.lead : `"${header.lead}"`;
+}
+
 /** The full header, as text until sprites draw (D139): title and version, the state cell at the right,
- *  the lead, the name and the task. The stop's cause is in the state word (D137). */
-export function headLines(header: HeaderNode, width: number): (string | StyledLine)[] {
+ *  the lead, the name and the task. The stop's cause is in the state word (D137). A `focus` pane too
+ *  narrow for H draws this, with its elapsed time before the state cell (recorder spec §6.3). */
+export function headLines(header: HeaderNode, width: number, elapsed = ''): (string | StyledLine)[] {
   const status = state(header, true, width);
+  // The elapsed time yields to the state cell, which is never cut.
+  const clock = elapsed === '' || cells(elapsed) + GAP.length + cells(status) > width ? '' : `${elapsed}${GAP}`;
   const version = header.version === null ? '' : ` ${header.version}`;
-  const room = width - cells(status) - GAP.length;
+  const room = width - cells(clock) - cells(status) - GAP.length;
   const left = room - cells(version) > TITLE_FLOOR ? who(header, room - cells(version)) + version : who(header, room);
   // With no room for a title, status stands alone: padding it would cut it for nothing.
-  const at = left === '' ? 0 : cells(left) + Math.max(GAP.length, width - cells(left) - cells(status));
-  const top = stated(`${left}${' '.repeat(at - cells(left))}${status}`, at, status, header);
-  const lead = header.lead === null ? [] : [`"${header.lead}"`];
+  const at = (left === '' ? 0 : cells(left) + Math.max(GAP.length, width - cells(left) - cells(clock) - cells(status))) + cells(clock);
+  const top = stated(`${left}${' '.repeat(at - cells(clock) - cells(left))}${clock}${status}`, at, status, header);
+  const said = leadText(header);
+  const lead = said === null ? [] : [said];
   // With no theme the title is the harness's name (D121), and a second line saying it again says nothing.
   const name = header.name === header.title ? [] : [header.name];
   return [top, ...lead, ...name, ...(header.task === null ? [] : [header.task])];
@@ -177,13 +196,19 @@ export function bar(segments: TokenNode['segments'], width: number): string {
 /** The prompt's side of the meter, which a two-line legend puts on its first line and output on its second. */
 export const PROMPT_SIDE: ReadonlySet<string> = new Set(['uncached_input', 'cache_creation']);
 
+/** One part of the legend, its glyph and name before its count (D175): `▓ cache write 12.3k`. The open
+ *  pane's meter row draws these on one line (recorder spec §6.3). */
+export function legendPart(s: TokenNode['segments'][number]): string {
+  return `${BLOCKS[s.component] ?? '?'} ${NAMES[s.component] ?? s.component} ${s.text}`;
+}
+
 /** Every part named (D175): on one line under the bar, else the prompt's side over the output's. Only where
  *  that can't fit do the names go, all at once, and the parts drop whole from the end, so a glyph is never
  *  named on one part and left bare on the next. Every line starts at the caption's column (D182). */
 export function legendLines(segments: TokenNode['segments'], width: number): string[] {
   const parts = segments.filter((s) => s.value > 0);
   const glyph = (s: TokenNode['segments'][number]) => BLOCKS[s.component] ?? '?';
-  const named = (side: typeof parts) => side.map((s) => `${glyph(s)} ${NAMES[s.component] ?? s.component} ${s.text}`).join(GAP);
+  const named = (side: typeof parts) => side.map(legendPart).join(GAP);
   const one = named(parts);
   if (cells(one) <= width) return [one];
   const sides = [named(parts.filter((s) => PROMPT_SIDE.has(s.component))), named(parts.filter((s) => !PROMPT_SIDE.has(s.component)))].filter((line) => line !== '');
