@@ -1,7 +1,10 @@
 // Terminal cells, not code points (spec §7.4), so a wide title can't push status off the line. The
 // table is vendored because the stages import nothing: East Asian Wide and Fullwidth, as of Unicode
 // 16.0.0, generated from Python's unicodedata. Ambiguous counts as narrow, which terminals disagree on
-// (§14). `clean` has already replaced what a terminal would not draw.
+// (§14). `clean` replaces what a terminal would not draw, and `compose` cleans every string it puts, so a
+// hidden character is measured as the one-cell `�` it is drawn as (recorder spec d13(b)).
+import { hasHidden } from './sanitize.js';
+
 const WIDE: readonly (readonly [number, number])[] = [
   [0x1100, 0x115f], [0x231a, 0x231b], [0x2329, 0x232a], [0x23e9, 0x23ec], [0x23f0, 0x23f0],
   [0x23f3, 0x23f3], [0x25fd, 0x25fe], [0x2614, 0x2615], [0x2630, 0x2637], [0x2648, 0x2653],
@@ -50,7 +53,9 @@ function isWide(code: number): boolean {
 }
 
 function width(char: string): number {
-  if (ZERO.test(char)) return 0;
+  // A hidden mark (U+034F, U+FE0F, U+180B) is `Mn`, so it measured 0 here while `compose` drew it as `�`:
+  // three of them pushed a state cell three cells off the pane (run #33's finding, d13(b)).
+  if (ZERO.test(char)) return hasHidden(char) ? 1 : 0;
   return isWide(char.codePointAt(0) as number) ? 2 : 1;
 }
 

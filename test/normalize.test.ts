@@ -308,6 +308,18 @@ test('a start with no name reads unknown, and a long name or summary keeps to it
   assert.equal('task_summary' in (eventsOf(start(joined({ name: 'x' }, { task_summary: '' })))[0]?.data ?? {}), false);
 });
 
+test('d13(c): a name and a task with runs of spaces, tabs, newlines and NBSP come out single-spaced (D230)', () => {
+  const [event] = eventsOf(start(joined({ name: 'code  \t validator\u00a0\u00a0x' }, { task_summary: 'look\n\n  at\u00a0 this\tnow' })));
+  assert.equal((event?.data['agent'] as { name: string }).name, 'code validator x');
+  assert.equal(event?.data['task_summary'], 'look at this now');
+  // Before `clean`: a tab or a newline would otherwise be drawn `�`; a braille blank is not whitespace, and stays.
+  const [kept] = eventsOf(start(joined({ name: 'a\u2800\u2800b' })));
+  assert.equal((kept?.data['agent'] as { name: string }).name, 'a\u2800\u2800b');
+  // Before the cap: a padded name keeps its words.
+  const [padded] = eventsOf(start(joined({ name: `${' '.repeat(200)}end` })));
+  assert.equal((padded?.data['agent'] as { name: string }).name, ' end');
+});
+
 test('a start sent again late has its own id, or fold would drop the name as a repeat', () => {
   const late = start(joined({ name: 'x' }, { late: true }));
   assert.ok(eventsOf(late)[0]?.event_id.endsWith(':a:start:p:named'));

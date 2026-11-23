@@ -13,6 +13,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Under the band, by state** (recorder spec v0.6.4 §6.6, D223, P-c2a2). The open pane's regions
+  below the band now draw in an order the agent's state decides, from `underBand` in
+  `src/open_pane.ts`, since the layout's single order cannot say both. Live: the ledger's rows, then
+  the stalled tail where no report is ready (D100), else `FINDINGS pending   REPORT pending` on one
+  line, then the meter's bar and legend where they are not beside the sprite. Done: the verdict, the
+  findings caption and rows, the ledger's rows, the report rule, the body under its label, and the
+  theme's closing last, so no theme text sits between the provenance and what it labels. Done reads
+  the stop (`status.stop`), not the state cell, so an agent that errored after its stop still shows
+  its verdict. The ledger drops its own count where the counts row drew it (`FILES 6` once), and
+  keeps its key.
+  - **Every verdict carries its source** (Alex 2026-11-21, on run #34): `(handback)`, `(final
+    text)`, `(transcript tail)`, and `(source unknown)` for a fact with none or one that is not
+    ours. A handback can no longer be claimed by leaving the prefix off. `ReportFact.source` keeps
+    the `report_ready` event's source, and the report node carries it.
+  - **The body's label is the fact's source.** `readBody(path, source?)` takes it: given a source, it
+    returns that source's text or `{ ok: false, reason: 'source not found' }`, which the pane draws
+    as `report unavailable: source not found` under the fact's verdict. With no source it chooses as
+    before, which is what `report_node` and the follower's own report read still do. A fact with no
+    source takes the read's own choice and label.
+  - **The report rule** `— REPORT — 9.1 kB · transcript · d0b24a59 —` replaces `REPORT  ready` and
+    the `4120 B · transcript · 3f9a5d1c` line at `focus`. The id is never dropped (D183 (7)): the
+    caption goes first, then the store, then the size. Before, `whole([size, store, id])` dropped the
+    id first.
+  - **One drawer for the report**, `reportPart` in `open_pane.ts`: the rule, the body under its label,
+    the closing. `reportLines` (`regions.ts`) is removed. Once `underBand` drew the report, it ran
+    nowhere: the report region belongs to `focus` alone, whose default header is full, and 0.x reads no
+    other layout (D87). Six of its mutants survived the filtered pass because of that. They keep their
+    names and now break `reportPart`, which `paint`'s `report` case also calls.
+  - **The report's size**, `ReportNode.size`, by the meter's rounding (`count()`, one copy, decimal):
+    `812 B`, `9.1 kB`, `999.9 kB` at 999,949 B, `1.0 MB` from 999,950 B, and `—` with no byte count.
+- **`src/words.ts`**, the module P-c2a3's word fence will fill, holding `Source`, `SOURCES`,
+  `SOURCE_WORDS` (moved from `tty.ts`) and `SOURCE_UNKNOWN`. It comes one part early because `fold` is
+  a stage and may not import `report.ts`, a shell module, where `Source` was declared. `report.ts`
+  re-exports the type. It joins `STAGES` and `LOCAL` in `stages.test.ts`.
+
 - **The open pane's header as mockup q8d H** (recorder spec v0.6.4 §6.3-§6.5, P-c2a1; Alex chose H
   2026-11-17, D183). A new stage, `src/open_pane.ts`, draws the `focus` header beside the kept 12×6
   sprite space, with the glyph in its corner (D192). The rows are: identity; the name on its own
@@ -148,6 +183,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test lists it; consumers of `Life` gain a key.
 
 ### Changed
+
+- **The axis gains a 2-minute step, and the band ends with its duration** (recorder spec §6.9, D225).
+  `STEPS` goes `10s, 30s, 1m, 2m, 5m, …`, so an 8-minute agent's axis reads `0s 2m 4m 6m 8m`, not
+  `0s 5m` (c13). This changes every axis `axisOf` draws, the cards' border axes included. Once the
+  band's span has ended, its axis ends with the span's `duration()`, flush with the span's end cell
+  as `now` is while live, and a tick that would touch it gives way: `0s 2m 4m 6m 8m  10m 41s`. The
+  header's elapsed time reads the same life, so the two agree. The strips carry no end label.
+- **Whitespace runs in the harness name and the task collapse to one space** at `normalize` (D230),
+  before the sanitizer, which drew a tab or a newline as `�`, and before the cap, so a padded name
+  keeps its words. A braille blank (U+2800) is not whitespace and stays. `diff_node` carries it as a
+  ruled difference; no session in this machine's store reaches it, so `test/normalize.test.ts` is
+  its guard.
 
 - **The error kind is no longer quoted, at every tier** (Alex 2026-11-22). On `error` the lead row
   shows what went wrong (D107). The full header quoted it as it quotes an epigraph, so
@@ -934,6 +981,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   spool line arriving more than 5 s after its answer also reads silent until it lands.
 
 ### Fixed
+
+- **A hidden mark no longer pushes the state cell off the pane** (recorder spec d13(b); run #33's
+  finding (4)). `cells()` counted U+034F, U+FE0F and U+180B as zero cells, being nonspacing marks,
+  while `compose`, which cleans every string it puts, drew each as a one-cell `�`. Three of them in a
+  harness name moved row 1's state cell three cells right, cutting `■ DONE` to `■ D`. D229 closed
+  this for theme text at load; agent text reaches paint cleaned by `normalize` in a real session, so
+  the case needed text past every cleaning stage to show. `cells()` now measures a character the
+  sanitizer replaces as the `�` it is drawn as. Negative control: d13(b) fails with the old measure.
 
 - `agent-pane hooks install` accepts Homebrew's `node` (spec D181, Alex 2026-11-15). Homebrew keeps
   `node` in a versioned folder (`/opt/homebrew/Cellar/node/26.13.1/bin/node`) and npm installs globals

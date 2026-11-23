@@ -6,8 +6,9 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { blocksOf, isDoc, lineTime, type Doc } from './gate.js';
 import { Tail } from './tail.js';
+import { SOURCES, type Source } from './words.js';
 
-export type Source = 'handback' | 'final_text' | 'transcript_tail';
+export type { Source } from './words.js';
 
 const HANDBACK = 'SubagentHandback';
 /** The tail, when there is neither: the last entries that carry text, each cut. A tail isn't a
@@ -23,8 +24,11 @@ export interface Body {
   readonly lastMs: number | null;
 }
 
-/** `gone`: the file can't be opened. `changed_shape`: it opened, and nothing in it reads as text. */
-export type BodyRead = { readonly ok: true; readonly body: Body } | { readonly ok: false; readonly reason: 'gone' | 'changed_shape' };
+/** `gone`: the file can't be opened. `changed_shape`: it opened, and nothing in it reads as text.
+ *  `source not found`: a source was asked for and the transcript holds none of it (recorder spec §6.6). */
+export type BodyRead =
+  | { readonly ok: true; readonly body: Body }
+  | { readonly ok: false; readonly reason: 'gone' | 'changed_shape' | 'source not found' };
 
 function texts(line: Doc): string[] {
   const content = (line['message'] as Doc | undefined)?.['content'];
@@ -41,8 +45,10 @@ function texts(line: Doc): string[] {
   return out.filter((text) => text !== '');
 }
 
-/** The body, by §5.2.5's order. Reads the whole file: the caller reads once a stop has landed. */
-export function readBody(path: string): BodyRead {
+/** The body, by §5.2.5's order, or, given a source, that source's text and no other (recorder spec §6.6):
+ *  the pane draws a fact's verdict under its source's word, and another source's text under it would make
+ *  the label false. Reads the whole file: the caller reads once a stop has landed. */
+export function readBody(path: string, source?: Source): BodyRead {
   const read = new Tail(path).read(Number.MAX_SAFE_INTEGER);
   if (read.refusal !== undefined) return { ok: false, reason: 'gone' };
   let handback: string | undefined;
@@ -72,10 +78,16 @@ export function readBody(path: string): BodyRead {
       tail.splice(0, Math.max(0, tail.length - TAIL_ENTRIES));
     }
   }
-  if (handback !== undefined) return { ok: true, body: { source: 'handback', text: handback, lastMs } };
-  if (final !== undefined) return { ok: true, body: { source: 'final_text', text: final, lastMs } };
-  if (tail.length > 0) return { ok: true, body: { source: 'transcript_tail', text: tail.join('\n\n'), lastMs } };
-  return { ok: false, reason: 'changed_shape' };
+  // `SOURCES` is §5.2.5's order: with no source asked for, the first found is the body.
+  const found: Readonly<Record<Source, string | undefined>> = {
+    handback,
+    final_text: final,
+    transcript_tail: tail.length > 0 ? tail.join('\n\n') : undefined,
+  };
+  const chosen = source ?? SOURCES.find((s) => found[s] !== undefined);
+  const text = chosen === undefined ? undefined : found[chosen];
+  if (chosen !== undefined && text !== undefined) return { ok: true, body: { source: chosen, text, lastMs } };
+  return { ok: false, reason: source === undefined ? 'changed_shape' : 'source not found' };
 }
 
 /** The file a locator names, under the bound session's own folder (§7.1). Undefined for any locator

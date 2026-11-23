@@ -7,21 +7,42 @@
 //
 // What draws beside the sprite is `BESIDE`, a constant here until a layout file can say it (D224, D87).
 // `paint` draws every other region under the band, as it does today.
-import { count, DEFAULT_LABELS, SPEC_STATES, specWord, type CountersNode, type FilesNode, type HeaderNode, type PaneTree, type RegionNode, type TokenNode } from './apply_layout.js';
+import {
+  count,
+  DEFAULT_LABELS,
+  SPEC_STATES,
+  specWord,
+  type CountersNode,
+  type FilesNode,
+  type FindingsNode,
+  type HeaderNode,
+  type PaneTree,
+  type RegionNode,
+  type ReportNode,
+  type TokenNode,
+} from './apply_layout.js';
 import { cells, duration, DURATION_CELLS, fit, fitTail } from './cells.js';
 import {
   BAR_FLOOR,
   bar,
+  bodyLines,
   caption,
+  countersFull,
   doing,
+  findingsLines,
   GAP,
   headLines,
+  INDENT,
   leadText,
+  ledgerLines,
   legendPart,
+  meterLines,
   stated,
   tallyText,
+  verdictText,
   whole,
   type Look,
+  type ReportView,
   type Surface,
 } from './regions.js';
 import type { StyledLine } from './style.js';
@@ -125,34 +146,39 @@ function identity(header: HeaderNode, width: number, surface: Surface): (string 
 
 /** The counts row: calls and wait under the activity caption, then the files count under its own. Theme
  *  captions that don't fit are cut first, then drawn as the default captions, then the wait goes, then the
- *  activity caption; the counts themselves are never cut (§6.3). */
-function countsRow(tree: PaneTree, look: Look, counters: CountersNode, ledger: FilesNode | undefined, width: number): string {
+ *  activity caption; the counts themselves are never cut (§6.3). `files` says whether the files count is
+ *  on the row, so the ledger under the band drops its own only where this one is drawn (§6.6). */
+function countsRow(tree: PaneTree, look: Look, counters: CountersNode, ledger: FilesNode | undefined, width: number): { readonly text: string; readonly files: boolean } {
   const mark = counters.tally.estimated ? '~' : '';
   const calls = `${mark}${counters.tally.tool_calls} tools`;
   const waited = `${counters.waited_text} waited`;
-  const row = (activity: string, files: string | null, wait: boolean) =>
-    [[activity, calls].filter((part) => part !== '').join(' ') + (wait ? `${GAP}${waited}` : ''), ...(ledger === undefined || files === null ? [] : [`${files} ${ledger.count}`])].join(GROUP);
+  const row = (activity: string, files: string | null, wait: boolean) => ({
+    text: [[activity, calls].filter((part) => part !== '').join(' ') + (wait ? `${GAP}${waited}` : ''), ...(ledger === undefined || files === null ? [] : [`${files} ${ledger.count}`])].join(GROUP),
+    files: ledger !== undefined && files !== null,
+  });
   let activity = caption(tree, look, counters);
   let files = ledger === undefined ? null : caption(tree, look, ledger);
-  if (cells(row(activity, files, true)) <= width) return row(activity, files, true);
+  if (cells(row(activity, files, true).text) <= width) return row(activity, files, true);
   // Cut the wider theme caption a cell at a time, neither under three cells. A default caption is the
   // spec's word, never a theme value, so it is never cut: it is drawn whole or dropped.
   const themed = (text: string | null, plain: string | undefined) => text !== null && text !== plain && cells(text) > TITLE_MIN;
-  while (cells(row(activity, files, true)) > width) {
+  while (cells(row(activity, files, true).text) > width) {
     const a = themed(activity, counters.label) ? cells(activity) : 0;
     const f = themed(files, ledger?.label) ? cells(files as string) : 0;
     if (a === 0 && f === 0) break;
     if (a >= f) activity = fit(activity, a - 1);
     else files = fit(files as string, f - 1);
   }
-  if (cells(row(activity, files, true)) <= width) return row(activity, files, true);
+  if (cells(row(activity, files, true).text) <= width) return row(activity, files, true);
   // The default captions with the wait are not tried: they are at least as wide as theme captions cut to
   // three cells, which did not fit. So the wait goes, under the default captions, and then the activity
   // caption and, last, the files part, each whole.
   const plain = ledger === undefined ? null : ledger.label;
   const bare = row(counters.label, plain, false);
-  if (cells(bare) <= width) return bare;
-  return whole([calls, ...(ledger === undefined || plain === null ? [] : [`${plain} ${ledger.count}`])], width, GROUP);
+  if (cells(bare.text) <= width) return bare;
+  const counted = ledger === undefined || plain === null ? [] : [`${plain} ${ledger.count}`];
+  const text = whole([calls, ...counted], width, GROUP);
+  return { text, files: counted.length > 0 && text !== calls && text !== '' };
 }
 
 /** The header's column and the space beside it, or `null` where the tier has no H. */
@@ -162,6 +188,8 @@ export interface OpenHead {
   readonly beside: ReadonlySet<RegionNode['region']>;
   /** The meter's bar and legend are on its row here, so nothing of the meter draws under the band. */
   readonly barBeside: boolean;
+  /** The counts row drew the files count, so the ledger under the band draws its rows without it. */
+  readonly filesCounted: boolean;
 }
 
 /**
@@ -171,7 +199,7 @@ export interface OpenHead {
  */
 export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, look: Look): OpenHead {
   const width = surface.width - COLUMN_AT;
-  if (width < H_FLOOR) return { lines: headLines(header, surface.width, elapsed(surface)), beside: new Set(), barBeside: false };
+  if (width < H_FLOOR) return { lines: headLines(header, surface.width, elapsed(surface)), beside: new Set(), barBeside: false, filesCounted: false };
   const regions = new Set(BESIDE[tree.tier] ?? []);
   const find = <T extends RegionNode>(kind: T['region']) => (regions.has(kind) ? (tree.regions.find((r) => r.region === kind) as T | undefined) : undefined);
   const counters = find<CountersNode>('counters');
@@ -181,11 +209,12 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
   const said = leadText(header);
   const lead = said === null ? [] : [fit(said, width)];
   const task = header.task === null ? [] : [fit(header.task, width)];
+  const counts = counters === undefined ? undefined : countsRow(tree, look, counters, ledger, width);
   const activity =
-    counters === undefined
+    counters === undefined || counts === undefined
       ? []
       : [
-          countsRow(tree, look, counters, ledger, width),
+          counts.text,
           ...(live ? [doing(counters, width)] : []),
           // Whole or blank: the row is kept, so a tally that grows past the width moves nothing (D128).
           cells(tallyText(counters.tally)) <= width ? tallyText(counters.tally) : '',
@@ -214,5 +243,67 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
     else if (typeof line === 'string') lines.push(line === '' ? corner : `${prefix}${line}`);
     else lines.push({ text: `${prefix}${line.text}`, spans: line.spans.map((span) => ({ ...span, at: span.at + COLUMN_AT })) });
   }
-  return { lines, beside: new Set([...regions].filter((r) => tree.regions.some((n) => n.region === r))), barBeside };
+  return { lines, beside: new Set([...regions].filter((r) => tree.regions.some((n) => n.region === r))), barBeside, filesCounted: counts?.files === true };
+}
+
+/** The report rule (§6.6): `— REPORT — 9.1 kB · transcript · d0b24a59 —`. The id is never dropped: the
+ *  label goes first, then the store, then the size (D183 (7)); a cut id reads as another report's. */
+function reportRule(report: ReportNode, cap: string, width: number): string {
+  const id = report.sha256_prefix ?? '—';
+  const store = report.store ?? '—';
+  const tries = [`— ${cap} — ${report.size} · ${store} · ${id} —`, `— ${report.size} · ${store} · ${id} —`, `— ${report.size} · ${id} —`, `— ${id} —`];
+  return tries.find((text) => cells(text) <= width) ?? id;
+}
+
+/** The report once its agent has stopped (§6.6 done 5-7): the rule, the body under its label, then the
+ *  theme's closing, so no theme text sits between the provenance and what it labels. With no report, the
+ *  caption and `—`, and whatever body the shell read, labelled (D100). The body stays out of the tree:
+ *  the shell reads it for the open pane only. */
+export function reportPart(report: ReportNode, cap: string, voiced: boolean, look: Look, body: ReportView | undefined, width: number): string[] {
+  const lines = bodyLines(body, width);
+  if (!report.ready) return [`${cap}${GAP}—`, ...lines];
+  const closing = voiced && look.closing !== null ? [`${INDENT}— ${look.closing}`] : [];
+  return [reportRule(report, cap, width), ...lines, ...closing];
+}
+
+/**
+ * Under the band, by state (recorder spec §6.6, D223), for the open pane and any `focus` pane: the regions
+ * `BESIDE` did not draw, in an order the state decides, since the layout's one order cannot say both.
+ * Done reads the stop, not the state cell, so an agent that errored after its stop still shows its verdict.
+ * Live: the ledger's rows, then the stalled tail where no report is ready (D100), else the findings and
+ * the report as one-line states, then the meter's bar and legend where they are not beside. Done: the
+ * verdict with its source, the findings, the ledger's rows, the report rule, the body under its label and,
+ * last, the theme's closing, so no theme text sits between the provenance and what it labels.
+ */
+export function underBand(tree: PaneTree, surface: Surface, look: Look, open: OpenHead): (string | StyledLine)[] {
+  const { width } = surface;
+  const find = <T extends RegionNode>(kind: T['region']) => (open.beside.has(kind) ? undefined : (tree.regions.find((r) => r.region === kind) as T | undefined));
+  const header = tree.regions[0] as HeaderNode;
+  const counters = find<CountersNode>('counters');
+  const found = find<FindingsNode>('findings');
+  const ledger = find<FilesNode>('file_ledger');
+  const report = find<ReportNode>('report');
+  const meter = tree.regions.find((r) => r.region === 'token_meter') as TokenNode | undefined;
+  const cap = (region: RegionNode & { readonly label: string }) => caption(tree, look, region);
+  // Below `H_FLOOR` nothing is beside, and the counters draw here in today's form, after the ledger as today.
+  const activity = counters === undefined ? [] : countersFull(counters, cap(counters), width);
+  const files = ledger === undefined ? [] : ledgerLines(ledger, cap(ledger), width, open.filesCounted);
+  // Beside, the meter's row carries its head; the bar and legend draw here until `BAR_BESIDE`.
+  const metered =
+    meter === undefined || meter.mode !== 'full' ? [] : open.beside.has('token_meter') ? (open.barBeside ? [] : meterLines(meter, cap(meter), width).slice(1)) : meterLines(meter, cap(meter), width);
+  const body = bodyLines(surface.report, width);
+  if (header.status.stop === null) {
+    const ready = report?.ready === true;
+    const states = whole(
+      [...(found === undefined ? [] : [`${cap(found)} ${found.text}`]), ...(report === undefined ? [] : [`${cap(report)} ${ready ? 'ready' : 'pending'}`])],
+      width,
+      '   ',
+    );
+    // The shell reads a live pane's body only when it is stalled, so a body here is the stalled tail.
+    const middle = !ready && body.length > 0 ? body : states === '' ? [] : [states];
+    return [...files, ...activity, ...middle, ...metered];
+  }
+  const verdict = report === undefined ? null : verdictText(report);
+  const reported = report === undefined ? [] : reportPart(report, cap(report), tree.voice, look, surface.report, width);
+  return [...(verdict === null ? [] : [verdict]), ...(found === undefined ? [] : findingsLines(found, cap(found), width)), ...files, ...activity, ...reported, ...metered];
 }

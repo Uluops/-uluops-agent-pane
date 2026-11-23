@@ -246,6 +246,9 @@ test('d3: the header\'s elapsed time and the open band read one life', () => {
   const done = [spawn('a', T0), ...calls('a', T0, 3), ev('a', 'agent_done', T0 + 641_000)];
   for (const now of [T0 + 700_000, T0 + 9_000_000]) assert.match(top(rows(done, now)), /10m 41s {2}■ DONE│$/, String(now));
   assert.ok(!hasNow(rows(done, T0 + 700_000)), 'a done band does not say now');
+  // The band's end label is the same duration (recorder spec §6.9; d3's end-label half, P-c2a2).
+  const endOf = (r: readonly string[]) => r.find((l) => /│ +0s /.test(l))?.replace(/│$/, '').trimEnd() ?? '';
+  for (const now of [T0 + 700_000, T0 + 9_000_000]) assert.ok(endOf(rows(done, now)).endsWith(' 10m 41s'), endOf(rows(done, now)));
   // Live: the header ticks and the band says now.
   const live = [spawn('a', T0), ...calls('a', T0, 3)];
   assert.match(top(rows(live, T0 + 41_000)), / 41s  ● WORKING│$/);
@@ -264,11 +267,17 @@ test('d3: the header\'s elapsed time and the open band read one life', () => {
   const late = T0 + 12_600 + 7 * 3_600_000;
   assert.match(top(rows(asking, late)), / 12s  ⏸ BLOCKED 7h│$/, top(rows(asking, late)));
   assert.ok(!hasNow(rows(asking, late)), 'capped: the band no longer says now');
+  assert.ok(endOf(rows(asking, late)).endsWith(' 12s'), `capped: the band's end label is the duration: ${endOf(rows(asking, late))}`);
   const lateGrid = rows([...asking, spawn('b', T0 + 500), ...calls('b', T0 + 500, 3)], late, {}, { cols: 200, rows: 50 });
   assert.match(top(lateGrid), / 12s  ⏸ BLOCKED 7h│/, lateGrid.join('\n'));
   // A grid focus member whose wave outlives it draws its own life, not the wave's.
   const wave = [spawn('a', T0), ...calls('a', T0, 1), ev('a', 'agent_done', T0 + 5_000), spawn('b', T0 + 1_000), ...calls('b', T0 + 1_000, 20)];
   assert.match(top(rows(wave, T0 + 90_000, {}, { cols: 200, rows: 50 })), / 5s {2}■ DONE│/);
+  // Once the wave has ended, the member's header says its own life and its band's end label the wave's: two values.
+  const ended = rows([...wave, ev('b', 'agent_done', T0 + 85_000)], T0 + 90_000, {}, { cols: 200, rows: 50 });
+  const member = ended.slice(ended.findIndex((l) => /scout-a/.test(l)));
+  assert.match(top(member), / 5s {2}■ DONE│/);
+  assert.ok(/ 1m 25s *│/.test(member.find((l) => /│ +0s /.test(l)) ?? ''), member.join('\n'));
   // No span, or a backwards one, draws `—`.
   assert.match(open(view, 118, plain, { life: { start: born, end: born - 1, live: false, held: false } })[0] ?? '', / — {2}● WORKING$/);
   assert.match(open(view, 118, plain, { life: { start: born, end: Number.NaN, live: false, held: false } })[0] ?? '', / — {2}● WORKING$/);
@@ -283,7 +292,13 @@ test('d5 (focus): BESIDE\'s regions draw in the header\'s column, every other un
   for (const part of ['ACTIVITY 11 tools', '› Read src/auth/session.ts', '5 read · 1 written', 'TOKENS 51.0k']) {
     assert.ok(above.includes(part) && !below.includes(part), `${part} beside the sprite, once`);
   }
-  for (const part of ['FINDINGS  2 reported', 'FILES  6', 'REPORT  ready']) assert.ok(below.includes(part) && !above.includes(part), `${part} under the band`);
+  // Live (§6.6): the ledger's rows without a second count, then the findings and the report as states.
+  for (const part of ['docs/auth-design.md', 'FINDINGS 2 reported   REPORT ready']) assert.ok(below.includes(part) && !above.includes(part), `${part} under the band`);
+  assert.ok(above.includes('FILES 6') && !below.includes('FILES'), 'the files count once, on the counts row');
+  // Done: the findings under their caption and the report rule.
+  const done = withBand(tweak({ status: { signal: 'done', stop: 'handback' } }), 118);
+  const under = done.slice(bandRow(done)).join('\n');
+  for (const part of ['FINDINGS  2 reported', '— REPORT — 4.1 kB · transcript · 3f9a5d1c —']) assert.ok(under.includes(part), `${part} under the band, done`);
   assert.equal(DEFAULT_LAYOUT.spec, 'agent-pane-layout/0.2', 'the layout format is unchanged (D224)');
 });
 
@@ -395,4 +410,156 @@ test('b4, P-c2a1: a live open pane one second later changes only its times: the 
   assert.deepEqual(changed, [top, action, axis], `rows ${changed.join(', ')} changed\n${a.join('\n')}\n---\n${b.join('\n')}`);
   assert.equal((a[top] ?? '').replace(' 20s ', ' 21s '), b[top], 'row 1: the elapsed time, and nothing else');
   assert.equal((a[action] ?? '').replace('Read 17s', 'Read 18s'), b[action], 'the action: its age, and nothing else');
+});
+
+// P-c2a2: under the band (recorder spec §6.6), the axis (§6.9), and untrusted text through paint (d13(b)).
+
+const stopped = (more: Tweak = {}) => tweak({ ...more, status: { signal: 'done', stop: 'handback', ...more.status } });
+const underOf = (lines: readonly string[]) => lines.slice(lines.findLastIndex((l) => l.startsWith('─')) + 1);
+const indexOf = (lines: readonly string[], test: (l: string) => boolean, what: string) => {
+  const at = lines.findIndex(test);
+  assert.ok(at >= 0, `${what}\n${lines.join('\n')}`);
+  return at;
+};
+
+test('d9: done, under the band in §6.6\'s order, from the verdict to the closing', () => {
+  const look = { theme_id: 'v', voice: { closing: 'The end.' } } as Theme;
+  const body = { label: 'handback', lines: ['BODY'] };
+  const under = underOf(withBand(stopped({ report: { source: 'handback' } }), 118, look, 641_000, { report: body }));
+  const order = [
+    indexOf(under, (l) => l === '(handback) UNEXAMINED: two commitments rest on nothing.', 'the verdict'),
+    indexOf(under, (l) => l.startsWith('FINDINGS  2 reported'), 'the findings caption'),
+    indexOf(under, (l) => l === '  ▲ token expiry depends on the server clock', 'a finding'),
+    indexOf(under, (l) => l.includes('src/auth/session.ts'), 'a ledger row'),
+    indexOf(under, (l) => l === '— REPORT — 4.1 kB · transcript · 3f9a5d1c —', 'the rule'),
+    indexOf(under, (l) => l === 'handback', 'the body\'s label'),
+    indexOf(under, (l) => l === 'BODY', 'the body'),
+    indexOf(under, (l) => l === '  — The end.', 'the closing'),
+    indexOf(under, (l) => /^[█▓▒▚]{20}/.test(l), 'the bar'),
+  ];
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), `in order\n${under.join('\n')}`);
+  // The ledger's count is on the counts row: under the band its rows and key, no second `FILES 6`.
+  assert.ok(!under.some((l) => l.startsWith('FILES')), under.join('\n'));
+  // Done reads the stop, not the state cell: an agent that errored after its stop still shows its verdict.
+  const failed = underOf(withBand(stopped({ status: { signal: 'error', error_kind: 'server_error' }, report: { source: 'handback' } }), 118));
+  assert.equal(failed[0], '(handback) UNEXAMINED: two commitments rest on nothing.', failed.join('\n'));
+});
+
+test('d9: live, the ledger\'s rows, then the stalled tail or the one-line states, then the bar', () => {
+  const pending = { findings: { state: 'pending' as const, trust: null, count: 0, items: [] } };
+  const live = underOf(withBand({ ...tweak(pending), report: null }, 118));
+  const states = indexOf(live, (l) => l === 'FINDINGS pending   REPORT pending', 'the states line');
+  assert.ok(indexOf(live, (l) => l.includes('src/auth/session.ts'), 'a ledger row') < states);
+  assert.ok(indexOf(live, (l) => /^[█▓▒▚]{20}/.test(l), 'the bar') > states);
+  // A woken agent with a ready report.
+  assert.ok(underOf(withBand(tweak(pending), 118)).includes('FINDINGS pending   REPORT ready'));
+  // Themed, the captions are the theme's.
+  assert.ok(underOf(withBand({ ...tweak(pending), report: null }, 118, socrates)).includes('OBJECTIONS pending   THE DIALOGUE pending'));
+  // Stalled with no report: the labelled tail in the states' place (D100).
+  const stalled = underOf(withBand({ ...tweak({ status: { signal: 'stalled' } }), report: null }, 118, plain, 41_000, { report: { label: 'read with no stop: final text', lines: ['last words'] } }));
+  const tail = indexOf(stalled, (l) => l === 'read with no stop: final text', 'the tail\'s label');
+  assert.equal(stalled[tail + 1], 'last words');
+  assert.ok(!stalled.some((l) => l.includes('pending')), stalled.join('\n'));
+});
+
+test('d9: every verdict carries its source, and `(source unknown)` for a fact with none', () => {
+  const verdict = (source: unknown) => underOf(withBand(stopped({ report: { source } as Partial<PaneView['report']> }), 118))[0];
+  assert.equal(verdict('handback'), '(handback) UNEXAMINED: two commitments rest on nothing.');
+  assert.equal(verdict('final_text'), '(final text) UNEXAMINED: two commitments rest on nothing.');
+  assert.equal(verdict('transcript_tail'), '(transcript tail) UNEXAMINED: two commitments rest on nothing.');
+  assert.equal(verdict(null), '(source unknown) UNEXAMINED: two commitments rest on nothing.');
+  // Cut from its end: the prefix is drawn whole.
+  const narrow = underOf(withBand(stopped({ report: { source: 'handback' } }), 30))[0] ?? '';
+  assert.ok(narrow.startsWith('(handback) ') && narrow.endsWith('…'), narrow);
+  // No verdict, no line.
+  assert.ok(!underOf(withBand(stopped({ report: { verdict_summary: null, source: 'handback' } }), 118)).some((l) => l.startsWith('(')));
+});
+
+test('d9: the report rule keeps its id whole at 56 columns with a 20-character label, the label dropped first', () => {
+  const labelled = { theme_id: 'r', voice: { labels: { report: 'R'.repeat(20) } } } as Theme;
+  const rule = (inside: number) => underOf(withBand(stopped(), inside, labelled)).find((l) => l.includes('3f9a5d1c')) ?? '';
+  assert.equal(rule(57), `— ${'R'.repeat(20)} — 4.1 kB · transcript · 3f9a5d1c —`);
+  assert.equal(rule(56), '— 4.1 kB · transcript · 3f9a5d1c —');
+});
+
+test('d4: the §6.2 rows under the band', () => {
+  // D79, D142, D179: a floor is a floor, and no count is `not counted`.
+  const items = Array.from({ length: 8 }, (_, n) => ({ severity: 'low', title: `t${n}` }));
+  const cut = underOf(withBand(stopped({ findings: { count: 13, cut: true, items } }), 118));
+  assert.ok(cut.some((l) => /^FINDINGS {2}13\+ reported {2}○ 8\+ low$/.test(l)), cut.join('\n'));
+  assert.equal(cut.filter((l) => /^ {2}○ t\d$/.test(l)).length, 8);
+  assert.ok(underOf(withBand(stopped({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), 118)).some((l) => l === 'FINDINGS  not counted'));
+  // D174: a body line as wide as the pane.
+  const wide = underOf(withBand(stopped(), 100, plain, 641_000, { report: { label: 'handback', lines: ['w'.repeat(100)] } }));
+  assert.ok(wide.includes('w'.repeat(100)), 'the body fills the pane');
+  // D183 (7): above (d9's rule test). D188, D208: no rails: the tools lane is blank between calls.
+  const band = withBand(stopped(), 118);
+  const tools = band.find((l) => /^ tools /.test(l)) ?? '';
+  assert.ok(tools !== '' && !tools.includes('·'), tools);
+});
+
+test('d4, D82: scrolled to the end, an open pane\'s body\'s last line shows, below the band', () => {
+  const T0 = 1_794_873_600_000;
+  let serial = 0;
+  const ev = (type: string, t: number, data: object = {}): PaneEvent => ({ spec: 'agent-pane-event/0.3', event_id: `s${(serial += 1)}`, t_ms: t, session_id: 's', agent_instance_id: 'a', type, data: data as PaneEvent['data'] });
+  const events = [
+    ev('agent_spawned', T0, { agent: { name: 'scout', agent_type: 'explorer' } }),
+    ev('tool_call', T0 + 1000, { call_id: 'c', tool: 'Read', phase: 'start' }),
+    ev('tool_call', T0 + 2000, { call_id: 'c', phase: 'end' }),
+    ev('agent_done', T0 + 3000),
+    ev('report_ready', T0 + 3000, { report_id: 'r', bytes: 10, sha256: '0'.repeat(64), store: 'transcript', locator: 'x', findings: 'known', items: [], verdict_summary: 'PASS', source: 'handback' }),
+  ];
+  const HEALTH: ViewHealth = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
+  const STATUS: Status = { session: 'abcdef0123', label: 'demo', replaying: false, notices: [] };
+  const LOOKS: Looks = { layout: DEFAULT_LAYOUT, themes: [], archetypes: new Map<unknown, Theme>([['default', { theme_id: 'archetype/default', sprite: { glyph: 'o' } }]]) };
+  const body = new Map([['a', { label: 'handback', lines: Array.from({ length: 60 }, (_, n) => `line ${n}`) }]]);
+  const rows = frame(foldAll(NO_FACTS, events), HEALTH, T0 + 9000, { cols: 80, rows: 24 }, { cursor: 'a', selected: 'a', scroll: 10_000 }, STATUS, LOOKS, body).rows;
+  assert.ok(rows.some((r) => r.includes('line 59')), rows.join('\n'));
+});
+
+test('d13(b): raw theme text and agent text through paint and compose: nothing hidden drawn, the state cell and elapsed time where they were measured', () => {
+  const T0 = 1_794_873_600_000;
+  const H = '\u001b[31m\u202e\u200b\u034f\ufe0f\u180b';
+  let serial = 0;
+  const ev = (type: string, t: number, data: object = {}): PaneEvent => ({ spec: 'agent-pane-event/0.3', event_id: `h${(serial += 1)}`, t_ms: t, session_id: 's', agent_instance_id: 'a', type, data: data as PaneEvent['data'] });
+  // Raw, past every cleaning stage: the events go straight to `fold`, the theme past validation.
+  const raw = {
+    theme_id: 'raw',
+    display: { title: `T${H}itle`, epigraph: `E${H}pi` },
+    status_words: { done: `d${H}n` },
+    voice: { labels: { counters: `C${H}T`, file_ledger: `F${H}L`, findings: `G${H}F`, report: `R${H}P` }, closing: `c${H}l` },
+    sprite: { glyph: 'g' },
+  } as Theme;
+  const events = (name: string) => [
+    ev('agent_spawned', T0, { agent: { name, agent_type: 'explorer' }, task_summary: `t${H}ask` }),
+    ev('tool_call', T0 + 1000, { call_id: 'c', tool: 'Read', phase: 'start' }),
+    ev('file_touched', T0 + 1100, { path: `p${H}ath.ts`, op: 'read' }),
+    ev('tool_call', T0 + 2000, { call_id: 'c', phase: 'end' }),
+    ev('agent_done', T0 + 4000),
+    ev('report_ready', T0 + 4000, { report_id: 'r', bytes: 10, sha256: '0'.repeat(64), store: 'transcript', locator: 'x', findings: 'known', items: [{ title: `f${H}t`, severity: 'high' }], verdict_summary: `V${H}erdict`, source: 'handback' }),
+  ];
+  const HEALTH: ViewHealth = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
+  const STATUS: Status = { session: 'abcdef0123', label: 'demo', replaying: false, notices: [] };
+  const LOOKS: Looks = { layout: DEFAULT_LAYOUT, themes: [], archetypes: new Map<unknown, Theme>([['default', raw]]) };
+  const cols = 120;
+  const draw = (name: string) => frame(foldAll(NO_FACTS, events(name)), HEALTH, T0 + 9000, { cols, rows: 40 }, { cursor: 'a', selected: 'a' }, STATUS, LOOKS).rows;
+  const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u034f\u180b-\u180f\u200b-\u200f\u202a-\u202e\ufe00-\ufe0f]/u;
+  for (const rows of [draw(`x${H}y`), draw(`${'n'.repeat(140)}${H}`)]) {
+    for (const [n, row] of rows.entries()) {
+      assert.ok(!HIDDEN.test(row), JSON.stringify(row));
+      // The view line is not padded; every row of the pane fills its rectangle exactly.
+      if (n > 0) assert.equal(cells(row), cols, `no cell outside the pane's rectangle: ${row}`);
+    }
+    const top = rows[2] ?? '';
+    assert.ok(/ 4s {2}■ D�\[31M�{5}N│$/.test(top), `the elapsed time and the state cell end at the border: ${top}`);
+  }
+  // Row 1a by width (D232): a name wider than W, ending in a state cell's words, whether single-spaced or
+  // padded with U+2800 (not whitespace, so D230 keeps it), draws in no column of the state cell's reserve.
+  for (const tail of [' ■ done 4m 12s', '\u2800'.repeat(30) + '■ done 4m 12s']) {
+    const rows = draw(`${'m'.repeat(140)}${tail}`);
+    const row1a = (rows[3] ?? '').slice(1, -1);
+    const reserve = row1a.slice(cells(row1a) - STATE_RESERVE);
+    assert.equal(reserve.trim(), '', `nothing in the reserve's columns: ${JSON.stringify(row1a)}`);
+    assert.ok(row1a.trimEnd().endsWith('4m 12s'), 'the name ends row 1a');
+  }
 });

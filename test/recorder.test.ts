@@ -243,6 +243,27 @@ test('b4: ticks are round times from the start, at most six, and none touches `n
   assert.deepEqual(band(node(), done(30))[1]?.slice(7).match(/\S+/g), ['0s', '10s', '20s', '30s'], 'stopped: no now, and room for the last tick');
 });
 
+test('d10: the 2-minute step, and the band\'s end label once its span has ended (recorder spec §6.9)', () => {
+  const words = (span: StripSpan, width = 160) => band(node(), span, width)[1]?.slice(7).match(/\S+/g) ?? [];
+  // c13's case: an 8-minute agent read `0s 5m` with nothing between. Live, the 8m tick touches `now` and goes.
+  assert.deepEqual(words(live(480)), ['0s', '2m', '4m', '6m', 'now']);
+  // Done, it gives way to the end label, which says it exactly.
+  const eight = band(node(), done(500), 160)[1] ?? '';
+  assert.ok(/^ {7}0s +2m +4m +6m +8m 20s +$/.test(eight), eight);
+  assert.equal(eight.match(/8m/g)?.length, 1, 'the 8m tick gave way to `8m 20s`');
+  // A 641 s agent: the 10m tick gives way to `10m 41s`, flush with the span's end cell.
+  const ended = band(node(), done(641), 160)[1] ?? '';
+  assert.deepEqual(ended.slice(7).match(/\S+/g), ['0s', '2m', '4m', '6m', '8m', '10m', '41s']);
+  assert.ok(/ 8m +10m 41s/.test(ended), ended);
+  // Live, the end label is `now`, as before.
+  assert.ok(!(band(node(), live(641), 160)[1] ?? '').includes('41s'));
+  // Above ten minutes the ladder steps by three: a 61-minute agent, `0s 30m`, and the 1h tick gives way to `1h 01m`.
+  assert.deepEqual(words(done(3660)), ['0s', '30m', '1h', '01m']);
+  // An 8-minute wave's card axis gains the 2m ticks, and carries no end label (the band's alone).
+  const card = stripCells(node({ mode: 'line' }), done(480), 60).axis ?? '';
+  assert.deepEqual(card.match(/\S+/g), ['0s', '2m', '4m', '6m', '8m'], card);
+});
+
 test('§3.5: the key names only what was drawn, and drops whole parts, lowest rank first', () => {
   const n = node({
     trace: traceOf({ 0: { starts: { read: 1 }, ops: { read: 1 }, spend: 9800 }, 2: { starts: { write: 1 }, ops: { edit: 1 }, busy: true }, 3: { busy: true } }),

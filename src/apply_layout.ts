@@ -12,6 +12,7 @@ import type { Signal, StopCause } from './derive.js';
 import type { FindingsState, PaneView, RecorderView } from './project.js';
 import type { Theme } from './resolve.js';
 import { TAPE } from './tape.js';
+import type { Source } from './words.js';
 
 type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report' | 'recorder';
 /** The band takes no caption: its lane words name it (recorder spec §4). */
@@ -153,6 +154,10 @@ export interface ReportNode {
   readonly store: string | null;
   readonly sha256_prefix: string | null;
   readonly verdict_summary: unknown;
+  /** Where the verdict and the body sit (recorder spec §6.6): drawn before every verdict. */
+  readonly source: Source | null;
+  /** `812 B`, `9.1 kB`, `1.0 MB`, by the meter's rounding; `—` with no byte count (recorder spec §6.9). */
+  readonly size: string;
 }
 
 /** Ranked as the findings region ranks them: what the band's worst-finding cell may say. */
@@ -254,6 +259,15 @@ export function count(value: number): string {
   // 999,950 and up would round to `1000.0k`: it is `1.0M` from there.
   if (value < 999_950) return `${(value / 1000).toFixed(1)}k`;
   return `${(value / 1_000_000).toFixed(1)}M`;
+}
+
+/** A report's size by the meter's rounding, one copy (recorder spec §6.9): `999.9 kB` at 999,949 B and
+ *  `1.0 MB` from 999,950. Decimal, as the meter's tokens are, so `1.0 kB` is 1,000 B. */
+export function size(bytes: number | null): string {
+  if (bytes === null) return '—';
+  const text = count(bytes);
+  const unit = text.at(-1);
+  return unit === 'k' || unit === 'M' ? `${text.slice(0, -1)} ${unit}B` : `${text} B`;
 }
 
 export function age(seconds: number | null): string | null {
@@ -409,6 +423,8 @@ function report(entry: RegionEntry, layout: Layout, r: PaneView['report']): Repo
     store: r?.store ?? null,
     sha256_prefix: r?.sha256_prefix ?? null,
     verdict_summary: r?.verdict_summary ?? null,
+    source: r?.source ?? null,
+    size: size(r?.bytes ?? null),
   };
 }
 
