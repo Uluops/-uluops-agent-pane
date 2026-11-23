@@ -126,12 +126,17 @@ export function interrupted(blocks: readonly Doc[]): boolean {
   return blocks.some((block) => block['type'] === 'text' && isMarker(block['text']));
 }
 
+/** A run of whitespace, tabs, newlines and NBSP among them, as one space (recorder spec D230): before
+ *  `clean`, which would draw a tab or a newline as `�`, and before the cap, so a padded name keeps its
+ *  words. A row's width then reads the words, not how the harness spaced them. */
+const collapse = (text: string) => text.replace(/\s+/gu, ' ');
+
 function spawned(record: LineRecord): Doc {
   const { agent, task_summary: summary } = record.joined ?? {};
   // A version is a label from outside the transcript, shown from `health`: not a fact an event carries.
   const { version: _version, ...label } = (agent ?? {}) as Doc;
-  const name = typeof label['name'] === 'string' && label['name'] !== '' ? label['name'] : 'unknown';
-  const task = typeof summary === 'string' && summary !== '' ? { task_summary: clean(summary, 200) } : {};
+  const name = typeof label['name'] === 'string' && label['name'] !== '' ? collapse(label['name']) : 'unknown';
+  const task = typeof summary === 'string' && summary !== '' ? { task_summary: clean(collapse(summary), 200) } : {};
   return { agent: { ...label, name: clean(name, 128) }, ...task };
 }
 

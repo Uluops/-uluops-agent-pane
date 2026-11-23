@@ -315,6 +315,9 @@ test('a lone status is not padded into a cut, and drops its age before it would 
 
 const at = (v: PaneView, tier: string, width: number, profile: Theme = plain, look?: Look, surface: object = {}) =>
   paint(applyLayout(layout, v, profile, { tier }), { width, ...surface }, look);
+/** The sample, stopped by its handback: the open pane draws its report only once it has stopped (recorder
+ *  spec §6.6), and the sample is a live agent with a ready report. */
+const stopped = tweak({ status: { signal: 'done', stop: 'handback' } });
 
 test('a standard pane is its header, then each region under its caption (U13a)', () => {
   assert.deepEqual(at(named('scout'), 'standard', 36), [
@@ -453,34 +456,44 @@ test('a file keeps its name when its path is long, its tape whole, and thrashing
   assert.ok(at({ ...view, files }, 'focus', 14).some((line) => line.trim().endsWith('session.ts') || line.includes('…')), 'too narrow for the tape: the path alone');
 });
 
-test('the report says ready, its size and id, its verdict, and then the body the shell read', () => {
+test('a stopped pane draws its report under the rule, the body under its label, and the closing after it (§6.6)', () => {
   const look: Look = { labels: { report: 'THE DIALOGUE' }, closing: 'I know that I know nothing.' };
-  const shown = at(view, 'focus', 60, socrates, look, { report: { label: null, lines: ['BODY LINE'] } });
-  const from = shown.indexOf('THE DIALOGUE  ready');
+  const shown = at(stopped, 'focus', 60, socrates, look, { report: { label: 'handback', lines: ['BODY LINE'] } });
+  const from = shown.indexOf('— THE DIALOGUE — 4.1 kB · transcript · 3f9a5d1c —');
   assert.ok(from > 0, shown.join(' | '));
-  assert.deepEqual(shown.slice(from), ['THE DIALOGUE  ready', '  — I know that I know nothing.', '  4120 B · transcript · 3f9a5d1c', '  UNEXAMINED: two commitments rest on nothing.', 'BODY LINE']);
-  const quiet = paint(applyLayout({ ...layout, voice: false }, view, socrates, { tier: 'focus' }), { width: 60 }, look);
-  assert.ok(quiet.includes('REPORT  ready') && !quiet.some((line) => line.includes('I know that')), 'voice off: plain caption, no closing line');
-  const none = at({ ...view, report: null }, 'focus', 60);
-  assert.equal(none.at(-1), 'REPORT  —');
+  // The closing after the body, so no theme text sits between the provenance and what it labels.
+  assert.deepEqual(shown.slice(from, from + 4), ['— THE DIALOGUE — 4.1 kB · transcript · 3f9a5d1c —', 'handback', 'BODY LINE', '  — I know that I know nothing.']);
+  const quiet = paint(applyLayout({ ...layout, voice: false }, stopped, socrates, { tier: 'focus' }), { width: 60 }, look);
+  assert.ok(quiet.includes('— REPORT — 4.1 kB · transcript · 3f9a5d1c —') && !quiet.some((line) => line.includes('I know that')), 'voice off: plain caption, no closing line');
+  const none = at({ ...stopped, report: null }, 'focus', 60);
+  assert.ok(none.includes('REPORT  —') && !none.some((line) => line.startsWith('—')), none.join(' | '));
+  // Stopped with no report read, the body the shell read still shows, under its label.
+  const unread = at({ ...stopped, report: null }, 'focus', 60, plain, undefined, { report: { label: 'report unavailable: transcript gone', lines: [] } });
+  assert.equal(unread[unread.indexOf('REPORT  —') + 1], 'report unavailable: transcript gone', unread.join(' | '));
 });
 
 test('a body fills the pane’s width, under its label, and a pane with no report can still show one', () => {
   const words = Array.from({ length: 40 }, (_, n) => `word${n}`).join(' ');
   const body = { label: 'no report: transcript tail', lines: [words, '', '  - an item that is long enough to wrap onto a second line of its own here'] };
-  const wide = at(view, 'focus', 120, socrates, undefined, { report: body });
+  const wide = at(stopped, 'focus', 120, socrates, undefined, { report: body });
   const from = wide.indexOf('no report: transcript tail');
   assert.ok(from > 0, wide.join(' | '));
-  const prose = wide.slice(from + 1);
+  // The meter's bar and legend come after the body when they are not beside the sprite (§6.6 done 8).
+  const bar = wide.findIndex((line, n) => n > from && /^[█▓▒▚░]/.test(line));
+  assert.ok(bar > from, 'the bar after the body');
+  const prose = wide.slice(from + 1, bar);
   assert.ok(prose.every((line) => cells(line) <= 120), 'no line past the pane, at 120 wide');
   assert.ok(prose.some((line) => cells(line) > 72), 'and a wide pane is used: lines run past the 72 cells of before (Alex 2026-11-12)');
   assert.ok(prose.length > 3 && prose.includes(''), 'wrapped, and the blank line kept');
   assert.ok(prose.at(-1)?.startsWith('  '), 'a list item keeps its indent where it wraps');
   assert.deepEqual(prose.join(' ').split(/\s+/).filter((w) => w.startsWith('word')).length, 40, 'every word, once');
-  const narrow = at(view, 'focus', 30, socrates, undefined, { report: body });
+  const narrow = at(stopped, 'focus', 30, socrates, undefined, { report: body });
   assert.ok(narrow.every((line) => cells(line) <= 30));
+  // Live and stalled with no report: the labelled tail takes the one-line states' place (D100, §6.6 live 2).
   const stalled = at({ ...view, report: null }, 'focus', 60, socrates, undefined, { report: { label: 'read with no stop: final text', lines: ['still here'] } });
-  assert.deepEqual(stalled.slice(-3), ['REPORT  —', 'read with no stop: final text', 'still here']);
+  const tail = stalled.indexOf('read with no stop: final text');
+  assert.ok(tail > 0 && stalled[tail + 1] === 'still here', stalled.join(' | '));
+  assert.ok(!stalled.some((line) => line.includes('pending')), 'no states line beside the tail');
 });
 
 test('captions come from the theme only where the tier carries voice', () => {
@@ -525,11 +538,15 @@ test('the findings line on a card keeps its count whole and gives the top findin
   assert.ok(!at(tweak({ findings: { count: 123 } }), 'card', 8).some((line) => line.includes('rep')), 'too narrow for the count: none of it');
 });
 
-test('the report id prints whole or not at all', () => {
-  const meta = (width: number) => (at(view, 'focus', width).find((line) => line.includes(' B')) ?? '').trim();
-  assert.equal(meta(60), '4120 B · transcript · 3f9a5d1c');
-  assert.equal(meta(26), '4120 B · transcript');
-  assert.equal(meta(12), '4120 B');
+test('the report rule never drops its id: the label goes first, then the store, then the size (D183 (7), §6.6)', () => {
+  const rule = (width: number, look?: Look) => at(stopped, 'focus', width, plain, look).find((line) => line.includes('3f9a5d1c')) ?? '';
+  assert.equal(rule(60), '— REPORT — 4.1 kB · transcript · 3f9a5d1c —');
+  // d9: a 20-character label at 56 columns, one cell short of drawing it.
+  const twenty: Look = { labels: { report: 'T'.repeat(20) }, closing: null };
+  assert.equal(rule(57, twenty), `— ${'T'.repeat(20)} — 4.1 kB · transcript · 3f9a5d1c —`);
+  assert.equal(rule(56, twenty), '— 4.1 kB · transcript · 3f9a5d1c —');
+  assert.equal(rule(33), '— 4.1 kB · 3f9a5d1c —');
+  assert.equal(rule(20), '— 3f9a5d1c —');
 });
 
 test('the legend leaves out a part with nothing in it', () => {
@@ -557,21 +574,22 @@ test('an action sharing the tally line clips to the room left, keeping its age',
 test('the findings header counts each severity after the total, least severe dropping first (D175)', () => {
   const items = ['low', 'critical', 'medium', 'high', 'info', 'warning', 'high', undefined].map((severity, n) => ({ severity, title: `t${n}` }));
   const head = (width: number, cut = false) =>
-    at(tweak({ findings: { count: items.length, cut, items } }), 'focus', width).find((line) => line.startsWith('FINDINGS'));
+    at(tweak({ status: { signal: 'done', stop: 'handback' }, findings: { count: items.length, cut, items } }), 'focus', width).find((line) => line.startsWith('FINDINGS'));
   assert.equal(head(100), 'FINDINGS  8 reported  ▲ 1 critical  ▲ 2 high  ● 1 medium  ○ 1 low  ○ 1 info  ○ 2 unrated');
   assert.equal(head(43), 'FINDINGS  8 reported  ▲ 1 critical', 'one cell short of the next count');
   assert.equal(head(44), 'FINDINGS  8 reported  ▲ 1 critical  ▲ 2 high');
   assert.equal(head(100, true), 'FINDINGS  8+ reported  ▲ 1+ critical  ▲ 2+ high  ● 1+ medium  ○ 1+ low  ○ 1+ info  ○ 2+ unrated', 'a floor is a floor in each count');
-  const rows = at(tweak({ findings: { count: items.length, items } }), 'focus', 100);
+  const rows = at(tweak({ status: { signal: 'done', stop: 'handback' }, findings: { count: items.length, items } }), 'focus', 100);
   const from = rows.findIndex((line) => line.startsWith('FINDINGS')) + 1;
   assert.deepEqual(rows.slice(from, from + 3), ['  ▲ t1', '  ▲ t3', '  ▲ t6'], 'most severe first');
-  assert.equal(at(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 'focus', 100).find((line) => line.startsWith('FINDINGS')), 'FINDINGS  pending');
-  assert.equal(at(tweak({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), 'focus', 100).find((line) => line.startsWith('FINDINGS')), 'FINDINGS  not counted');
+  const done = { signal: 'done', stop: 'handback' } as const;
+  assert.equal(at(tweak({ status: done, findings: { state: 'pending', trust: null, count: 0, items: [] } }), 'focus', 100).find((line) => line.startsWith('FINDINGS')), 'FINDINGS  pending');
+  assert.equal(at(tweak({ status: done, findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), 'focus', 100).find((line) => line.startsWith('FINDINGS')), 'FINDINGS  not counted');
 });
 
 test('a table in a report body is laid out to the pane, and a body with none wraps as before (D176)', () => {
   const lines = ['Findings:', '| Agent | Score |', '|---|--:|', '| docs-validator | 83 |', '| laozi | 7 |', 'done'];
-  const shown = at(view, 'focus', 60, plain, undefined, { report: { label: null, lines } });
+  const shown = at(stopped, 'focus', 60, plain, undefined, { report: { label: null, lines } });
   const from = shown.indexOf('Findings:');
   assert.deepEqual(shown.slice(from, from + 6), ['Findings:', 'Agent           Score', '──────────────  ─────', 'docs-validator     83', 'laozi               7', 'done']);
 });

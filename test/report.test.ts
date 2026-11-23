@@ -28,6 +28,25 @@ const body = (path: string) => {
   return read.body;
 };
 
+test('given a source, the body is that source\'s text or none, never another\'s (recorder spec §6.6)', () => {
+  const all = transcript([assistant(1, text('a final word')), user(2, 'a tool said this'), assistant(3, handback('the report'))]);
+  const asked = (path: string, source: 'handback' | 'final_text' | 'transcript_tail') => readBody(path, source);
+  assert.deepEqual(asked(all, 'handback'), { ok: true, body: { source: 'handback', text: 'the report', lastMs: Date.parse(at(3)) } });
+  assert.deepEqual(asked(all, 'final_text'), { ok: true, body: { source: 'final_text', text: 'a final word', lastMs: Date.parse(at(3)) } });
+  const tail = asked(all, 'transcript_tail');
+  assert.ok(tail.ok && tail.body.source === 'transcript_tail' && tail.body.text.includes('a tool said this'), JSON.stringify(tail));
+  // A fact naming a handback over a transcript with none: no final text in its place.
+  const noHandback = transcript([assistant(1, text('only a final text'))]);
+  assert.deepEqual(asked(noHandback, 'handback'), { ok: false, reason: 'source not found' });
+  assert.equal(body(noHandback).source, 'final_text', 'with no source asked for, it chooses as before');
+  // A transcript with nothing readable: `changed_shape` with no source asked for, `source not found` with one.
+  const empty = transcript([{ type: 'summary' }]);
+  assert.deepEqual(readBody(empty), { ok: false, reason: 'changed_shape' });
+  assert.deepEqual(asked(empty, 'transcript_tail'), { ok: false, reason: 'source not found' });
+  // A file that can't be opened is gone, whatever was asked for.
+  assert.deepEqual(asked(join(dir, 'nowhere.jsonl'), 'handback'), { ok: false, reason: 'gone' });
+});
+
 test('the handback’s message comes first, the last one if there are several', () => {
   const path = transcript([assistant(1, text('thinking aloud')), assistant(2, handback('first')), assistant(3, text('after')), assistant(4, handback('the report'))]);
   assert.deepEqual(body(path), { source: 'handback', text: 'the report', lastMs: Date.parse(at(4)) });

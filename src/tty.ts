@@ -18,7 +18,8 @@ import { interact, keys, type Action, type Ui } from './interact.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
 import type { ReportView } from './paint.js';
 import type { ViewHealth } from './project.js';
-import { locatorPath, measure, readBody, type Source } from './report.js';
+import { locatorPath, measure, readBody, type BodyRead } from './report.js';
+import { SOURCE_WORDS, type Source } from './words.js';
 import type { Candidate, Theme } from './resolve.js';
 import { statOf } from './safe_open.js';
 import { clean, cleanBody } from './sanitize.js';
@@ -77,14 +78,24 @@ function add(into: Map<string, number>, from: ReadonlyMap<string, number>): void
   for (const [id, n] of from) into.set(id, (into.get(id) ?? 0) + n);
 }
 
-const SOURCE_WORDS: Readonly<Record<Source, string>> = { handback: 'handback', final_text: 'final text', transcript_tail: 'transcript tail' };
+const UNREAD: Readonly<Record<Exclude<BodyRead, { ok: true }>['reason'], string>> = {
+  gone: 'transcript gone',
+  changed_shape: 'transcript changed shape',
+  'source not found': 'source not found',
+};
+
+/** The body's label for a source: a tail says it isn't a report (§5.2.5). */
+const sourceLabel = (source: Source) => (source === 'transcript_tail' ? 'no report: transcript tail' : SOURCE_WORDS[source]);
 
 /** What a read gives the view (§5.2.5, §7.1): a tail says it isn't a report, and a read with no stop
- *  says so; a read that failed says why, never a blank pane. */
-function viewOf(read: ReturnType<typeof readBody>, stopped: boolean): ReportView {
-  if (!read.ok) return { label: `report unavailable: transcript ${read.reason === 'gone' ? 'gone' : 'changed shape'}`, lines: [] };
+ *  says so; a read that failed says why, never a blank pane. With a fact (`asked`), the label is the
+ *  fact's source, so it says what the verdict's prefix says (recorder spec §6.6); with none, the label
+ *  says what was read, and a stopped agent's handback or final text needs none. */
+export function viewOf(read: BodyRead, stopped: boolean, asked?: Source): ReportView {
+  if (!read.ok) return { label: `report unavailable: ${UNREAD[read.reason]}`, lines: [] };
   const { source, text } = read.body;
-  const label = !stopped ? `read with no stop: ${SOURCE_WORDS[source]}` : source === 'transcript_tail' ? 'no report: transcript tail' : null;
+  const label =
+    asked !== undefined ? sourceLabel(asked) : !stopped ? `read with no stop: ${SOURCE_WORDS[source]}` : source === 'transcript_tail' ? sourceLabel(source) : null;
   return { label, lines: cleanBody(text) };
 }
 
@@ -208,8 +219,12 @@ export class Follower {
     const path = locatorPath(this.folder, sessionId, `${sessionId}/${id}`);
     if (path === undefined) return new Map([[id, { label: 'report unavailable: transcript gone', lines: [] }]]);
     const stat = statOf(path);
-    const key = `${stopped}:${stat?.ino}:${stat?.size}:${stat?.mtimeMs}`;
-    if (this.shown?.id !== id || this.shown.key !== key) this.shown = { id, key, view: viewOf(readBody(path), stopped) };
+    // A stopped agent's fact names the source its verdict came from, and the body is that source's text
+    // or says it is gone, never another's (recorder spec §6.6). A fact with no source, and a read with no
+    // stop, take the read's own choice and say what it was.
+    const asked = stopped ? (agent.report?.source ?? undefined) : undefined;
+    const key = `${stopped}:${asked}:${stat?.ino}:${stat?.size}:${stat?.mtimeMs}`;
+    if (this.shown?.id !== id || this.shown.key !== key) this.shown = { id, key, view: viewOf(readBody(path, asked), stopped, asked) };
     return new Map([[id, this.shown.view]]);
   }
 

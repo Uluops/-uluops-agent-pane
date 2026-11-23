@@ -7,7 +7,7 @@
 // label (a `~` cell, the lane word, a space) and then `n` cells, one per `c` ms (§3.2). The strips have no
 // label column, so `n` is the width (§5.2): `line` is spend over tools, its axis for the pane's bottom
 // border (§5.5); `inline` is the tools lane alone. Strips carry no `~` (D211): the pane's own lines do.
-import { cells, fit } from './cells.js';
+import { cells, duration, fit } from './cells.js';
 import { TAPE } from './tape.js';
 import type { RecorderNode, Severity } from './apply_layout.js';
 import type { FileOp, ToolClass } from './fold.js';
@@ -75,8 +75,9 @@ const FINDING_ORDER: readonly string[] = ['▲', '●', '○'];
 const OPEN = '▬';
 const STOP = '■';
 const HELD = '⏸';
-/** The first step giving at most six ticks (§3.2), then whole days. */
-const STEPS: readonly number[] = [10, 30, 60, 300, 600, 1800, 3600, 10800, 21600, 43200, 86400].map((s) => s * 1000);
+/** The first step giving at most six ticks (§3.2), then whole days. `2m` (recorder spec §6.9, D225): with
+ *  `1m` then `5m`, an 8-minute agent's axis read `0s 5m` and nothing between. */
+const STEPS: readonly number[] = [10, 30, 60, 120, 300, 600, 1800, 3600, 10800, 21600, 43200, 86400].map((s) => s * 1000);
 
 /** `90s`, `5m`, `2h`, `1d`: the largest unit that divides it. */
 function span(ms: number): string {
@@ -228,12 +229,16 @@ function gridOf(node: RecorderNode, strip: StripSpan, n: number): Grid {
 const cellsIn = (node: RecorderNode, width: number) => (node.mode === 'full' ? width - LABEL : width);
 
 /** Ticks from the span's start and `now` ending at the end cell while live, `n` cells (§3.2). A label that
- *  would touch the next is dropped. The band draws it as its axis row, a card in its bottom border (§5.5). */
-function axisOf(strip: StripSpan, n: number, m: number, at: (t: number) => number): string {
+ *  would touch the next is dropped. The band draws it as its axis row, a card in its bottom border (§5.5).
+ *  With `ended`, the band's span once it has ended is said flush right as its duration, which the header's
+ *  elapsed time also reads (recorder spec §6.9), and a tick that would touch it gives way. */
+function axisOf(strip: StripSpan, n: number, m: number, at: (t: number) => number, ended = false): string {
   const { start: s, end: e, live } = strip;
   const axis: string[] = Array.from({ length: n }, () => ' ');
-  const nowAt = live ? Math.max(0, m - 3) : n + 1;
-  if (live) for (const [k, ch] of [...'now'].entries()) if (nowAt + k < n) axis[nowAt + k] = ch;
+  const last = live ? 'now' : ended ? duration(e - s) : '';
+  // Flush with the span's end cell, as `now` is, which is not always the axis's last.
+  const nowAt = last === '' ? n + 1 : Math.max(0, m - cells(last));
+  for (const [k, ch] of [...last].entries()) if (nowAt + k < n) axis[nowAt + k] = ch;
   const length = e - s;
   let step = STEPS.find((x) => Math.floor(length / x) + 1 <= 6) ?? (STEPS.at(-1) as number);
   while (Math.floor(length / step) + 1 > 6) step *= 2;
@@ -356,7 +361,7 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
   return {
     lines: [
       rule,
-      wide.padEnd(LABEL) + axisOf(strip, n, m, at),
+      wide.padEnd(LABEL) + axisOf(strip, n, m, at, true),
       lane('tools', node.partial, tools, n),
       lane('texts', node.partial, texts, n),
       node.tokens ? lane('spend', node.estimated, spend, n) : label('spend', false) + '—'.repeat(n),

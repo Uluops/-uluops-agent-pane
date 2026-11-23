@@ -8,7 +8,7 @@
 // state cell, and the painter colours it from the fixed table (§8.8, U13b), so `paint` imports types only.
 import type { CountersNode, FindingsNode, HeaderNode, PaneTree, RecorderNode, RegionNode, TokenNode } from './apply_layout.js';
 import { cells, fit } from './cells.js';
-import { H_TIER, openHead } from './open_pane.js';
+import { H_TIER, openHead, reportPart, underBand } from './open_pane.js';
 import {
   ACTION_FLOOR,
   caption,
@@ -21,7 +21,6 @@ import {
   ledgerLines,
   meterLines,
   recorderLines,
-  reportLines,
   state,
   stated,
   tallyText,
@@ -203,12 +202,9 @@ export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_L
   for (const region of tree.regions) {
     // Neither the header nor the band takes a caption: the band's lane words name it (recorder spec §4).
     const cap = region.region === 'header' || region.region === 'recorder' ? '' : caption(tree, look, region);
-    if (open !== null && open.beside.has(region.region)) {
-      // Beside the sprite the meter's row carries its head; its bar and legend draw here, under the band,
-      // until the header is wide enough to carry them too (`BAR_BESIDE`).
-      if (region.region === 'token_meter' && region.mode === 'full' && !open.barBeside) lines.push(...meterLines(region, cap, width).slice(1));
-      continue;
-    }
+    // The open pane draws its header and band here, and everything else under the band in the order its
+    // state decides (`underBand`, recorder spec §6.6): the layout's one order can't say both.
+    if (open !== null && region.region !== 'header' && region.region !== 'recorder') continue;
     switch (region.region) {
       case 'header':
         lines.push(...(open !== null ? open.lines : region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));
@@ -229,7 +225,10 @@ export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_L
         action = lines.length - 1;
         break;
       case 'report':
-        lines.push(...reportLines(region, cap, tree.voice, look, surface.report, width));
+        // `report` belongs to `focus` only (`layoutRules`), and a `focus` pane with a full header draws it
+        // under the band (`underBand`). Here only for a layout whose `focus` header is not full, which no
+        // layout read in 0.x has (D87); with no verdict, which `underBand` alone draws before the findings.
+        lines.push(...reportPart(region, cap, tree.voice, look, surface.report, width));
         break;
       case 'recorder':
         // The band where `frame` passes a span: under the header, not pinned (recorder spec §4, §5.2).
@@ -237,6 +236,7 @@ export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_L
         break;
     }
   }
+  if (open !== null) lines.push(...underBand(tree, surface, look, open));
   if (drawn === null || band === undefined) return { lines: lines.map((line) => fitLine(line, width)) };
   if (band.mode === 'inline') {
     // Where a row is left; a 3-row tile, or a partial agent's 4-row one, has none.

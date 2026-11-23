@@ -281,9 +281,25 @@ test('a later report replaces the earlier one, findings and all, even when it li
     findings: 2,
     cut: false,
     verdict_summary: undefined,
+    source: null,
   });
   const replaced = agentOf([first, report('r2', undefined)]);
   assert.deepEqual([replaced.findings, replaced.report?.ref, replaced.report?.findings], [[], 'r2', 'unavailable']);
+});
+
+test('a report keeps its source when it is one of ours, and none otherwise (recorder spec §6.6)', () => {
+  const sourced = (source: unknown) => {
+    const e = report('r', []);
+    return agentOf([{ ...e, data: { ...e.data, source } }]).report?.source;
+  };
+  assert.equal(sourced('handback'), 'handback');
+  assert.equal(sourced('final_text'), 'final_text');
+  assert.equal(sourced('transcript_tail'), 'transcript_tail');
+  // Not ours is a fact with no source, drawn `(source unknown)`: never a skipped report, never a handback.
+  for (const other of ['HANDBACK', 'final text', 7, null, undefined]) assert.equal(sourced(other), null, String(other));
+  // The report still lands: its findings stand.
+  const e = report('r', [{ title: 'kept' }]);
+  assert.equal(agentOf([{ ...e, data: { ...e.data, source: 'forged' } }]).findings.length, 1);
 });
 
 test('a session end belongs to the session: it makes no instance, and the latest end stands', () => {

@@ -8,6 +8,7 @@
 import { isDoc, type Doc } from './gate.js';
 import { count, FILE_TOOLS, HANDBACK, type PaneEvent } from './normalize.js';
 import { SEVERITIES, type Severity } from './severity.js';
+import { SOURCES, type Source } from './words.js';
 
 export type { Severity } from './severity.js';
 
@@ -58,6 +59,9 @@ export interface ReportFact {
   /** The block listed more than its kept findings (D79, D142). */
   readonly cut: boolean;
   readonly verdict_summary: unknown;
+  /** Where the text sits (recorder spec §6.6): the verdict's prefix and the body's label read this one
+   *  value. Null when the event names none, or one that is not ours: drawn `(source unknown)`. */
+  readonly source: Source | null;
 }
 
 export interface FindingFact {
@@ -459,6 +463,8 @@ function reportFacts(agent: AgentFacts, data: Doc): AgentFacts {
       findings: data['findings'],
       cut: data['items_cut'] === true,
       verdict_summary: data['verdict_summary'],
+      // Not `oneOf`: a source that isn't ours is a fact with no source, not a record to skip.
+      source: SOURCES.find((source) => source === data['source']) ?? null,
     },
   };
 }

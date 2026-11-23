@@ -9,8 +9,8 @@ import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
 
 const root = new URL('../../', import.meta.url);
-const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'apply_layout', 'paint', 'regions', 'open_pane', 'compose', 'frame', 'default_layout', 'view_line', 'sanitize', 'cells', 'style', 'sprite', 'interact', 'tape', 'table', 'recorder', 'wave', 'severity'];
-const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js', './arrange.js', './project.js', './resolve.js', './apply_layout.js', './compose.js', './paint.js', './regions.js', './open_pane.js', './view_line.js', './style.js', './interact.js', './tape.js', './table.js', './recorder.js', './wave.js', './severity.js']);
+const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'apply_layout', 'paint', 'regions', 'open_pane', 'compose', 'frame', 'default_layout', 'view_line', 'sanitize', 'cells', 'style', 'sprite', 'interact', 'tape', 'table', 'recorder', 'wave', 'severity', 'words'];
+const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js', './arrange.js', './project.js', './resolve.js', './apply_layout.js', './compose.js', './paint.js', './regions.js', './open_pane.js', './view_line.js', './style.js', './interact.js', './tape.js', './table.js', './recorder.js', './wave.js', './severity.js', './words.js']);
 const CLOCKS = /\bDate\.|\bnew Date\b|\bperformance\.|\bprocess\.|\bMath\.random\b|\bconsole\.|\bsetTimeout\b|\bsetInterval\b|\brequire\(|\bfetch\(/;
 
 /** Comments may talk about clocks. Code may not. */
@@ -156,8 +156,9 @@ test('facts and signals keep their shape: a new key has to be argued for here', 
   ]);
   assert.deepEqual(keys(agent.tools), ['bash', 'count', 'mcp', 'open', 'other']);
   assert.deepEqual(keys(agent.report ?? {}), [
-    // `cut` (D142): the block listed more than the 500 kept.
-    'bytes', 'cut', 'findings', 'ready', 'ref', 'sha256_prefix', 'store', 'verdict_summary',
+    // `cut` (D142): the block listed more than the 500 kept. `source` (recorder spec §6.6): the verdict's
+    // prefix and the body's label are one value, so the fact has to keep it.
+    'bytes', 'cut', 'findings', 'ready', 'ref', 'sha256_prefix', 'source', 'store', 'verdict_summary',
   ]);
   assert.deepEqual(keys(derive(agent, 1e13)), ['active', 'age_s', 'block_s', 'signal']);
 });

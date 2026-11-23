@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   applyLayout,
+  size,
   type CountersNode,
   type FilesNode,
   type FindingsNode,
@@ -291,6 +292,19 @@ test('counts step at a thousand and a million, and ties round up', () => {
   );
   const share = (cache_share: number) => meter(tweak({ tokens: { cache_share } })).cache.text;
   assert.deepEqual([0, 0.125, 0.5, 1].map(share), ['0%', '13%', '50%', '100%']);
+});
+
+test('d11: a report\'s size by the meter\'s rounding, decimal, and `—` with no byte count (recorder spec §6.9)', () => {
+  assert.deepEqual(
+    [0, 812, 999, 1000, 9100, 999_949, 999_950, 1_250_000].map(size),
+    ['0 B', '812 B', '999 B', '1.0 kB', '9.1 kB', '999.9 kB', '1.0 MB', '1.3 MB'],
+  );
+  assert.equal(size(null), '—', 'no byte count, not 0 B');
+  // The node carries it, and its source, from the same fact.
+  const report = region<ReportNode>(tree(tweak({ report: { bytes: 9100, source: 'final_text' } })), 'report');
+  assert.deepEqual([report.size, report.source], ['9.1 kB', 'final_text']);
+  const unsourced = region<ReportNode>(tree({ ...view, report: null }), 'report');
+  assert.deepEqual([unsourced.size, unsourced.source], ['—', null]);
 });
 
 test('findings show no number until a report says one, say who claims a count, and say why there is none (D179)', () => {

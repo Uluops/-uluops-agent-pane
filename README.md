@@ -133,11 +133,32 @@ Each region names its glyphs on its own header line. All of them:
   name), so the band does not move as numbers grow. An agent quiet for 6 hours, even one holding a
   prompt, has its time end at its last event: the time drops back there, and the state beside it
   says why (`⏸ BLOCKED 7h`).
+- **Under the band**, while the agent runs: the file ledger's rows (its count is on the counts row
+  above), then `FINDINGS pending   REPORT pending`, or `REPORT ready` for a woken agent that has
+  one, then the token bar and its legend when they are not beside the sprite. A stalled agent with
+  no report shows its last text there instead. Once it stops: its verdict, the findings under their
+  caption, the ledger's rows, the report rule (`— REPORT — 9.1 kB · transcript · d0b24a59 —`), the
+  report under a label that names where it was found, and last the theme's closing line.
+- **Every verdict says where it was found.** `(handback)` is the message the agent handed back,
+  `(final text)` its last text, `(transcript tail)` the end of its transcript, and `(source
+  unknown)` a record that names none. The report under the rule is labelled with the same word and
+  is that source's text, or `report unavailable: source not found`, never another's. The rule's id
+  is the report's and is never dropped: on a narrow pane the caption goes first, then `transcript`,
+  then the size. The size counts in thousands, as the token meter does: `812 B`, `9.1 kB`, `1.0 MB`.
+- **What the agent wrote is the agent's.** The name, the task, the verdict, the file paths, the
+  findings' titles and the report come from the agent or from Claude Code. The pane removes
+  characters that would hide or move text, cuts each to its place, and says where a verdict was
+  found. It does not vouch for any of it. A verdict's prefix says where the text sits in the
+  transcript, not that it is true: any process running as you can write to the transcript, and a
+  handback added after the agent stopped is read as its new report.
 - **The recorder** is the open pane's band, under the header, from the agent's first tool call: an
   axis, four lanes over the agent's own life, and a key naming the marks drawn. Each cell is a power
   of two seconds wide, the smallest that fits; `≥64s` left of the axis says the record is coarser than
   a cell. `~` before a lane word marks it approximate (see Totals); before `waits`, that every ended
-  wait is inferred. At 80×24 the band takes 8 rows and the regions below it scroll.
+  wait is inferred. The axis ticks at round times, at most six (`0s 2m 4m 6m 8m`), and ends at
+  `now` while the agent runs; once it has stopped, at how long it ran (`10m 41s`), the header's
+  time. Past ten minutes the ticks step by three (`30m`, `1h`, `3h`), and the end gives the exact
+  time. At 80×24 the band takes 8 rows and the regions below it scroll.
 - **Grid panes share a clock.** Agents whose lives overlap form a wave and share one axis, so a column
   is one moment in every pane. `■` marks each agent's own stop, and a woken agent's wave starts at its
   wake. Grid `focus` panes draw the full band.
@@ -160,9 +181,9 @@ Each region names its glyphs on its own header line. All of them:
   row). `not counted` means the report has no JSON block the pane knows, which is true of every
   built-in agent's report. `reported` says the count is the agent's own claim, read from its
   report's last JSON block once it stops. `500+` is a report cut at 500.
-- **Opening a stopped agent** shows its report, with its Markdown tables laid out as columns that
-  fit the pane, or as a record per row where columns would be too narrow to read. A stalled agent
-  with no stop shows its last text, labelled `read with no stop`.
+- **Opening a stopped agent** shows its report under the rule, with its Markdown tables laid out as
+  columns that fit the pane, or as a record per row where columns would be too narrow to read. A
+  stalled agent with no stop shows its last text, labelled `read with no stop`.
 - **`◷ in tool 3m`** is a tool call open that long. With no hooks, a long build and an agent waiting
   on a prompt look alike.
 - **`■ done`** is a clean stop; `■ interrupted` and `■ session ended` say how one wasn't.

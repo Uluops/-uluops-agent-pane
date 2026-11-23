@@ -7,7 +7,7 @@ import { tempDir } from './tmp.js';
 import { bind, bindingNotices } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
 import type { Action } from '../src/interact.js';
-import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, paintScreen, POLL_MS, run, terminalGone, type Io } from '../src/tty.js';
+import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, paintScreen, POLL_MS, run, terminalGone, viewOf, type Io } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
 
@@ -800,15 +800,17 @@ test('a stopped agent’s report is read once the poll catches up: findings, ver
   const rows = f.draw(bigView, WALL + 60_000);
   const text = rows.join('\n');
   assert.ok(text.includes('2 reported'), text);
-  assert.ok(text.includes('REPORT  ready'), text);
-  assert.ok(text.includes('REVISE: two gaps'), text);
-  assert.ok(rows.some((row) => row.includes('All checked.')), 'the body, in the open pane');
+  assert.ok(text.includes('— REPORT —'), text);
+  // The verdict carries the source its fact names, and the body's label says the same (recorder spec §6.6).
+  assert.ok(text.includes('(handback) REVISE: two gaps'), text);
+  const label = rows.findIndex((row) => /^│handback\s*│$/.test(row));
+  assert.ok(label > 0 && rows.slice(label).some((row) => row.includes('All checked.')), 'the body, under its source, in the open pane');
 });
 
 test('a running agent’s text is never read as a report', () => {
   const f = replayed(session([say(3, { type: 'text', text: 'halfway there' })]));
   const text = f.draw(bigView, Date.UTC(2026, 10, 7, 0, 0, 4)).join('\n');
-  assert.ok(/FINDINGS {2}pending|findings pending/.test(text) && !text.includes('ready'), text);
+  assert.ok(text.includes('FINDINGS pending   REPORT pending') && !text.includes('ready'), text);
   assert.ok(!text.includes('halfway there'), 'no body for a working agent');
 });
 
@@ -818,7 +820,8 @@ test('a stalled agent with no stop opens to its final text, labelled, and makes 
   assert.ok(text.includes('STALLED'), text);
   assert.ok(text.includes('read with no stop: final text'), text);
   assert.ok(text.includes('last words before the silence'), text);
-  assert.ok(text.includes('REPORT  —') && /FINDINGS {2}pending|findings pending/.test(text), 'no report_ready: findings still pending');
+  // The tail takes the states line's place (§6.6 live 2); no report was made, so no rule and no count.
+  assert.ok(!text.includes('— REPORT —') && !text.includes('reported') && !text.includes('REPORT ready'), 'no report_ready');
 });
 
 test('a report is read again when the file grows after the stop, and the new one replaces it', () => {
@@ -839,7 +842,7 @@ test('a report String() would throw on is still read, and the follower never thr
   const poisoned = 'Done.\n\n```json\n{"issues":[{"title":"odd one","severity":{"toString":1}}]}\n```';
   const f = replayed(session(handedBack(3, poisoned)));
   const text = f.draw(bigView, WALL + 60_000).join('\n');
-  assert.ok(text.includes('1 reported') && text.includes('REPORT  ready'), text);
+  assert.ok(text.includes('1 reported') && text.includes('— REPORT —'), text);
   assert.ok(!f.notices(WALL, WALL).some((n) => n.kind === 'skipped'), 'nothing failed to read');
 });
 
@@ -850,7 +853,60 @@ test('a finished agent’s transcript that is gone says so, never a blank pane',
   rmSync(agentFile(home));
   const text = f.draw(bigView, WALL + 61_000).join('\n');
   assert.ok(text.includes('report unavailable: transcript gone'), text);
-  assert.ok(text.includes('REPORT  ready'), 'the report read at the stop still stands');
+  assert.ok(text.includes('— REPORT —') && text.includes('(handback) REVISE: two gaps'), 'the report read at the stop still stands');
+});
+
+test('d9: the verdict\'s prefix and the body\'s label are one value, as the transcript grows (recorder spec §6.6)', () => {
+  // Stopped by its meta file, with only a final text: the fact names `final_text`.
+  const home = session([say(3, { type: 'text', text: REPORT })]);
+  writeFileSync(join(home, 'projects', '-w', SID, 'subagents', `agent-${AGENT}.meta.json`), JSON.stringify({ agentType: 'scout', finished: true }));
+  const f = replayed(home);
+  const first = f.draw(bigView, WALL + 60_000);
+  assert.ok(first.join('\n').includes('(final text) REVISE: two gaps'), first.join('\n'));
+  assert.ok(first.some((row) => /^│final text\s*│$/.test(row)), 'the body under the fact\'s source');
+  // A handback lands after the stop (a sibling could write one, run #35 A1): a new fact, and both say it.
+  appendFileSync(agentFile(home), handedBack(5, 'Done.\n\n```json\n{"decision":"PASS"}\n```').map((l) => `${JSON.stringify(l)}\n`).join(''));
+  for (let k = 0; k < 3; k += 1) f.step();
+  const second = f.draw(bigView, WALL + 120_000);
+  assert.ok(second.join('\n').includes('(handback) PASS'), second.join('\n'));
+  assert.ok(second.some((row) => /^│handback\s*│$/.test(row)) && !second.some((row) => /^│final text\s*│$/.test(row)), second.join('\n'));
+});
+
+test('d9: a fact naming a handback over a transcript with none draws its verdict and `report unavailable: source not found`', () => {
+  const home = session(handedBack(3, REPORT));
+  const f = replayed(home);
+  assert.ok(f.draw(bigView, WALL + 60_000).join('\n').includes('(handback) REVISE: two gaps'));
+  // The file rewritten in place, the handback gone, its size kept: no new bytes, so no new fact.
+  const file = agentFile(home);
+  const before = readFileSync(file, 'utf8');
+  const lines = before.split('\n');
+  const at3 = lines.findIndex((l) => l.includes('SubagentHandback'));
+  const stub = (pad: number) => JSON.stringify({ type: 'assistant', uuid: 'x', timestamp: at(3), message: { content: [{ type: 'text', text: `the final text${' '.repeat(pad)}` }] } });
+  lines[at3] = stub(Math.max(0, (lines[at3] as string).length - stub(0).length));
+  writeFileSync(file, lines.join('\n'));
+  assert.equal(readFileSync(file).length, Buffer.byteLength(before), 'same size');
+  const text = f.draw(bigView, WALL + 61_000).join('\n');
+  assert.ok(text.includes('(handback) REVISE: two gaps'), 'the fact\'s verdict stands');
+  assert.ok(text.includes('report unavailable: source not found'), text);
+  assert.ok(!text.includes('the final text'), 'never the final text under the handback\'s verdict');
+});
+
+test('d9: the body\'s label: the fact\'s source when there is one, else what the read found (recorder spec §6.6)', () => {
+  const read = (source: 'handback' | 'final_text' | 'transcript_tail') => ({ ok: true as const, body: { source, text: 'body', lastMs: null } });
+  const label = (...args: Parameters<typeof viewOf>) => viewOf(...args).label;
+  // With a fact: its source's word, a tail saying it is not a report.
+  assert.equal(label(read('handback'), true, 'handback'), 'handback');
+  assert.equal(label(read('final_text'), true, 'final_text'), 'final text');
+  assert.equal(label(read('transcript_tail'), true, 'transcript_tail'), 'no report: transcript tail');
+  // A fact with no source takes the read's own choice and label: a tail says so, a handback needs none.
+  assert.equal(label(read('transcript_tail'), true), 'no report: transcript tail');
+  assert.equal(label(read('handback'), true), null);
+  // No stop: what was read, said as read with no stop.
+  assert.equal(label(read('final_text'), false), 'read with no stop: final text');
+  // A failed read says why, never a blank pane.
+  assert.equal(label({ ok: false, reason: 'source not found' }, true, 'handback'), 'report unavailable: source not found');
+  assert.equal(label({ ok: false, reason: 'gone' }, true), 'report unavailable: transcript gone');
+  assert.equal(label({ ok: false, reason: 'changed_shape' }, true), 'report unavailable: transcript changed shape');
 });
 
 test('a finished agent with neither a handback nor text opens to its tail, which says it is not a report', () => {

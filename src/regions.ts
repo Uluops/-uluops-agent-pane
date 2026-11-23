@@ -18,6 +18,7 @@ import { stripCells, type KeyPart, type Scale, type StripSpan } from './recorder
 import { clean } from './sanitize.js';
 import type { Span, StyledLine } from './style.js';
 import { layoutBody } from './table.js';
+import { SOURCE_UNKNOWN, SOURCE_WORDS } from './words.js';
 
 export const GAP = '  ';
 export const TITLE_FLOOR = 8;
@@ -239,8 +240,10 @@ export function findingsLines(found: FindingsNode, cap: string, width: number): 
   return [keyed(cap, found.text, key, width), ...found.rows.map((row) => `${INDENT}${row.glyph} ${row.title}`)];
 }
 
-/** Each path keeps its end, which names the file; its tape of operations prints whole or not at all. */
-export function ledgerLines(ledger: FilesNode, cap: string, width: number): string[] {
+/** Each path keeps its end, which names the file; its tape of operations prints whole or not at all.
+ *  `counted`: the count is drawn elsewhere, on the open pane's counts row (recorder spec §6.6), so the
+ *  head is the key alone, and nothing when no row uses a mark. */
+export function ledgerLines(ledger: FilesNode, cap: string, width: number, counted = false): string[] {
   const rows = ledger.rows.map(({ path, tape, thrashing }) => {
     const marks = `${tape}${thrashing ? ' ⚠' : ''}`;
     const room = width - INDENT.length - GAP.length - cells(marks);
@@ -248,7 +251,8 @@ export function ledgerLines(ledger: FilesNode, cap: string, width: number): stri
   });
   const more = ledger.more > 0 ? [`${INDENT}+${ledger.more} more`] : [];
   const key = ledger.key.map(({ glyph, word }) => `${glyph} ${word}`);
-  return [keyed(cap, String(ledger.count), key, width), ...rows, ...more];
+  const head = counted ? whole(key, width) : keyed(cap, String(ledger.count), key, width);
+  return [...(counted && head === '' ? [] : [head]), ...rows, ...more];
 }
 
 /** Calls and wait, then the tally on a line of its own, whole or not at all (D128), then the action. */
@@ -268,19 +272,13 @@ export function bodyLines(view: ReportView | undefined, width: number): string[]
   return [...(view.label === null ? [] : [view.label]), ...layoutBody(view.lines, width)];
 }
 
-export function reportLines(report: ReportNode, cap: string, voiced: boolean, look: Look, body: ReportView | undefined, width: number): string[] {
-  const head = `${cap}${GAP}${report.ready ? 'ready' : '—'}`;
-  // No report yet: a stalled agent with no stop can still show its final text or tail, labelled (D100).
-  if (!report.ready) return [head, ...bodyLines(body, width)];
-  return [
-    head,
-    ...(look.closing !== null && voiced ? [`${INDENT}— ${look.closing}`] : []),
-    // Size, store and id each whole: a cut id reads as another report's.
-    `${INDENT}${whole([`${report.bytes ?? 0} B`, report.store ?? '—', report.sha256_prefix ?? '—'], width - INDENT.length, ' · ')}`,
-    ...(typeof report.verdict_summary === 'string' && report.verdict_summary !== '' ? [`${INDENT}${report.verdict_summary}`] : []),
-    // The body stays out of the tree. The shell fetches it for the open pane only.
-    ...bodyLines(body, width),
-  ];
+/** The verdict with its source before it, always (recorder spec §6.6, Alex 2026-11-21): `(handback) PASS`,
+ *  and `(source unknown)` for a fact with none. The prefix names where the text sits, not that it is
+ *  true (D232). Null when the report has no verdict. Cut from its end, so the prefix goes last. */
+export function verdictText(report: ReportNode): string | null {
+  const said = report.verdict_summary;
+  if (typeof said !== 'string' || said === '') return null;
+  return `(${report.source === null ? SOURCE_UNKNOWN : SOURCE_WORDS[report.source]}) ${said}`;
 }
 
 /** Cut to the width. A span keeps only the cells still drawn, and never the `…` that marks a cut. */
