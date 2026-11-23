@@ -277,9 +277,14 @@ export function bodyLines(view: ReportView | undefined, width: number): string[]
  *  and `(source unknown)` for a fact with none. The prefix names where the text sits, not that it is
  *  true (D232). Null when the report has no verdict. Cut from its end, so the prefix goes last. */
 export function verdictText(report: ReportNode): string | null {
-  const said = report.verdict_summary;
+  return sourced(report.verdict_summary, report.source);
+}
+
+/** A verdict and its source as `verdictText` draws them, for any node that carries both: the report's, and
+ *  the findings node's on the card (D228). One copy, so the two can't disagree on the prefix. */
+export function sourced(said: unknown, source: ReportNode['source']): string | null {
   if (typeof said !== 'string' || said === '') return null;
-  return `(${report.source === null ? SOURCE_UNKNOWN : SOURCE_WORDS[report.source]}) ${said}`;
+  return `(${source === null ? SOURCE_UNKNOWN : SOURCE_WORDS[source]}) ${said}`;
 }
 
 /** Cut to the width. A span keeps only the cells still drawn, and never the `…` that marks a cut. */

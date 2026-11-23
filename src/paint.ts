@@ -4,11 +4,12 @@
 // mark that says who claims it. What gives way is decided by width, never by a title's length (D83), so
 // rows in one strip show the same facts. Height decides the one other thing: with a row to spare, the
 // latest action takes a line of its own under the tally (D130). The expanded forms, for `card`,
-// `standard` and `focus`, are text (D138–D140). Colour isn't text: each line carries a span marking its
+// `standard` and `focus`, are text (D138–D140); the card's and the open pane's are composed in
+// `open_pane.ts` (recorder spec §6.3, §6.8). Colour isn't text: each line carries a span marking its
 // state cell, and the painter colours it from the fixed table (§8.8, U13b), so `paint` imports types only.
 import type { CountersNode, FindingsNode, HeaderNode, PaneTree, RecorderNode, RegionNode, TokenNode } from './apply_layout.js';
 import { cells, fit } from './cells.js';
-import { H_TIER, openHead, reportPart, underBand } from './open_pane.js';
+import { CARD_TIER, cardHead, H_TIER, openHead, reportPart, underBand } from './open_pane.js';
 import {
   ACTION_FLOOR,
   caption,
@@ -199,7 +200,14 @@ export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_L
   let action: number | null = null;
   // The open pane's header as q8d H (recorder spec §6.3): what it draws beside the sprite is not drawn again.
   const open = tree.tier === H_TIER && header.mode === 'full' ? openHead(tree, header, surface, look) : null;
-  for (const region of tree.regions) {
+  // The card as q9 D (recorder spec §6.8) draws every region but its strip itself; the strip follows below.
+  const card = tree.tier === CARD_TIER && header.mode === 'full' ? cardHead(tree, header, surface) : null;
+  if (card !== null) {
+    lines.push(...card.lines);
+    headed = card.headed;
+    action = card.action;
+  }
+  for (const region of card === null ? tree.regions : []) {
     // Neither the header nor the band takes a caption: the band's lane words name it (recorder spec §4).
     const cap = region.region === 'header' || region.region === 'recorder' ? '' : caption(tree, look, region);
     // The open pane draws its header and band here, and everything else under the band in the order its

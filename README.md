@@ -167,6 +167,16 @@ Each region names its glyphs on its own header line. All of them:
   border; `↓ N more` there instead means lines were lost below. A tile draws the tools lane alone,
   where it has a row for it. One key serves every strip: in the first free row below the grid, or
   behind `?` when there is none.
+- **A card** keeps the open pane's 12 × 6 space for the sprite, with the glyph in its corner. Beside
+  it: the title (`#2` when agents share a definition), the state, the task in two rows, the tokens
+  (`46.3k  cache 63%`) and the findings count with a count per mark (`3 reported  ▲1 ●1 ○1`). A mark
+  counts every severity that draws it, so `▲2` may be one critical and one high; the least severe
+  mark drops first when the row is full, and the count never does. Under the space: the read and
+  write tally, then the verdict with where it was found (`(handback) One medium.`), or on `error`
+  what went wrong, or what the agent is doing, or `—`. The strip takes the last two rows, and a
+  taller card has blank rows above it. A theme's state word too wide for the card is drawn as the
+  pane's own (`■ DONE`). A card draws no epigraph, no harness name and no version: open the pane
+  for those.
 - **The title** is the name Claude Code reports for the agent. A theme binds to that name.
 - **Colour** marks the state only, from a fixed table, so it reads the same on every pane: 16, 256 or
   truecolor by what `TERM` and `COLORTERM` say, none with `NO_COLOR` or `TERM=dumb`.
@@ -389,8 +399,9 @@ agent-pane validate ~/.uluops/panes/my-reviewer.theme.json
                                        # reads, what it overrides and what overrides it; exits 0
                                        # when it loads, dropped fields or not, 2 when not
 agent-pane preview ~/.uluops/panes/my-reviewer.theme.json
-                                       # one frame of a sample run drawn with it; plain when piped,
-                                       # and no keys offered, since none works in a printed frame
+                                       # one frame of a sample run drawn with it, as two cards, which
+                                       # draw no epigraph or closing; plain when piped, and no keys
+                                       # offered, since none works in a printed frame
 ```
 
 `init` takes lower-case letters, digits, `_` and `-`, at most 64, since the name is both the theme's

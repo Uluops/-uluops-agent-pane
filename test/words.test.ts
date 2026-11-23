@@ -6,9 +6,13 @@ import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
+import { applyLayout, type Layout } from '../src/apply_layout.js';
 import { checkTheme, loadedTheme } from '../src/check.js';
+import { lookOf } from '../src/frame.js';
 import { starterTheme } from '../src/init.js';
+import { paint } from '../src/paint.js';
 import { previewRows } from '../src/preview.js';
+import type { PaneView } from '../src/project.js';
 import type { Theme } from '../src/resolve.js';
 import { checkFile, droppedNotices, loadThemes, noticesOf } from '../src/themes.js';
 import { FENCED, validateTheme, type Problem } from '../src/validate.js';
@@ -33,6 +37,15 @@ function at(theme: Doc, pointer: string, value: unknown): Doc {
   else here[last] = value;
   return copy;
 }
+/** The open pane `cols` wide with its band, where the lead row draws (recorder spec §6.3): the card has none. */
+const LAYOUT = read('test/fixtures/default.layout.json') as unknown as Layout;
+const SAMPLE = read('test/fixtures/sample.view.json') as unknown as PaneView;
+const openPane = (theme: Theme, cols: number): string[] => {
+  const born = (SAMPLE.recorder as NonNullable<PaneView['recorder']>).born;
+  const span = { start: born, end: born + 41_000, live: true, held: true };
+  const v: PaneView = { ...SAMPLE, status: { ...SAMPLE.status, error_kind: null, stop: null } };
+  return paint(applyLayout(LAYOUT, v, theme, { tier: 'focus' }), { width: cols - 2, span, life: span }, lookOf(theme));
+};
 const fence = (theme: Doc): Problem[] => validateTheme(theme).filter(({ rule }) => rule === 'fence');
 const brief = (theme: Doc): string[] => fence(theme).map(({ at: where, detail }) => `${where} ${detail}`);
 
@@ -211,13 +224,17 @@ test('d6, refused value: an epigraph holding a digit draws as a theme with no ep
   const got = checkFile(join(dir, 'socrates.theme.json'), uid);
   assert.ok('theme' in got);
   const none = at(SOCRATES, '/display/epigraph', undefined) as unknown as Theme;
+  // The open pane, not preview's cards: the card draws no lead row (recorder spec §6.8), so a card frame
+  // would pass with the epigraph drawn or not.
+  const band = (lines: readonly string[]) => lines.findIndex((l) => l.startsWith('─'));
   for (const cols of [80, 120, 160]) {
-    const drawn = previewRows(got.theme, cols, 'none');
-    assert.deepEqual(drawn, previewRows(none, cols, 'none'), `${cols}: the lead row absent, the band one row higher`);
-    // Control: the refused epigraph drawn anyway is another frame, its lead row present.
-    const anyway = previewRows(refused as unknown as Theme, cols, 'none');
+    const drawn = openPane(got.theme, cols);
+    assert.deepEqual(drawn, openPane(none, cols), `${cols}: the lead row absent, the band where no epigraph puts it`);
+    // Control: the refused epigraph drawn anyway is another pane, its lead row present.
+    const anyway = openPane(refused as unknown as Theme, cols);
     assert.notDeepEqual(drawn, anyway);
     assert.ok(anyway.join('\n').includes('Know thyself'), `${cols}: the control draws the epigraph`);
+    assert.ok(band(drawn) > 0 && band(anyway) >= band(drawn), `${cols}: the band starts no lower without the lead`);
   }
   assert.deepEqual(noticesOf([loadThemes(dir, { source: 'user', uid })]).map(({ text }) => text), ['theme field dropped: socrates.theme.json display.epigraph (number)']);
 });

@@ -284,7 +284,7 @@ test('d3: the header\'s elapsed time and the open band read one life', () => {
 });
 
 test('d5 (focus): BESIDE\'s regions draw in the header\'s column, every other under the band', () => {
-  assert.deepEqual(BESIDE, { focus: ['token_meter', 'counters'] });
+  assert.deepEqual(BESIDE, { focus: ['token_meter', 'counters'], card: ['token_meter', 'findings'] });
   const lines = withBand(view, 118);
   const at = bandRow(lines);
   const above = lines.slice(0, at).join('\n');

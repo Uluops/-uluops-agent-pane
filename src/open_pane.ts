@@ -7,6 +7,9 @@
 //
 // What draws beside the sprite is `BESIDE`, a constant here until a layout file can say it (D224, D87).
 // `paint` draws every other region under the band, as it does today.
+//
+// The card (recorder spec §6.8, q9 D) shares the space: identity, state and task beside the sprite with
+// `BESIDE`'s `card` regions, then the tally and the outcome under it, and the strip `paint` pins below.
 import {
   count,
   DEFAULT_LABELS,
@@ -21,7 +24,7 @@ import {
   type ReportNode,
   type TokenNode,
 } from './apply_layout.js';
-import { cells, duration, DURATION_CELLS, fit, fitTail } from './cells.js';
+import { cells, duration, DURATION_CELLS, fit, fitTail, wrap } from './cells.js';
 import {
   BAR_FLOOR,
   bar,
@@ -37,10 +40,12 @@ import {
   ledgerLines,
   legendPart,
   meterLines,
+  sourced,
   stated,
   tallyText,
   verdictText,
   whole,
+  who,
   type Look,
   type ReportView,
   type Surface,
@@ -50,6 +55,8 @@ import { COUNT_WORDS } from './words.js';
 
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export const H_TIER = 'focus';
+/** The tier q9 D's card draws at (§6.8). */
+export const CARD_TIER = 'card';
 
 /** The sprite's space, kept before U20 with the glyph in its corner (D192), and the gap after it. */
 export const SPRITE_COLS = 12;
@@ -57,9 +64,10 @@ export const SPRITE_ROWS = 6;
 /** Where the header's column starts: the space and two cells. Row 1's spans are shifted by it. */
 export const COLUMN_AT = SPRITE_COLS + GAP.length;
 
-/** The regions drawn beside the sprite, by tier (recorder spec §6.7, D224). P-c2b adds `card`. */
+/** The regions drawn beside the sprite, by tier (recorder spec §6.7, D224). */
 export const BESIDE: Readonly<Record<string, readonly RegionNode['region'][]>> = {
   focus: ['token_meter', 'counters'],
+  card: ['token_meter', 'findings'],
 };
 
 /** Between the counts row's groups, and wider than the gap inside one, so `0.0s waited   FILES 3` reads
@@ -108,13 +116,28 @@ export function elapsed(surface: Surface): string {
 }
 
 /** The state cell on row 1: a themed word wider than the reserve gives way to the spec's own, and an age
- *  that would pass the reserve is dropped (§6.5). */
-function stateCell(header: HeaderNode): string {
+ *  that would pass the reserve is dropped (§6.5). On the card the room is the column's (§6.8). */
+function stateCell(header: HeaderNode, room = STATE_RESERVE): string {
   const { glyph, word, age, signal, stop } = header.status;
   const own = `${glyph} ${word.toUpperCase()}`;
-  const shown = cells(own) <= STATE_RESERVE ? own : `${glyph} ${specWord(signal, stop).toUpperCase()}`;
+  const shown = cells(own) <= room ? own : `${glyph} ${specWord(signal, stop).toUpperCase()}`;
   const aged = age === null ? shown : `${shown} ${age}`;
-  return cells(aged) <= STATE_RESERVE ? aged : shown;
+  return cells(aged) <= room ? aged : shown;
+}
+
+/** A column beside the sprite's space: each row prefixed by its row of the space, the glyph in its corner
+ *  (D192), the space kept six rows tall. A styled row's spans move with it. */
+function besideSprite(column: readonly (string | StyledLine)[], glyph: string | null): (string | StyledLine)[] {
+  const lines: (string | StyledLine)[] = [];
+  for (let row = 0; row < Math.max(SPRITE_ROWS, column.length); row += 1) {
+    const corner = row === 0 && glyph !== null ? glyph : '';
+    const prefix = corner + ' '.repeat(Math.max(0, COLUMN_AT - cells(corner)));
+    const line = column[row];
+    if (line === undefined) lines.push(corner);
+    else if (typeof line === 'string') lines.push(line === '' ? corner : `${prefix}${line}`);
+    else lines.push({ text: `${prefix}${line.text}`, spans: line.spans.map((span) => ({ ...span, at: span.at + COLUMN_AT })) });
+  }
+  return lines;
 }
 
 /** Row 1, and row 1a when the harness name moves there (§6.5). The parts at the right are reserved at
@@ -235,15 +258,7 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
             : meterHead(meter, width),
         ];
   const column = [...identity(header, width, surface), ...lead, ...task, ...activity, ...metered];
-  const lines: (string | StyledLine)[] = [];
-  for (let row = 0; row < Math.max(SPRITE_ROWS, column.length); row += 1) {
-    const corner = row === 0 && header.glyph !== null ? header.glyph : '';
-    const prefix = corner + ' '.repeat(Math.max(0, COLUMN_AT - cells(corner)));
-    const line = column[row];
-    if (line === undefined) lines.push(corner);
-    else if (typeof line === 'string') lines.push(line === '' ? corner : `${prefix}${line}`);
-    else lines.push({ text: `${prefix}${line.text}`, spans: line.spans.map((span) => ({ ...span, at: span.at + COLUMN_AT })) });
-  }
+  const lines = besideSprite(column, header.glyph);
   return { lines, beside: new Set([...regions].filter((r) => tree.regions.some((n) => n.region === r))), barBeside, filesCounted: counts?.files === true };
 }
 
@@ -307,4 +322,94 @@ export function underBand(tree: PaneTree, surface: Surface, look: Look, open: Op
   const verdict = report === undefined ? null : verdictText(report);
   const reported = report === undefined ? [] : reportPart(report, cap(report), tree.voice, look, surface.report, width);
   return [...(verdict === null ? [] : [verdict]), ...(found === undefined ? [] : findingsLines(found, cap(found), width)), ...files, ...activity, ...reported, ...metered];
+}
+
+/** Text in two rows, broken by word, the second cut at its end with `…` when more is left (§6.8). */
+function twoRows(text: string, width: number): string[] {
+  const rows = wrap(text, width);
+  return rows.length <= 2 ? rows : [rows[0] as string, fit(rows.slice(1).join(' '), width)];
+}
+
+/** The meter's line on a card: the total, then the cache share, each whole. */
+const meterRow = (meter: TokenNode, width: number) => whole([meter.total.text, `cache ${meter.cache.text}`], width);
+
+/** The findings line on a card: the count, which carries the trust mark, whole or not at all; then each
+ *  mark's count, most severe first, the least severe dropped first (Alex 2026-11-23, q9 D's tally). With no
+ *  word beside it, a mark is the count: severities that share one (`▲` critical and high, `○` low, info and
+ *  unrated) are summed, so `▲1 ▲1` can't read as one severity twice. */
+function findingsRow(found: FindingsNode, width: number): string {
+  const marks = new Map<string, number>();
+  for (const { glyph, count } of found.tally) marks.set(glyph, (marks.get(glyph) ?? 0) + count);
+  const tally = [...marks].map(([glyph, count]) => `${glyph}${count}${found.cut ? '+' : ''}`);
+  for (let n = tally.length; n > 0; n -= 1) {
+    const text = `${found.brief}${GAP}${tally.slice(0, n).join(' ')}`;
+    if (cells(text) <= width) return text;
+  }
+  return cells(found.brief) <= width ? found.brief : '';
+}
+
+/** What the card says an agent came to, under the tally (§6.8, rows 7-8): the verdict with its source,
+ *  else on `error` what went wrong, as the fact it is (D107; Alex 2026-11-23), else the action, else `—`.
+ *  The verdict is the findings node's (D228): the card has no report region. */
+function outcome(header: HeaderNode, found: FindingsNode | undefined, counters: CountersNode, width: number): string[] {
+  const verdict = found === undefined ? null : sourced(found.verdict, found.source);
+  if (verdict !== null) return twoRows(verdict, width);
+  const failed = header.status.signal === 'error' ? header.status.error_kind : null;
+  if (failed !== null) return twoRows(failed, width);
+  return [counters.latest === null && counters.open_block === null ? '—' : doing(counters, width)];
+}
+
+/** The card's least inside width: the sprite's space and a column that holds the state cell at its widest,
+ *  age included (`STATE_RESERVE`). The tier's own minimum is 34 (36 columns less the border), so a grid never
+ *  draws under it; a narrower card is today's stacked form, as H is `headLines` below `H_FLOOR`. */
+export const CARD_FLOOR = COLUMN_AT + STATE_RESERVE;
+
+/** The card's lines above its strip, and where `paint` may cut them from. */
+export interface CardHead {
+  readonly lines: readonly (string | StyledLine)[];
+  /** The rows never cut: the sprite's space and what is beside it. */
+  readonly headed: number;
+  /** The outcome's first row, kept when a short card cuts upward from the row above it. */
+  readonly action: number | null;
+}
+
+/**
+ * The card at `CARD_TIER` (recorder spec §6.8, q9 D): beside the sprite's space, the title and ordinal, the
+ * state cell, the task in two rows and `BESIDE`'s `card` regions; under it the tally, whole or blank, then
+ * the outcome. Every other region draws its line under the sprite in the layout's order. The strip is
+ * `paint`'s, pinned below with blank rows above it. Null under `CARD_FLOOR`.
+ */
+export function cardHead(tree: PaneTree, header: HeaderNode, surface: Surface): CardHead | null {
+  const { width } = surface;
+  if (width < CARD_FLOOR) return null;
+  const room = width - COLUMN_AT;
+  const regions = new Set(BESIDE[CARD_TIER] ?? []);
+  const found = tree.regions.find((r) => r.region === 'findings') as FindingsNode | undefined;
+  const line = (region: RegionNode, w: number): string | null =>
+    region.region === 'token_meter' ? meterRow(region, w) : region.region === 'findings' ? findingsRow(region, w) : null;
+  const status = stateCell(header, room);
+  const task = header.task === null ? [] : twoRows(header.task, room);
+  const column: (string | StyledLine)[] = [
+    who({ ...header, glyph: null }, room),
+    stated(status, 0, status, header),
+    task[0] ?? '',
+    task[1] ?? '',
+    ...tree.regions.filter((r) => regions.has(r.region)).map((r) => line(r, room) ?? ''),
+  ];
+  const lines = besideSprite(column, header.glyph);
+  const headed = lines.length;
+  let action: number | null = null;
+  for (const region of tree.regions) {
+    if (regions.has(region.region) || region.region === 'header' || region.region === 'recorder') continue;
+    if (region.region === 'counters') {
+      const tally = tallyText(region.tally);
+      lines.push(cells(tally) <= width ? tally : '');
+      action = lines.length;
+      lines.push(...outcome(header, found, region, width));
+      continue;
+    }
+    const drawn = line(region, width);
+    if (drawn !== null) lines.push(drawn);
+  }
+  return { lines, headed, action };
 }

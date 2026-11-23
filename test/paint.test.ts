@@ -191,8 +191,10 @@ test('with a row to spare the action goes under the tally, at full width (D130)'
   assert.deepEqual(at('tile', 34, 3).slice(2), ['› Read src/auth/session.ts 42s']);
   // A tally too wide for a line of its own still falls whole, and the action keeps its line.
   assert.deepEqual(at('tile', 24, 6).slice(2), ['› Read src/auth/ses… 42s'], 'the action clips, its age stays whole');
-  // A card has rows to spare at its minimum.
-  assert.deepEqual(at('card', 34, 11).slice(-2), ['5 read · 1 written · +41 bash', '› Read src/auth/session.ts 42s']);
+  // A card has rows to spare at its minimum: the tally, and under it the action where no verdict is (§6.8).
+  const unjudged = (tier: string, width: number, rows: number) =>
+    paint(applyLayout(layout, { ...v, report: v.report === null ? null : { ...v.report, verdict_summary: null } }, plain, { tier }), { width, rows });
+  assert.deepEqual(unjudged('card', 34, 11).slice(-2), ['5 read · 1 written · +41 bash', '› Read src/auth/session.ts 42s']);
   for (let rows = 1; rows <= 8; rows += 1) assert.equal(at('tile', 60, rows).length, rows >= 4 ? 4 : 3, `${rows}`);
 });
 
@@ -205,12 +207,12 @@ test('the latest action says how long, and a block says what and how long', () =
   assert.equal(at({ open_block: 'Bash', block_s: null }), '⏸ Bash');
 });
 
-test('a card prints its top finding on a line of its own', () => {
-  const card = lines(named('scout'), 'card', 60);
-  assert.deepEqual(card.slice(2, 4), ['51.0k  cache 93%', '2 reported  ▲ token expiry depends on the server clock']);
-  const none = lines(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 'card', 60);
+test('a card below CARD_FLOOR is the stacked form, its top finding on a line of its own', () => {
+  const card = lines(named('scout'), 'card', 32);
+  assert.deepEqual(card.slice(2, 4), ['51.0k  cache 93%', '2 reported  ▲ token expiry depe…']);
+  const none = lines(tweak({ findings: { state: 'pending', trust: null, count: 0, items: [] } }), 'card', 32);
   assert.equal(none[3], 'findings pending');
-  assert.equal(lines(tweak({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), 'card', 60)[3], 'findings not counted');
+  assert.equal(lines(tweak({ findings: { state: 'unavailable', trust: null, count: 0, items: [] } }), 'card', 32)[3], 'findings not counted');
 });
 
 test('a layout may leave a region out', () => {
@@ -530,9 +532,9 @@ test('an estimated tally marks its calls and its counts', () => {
   assert.ok(open.includes('~5 read · ~1 written · +~41 bash'), open.join(' | '));
 });
 
-test('the findings line on a card keeps its count whole and gives the top finding what is left', () => {
+test('the findings line on a card below CARD_FLOOR keeps its count whole and gives the top finding what is left', () => {
   const card = (width: number) => at(tweak({ findings: { count: 123 } }), 'card', width).find((line) => /reported/.test(line) || line === '') ;
-  assert.equal(card(60), '123 reported  ▲ token expiry depends on the server clock');
+  assert.equal(card(32), '123 reported  ▲ token expiry de…');
   assert.equal(card(30), '123 reported  ▲ token expiry …');
   assert.equal(card(14), '123 reported', 'no room for a finding');
   assert.ok(!at(tweak({ findings: { count: 123 } }), 'card', 8).some((line) => line.includes('rep')), 'too narrow for the count: none of it');
