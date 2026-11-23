@@ -18,7 +18,7 @@ import { stripCells, type KeyPart, type Scale, type StripSpan } from './recorder
 import { clean } from './sanitize.js';
 import type { Span, StyledLine } from './style.js';
 import { layoutBody } from './table.js';
-import { SOURCE_UNKNOWN, SOURCE_WORDS } from './words.js';
+import { COUNT_WORDS, SOURCE_UNKNOWN, SOURCE_WORDS } from './words.js';
 
 export const GAP = '  ';
 export const TITLE_FLOOR = 8;
@@ -128,7 +128,7 @@ export function stated(text: string, at: number, status: string, header: HeaderN
 export function tallyText({ reads, writes, bash, mcp, other, estimated }: CountersNode['tally']): string {
   const mark = estimated ? '~' : '';
   const uncounted = Object.entries({ bash, mcp, other }).filter(([, calls]) => calls > 0);
-  return [`${mark}${reads} read`, `${mark}${writes} written`, ...uncounted.map(([kind, calls]) => `+${mark}${calls} ${kind}`)].join(' · ');
+  return [`${mark}${reads} ${COUNT_WORDS.read}`, `${mark}${writes} ${COUNT_WORDS.written}`, ...uncounted.map(([kind, calls]) => `+${mark}${calls} ${kind}`)].join(' · ');
 }
 
 /** What the agent is at, and for how long. A fact beside the status, never a state. The action clips;
@@ -258,8 +258,9 @@ export function ledgerLines(ledger: FilesNode, cap: string, width: number, count
 /** Calls and wait, then the tally on a line of its own, whole or not at all (D128), then the action. */
 export function countersFull(counters: CountersNode, cap: string, width: number): string[] {
   const mark = counters.tally.estimated ? '~' : '';
-  const calls = `${mark}${counters.tally.tool_calls} tools`;
-  const head = whole([cap, calls, `${counters.waited_text} waited`], width) || whole([calls, `${counters.waited_text} waited`], width);
+  const calls = `${mark}${counters.tally.tool_calls} ${COUNT_WORDS.tools}`;
+  const waited = `${counters.waited_text} ${COUNT_WORDS.waited}`;
+  const head = whole([cap, calls, waited], width) || whole([calls, waited], width);
   const tally = tallyText(counters.tally);
   return [head, ...(cells(tally) + INDENT.length <= width ? [`${INDENT}${tally}`] : []), `${INDENT}${doing(counters, width - INDENT.length)}`];
 }

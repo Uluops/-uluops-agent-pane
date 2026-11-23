@@ -3,20 +3,25 @@
 // part is the closed shape of `schemas/theme-0.3.schema.json`, written out by hand because the package
 // carries no runtime dependency: a test holds it to ajv over planted themes, and the differential holds
 // it to the reviewed `validate_0_3.py`. The rest is what a schema can't say: legend coverage, one visible
-// letter, digit or ASCII mark for the glyph, data-only strings, honest words, and the contrast floor at
-// three depths.
+// letter or ASCII mark for the glyph, data-only strings, honest words, the word fence, and the contrast
+// floor at three depths.
 // It reads values and returns problems. Nothing here prints: `at` and `detail` can carry a file's own
 // keys, so a caller that shows them cleans them first, and a notice names only the rule.
 import { cells } from './cells.js';
 import { hasHidden } from './sanitize.js';
 import { ANSI16, colourOf, STATE_STYLE, XTERM16, xterm256, type Colour, type WrittenColour } from './style.js';
+import { DEFAULT_LABELS, PANE_MARKS, PANE_WORDS, SPEC_WORDS } from './words.js';
 
 export { xterm256 };
 
 /** Which check a problem broke: the closed shape (`schema`), the sprite's legend, the one-character
  *  glyph, data-only strings (no URL or control character), a theme word that spells a state
- *  (`status word`), or the contrast floor (`legibility`). */
-export type Rule = 'schema' | 'legend' | 'glyph' | 'data-only' | 'status word' | 'legibility';
+ *  (`status word`), the contrast floor (`legibility`), or the word fence (`fence`, recorder spec §6.5).
+ *  Every rule but `fence` keeps the theme from loading; `fence` drops the field (D233). */
+export type Rule = 'schema' | 'legend' | 'glyph' | 'data-only' | 'status word' | 'legibility' | 'fence';
+
+/** What the fence matched: a word the pane draws as a fact, a number, or one of the pane's marks. */
+export type FenceKind = 'pane word' | 'number' | 'pane mark';
 
 /** One thing wrong with a theme file. */
 export interface Problem {
@@ -25,6 +30,8 @@ export interface Problem {
   readonly at: string;
   /** What is wrong, in words. It can quote the file's own keys: clean before showing. */
   readonly detail: string;
+  /** On a `fence` problem only: what it matched. */
+  readonly kind?: FenceKind;
 }
 
 type Doc = Record<string, unknown>;
@@ -146,22 +153,85 @@ const THEME = closed(
 const NOT_DATA = /(\b[a-z][a-z0-9+.-]*:\/\/|javascript:|\bdata:[a-z]+\/|<\s*script)/i;
 const notData = (text: string): boolean => NOT_DATA.test(text) || hasHidden(text);
 
-/**
- * §8.2, §8.8.4: a `working` or `done` word may not spell a state the spec owns. The prototype's five,
- * plus the words D136 and D137 made spec-owned since: `in tool` on a long call, `interrupted` and
- * `session ended` on a stop that wasn't a hand-back. Without them `done: interrupted` would draw every
- * clean hand-back as a cut one. A word list catches accidents, not intent (D88).
- */
-const SPEC_WORDS = /\b(blocked|stalled|error|failed|failing|interrupted|in\s+tool|session\s+ended)\b/i;
+/** A phrase of words as a pattern: case-insensitive, its words joined across any run of whitespace or
+ *  `-`, and bounded by anything that is not a letter or a digit in any script. `\b` would know only ASCII
+ *  word characters, `u` flag or not, so `éready` would match `ready` (§6.5, the word boundary). */
+function phrase(words: readonly string[]): RegExp {
+  const escaped = words.map((word) => word.split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s-]+'));
+  return new RegExp(`(?<![\\p{L}\\p{N}])(${escaped.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+}
 
 /**
- * §8.8.2, D162: a glyph is one letter, one decimal digit, or one ASCII mark other than `~`. Every mark the
- * pane draws with a fixed meaning is outside that set: the states' glyphs, severity, `—` unknown, `›` the
- * latest action, `↓` and `…` are not ASCII, and `~` is "estimated". A list of the pane's marks would have
- * to grow with each new one, inside a frozen format; this set doesn't, and keeps `? # o Z`. A base and a
- * combining mark are two characters, so they fail here too.
+ * §8.2, §8.8.4: a `working` or `done` word may not spell a state the spec owns (`words.ts`). Without
+ * `interrupted` and `session ended`, `done: interrupted` would draw every clean hand-back as a cut one.
+ * A word list catches accidents, not intent (D88). This rule skips the theme; the fence, which also
+ * refuses these words, only drops a field, and a value that trips both is skipped (§6.5).
  */
-const GLYPH = /^[\p{L}\p{Nd}!-}]$/u;
+const SPEC_STATE = phrase(SPEC_WORDS);
+
+/**
+ * §8.8.2, D162 narrowed by D231: a glyph is one letter or one ASCII mark other than `~`, never a digit,
+ * since a digit beside the title reads as a count. The marks the pane draws with a fixed meaning are
+ * outside that set, but for two: the states' glyphs, severity, `—` unknown, `›` the latest action, `↓` and
+ * `…` are not ASCII, and `~` is "estimated", while `#` (the ordinal, `Confucius #2`) and `+` (a floor or an
+ * overflow) are ASCII and admitted. A glyph is drawn in the sprite's corner, apart from both, so Confucius's
+ * `#` draws once (Alex 2026-11-22). The glyph is not checked against `PANE_MARKS`. A base and a combining
+ * mark are two characters, so they fail here too.
+ */
+const GLYPH = /^[\p{L}!-/:-}]$/u;
+
+/** Where the fence reads, and how (recorder spec §6.5): a slot field sits where the pane draws a fact, so
+ *  it is checked for pane words as well as numbers and marks; a prose field sits in its own row as quoted
+ *  or closing text, where ordinary words the pane also draws are expected. Every string field of the
+ *  theme schema is either here or named as not drawn, with its reason, in `test/words.test.ts`, which
+ *  walks `schemas/theme-0.3.schema.json` and fails on a field it can't classify. */
+export const FENCED: Readonly<Record<string, 'slot' | 'prose'>> = {
+  '/display/title': 'slot',
+  '/display/epigraph': 'prose',
+  '/voice/labels/file_ledger': 'slot',
+  '/voice/labels/findings': 'slot',
+  '/voice/labels/counters': 'slot',
+  '/voice/labels/report': 'slot',
+  '/voice/closing': 'prose',
+  '/status_words/working': 'slot',
+  '/status_words/done': 'slot',
+};
+
+const PANE_WORD = phrase(PANE_WORDS);
+const NUMBER = /\p{N}/u;
+
+/** What a field draws when the theme leaves it out (§6.5, run #35 CMP-1): a value equal to it changes
+ *  nothing drawn, so the fence accepts it. The title's is the harness name, which the theme binds. */
+function unthemed(at: string, theme: Doc): string | undefined {
+  if (at === '/status_words/working') return 'working';
+  if (at === '/status_words/done') return 'done';
+  if (at === '/display/title') {
+    const agent = theme['agent'];
+    return isDoc(agent) && typeof agent['name'] === 'string' ? agent['name'] : undefined;
+  }
+  const label = /^\/voice\/labels\/(.+)$/.exec(at)?.[1];
+  return label !== undefined && Object.hasOwn(DEFAULT_LABELS, label) ? DEFAULT_LABELS[label as keyof typeof DEFAULT_LABELS] : undefined;
+}
+
+/** The fence on one value: what it matched first, or undefined. Checked as written, with no NFKC, which
+ *  would turn the cut mark `…` into `...` (run #35). */
+function fenced(value: string, scope: 'slot' | 'prose'): { readonly kind: FenceKind; readonly entry: string } | undefined {
+  const digit = NUMBER.exec(value)?.[0];
+  if (digit !== undefined) return { kind: 'number', entry: digit };
+  const mark = Array.from(value).find((char) => PANE_MARKS.includes(char));
+  if (mark !== undefined) return { kind: 'pane mark', entry: mark };
+  const word = scope === 'slot' ? PANE_WORD.exec(value)?.[1] : undefined;
+  // The entry it matched, as `words.ts` writes it: `FINAL-TEXT` and `transcript  tail` name `final text`
+  // and `transcript tail`.
+  return word === undefined ? undefined : { kind: 'pane word', entry: word.toLowerCase().replace(/[\s-]+/g, ' ') };
+}
+
+/** A pointer's value in a parsed file, or undefined. */
+function valueAt(doc: Doc, at: string): unknown {
+  let here: unknown = doc;
+  for (const key of at.split('/').slice(1)) here = isDoc(here) && Object.hasOwn(here, key) ? here[key] : undefined;
+  return here;
+}
 
 function* strings(value: unknown, at: string): Generator<readonly [string, string]> {
   if (typeof value === 'string') yield [at, value];
@@ -275,13 +345,14 @@ export function toneProblems(): Problem[] {
 }
 
 /**
- * Everything wrong with a parsed theme file; none means it loads.
+ * Everything wrong with a parsed theme file. No problem other than `fence` means it loads: a `fence`
+ * problem drops its field, which then draws as the pane's own (D233, recorder spec §6.5).
  *
  * @param value The file's parsed JSON. Anything is accepted: a non-object is a `schema` problem.
- * @returns Every problem found, in no promised order. Empty when the theme loads.
+ * @returns Every problem found, in no promised order. Empty when the theme loads whole.
  * @example
  * const problems = validateTheme(JSON.parse(text));
- * if (problems.length === 0) console.log('loads');
+ * if (problems.every(({ rule }) => rule === 'fence')) console.log('loads');
  * // A glyph of two letters breaks two rules at one pointer:
  * // [{ rule: 'schema', at: '/sprite/glyph', … }, { rule: 'glyph', at: '/sprite/glyph', … }]
  */
@@ -300,12 +371,18 @@ export function validateTheme(value: unknown): Problem[] {
   }
   const glyph = sprite['glyph'];
   if (typeof glyph === 'string' && glyph !== '') {
-    if (cells(glyph) !== 1 || !GLYPH.test(glyph)) out.push({ rule: 'glyph', at: '/sprite/glyph', detail: 'must be one cell: a letter, a digit, or an ASCII mark other than ~ (D162)' });
+    if (cells(glyph) !== 1 || !GLYPH.test(glyph)) out.push({ rule: 'glyph', at: '/sprite/glyph', detail: 'must be one cell: a letter, or an ASCII mark other than ~, never a digit (D231)' });
   }
   const words = isDoc(value['status_words']) ? value['status_words'] : {};
   for (const key of ['working', 'done']) {
     const word = words[key];
-    if (typeof word === 'string' && SPEC_WORDS.test(word)) out.push({ rule: 'status word', at: `/status_words/${key}`, detail: 'spells a spec-owned state' });
+    if (typeof word === 'string' && SPEC_STATE.test(word)) out.push({ rule: 'status word', at: `/status_words/${key}`, detail: 'spells a spec-owned state' });
+  }
+  for (const [at, scope] of Object.entries(FENCED)) {
+    const found = valueAt(value, at);
+    if (typeof found !== 'string' || found === unthemed(at, value)) continue;
+    const hit = fenced(found, scope);
+    if (hit !== undefined) out.push({ rule: 'fence', at, detail: `"${hit.entry}" is a ${hit.kind}`, kind: hit.kind });
   }
   for (const [at, found] of strings(value, '')) {
     if (notData(found)) out.push({ rule: 'data-only', at, detail: 'reads as a URL, script or control character' });

@@ -26,7 +26,9 @@ const THEMES: Record<string, { change: string[]; rules: Rule[] }> = {
   'theme-url.theme.json': { change: ['/theme_id'], rules: ['data-only', 'schema'] },
   'theme-control-in-value.theme.json': { change: ['/display/title'], rules: ['data-only'] },
   'theme-control-in-key.theme.json': { change: ['/voice/labels/findings', '/voice/labels/find\u001bings'], rules: ['data-only', 'schema'] },
-  'theme-status-word-blocked.theme.json': { change: ['/status_words/working'], rules: ['status word'] },
+  // `blocked` is a pane word too, so the fence also reports it; the status word rule skips the theme
+  // whatever the fence says (recorder spec §6.5).
+  'theme-status-word-blocked.theme.json': { change: ['/status_words/working'], rules: ['fence', 'status word'] },
 };
 const EVENTS: Record<string, string[]> = { 'event-unknown-top-level-key.event.json': ['/planted'] };
 

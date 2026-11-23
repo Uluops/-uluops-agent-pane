@@ -8,7 +8,7 @@
 // label column, so `n` is the width (§5.2): `line` is spend over tools, its axis for the pane's bottom
 // border (§5.5); `inline` is the tools lane alone. Strips carry no `~` (D211): the pane's own lines do.
 import { cells, duration, fit } from './cells.js';
-import { TAPE } from './tape.js';
+import { BAND_MARKS, COUNT_WORDS, SEVERITY_MARKS, TAPE } from './words.js';
 import type { RecorderNode, Severity } from './apply_layout.js';
 import type { FileOp, ToolClass } from './fold.js';
 
@@ -67,14 +67,14 @@ const CLASS_WORD: Readonly<Record<ToolClass, string>> = { read: 'read', write: '
 /** Highest first: write, then edit, then glob, then search, then read (§3.1). */
 const OP_ORDER: readonly FileOp[] = ['write', 'edit', 'glob', 'search', 'read'];
 const OP_KEY: readonly FileOp[] = ['read', 'search', 'glob', 'edit', 'write'];
-const SPARK = '▁▂▃▄▅▆▇';
+const SPARK = BAND_MARKS.spark;
 /** The findings region's glyphs (`apply_layout`'s `SEVERITY`); `recorder.test.ts` holds the two equal. */
-const WORST: Readonly<Record<Severity, string>> = { critical: '▲', high: '▲', medium: '●', low: '○', info: '○', unrated: '○' };
+const WORST: Readonly<Record<Severity, string>> = SEVERITY_MARKS;
 /** The findings' glyphs in the key's order, worst first. */
 const FINDING_ORDER: readonly string[] = ['▲', '●', '○'];
-const OPEN = '▬';
-const STOP = '■';
-const HELD = '⏸';
+const OPEN = BAND_MARKS.open;
+const STOP = BAND_MARKS.stop;
+const HELD = BAND_MARKS.held;
 /** The first step giving at most six ticks (§3.2), then whole days. `2m` (recorder spec §6.9, D225): with
  *  `1m` then `5m`, an 8-minute agent's axis read `0s 5m` and nothing between. */
 const STEPS: readonly number[] = [10, 30, 60, 120, 300, 600, 1800, 3600, 10800, 21600, 43200, 86400].map((s) => s * 1000);
@@ -362,7 +362,7 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
     lines: [
       rule,
       wide.padEnd(LABEL) + axisOf(strip, n, m, at, true),
-      lane('tools', node.partial, tools, n),
+      lane(COUNT_WORDS.tools, node.partial, tools, n),
       lane('texts', node.partial, texts, n),
       node.tokens ? lane('spend', node.estimated, spend, n) : label('spend', false) + '—'.repeat(n),
       node.hooks ? lane('waits', ended, waits, n) : across('waits', false, 'no hooks', n),

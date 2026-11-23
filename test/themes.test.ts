@@ -30,7 +30,7 @@ test('a valid theme loads, as user or shipped, and nothing else in the folder is
 });
 
 test('no folder loads nothing and says nothing', () => {
-  assert.deepEqual(user(join(folder(), 'missing')), { themes: [], skipped: [], overridden: [] });
+  assert.deepEqual(user(join(folder(), 'missing')), { themes: [], skipped: [], overridden: [], dropped: [] });
 });
 
 test('a symlinked theme is refused and a notice names it (U18 exit)', () => {
@@ -227,8 +227,8 @@ test('the package\'s own folder overrides nothing, so no release puts the notice
 
 test('every source\'s skips are named and its overrides counted together, skips first', () => {
   const pair = { file: 'b.theme.json', by: 'a.theme.json', rawFile: 'b.theme.json', rawBy: 'a.theme.json' };
-  const mine = { themes: [], skipped: [{ file: 'x.theme.json', raw: 'x.theme.json', rule: 'symlink' as const }], overridden: [pair] };
-  const pkg = { themes: [], skipped: [{ file: 'y.theme.json', raw: 'y.theme.json', rule: 'not JSON' as const }], overridden: [pair] };
+  const mine = { themes: [], skipped: [{ file: 'x.theme.json', raw: 'x.theme.json', rule: 'symlink' as const }], overridden: [pair], dropped: [] };
+  const pkg = { themes: [], skipped: [{ file: 'y.theme.json', raw: 'y.theme.json', rule: 'not JSON' as const }], overridden: [pair], dropped: [] };
   assert.deepEqual(noticesOf([mine, pkg]).map((n) => [n.kind, n.text]), [
     ['theme', 'theme skipped: x.theme.json (symlink)'],
     ['theme', 'theme skipped: y.theme.json (not JSON)'],
@@ -248,12 +248,12 @@ test('a folder that is there but cannot be listed says so, as a fault ahead of t
   const dir = folder();
   const asFile = join(dir, 'panes');
   writeFileSync(asFile, 'a file where the folder should be');
-  assert.deepEqual(user(asFile), { unreadable: 'user', themes: [], skipped: [], overridden: [] });
+  assert.deepEqual(user(asFile), { unreadable: 'user', themes: [], skipped: [], overridden: [], dropped: [] });
   assert.equal(loadThemes(asFile, { source: 'shipped' }).unreadable, 'shipped');
   // Missing is not unreadable: most people have no folder, and nothing is said.
   assert.equal(user(join(dir, 'missing')).unreadable, undefined);
   const skip = { file: 'x.theme.json', raw: 'x.theme.json', rule: 'symlink' as const };
-  assert.deepEqual(noticesOf([{ themes: [], skipped: [skip], overridden: [] }, user(asFile), loadThemes(asFile, { source: 'shipped' })]).map((n) => [n.kind, n.text]), [
+  assert.deepEqual(noticesOf([{ themes: [], skipped: [skip], overridden: [], dropped: [] }, user(asFile), loadThemes(asFile, { source: 'shipped' })]).map((n) => [n.kind, n.text]), [
     ['theme', "your themes folder can't be read"],
     ['theme', "the package's themes folder can't be read"],
     ['theme', 'theme skipped: x.theme.json (symlink)'],
@@ -272,7 +272,7 @@ test('a folder without read permission is unreadable, not empty (D172)', { skip:
   assert.equal(user(dir).themes.length, 1, 'the same folder, readable again, loads');
 });
 
-test('a loaded theme is cleaned, so paint measures what compose draws (recorder spec D229)', () => {
+test('a loaded theme is cleaned at load: stacked marks are capped at four (D125, recorder spec D229)', () => {
   const dir = folder();
   const stacked = JSON.parse(SOCRATES) as Record<string, Record<string, unknown>>;
   // Six combining acutes on one base: not hidden, so validation passes; cleaning caps the stack at four (D125).

@@ -141,6 +141,8 @@ test("each of the prototype's planted themes is caught by the rule it breaks", (
     ['an emblem cell in alert (D161)', at(SOCRATES, ['sprite', 'legend'], { ...((SOCRATES['sprite'] as Doc)['legend'] as Doc), z: 'alert' }), 'schema'],
     ['a name and a profile (D160)', at(SOCRATES, ['agent'], { name: 'socrates-analyst', profile: 'socrates' }), 'schema'],
     ['the done glyph', at(SOCRATES, ['sprite', 'glyph'], '■'), 'glyph'],
+    // D231: never a digit, in any script, the ASCII range's included: a digit beside a title reads as a count.
+    ...['0', '3', '7', '9', '٣', '３'].map((digit): [string, Doc, Rule] => [`the digit ${JSON.stringify(digit)} (D231)`, at(SOCRATES, ['sprite', 'glyph'], digit), 'glyph']),
     ['a theme_id past the store column (D159)', at(SOCRATES, ['theme_id'], 'a'.repeat(65)), 'schema'],
     ['a theme_version past the store column (D159)', at(SOCRATES, ['theme_version'], `1.0.${'0'.repeat(29)}`), 'schema'],
     ['a glyph with a mark on it (§8.8.2)', at(SOCRATES, ['sprite', 'glyph'], 'e\u0301'), 'glyph'],
@@ -158,8 +160,9 @@ test('harmless words pass: data, terror, errorless, a precomposed glyph', () => 
     at(SOCRATES, ['sprite', 'glyph'], '\u00e9'),
     at(SOCRATES, ['theme_id'], 'a'.repeat(64)),
     at(SOCRATES, ['theme_version'], `1.0.${'0'.repeat(28)}`),
-    // D162's set: a letter (any script), a decimal digit, an ASCII mark other than ~.
-    ...['?', '#', 'o', 'Z', '7', '}', '!', 'λ', '٣'].map((glyph) => at(SOCRATES, ['sprite', 'glyph'], glyph)),
+    // D231's set: a letter (any script) or an ASCII mark other than ~, never a digit. `#` and `+` are
+    // pane marks admitted as glyphs (Alex 2026-11-22): the glyph draws in the sprite's corner.
+    ...['?', '#', '+', 'o', 'Z', '}', '!', '/', ':', 'λ'].map((glyph) => at(SOCRATES, ['sprite', 'glyph'], glyph)),
     // Either status word alone: the other keeps the pane's own (run #10).
     at(SOCRATES, ['status_words'], { working: 'pondering' }),
     at(SOCRATES, ['status_words'], { done: 'examined' }),

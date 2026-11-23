@@ -204,6 +204,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `no hooks` | no hook entry is installed, so `BLOCKED` and the session's end can't show. It shows with or without a subagent: the hooks speak for the main thread too |
 | `hooks outdated: …` | the entry is in an older format and still runs |
 | `n themes overridden` | see [Themes](#themes) |
+| `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
 | `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, so the hooks do nothing. Expected after an upgrade (see [Upgrade](#upgrade)); otherwise find out what changed it |
 | `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file |
 | `⚠ hooks silent: a prompt wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
@@ -384,15 +385,17 @@ the agent, the one the pane shows as its title:
 ```bash
 agent-pane init theme my-reviewer      # a starter for the agent my-reviewer, which loads as written
 agent-pane validate ~/.uluops/panes/my-reviewer.theme.json
-                                       # every problem; in a folder follow reads, what it overrides
-                                       # and what overrides it; exits 0 when it loads, 2 when not
+                                       # every problem and every dropped field; in a folder follow
+                                       # reads, what it overrides and what overrides it; exits 0
+                                       # when it loads, dropped fields or not, 2 when not
 agent-pane preview ~/.uluops/panes/my-reviewer.theme.json
                                        # one frame of a sample run drawn with it; plain when piped,
                                        # and no keys offered, since none works in a printed frame
 ```
 
 `init` takes lower-case letters, digits, `_` and `-`, at most 64, since the name is both the theme's
-and the agent's. It writes the file 0600, makes the folder 0700 if it is missing, and never
+and the agent's. The glyph is the name's first letter (`2fa-auditor` draws `f`), or the pane's own
+`o` when the name has none. It writes the file 0600, makes the folder 0700 if it is missing, and never
 overwrites; if the write fails, it removes the file it made. A file that isn't JSON gets one more line
 from `validate`: empty, not UTF-8, or the parser's message.
 
@@ -402,26 +405,55 @@ The validator is also importable, with types:
 import { readFileSync } from 'node:fs';
 import { validateTheme } from '@uluops/agent-pane/validate';
 
-const problems = validateTheme(JSON.parse(readFileSync('my-reviewer.json', 'utf8'))); // [] means it loads
+const problems = validateTheme(JSON.parse(readFileSync('my-reviewer.json', 'utf8')));
+const loads = problems.every(({ rule }) => rule === 'fence'); // no problem but `fence` means it loads
 for (const { rule, at, detail } of problems) console.log(rule, at, detail);
 ```
 
-Each problem has a `rule` (`schema`, `legend`, `glyph`, `data-only`, `status word` or `legibility`),
-`at`, a JSON pointer into the file, and `detail`. Both `at` and `detail` can carry the file's own
+Each problem has a `rule` (`schema`, `legend`, `glyph`, `data-only`, `status word`, `legibility` or
+`fence`), `at`, a JSON pointer into the file, and `detail`; a `fence` problem also has a `kind`
+(`pane word`, `number` or `pane mark`). Both `at` and `detail` can carry the file's own
 keys, so clean them before showing them to anyone else. The module also exports the contrast helpers
 `validate` prints its summary from (`contrast`, `floorOf`, `FLOOR`, `DEPTHS`, `hexAt`, `xterm256`) and
 `toneProblems`, the same floor checked on the package's own state colours.
 
 Themes load once, when `follow` starts. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
-over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't one letter, digit or
-ASCII mark other than `~`, a URL, or a control or invisible character anywhere (one the pane would
-not draw as itself), a `working` or `done` word that spells
-a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the contrast
-floor. At most 64 files are read. A themes folder that is there but can't be listed is said on the
+over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't one letter or ASCII
+mark other than `~` (never a digit, which beside a title reads as a count), a URL, or a control or
+invisible character anywhere (one the pane would not draw as itself), a `working` or `done` word that
+spells a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the
+contrast floor. At most 64 files are read. A themes folder that is there but can't be listed is said on the
 view line too, and `validate` exits 2 for a file in it, since nothing there loads; a missing one says
 nothing. Binding by `agent.profile` waits for the shipped profile
 map.
+
+**The word fence.** Theme text sits where the pane draws facts, so a few things are kept out of it,
+to stop a theme reading as a fact by accident: a number in a caption, the word `done` as a working
+word, a mark such as `·` or `…` in a title. It drops the field, not the theme: the field draws as the
+pane's own (no epigraph, the default caption, the pane's state word, no closing, the agent's name as
+the title), the rest of the theme loads, and the view line says so as information, without `⚠`:
+`theme field dropped: socrates.theme.json voice.labels.findings (pane word)`, or a count for several.
+`validate` lists each under `loads`, with the word it matched, and still exits 0:
+
+```
+socrates.theme.json: loads
+  fence: /voice/labels/findings "reported" is a pane word
+```
+
+- **Every drawn field** (the title, epigraph, captions, closing and status words) refuses a number in
+  any script and the pane's marks (`·`, `—`, `…`, `›`, `~`, `#`, `+`, the state and severity glyphs,
+  the band's marks). The glyph has its own rule above, which admits `#` and `+`.
+- **The title, captions and status words** also refuse the words the pane draws as facts, whole words
+  in any case, joined across spaces or hyphens: the state words, `working` and `done`, the default
+  captions (`FINDINGS`, `REPORT`, …), the report's sources (`handback`, `final text`,
+  `transcript tail`), and the count words (`reported`, `pending`, `ready`, `read`, `written`, …). The
+  epigraph and closing are prose and are not checked for words.
+- **A value equal to what the field draws without it passes**: `working: "working"`, a caption equal
+  to its default, a title equal to the bound agent name (as `init` writes it).
+- **What it is not:** a trust boundary. Look-alike letters from other scripts, synonyms (`ALL CLEAR`)
+  and fullwidth letters pass it. The pane vouches for its own marks: the state cell, the rules, and
+  the source in front of every verdict. A themed word or caption is the theme author's text.
 
 When two of your files bind the same agent name, or the same profile, the first in name order wins,
 so a prefix chooses: `10-socrates.theme.json` comes before `socrates.theme.json`. Use two digits, since

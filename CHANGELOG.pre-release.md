@@ -13,6 +13,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The word fence** (recorder spec v0.6.4 §6.5, D227, P-c2a3; Alex 2026-11-21 on runs #33-#35). A
+  theme's text sits where the pane draws facts, so the validator now keeps a number, a pane mark or a
+  word the pane draws as a fact out of it, as accident prevention, not a trust boundary: look-alike
+  letters, synonyms and fullwidth letters pass, by statement.
+  - **The fields** are every string field the schema places in a row: `display.title`,
+    `display.epigraph`, `voice.labels.*`, `voice.closing`, `status_words.*` (`FENCED` in
+    `validate.ts`). `test/words.test.ts` walks `schemas/theme-0.3.schema.json` and fails on a string
+    field that is neither fenced nor named as not drawn with a reason, so a field the schema gains is
+    classified, not missed.
+  - **Every drawn field** refuses `\p{N}` and the marks of `PANE_MARKS`, checked as written. There is
+    no NFKC, which turned `…` into `...` and let it past (run #35); `\p{N}` already catches fullwidth
+    digits. **The slot fields** (title, captions, status words) also refuse `PANE_WORDS` as whole words
+    in any case, joined across whitespace or `-`, bounded by `\p{L}\p{N}` rather than `\b`, which
+    knows only ASCII. The prose fields (epigraph, closing) are not checked for words.
+  - **A value equal to what its field draws without it passes** (run #35 CMP-1): `working:
+    "working"`, a caption equal to its default, a title equal to the bound `agent.name`, which is what
+    `init` writes.
+  - **A refusal drops the field, not the theme** (D233). `checkFile` returns the theme without it, so
+    it draws as the pane's own, and the problems it dropped; `Loaded.dropped` collects them, and the
+    view line takes an information notice, `theme field dropped: <file> voice.labels.findings (pane
+    word)`, or `n theme fields dropped`, with no `⚠`, taking turns with `hooks` and `overridden`. Every
+    other rule still skips the whole theme, and a value that trips both is skipped.
+  - **`validate` names each dropped field under `loads`**, `  fence: /voice/labels/findings "reported"
+    is a pane word`, naming the list entry it matched, and exits 0 (D233). Exit 2 stays "does not load"
+    and exit 1 an internal failure. `preview` draws the theme with the field dropped, as `follow` would.
+  - **Library:** `Rule` gains `'fence'`, `Problem` an optional `kind` (`pane word`, `number`, `pane
+    mark`) on fence problems, and `validateTheme`'s contract is now "no problem other than `fence`
+    means it loads", where it was "`[]` means it loads". A caller that tested `problems.length === 0`
+    now refuses themes `follow` loads.
+- **`src/words.ts` holds the vocabulary** the pane draws and the fence refuses, one value for both:
+  the state glyphs and words (`STATE_MARKS`, `STATE_WORDS`, `STOPPED_WORDS`, from `apply_layout.ts`),
+  `SPEC_WORDS` (from `validate.ts`, kept as a list with the pattern built from it), `DEFAULT_LABELS`,
+  the sources and the body labels' heads (`BODY_HEADS`, from `tty.ts`), the count words, the severity
+  and tape marks (`TAPE`, which `tape.ts` re-exports), the band's marks (from `recorder.ts`), the cut
+  mark `…` (`cells.ts`), and the marks paint draws inline. `PANE_WORDS` and `PANE_MARKS` are their
+  sorted unions, pinned by a snapshot test: **adding a word or mark there refuses it in every theme
+  from then on**, so it is a deliberate edit, logged here with its effect. The pinned set at this
+  entry is 30 words and 29 marks. `⚠` is among the marks, which §6.5 did not list.
+  - Not fenced, a stated limit: words drawn from literals outside `words.ts` (the severity words, `+N
+    more`, `bash`, `mcp`, `other`, the view line's words, the legend's parts, `no hooks`, `now`,
+    `thrashing`); nothing finds them. The inline marks (`·`, `—`, `›`, `~`, `↓`, `#`, `+`, `⚠`) are
+    declared in `PAINT_MARKS` but stay literal at their drawing sites.
+
 - **Under the band, by state** (recorder spec v0.6.4 §6.6, D223, P-c2a2). The open pane's regions
   below the band now draw in an order the agent's state decides, from `underBand` in
   `src/open_pane.ts`, since the layout's single order cannot say both. Live: the ledger's rows, then
@@ -183,6 +226,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test lists it; consumers of `Life` gain a key.
 
 ### Changed
+
+- **A glyph is never a digit** (D231, narrowing D162). `GLYPH` loses `\p{Nd}` and the ASCII `0-9`
+  from its `!-}` range: a digit beside a title reads as a count. A theme with `sprite.glyph: "3"` is
+  skipped (`glyph`). No shipped theme used one. `#` and `+` stay admitted, and the comment that said
+  every mark of fixed meaning is outside the glyph set now names those two.
+- **The `status word` rule's word boundary is Unicode** (recorder spec §6.5, P-c2a3). It and the fence
+  build their patterns with one helper, bounded by anything that is not `\p{L}\p{N}`; it used `\b`,
+  which in JavaScript knows only ASCII letters. So `éerror` is now one word and passes, where it was
+  refused as spelling `error`; `terror` and `errorless` passed before and still do. This is what the
+  reviewed `validate_0_3.py` does, whose `\b` is Unicode. The data-only rule keeps its ASCII `\b`.
+- **`init theme` writes the name's first letter as the glyph** (D231), `2fa-auditor` → `f`, or the
+  pane's own `o` (`STARTER_GLYPH`, held equal to the archetype's) for a name with no letter. It wrote
+  `name.charAt(0)`, so `9lives` drew `9`.
+- **The Rams fixture's two no-op status words are deleted** (`test/fixtures/rams.theme.json`, run #35
+  Rams O-2). `working: "working"` and `done: "done"` set nothing; the fence's same-value rule would
+  accept them.
 
 - **The axis gains a 2-minute step, and the band ends with its duration** (recorder spec §6.9, D225).
   `STEPS` goes `10s, 30s, 1m, 2m, 5m, …`, so an 8-minute agent's axis reads `0s 2m 4m 6m 8m`, not

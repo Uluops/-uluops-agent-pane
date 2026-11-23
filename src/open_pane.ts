@@ -46,6 +46,7 @@ import {
   type Surface,
 } from './regions.js';
 import type { StyledLine } from './style.js';
+import { COUNT_WORDS } from './words.js';
 
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export const H_TIER = 'focus';
@@ -150,8 +151,8 @@ function identity(header: HeaderNode, width: number, surface: Surface): (string 
  *  on the row, so the ledger under the band drops its own only where this one is drawn (§6.6). */
 function countsRow(tree: PaneTree, look: Look, counters: CountersNode, ledger: FilesNode | undefined, width: number): { readonly text: string; readonly files: boolean } {
   const mark = counters.tally.estimated ? '~' : '';
-  const calls = `${mark}${counters.tally.tool_calls} tools`;
-  const waited = `${counters.waited_text} waited`;
+  const calls = `${mark}${counters.tally.tool_calls} ${COUNT_WORDS.tools}`;
+  const waited = `${counters.waited_text} ${COUNT_WORDS.waited}`;
   const row = (activity: string, files: string | null, wait: boolean) => ({
     text: [[activity, calls].filter((part) => part !== '').join(' ') + (wait ? `${GAP}${waited}` : ''), ...(ledger === undefined || files === null ? [] : [`${files} ${ledger.count}`])].join(GROUP),
     files: ledger !== undefined && files !== null,
@@ -295,7 +296,7 @@ export function underBand(tree: PaneTree, surface: Surface, look: Look, open: Op
   if (header.status.stop === null) {
     const ready = report?.ready === true;
     const states = whole(
-      [...(found === undefined ? [] : [`${cap(found)} ${found.text}`]), ...(report === undefined ? [] : [`${cap(report)} ${ready ? 'ready' : 'pending'}`])],
+      [...(found === undefined ? [] : [`${cap(found)} ${found.text}`]), ...(report === undefined ? [] : [`${cap(report)} ${ready ? COUNT_WORDS.ready : COUNT_WORDS.pending}`])],
       width,
       '   ',
     );
