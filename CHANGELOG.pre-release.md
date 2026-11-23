@@ -13,6 +13,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The card as q9 D** (recorder spec v0.6.4 §6.8, D228, P-c2b). A card keeps the open pane's 12 × 6
+  sprite space, glyph in its corner, and draws beside it the title with its ordinal, the state cell,
+  the task in two rows broken by word (the second cut with `…`, a one-row task keeping a blank second
+  row so nothing below moves), and `BESIDE`'s `card` regions: the tokens with the cache share, and
+  the findings count. Under it: the tally, whole or a blank row (D128), then the outcome in up to two
+  rows, the strip pinned below with blank rows above it.
+  - **The outcome** is the verdict with its source, else on `error` the error kind as the fact it is,
+    unquoted, else the action (D130), else `—` (Alex 2026-11-23: the error kind after the verdict, so
+    an errored card keeps the fact today's card drew on its lead line). A verdict longer than two
+    rows is cut at the second's end with `…`; its source prefix is never cut.
+  - **The findings row** is the count, whole or not at all, then a count per mark, most severe first,
+    the least severe dropped whole first (Alex 2026-11-23, q9 D's tally). Marks are summed across the
+    severities that share one (`▲` critical and high, `○` low, info and unrated), since with no word
+    beside it `▲1 ▲1` would read as one severity twice. q9 D draws the tally before the count; it goes
+    after, so a full row cuts the tally, not the count that carries the trust mark.
+  - **The state cell** falls back to the spec's own word where a theme's does not fit the column
+    (`■ REVALUATION COMPLETE` is 22 cells, the column 20 at the tier's minimum), and drops its age
+    before its word, as row 1 of the open pane does against its reserve.
+  - **`CARD_FLOOR`**, 33 cells inside: the sprite space and a column holding `STATE_RESERVE`. Under it
+    the card is the stacked form it was, as H is `headLines` under `H_FLOOR`. The tier's minimum is 34,
+    so a grid never draws the stacked card; the floor keeps the state cell whole at any width `paint`
+    is asked for.
+- **`FindingsNode.verdict` and `.source`** (D228): the report's verdict and where it sits, taken in
+  `applyLayout` from the same `PaneView.report` the report node reads, so the card, which has no
+  report region (`report` belongs to `focus` only), draws a verdict without one. `findings()` is the
+  second region function to read a slice not its own, after `band()`; the module comment says so.
+  `sourced()` in `regions.ts` is the one copy of the prefix both nodes draw.
+
 - **The word fence** (recorder spec v0.6.4 §6.5, D227, P-c2a3; Alex 2026-11-21 on runs #33-#35). A
   theme's text sits where the pane draws facts, so the validator now keeps a number, a pane mark or a
   word the pane draws as a fact out of it, as accident prevention, not a trust boundary: look-alike
@@ -226,6 +254,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test lists it; consumers of `Life` gain a key.
 
 ### Changed
+
+- **The card's rows** (P-c2b). Today's card stacked the header (glyph and title, the lead, the harness
+  name, the task), the tokens, the findings count with the top finding's title, the tally and the
+  action. q9 D's card drops the epigraph, the harness name, the version and the top finding's title
+  (the open pane has them all), and `preview`, which draws two cards, no longer shows a theme's
+  epigraph. Tests that read those from a card now read the stacked form under `CARD_FLOOR`, or the
+  open pane (d6's refused epigraph, whose card check would pass with the epigraph drawn or not).
 
 - **A glyph is never a digit** (D231, narrowing D162). `GLYPH` loses `\p{Nd}` and the ASCII `0-9`
   from its `!-}` range: a digit beside a title reads as a count. A theme with `sprite.glyph: "3"` is

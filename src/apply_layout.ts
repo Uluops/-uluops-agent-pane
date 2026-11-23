@@ -1,9 +1,10 @@
 // Stage 7: a pane's view in, what it shows at its tier out (layout spec §2). Pure, and takes no width:
 // the tier decides content, so a title's length can't decide whether a fact shows. The tree's shape is
 // what a painter may truncate by (D83): `status` never clips, `tally` prints whole or not at all, and
-// every other text may clip. Each region function sees only its own slice of the view, and only the
-// header sees the profile, so no theme text enters a data region's node. A theme reaches a data region
-// only in `paint`, as the caption over it or the report's closing (`regions.ts`, recorder spec §6.10).
+// every other text may clip. Each region function sees only its own slice of the view, but for `band`
+// and, for the card's verdict, `findings` (D228); only the header sees the profile, so no theme text
+// enters a data region's node. A theme reaches a data region only in `paint`, as the caption over it or
+// the report's closing (`regions.ts`, recorder spec §6.10).
 //
 // Rounding is JavaScript's, ties up: the Python prototype's printf rounds them to even, so `1250` is
 // `1.3k` here and `1.2k` there. Every painter prints the tree's text, so this is the one rounding.
@@ -118,6 +119,10 @@ export interface FindingsNode {
   readonly tally: readonly (Key & { readonly count: number })[];
   /** Most severe first, the report's order kept within a severity (D175). */
   readonly rows: readonly { readonly glyph: string; readonly severity: unknown; readonly title: string }[];
+  /** The report's verdict and where it sits, for the card, which has no report region (recorder spec
+   *  §6.8, D228): the same values the report node reads, from the same `PaneView.report`. */
+  readonly verdict: string | null;
+  readonly source: Source | null;
 }
 
 export interface CountersNode {
@@ -341,7 +346,9 @@ function files(entry: RegionEntry, layout: Layout, rows: PaneView['files']): Fil
   };
 }
 
-function findings(entry: RegionEntry, layout: Layout, f: PaneView['findings']): FindingsNode {
+// D228: the one region function that reads a slice not its own, as `band()` does. The card draws its
+// verdict from the findings region, since `report` belongs to the largest tier only (`layoutRules`).
+function findings(entry: RegionEntry, layout: Layout, f: PaneView['findings'], r: PaneView['report']): FindingsNode {
   const limit = entry.limit ?? f.items.length;
   // A stable sort, so findings of one severity keep the order the report gave them.
   const sorted = [...f.items].sort((a, b) => rank(a.severity) - rank(b.severity));
@@ -367,6 +374,8 @@ function findings(entry: RegionEntry, layout: Layout, f: PaneView['findings']): 
     cut: f.cut === true,
     tally,
     rows: sorted.slice(0, limit).map(({ severity, title }) => ({ glyph: SEVERITY.get(severity) ?? UNRATED, severity, title })),
+    verdict: typeof r?.verdict_summary === 'string' && r.verdict_summary !== '' ? r.verdict_summary : null,
+    source: r?.source ?? null,
   };
 }
 
@@ -440,7 +449,7 @@ export function applyLayout(layout: Layout, view: PaneView, profile: Theme, ctx:
       case 'file_ledger':
         return files(entry, layout, view.files);
       case 'findings':
-        return findings(entry, layout, view.findings);
+        return findings(entry, layout, view.findings, view.report);
       case 'counters':
         return counters(entry, layout, view.activity);
       case 'report':
