@@ -2,8 +2,10 @@
 // so nothing written mid-run takes effect in that view. Every file is opened through `safe_open`, so a
 // symlink, a FIFO or a folder named like a theme is refused; a person's file must be theirs; files and
 // bytes are capped; and every file is validated (D157) before `resolve` can bind it. A file that fails any
-// of these is skipped and named, with the rule it broke, on the view line. The folder itself is resolved
-// once by the caller, so a dotfile-managed `~/.uluops/panes` works (D91).
+// of these is skipped and named, with the rule it broke, on the view line. The one exception is the word
+// fence (recorder spec §6.5): a field it refuses is dropped and the rest of the theme loads, with an
+// information notice naming the field. The folder itself is resolved once by the caller, so a
+// dotfile-managed `~/.uluops/panes` works (D91).
 //
 // Within one folder the first file in name order wins (D169, spec §8.4.4): the name is how the folder's
 // owner chooses, as in `conf.d`. A later loaded file that binds the same key and value is overridden. It
@@ -14,7 +16,7 @@ import { join } from 'node:path';
 import type { Candidate, Theme } from './resolve.js';
 import { closeQuietly, safeOpen } from './safe_open.js';
 import { clean, cleanAll } from './sanitize.js';
-import { validateTheme, type Problem, type Rule } from './validate.js';
+import { validateTheme, type FenceKind, type Problem, type Rule } from './validate.js';
 import type { ViewNotice } from './view_line.js';
 
 /** §8.4.2: at most this many files load from one folder, and each is at most this many bytes. */
@@ -44,6 +46,14 @@ export interface Override {
   readonly rawBy: string;
 }
 
+/** A field the fence dropped from a loaded file (§6.5): the file's name, cleaned, the field's pointer,
+ *  and what the fence matched there. */
+export interface Dropped {
+  readonly file: string;
+  readonly at: string;
+  readonly kind: FenceKind;
+}
+
 export interface Loaded {
   /** The folder exists and couldn't be listed (D172). A missing folder is not this: it says nothing. */
   readonly unreadable?: Candidate['source'];
@@ -51,6 +61,8 @@ export interface Loaded {
   readonly skipped: readonly Skip[];
   /** In name order. Every overridden file is also in `themes`: this reports, it doesn't filter. */
   readonly overridden: readonly Override[];
+  /** Fields the fence dropped from loaded files, in name order. */
+  readonly dropped: readonly Dropped[];
 }
 
 export interface LoadOptions {
@@ -131,10 +143,26 @@ function parse(bytes: Buffer): { readonly value: unknown } | { readonly detail: 
 }
 
 /** One file through the load rules after the cap, in §8.4.4's order: refusal, then JSON, then validation.
- *  Every problem is kept for `validate` to print; a notice names only the first rule. */
+ *  Every problem is kept for `validate` to print; a notice names only the first rule. A theme that loads
+ *  carries the fence's problems, one per field it dropped (§6.5). */
 export type Checked =
   | { readonly rule: SkipRule; readonly problems: readonly Problem[]; readonly detail?: string }
-  | { readonly theme: Theme };
+  | { readonly theme: Theme; readonly dropped: readonly Problem[] };
+
+/** The value with each pointer's key removed, so the field draws as the pane's own: no epigraph, the
+ *  default caption, the spec's word, no closing, the harness name for the title (§6.5). A copy: the
+ *  parsed value is not changed. */
+function without(value: unknown, pointers: readonly string[]): unknown {
+  const copy = structuredClone(value) as Record<string, unknown>;
+  for (const at of pointers) {
+    const keys = at.split('/').slice(1);
+    const last = keys.pop() as string;
+    let here: unknown = copy;
+    for (const key of keys) here = typeof here === 'object' && here !== null ? (here as Record<string, unknown>)[key] : undefined;
+    if (typeof here === 'object' && here !== null) delete (here as Record<string, unknown>)[last];
+  }
+  return copy;
+}
 
 export function checkFile(path: string, uid: number | undefined): Checked {
   const got = read(path, uid);
@@ -143,22 +171,26 @@ export function checkFile(path: string, uid: number | undefined): Checked {
   if ('detail' in parsed) return { rule: 'not JSON', problems: [], detail: parsed.detail };
   const { value } = parsed;
   const problems = validateTheme(value);
-  const [broken] = problems;
+  // Every rule but the fence skips the theme, so a value that trips both is skipped (§6.5).
+  const broken = problems.find(({ rule }) => rule !== 'fence');
   if (broken !== undefined) return { rule: broken.rule, problems };
+  // Only fence problems are left, one per field: the fence names the first thing it matched in each.
+  const dropped = problems;
   // Cleaned at load (recorder spec D229), as `normalize` cleans every event: paint measures a theme's
   // text, and compose cleans what it draws, so text paint measured uncleaned could draw wider than it
   // measured. Validation already refuses every hidden character; this also caps stacked marks (D125).
-  return { theme: cleanAll(value) as Theme };
+  return { theme: cleanAll(without(value, dropped.map(({ at }) => at))) as Theme, dropped };
 }
 
 /** Never throws: a folder the follower can't read loads nothing and says so (D172), and one bad file
  *  costs only itself. */
 export function loadThemes(folder: string, { source, uid }: LoadOptions): Loaded {
   const listed = names(folder);
-  if (listed === 'unreadable') return { unreadable: source, themes: [], skipped: [], overridden: [] };
+  if (listed === 'unreadable') return { unreadable: source, themes: [], skipped: [], overridden: [], dropped: [] };
   const themes: Candidate[] = [];
   const skipped: Skip[] = [];
   const overridden: Override[] = [];
+  const dropped: Dropped[] = [];
   // The first loaded file per key and value. A name and a profile never override each other (D169).
   const first = { name: new Map<string, { file: string; raw: string }>(), profile: new Map<string, { file: string; raw: string }>() };
   for (const [index, raw] of listed.entries()) {
@@ -174,13 +206,15 @@ export function loadThemes(folder: string, { source, uid }: LoadOptions): Loaded
     }
     const { theme } = checked;
     themes.push({ source, theme });
+    // Every fence problem names its kind (`validate.ts`).
+    for (const { at, kind } of checked.dropped) dropped.push({ file, at, kind: kind as FenceKind });
     // The validator holds exactly one key, a string (D160).
     const [key, bound] = theme.agent?.name !== undefined ? (['name', theme.agent.name] as const) : (['profile', theme.agent?.profile ?? ''] as const);
     const by = first[key].get(bound);
     if (by !== undefined) overridden.push({ file, by: by.file, rawFile: raw, rawBy: by.raw });
     else first[key].set(bound, { file, raw });
   }
-  return { themes, skipped, overridden };
+  return { themes, skipped, overridden, dropped };
 }
 
 /** §7.5: a theme skipped, naming the file and the rule. Fixed text around a cleaned name. */
@@ -202,7 +236,23 @@ const UNREADABLE: Readonly<Record<Candidate['source'], string>> = {
  *  skipped files, then a count of the overridden ones across all of them (D169). */
 export function noticesOf(loads: readonly Loaded[]): ViewNotice[] {
   const folders = loads.flatMap((l) => (l.unreadable === undefined ? [] : [{ kind: 'theme', text: UNREADABLE[l.unreadable] }]));
-  return [...folders, ...themeNotices(loads.flatMap((l) => l.skipped)), ...overriddenNotices(loads.flatMap((l) => l.overridden))];
+  return [
+    ...folders,
+    ...themeNotices(loads.flatMap((l) => l.skipped)),
+    ...droppedNotices(loads.flatMap((l) => l.dropped)),
+    ...overriddenNotices(loads.flatMap((l) => l.overridden)),
+  ];
+}
+
+/** §6.5: a field the fence dropped, as information: the theme loaded, and the field draws as the pane's
+ *  own. One is named, `theme field dropped: socrates.theme.json voice.labels.findings (pane word)`; more
+ *  are counted, as overridden files are (D135). A fault hides it, as it hides every piece of information
+ *  (`view_line.ts`), so `validate` is where an author is sent. Fixed text around a cleaned name. */
+export function droppedNotices(dropped: readonly Dropped[]): ViewNotice[] {
+  const [one] = dropped;
+  if (one === undefined) return [];
+  if (dropped.length > 1) return [{ kind: 'dropped', text: `${dropped.length} theme fields dropped` }];
+  return [{ kind: 'dropped', text: `theme field dropped: ${one.file} ${one.at.slice(1).replaceAll('/', '.')} (${one.kind})` }];
 }
 
 /** D169: a count of every source's overridden files, as information (D135). Names are `validate`'s: two

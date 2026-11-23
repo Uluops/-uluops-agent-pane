@@ -12,6 +12,9 @@ export const INIT_NAME = /^[a-z0-9][a-z0-9_-]*$/;
 export const INIT_NAME_MAX = 64;
 /** The schema's cap on `display.title`. */
 const TITLE_MAX = 32;
+/** The glyph for a name with no letter (`123`): the pane's own default glyph (`ARCHETYPES` in `tty.ts`,
+ *  which `test/init.test.ts` holds equal), since a glyph is never a digit (D231). */
+export const STARTER_GLYPH = 'o';
 
 export function initName(name: string): boolean {
   return name.length <= INIT_NAME_MAX && INIT_NAME.test(name);
@@ -33,7 +36,8 @@ export function starterTheme(name: string): Record<string, unknown> {
       muted: { truecolor: '#8a8a8a', ansi256: 245, ansi16: 'bright_black' },
     },
     sprite: {
-      glyph: name.charAt(0),
+      // The name's first letter (D231): `2fa-auditor` draws `f`, not a digit beside its title.
+      glyph: /[a-z]/.exec(name)?.[0] ?? STARTER_GLYPH,
       legend: { '#': 'ink', '.': 'transparent' },
       emblem: ['..##..', '.#..#.', '#....#', '#....#', '.#..#.', '..##..'],
     },

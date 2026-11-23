@@ -4,6 +4,7 @@
 // (§14). `clean` replaces what a terminal would not draw, and `compose` cleans every string it puts, so a
 // hidden character is measured as the one-cell `�` it is drawn as (recorder spec d13(b)).
 import { hasHidden } from './sanitize.js';
+import { CUT } from './words.js';
 
 const WIDE: readonly (readonly [number, number])[] = [
   [0x1100, 0x115f], [0x231a, 0x231b], [0x2329, 0x232a], [0x23e9, 0x23ec], [0x23f0, 0x23f0],
@@ -74,7 +75,7 @@ export function fit(text: string, limit: number): string {
     if (used > limit) break;
     kept += char;
   }
-  return `${kept}…`;
+  return `${kept}${CUT}`;
 }
 
 /** The same from the right, for a name whose end is the part that tells it apart. */
@@ -88,7 +89,7 @@ export function fitTail(text: string, limit: number): string {
     if (used > limit) break;
     kept = char + kept;
   }
-  return `…${kept}`;
+  return `${CUT}${kept}`;
 }
 
 /** A word longer than `width`, in pieces of at most `width` cells. A character wider than the whole

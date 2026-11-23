@@ -104,6 +104,9 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
     if (more > 0) lines.push(`  and ${more} more`);
   } else {
     lines.push(`${name}: loads`);
+    // D233: a field the fence dropped is named under `loads`, with the entry it matched; the theme still
+    // loads, so `validate` exits 0, and `preview` draws it as `follow` would, the field as the pane's own.
+    for (const problem of checked.dropped) lines.push(`  fence: ${clean(problem.at, NAME_CAP)} ${clean(problem.detail)}`);
   }
   // A file that doesn't load says so on its first line.
   const verdict = loads ? {} : { reason: lines[0] as string };

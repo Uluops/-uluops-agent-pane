@@ -11,8 +11,7 @@ import type { Tier } from './arrange.js';
 import type { Signal, StopCause } from './derive.js';
 import type { FindingsState, PaneView, RecorderView } from './project.js';
 import type { Theme } from './resolve.js';
-import { TAPE } from './tape.js';
-import type { Source } from './words.js';
+import { COUNT_WORDS, DEFAULT_LABELS as LABELS, SEVERITY_MARKS, STATE_MARKS, STATE_WORDS, STOPPED_WORDS, TAPE, type Source } from './words.js';
 
 type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report' | 'recorder';
 /** The band takes no caption: its lane words name it (recorder spec §4). */
@@ -190,14 +189,8 @@ export interface PaneTree {
 }
 
 /** Severity comes off a report, so it can be anything: a Map, so `__proto__` is just unrated. */
-const SEVERITY: ReadonlyMap<unknown, string> = new Map([
-  ['critical', '▲'],
-  ['high', '▲'],
-  ['medium', '●'],
-  ['low', '○'],
-  ['info', '○'],
-]);
-const UNRATED = '○';
+const SEVERITY: ReadonlyMap<unknown, string> = new Map(Object.entries(SEVERITY_MARKS).filter(([word]) => word !== 'unrated'));
+const UNRATED = SEVERITY_MARKS.unrated;
 /** Most severe first. A report's word that isn't one of these is unrated, and goes last (D175). */
 const RANKS: readonly string[] = ['critical', 'high', 'medium', 'low', 'info', 'unrated'];
 const rank = (severity: unknown): number => {
@@ -209,24 +202,21 @@ const THRASHING: Key = { glyph: '⚠', word: 'thrashing' };
 /** Spec-owned (D38, §8.2): no theme key reaches this. `done` means stopped, and nothing here can say
  *  an agent succeeded, because no source can (D57). */
 const STATE: Readonly<Record<Signal, { readonly glyph: string; readonly tone: Tone; readonly word: string | null }>> = {
-  working: { glyph: '●', tone: 'neutral', word: null },
+  working: { glyph: STATE_MARKS.working, tone: 'neutral', word: STATE_WORDS.working },
   // What is known, not a guess: a tool call has been open this long. A build and a waiting prompt
   // look alike with no hooks, so the word claims neither (D136).
-  long_tool: { glyph: '◷', tone: 'neutral', word: 'in tool' },
-  done: { glyph: '■', tone: 'neutral', word: null },
-  blocked: { glyph: '⏸', tone: 'attention', word: 'BLOCKED' },
-  stalled: { glyph: '◌', tone: 'warn', word: 'STALLED' },
-  error: { glyph: '✖', tone: 'alert', word: 'ERROR' },
+  long_tool: { glyph: STATE_MARKS.long_tool, tone: 'neutral', word: STATE_WORDS.long_tool },
+  done: { glyph: STATE_MARKS.done, tone: 'neutral', word: STATE_WORDS.done },
+  blocked: { glyph: STATE_MARKS.blocked, tone: 'attention', word: STATE_WORDS.blocked },
+  stalled: { glyph: STATE_MARKS.stalled, tone: 'warn', word: STATE_WORDS.stalled },
+  error: { glyph: STATE_MARKS.error, tone: 'alert', word: STATE_WORDS.error },
 };
 
 /** The state's glyphs, which a theme's glyph may not copy (validator, aca98dfe). */
 export const STATE_GLYPHS: readonly string[] = Object.values(STATE).map(({ glyph }) => glyph);
 
 /** How a stop came about, when it wasn't the agent handing back: said at every tier (D137). */
-const STOPPED: ReadonlyMap<unknown, string> = new Map([
-  ['interrupt', 'interrupted'],
-  ['session', 'session ended'],
-]);
+const STOPPED: ReadonlyMap<unknown, string> = new Map(Object.entries(STOPPED_WORDS));
 
 /** The spec's own word for a state, which row 1 falls back to when a themed word outgrows its reserve
  *  (recorder spec §6.5). The tree's `word` is the themed one; this is the one no theme reaches. */
@@ -241,13 +231,7 @@ export const SPEC_STATES: readonly { readonly glyph: string; readonly word: stri
 ];
 
 /** The captions a layout's labels replace; the open pane measures `BAR_BESIDE` from `token_meter`'s. */
-export const DEFAULT_LABELS: Readonly<Record<Labelled, string>> = {
-  token_meter: 'TOKENS',
-  file_ledger: 'FILES',
-  findings: 'FINDINGS',
-  counters: 'ACTIVITY',
-  report: 'REPORT',
-};
+export const DEFAULT_LABELS: Readonly<Record<Labelled, string>> = LABELS;
 
 /** The harness's words for "no name": `fold`'s placeholder and `normalize`'s. */
 const NAMELESS: readonly string[] = ['?', 'unknown'];
@@ -366,7 +350,7 @@ function findings(entry: RegionEntry, layout: Layout, f: PaneView['findings']): 
     word,
     count: sorted.filter(({ severity }) => rank(severity) === at).length,
   })).filter(({ count }) => count > 0);
-  const text = f.state === 'known' ? `${f.count}${f.cut ? '+' : ''} reported` : f.state === 'pending' ? 'pending' : 'not counted';
+  const text = f.state === 'known' ? `${f.count}${f.cut ? '+' : ''} ${COUNT_WORDS.reported}` : f.state === 'pending' ? COUNT_WORDS.pending : COUNT_WORDS.uncounted;
   return {
     region: 'findings',
     mode: entry.mode ?? 'full',

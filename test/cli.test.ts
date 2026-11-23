@@ -146,6 +146,21 @@ test("validate passes the four worked themes and rejects every one of the protot
   assert.equal(runIn(home, 'validate', join(home, 'x.theme.json')).status, 0, 'a caption with the word data passes');
 });
 
+test('validate names a field the fence drops under loads, and exits 0 (D233, recorder spec §6.5)', () => {
+  const home = tempDir('agent-pane-cli-validate-');
+  const theme = JSON.parse(fixture('socrates')) as Record<string, Record<string, Record<string, unknown>>>;
+  (theme['voice'] as Record<string, Record<string, unknown>>)['labels']!['findings'] = 'ALL REPORTED';
+  writeFileSync(join(home, 'x.theme.json'), JSON.stringify(theme));
+  const r = runIn(home, 'validate', join(home, 'x.theme.json'));
+  // Exit 2 is "does not load" and exit 1 an internal failure: a dropped field is neither.
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.stdout, 'x.theme.json: loads\n  fence: /voice/labels/findings "reported" is a pane word\nnot in a folder follow reads; checked alone\n');
+  // init's starter for a name with a digit loads whole: its glyph is the first letter, its title the name.
+  assert.equal(runIn(home, 'init', 'theme', '2fa-auditor').status, 0);
+  const starter = runIn(home, 'validate', join(home, '.uluops', 'panes', '2fa-auditor.theme.json'));
+  assert.equal(starter.stdout, '2fa-auditor.theme.json: loads\nin your themes folder\n');
+});
+
 test('validate takes one file; a flag-like or missing argument is a usage error', () => {
   const home = tempDir('agent-pane-cli-validate-');
   for (const args of [['validate'], ['validate', '-x'], ['validate', 'a', 'b'], ['preview']]) {

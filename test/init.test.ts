@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { syncBuiltinESMExports } from 'node:module';
 import { mock, test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { INIT_NAME_MAX, initName, initTheme, starterTheme } from '../src/init.js';
+import { INIT_NAME_MAX, initName, initTheme, STARTER_GLYPH, starterTheme } from '../src/init.js';
+import { ARCHETYPES } from '../src/tty.js';
 import { loadThemes } from '../src/themes.js';
 import { validateTheme } from '../src/validate.js';
 
@@ -23,7 +24,10 @@ test('the starter binds the agent by name and names itself after it (D171)', () 
   assert.deepEqual(theme['agent'], { name: 'x'.repeat(INIT_NAME_MAX) });
   assert.equal(theme['theme_id'], 'x'.repeat(INIT_NAME_MAX));
   assert.equal((theme['display'] as { title: string }).title, 'x'.repeat(32), 'the title is cut to the schema\'s 32');
-  assert.equal((starterTheme('9lives')['sprite'] as { glyph: string }).glyph, '9');
+  // D231: the name's first letter, never a digit; a name with no letter takes the starter's own.
+  const glyph = (name: string) => (starterTheme(name)['sprite'] as { glyph: string }).glyph;
+  assert.deepEqual(['9lives', '2fa-auditor', 'scout', '9', '0-1'].map(glyph), ['l', 'f', 's', 'o', 'o']);
+  assert.equal(STARTER_GLYPH, ARCHETYPES.get('default')?.sprite?.glyph, "the pane's own default glyph");
 });
 
 test('a name must fit both patterns: lower case, digits, _ and -, at most 64', () => {
