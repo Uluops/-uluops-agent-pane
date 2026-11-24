@@ -112,6 +112,8 @@ export function colourOf(written: WrittenColour): Colour {
 export const FLOOR = { ink: 4.5, accent: 3.0, alert: 3.0, muted: 3.0 } as const;
 /** The colour depths the floor is checked at, and a palette is read at. */
 export const DEPTHS = ['truecolor', 'ansi256', 'ansi16'] as const;
+/** One of {@link DEPTHS}: a depth that draws colour. */
+export type ColourDepth = (typeof DEPTHS)[number];
 
 /**
  * WCAG's relative luminance.
@@ -147,7 +149,7 @@ export function contrast(a: string, b: string): number {
  * @returns `#rrggbb`: the truecolor value, the ansi256 index through xterm's palette, or the ansi16
  *   name through xterm's sixteen.
  */
-export function hexAt(c: Colour, depth: Exclude<Depth, 'none'>): string {
+export function hexAt(c: Colour, depth: ColourDepth): string {
   if (depth === 'truecolor') return c.truecolor;
   return depth === 'ansi256' ? xterm256(c.ansi256) : (XTERM16[ANSI16.indexOf(c.ansi16)] as string);
 }
@@ -159,7 +161,8 @@ export const TERMINAL = '#1e1e1e';
 /** What muted words and an unthemed or unselected border draw on the terminal's background, and what a
  *  dropped accent's cursor falls back to (recorder spec §7.3). Drawn from P-d1b. */
 export const GREY: Colour = { truecolor: '#8a8a8a', ansi256: 245, ansi16: 'bright_black' };
-/** A ground whose luminance is over this is light, and is drawn host on a dark terminal (D238). */
+/** A ground whose luminance is over this is light, and is drawn in the terminal's own colours on a dark
+ *  terminal (D238). */
 export const LIGHT = 0.4;
 
 /** The five roles of a theme's palette. */
@@ -176,10 +179,10 @@ export interface Palette {
   /** The ground is light, at every depth (D249): it is drawn host, never its ground (D238). */
   readonly light: boolean;
   /** The accent's ratio against {@link TERMINAL} at each depth. The sixteen read as xterm's defaults. */
-  readonly onTerminal: Readonly<Record<(typeof DEPTHS)[number], number>>;
+  readonly onTerminal: Readonly<Record<ColourDepth, number>>;
   /** Whether the accent clears `FLOOR.accent` on the terminal at each depth; where it doesn't, it is
    *  dropped there (D243). */
-  readonly kept: Readonly<Record<(typeof DEPTHS)[number], boolean>>;
+  readonly kept: Readonly<Record<ColourDepth, boolean>>;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -197,9 +200,9 @@ export function paletteOf(theme: { readonly [key: string]: unknown }): Palette |
   const written = theme['palette'];
   if (!isObject(written) || !ROLES.every((role) => isObject(written[role]))) return null;
   const [ground, ink, accent, alert, muted] = ROLES.map((role) => colourOf(written[role] as WrittenColour)) as [Colour, Colour, Colour, Colour, Colour];
-  const ratio = (depth: (typeof DEPTHS)[number]) => contrast(hexAt(accent, depth), TERMINAL);
-  const onTerminal = { truecolor: ratio('truecolor'), ansi256: ratio('ansi256'), ansi16: ratio('ansi16') };
-  const kept = { truecolor: onTerminal.truecolor >= FLOOR.accent, ansi256: onTerminal.ansi256 >= FLOOR.accent, ansi16: onTerminal.ansi16 >= FLOOR.accent };
+  // Built from DEPTHS, so a depth added there is measured here too.
+  const onTerminal = Object.fromEntries(DEPTHS.map((depth) => [depth, contrast(hexAt(accent, depth), TERMINAL)])) as Record<ColourDepth, number>;
+  const kept = Object.fromEntries(DEPTHS.map((depth) => [depth, onTerminal[depth] >= FLOOR.accent])) as Record<ColourDepth, boolean>;
   return { ground, ink, accent, alert, muted, light: !(luminance(ground.truecolor) <= LIGHT), onTerminal, kept };
 }
 

@@ -22,8 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   show as `pane failed`. Nothing draws it yet; P-d1b does.
 - **`validate` names a dropped accent and a light ground** under `loads` (D243, D261), in D233's shape,
   exit code unchanged: `accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on
-  xterm's defaults; needs 3.0:1 on #1e1e1e)` and `ground: light (0.79), drawn host on a dark terminal:
-  ground, ink and muted not drawn`. Ratios print to two places, as the `legibility` lines do, where
+  xterm's defaults; needs 3.0:1 on #1e1e1e)` and `ground: light (luminance 0.79, over 0.4), so the pane is drawn in
+  the terminal's own colours; ground, ink and muted not used` (wording from review run #28, Alex 2026-11-24). Ratios print to two places, as the `legibility` lines do, where
   the spec's example has one: at one, an accent at 2.96:1 would print `3.0:1` beside `needs 3.0:1`.
 
 - **The card as q9 D** (recorder spec v0.6.4 §6.8, D228, P-c2b). A card keeps the open pane's 12 × 6

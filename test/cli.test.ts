@@ -172,11 +172,11 @@ test('validate names a dropped accent and a light ground under loads, and exits 
   }
   assert.equal(
     out['confucius'],
-    "confucius.theme.json: loads\n  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)\n  ground: light (0.79), drawn host on a dark terminal: ground, ink and muted not drawn\nnot in a folder follow reads; checked alone\n",
+    "confucius.theme.json: loads\n  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)\n  ground: light (luminance 0.79, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used\nnot in a folder follow reads; checked alone\n",
   );
   assert.equal(
     out['rams'],
-    "rams.theme.json: loads\n  accent: dropped on the terminal at ansi16 (2.85:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)\n  ground: light (0.80), drawn host on a dark terminal: ground, ink and muted not drawn\nnot in a folder follow reads; checked alone\n",
+    "rams.theme.json: loads\n  accent: dropped on the terminal at ansi16 (2.85:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)\n  ground: light (luminance 0.80, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used\nnot in a folder follow reads; checked alone\n",
   );
   // A dark theme whose accent is kept at every depth prints neither line.
   for (const name of ['socrates', 'nietzsche']) assert.equal(out[name], `${name}.theme.json: loads\nnot in a folder follow reads; checked alone\n`);

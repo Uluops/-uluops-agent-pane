@@ -466,7 +466,7 @@ theme loads and `validate` exits 0.
 ```
 confucius.theme.json: loads
   accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)
-  ground: light (0.79), drawn host on a dark terminal: ground, ink and muted not drawn
+  ground: light (luminance 0.79, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used
 ```
 
 `#1e1e1e` is darker than most terminal themes' backgrounds, so an accent just over 3.0:1 can read

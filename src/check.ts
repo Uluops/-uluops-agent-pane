@@ -7,7 +7,7 @@
 import { lstatSync, readdirSync, statSync, type BigIntStats } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { clean } from './sanitize.js';
-import { DEPTHS, FLOOR, luminance, paletteOf, TERMINAL } from './style.js';
+import { DEPTHS, FLOOR, LIGHT, luminance, paletteOf, TERMINAL } from './style.js';
 import { checkFile, loadThemes, type Checked } from './themes.js';
 import type { Candidate, Theme } from './resolve.js';
 
@@ -102,7 +102,7 @@ export function paletteLines(theme: Theme): string[] {
     lines.push(`  accent: dropped on the terminal at ${dropped.join(', ')} (${ratios.join(', ')}; needs ${FLOOR.accent.toFixed(1)}:1 on ${TERMINAL})`);
   }
   if (palette.light) {
-    lines.push(`  ground: light (${luminance(palette.ground.truecolor).toFixed(2)}), drawn host on a dark terminal: ground, ink and muted not drawn`);
+    lines.push(`  ground: light (luminance ${luminance(palette.ground.truecolor).toFixed(2)}, over ${LIGHT}), so the pane is drawn in the terminal's own colours; ground, ink and muted not used`);
   }
   return lines;
 }

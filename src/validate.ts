@@ -9,7 +9,7 @@
 // keys, so a caller that shows them cleans them first, and a notice names only the rule.
 import { cells } from './cells.js';
 import { hasHidden } from './sanitize.js';
-import { ANSI16, colourOf, contrast, DEPTHS, FLOOR, hexAt, STATE_STYLE, xterm256, type Depth, type WrittenColour } from './style.js';
+import { ANSI16, colourOf, contrast, DEPTHS, FLOOR, hexAt, STATE_STYLE, xterm256, type ColourDepth, type WrittenColour } from './style.js';
 import { DEFAULT_LABELS, PANE_MARKS, PANE_WORDS, SPEC_WORDS } from './words.js';
 
 // The maths lives in `style.ts`, where `frame` can reach it (recorder spec §7.4); the subpath keeps it.
@@ -246,7 +246,7 @@ function* strings(value: unknown, at: string): Generator<readonly [string, strin
 }
 
 /** One of {@link DEPTHS}: a depth that draws colour. */
-export type CheckedDepth = Exclude<Depth, 'none'>;
+export type CheckedDepth = ColourDepth;
 
 /** A colour the schema would take, so the floor reads only what it can measure. */
 function measurable(value: unknown): value is WrittenColour {

@@ -257,13 +257,13 @@ test('a dropped accent and a light ground are named under loads, with the basis 
   assert.deepEqual(report.lines, [
     'confucius.theme.json: loads',
     "  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)",
-    '  ground: light (0.79), drawn host on a dark terminal: ground, ink and muted not drawn',
+    "  ground: light (luminance 0.79, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used",
     'not in a folder follow reads; checked alone',
   ]);
   const rams = JSON.parse(fixture('rams')) as Theme;
   assert.deepEqual(paletteLines(rams), [
     "  accent: dropped on the terminal at ansi16 (2.85:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)",
-    '  ground: light (0.80), drawn host on a dark terminal: ground, ink and muted not drawn',
+    "  ground: light (luminance 0.80, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used",
   ]);
   // A dark theme keeping its accent everywhere prints neither; an archetype, with no palette, neither.
   assert.deepEqual(paletteLines(JSON.parse(fixture('socrates')) as Theme), []);
