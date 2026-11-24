@@ -239,3 +239,17 @@ test('the state table clears the floor, and the check can fail', () => {
   assert.equal(xterm256(244), '#808080');
   assert.ok(Object.keys(STATE_STYLE).length === 4);
 });
+
+test('./validate still carries the maths that moved to style.ts, as the same values (recorder spec §7.4, run #28)', async () => {
+  const subpath = await import('../src/validate.js');
+  const style = await import('../src/style.js');
+  // The same bindings, not copies: the floor validate enforces is the one the drop reads.
+  assert.equal(subpath.contrast, style.contrast);
+  assert.equal(subpath.hexAt, style.hexAt);
+  assert.equal(subpath.FLOOR, style.FLOOR);
+  assert.equal(subpath.DEPTHS, style.DEPTHS);
+  assert.equal(subpath.FLOOR.accent, 3);
+  assert.deepEqual([...subpath.DEPTHS], ['truecolor', 'ansi256', 'ansi16']);
+  // What did not move onto the subpath stays off it.
+  for (const name of ['paletteOf', 'luminance', 'TERMINAL', 'GREY', 'LIGHT']) assert.ok(!(name in subpath), name);
+});

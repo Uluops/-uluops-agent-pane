@@ -14,7 +14,8 @@
 // points (spec D116) and whenever a stage changes.
 //
 //   npm run test:mutants            every mutant
-//   npm run test:mutants -- <text>  those whose name contains <text>
+//   npm run test:mutants -- <text>  those whose name contains <text>, or whose file is <text> (src/style.ts):
+//                                   a part's filtered pass names the files it touched
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -107,7 +108,7 @@ try {
   }
 
   const wanted = process.argv.slice(2);
-  const chosen = MUTANTS.filter((m) => wanted.length === 0 || wanted.some((text) => m.name.includes(text)));
+  const chosen = MUTANTS.filter((m) => wanted.length === 0 || wanted.some((text) => m.name.includes(text) || m.file === text));
   if (chosen.length === 0) throw new Error('no mutant matches');
   const names = new Set();
   const tally = { killed: 0, equivalent: 0, timedOut: 0 };

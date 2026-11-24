@@ -7,6 +7,7 @@
 import { lstatSync, readdirSync, statSync, type BigIntStats } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { clean } from './sanitize.js';
+import { DEPTHS, FLOOR, LIGHT, luminance, paletteOf, TERMINAL } from './style.js';
 import { checkFile, loadThemes, type Checked } from './themes.js';
 import type { Candidate, Theme } from './resolve.js';
 
@@ -80,6 +81,32 @@ function listedName(folder: string, raw: string, path: string): string {
   return names.find((entry) => same(idOf(join(folder, entry)), self)) ?? raw;
 }
 
+/**
+ * What the palette leaves undrawn, under `loads` in D233's shape (recorder spec §7.4). Neither is a refusal:
+ * the theme is valid and draws everywhere, so `validate` still exits 0. Every value printed is a number.
+ * A drop is not a notice in `follow` (D259): it draws like an unthemed pane, so it is told to the theme's
+ * author here, at every depth, where `preview` shows only the terminal's one.
+ *
+ * @param theme A loaded theme.
+ * @returns An `accent:` line when the accent is dropped on the terminal at any depth (D243), and a
+ *   `ground:` line when the theme is light (D238, D261). Empty for a theme with neither.
+ */
+export function paletteLines(theme: Theme): string[] {
+  const palette = paletteOf(theme);
+  if (palette === null) return [];
+  const lines: string[] = [];
+  const dropped = DEPTHS.filter((depth) => !palette.kept[depth]);
+  if (dropped.length > 0) {
+    // The sixteen are read as xterm's defaults, which terminal themes remap, so the line names its basis.
+    const ratios = dropped.map((depth) => `${palette.onTerminal[depth].toFixed(2)}:1${depth === 'ansi16' ? " on xterm's defaults" : ''}`);
+    lines.push(`  accent: dropped on the terminal at ${dropped.join(', ')} (${ratios.join(', ')}; needs ${FLOOR.accent.toFixed(1)}:1 on ${TERMINAL})`);
+  }
+  if (palette.light) {
+    lines.push(`  ground: light (luminance ${luminance(palette.ground.truecolor).toFixed(2)}, over ${LIGHT}), so the pane is drawn in the terminal's own colours; ground, ink and muted not used`);
+  }
+  return lines;
+}
+
 export function checkTheme(path: string, folders: Folders): CheckReport {
   const raw = basename(path);
   const name = clean(raw, NAME_CAP);
@@ -107,6 +134,7 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
     // D233: a field the fence dropped is named under `loads`, with the entry it matched; the theme still
     // loads, so `validate` exits 0, and `preview` draws it as `follow` would, the field as the pane's own.
     for (const problem of checked.dropped) lines.push(`  fence: ${clean(problem.at, NAME_CAP)} ${clean(problem.detail)}`);
+    lines.push(...paletteLines(checked.theme));
   }
   // A file that doesn't load says so on its first line.
   const verdict = loads ? {} : { reason: lines[0] as string };

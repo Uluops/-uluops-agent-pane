@@ -9,10 +9,11 @@
 // keys, so a caller that shows them cleans them first, and a notice names only the rule.
 import { cells } from './cells.js';
 import { hasHidden } from './sanitize.js';
-import { ANSI16, colourOf, STATE_STYLE, XTERM16, xterm256, type Colour, type WrittenColour } from './style.js';
+import { ANSI16, colourOf, contrast, DEPTHS, FLOOR, hexAt, STATE_STYLE, xterm256, type ColourDepth, type WrittenColour } from './style.js';
 import { DEFAULT_LABELS, PANE_MARKS, PANE_WORDS, SPEC_WORDS } from './words.js';
 
-export { xterm256 };
+// The maths lives in `style.ts`, where `frame` can reach it (recorder spec §7.4); the subpath keeps it.
+export { contrast, DEPTHS, FLOOR, hexAt, xterm256 };
 
 /** Which check a problem broke: the closed shape (`schema`), the sprite's legend, the one-character
  *  glyph, data-only strings (no URL or control character), a theme word that spells a state
@@ -244,47 +245,8 @@ function* strings(value: unknown, at: string): Generator<readonly [string, strin
   }
 }
 
-/** The contrast floor (§8.8.1): the least ratio each palette role must reach against the ground, at
- *  every depth in {@link DEPTHS}. The sixteen are read as xterm's defaults (`XTERM16`): terminal themes
- *  remap them, so this is a floor. */
-export const FLOOR = { ink: 4.5, accent: 3.0, alert: 3.0, muted: 3.0 } as const;
-/** The colour depths the floor is checked at. */
-export const DEPTHS = ['truecolor', 'ansi256', 'ansi16'] as const;
-/** One of {@link DEPTHS}. */
-export type CheckedDepth = (typeof DEPTHS)[number];
-
-function luminance(hex: string): number {
-  const channel = (at: number): number => {
-    const c = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
-}
-
-/**
- * WCAG's contrast ratio of two colours, lighter over darker.
- *
- * @param a A colour as `#rrggbb`.
- * @param b Another, in the same form. The order does not matter.
- * @returns The ratio, from 1 (the same luminance) to 21 (black on white).
- */
-export function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/**
- * The colour a palette entry draws as at a depth.
- *
- * @param c A palette colour with all three depths written or derived.
- * @param depth The depth to read it at.
- * @returns `#rrggbb`: the truecolor value, the ansi256 index through xterm's palette, or the ansi16
- *   name through xterm's sixteen.
- */
-export function hexAt(c: Colour, depth: CheckedDepth): string {
-  if (depth === 'truecolor') return c.truecolor;
-  return depth === 'ansi256' ? xterm256(c.ansi256) : (XTERM16[ANSI16.indexOf(c.ansi16)] as string);
-}
+/** One of {@link DEPTHS}: a depth that draws colour. */
+export type CheckedDepth = ColourDepth;
 
 /** A colour the schema would take, so the floor reads only what it can measure. */
 function measurable(value: unknown): value is WrittenColour {

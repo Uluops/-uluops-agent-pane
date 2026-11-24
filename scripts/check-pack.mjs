@@ -63,14 +63,15 @@ try {
   if (printed !== manifest.version) {
     throw new Error(`installed binary printed ${printed}, manifest says ${manifest.version}`);
   }
-  // The `./validate` export resolves from the installed package and validates (spec §3, U19).
+  // The `./validate` export resolves from the installed package and validates (spec §3, U19), and still
+  // carries the maths that moved to `style.ts` (recorder spec §7.4), which the palette kit imports.
   // An eval resolves a bare name from its cwd, so from `<prefix>/lib` it finds the global install.
   const exported = execFileSync(
     process.execPath,
-    ['--input-type=module', '-e', "const v = await import('@uluops/agent-pane/validate'); console.log(typeof v.validateTheme, v.validateTheme({}).length > 0)"],
+    ['--input-type=module', '-e', "const v = await import('@uluops/agent-pane/validate'); console.log(typeof v.validateTheme, v.validateTheme({}).length > 0, typeof v.contrast, typeof v.hexAt, v.FLOOR.accent, v.DEPTHS.length)"],
     { encoding: 'utf8', env, cwd: join(prefix, 'lib') },
   ).trim();
-  if (exported !== 'function true') {
+  if (exported !== 'function true function function 3 3') {
     throw new Error(`the ./validate export printed ${exported}`);
   }
   console.log(`check:pack ok: ${files.length} files, installed binary printed ${printed}`);

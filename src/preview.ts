@@ -10,7 +10,8 @@ import type { Theme } from './resolve.js';
 import { depthOf, screenRows, type Depth } from './style.js';
 import { ARCHETYPES } from './tty.js';
 
-/** D170: the terminal's width, else this; always this many rows, so two panes and the line fit. */
+/** D170: the terminal's width, else this; always this many rows, so the open pane, the row heading, one
+ *  row and the view line fit (D257). */
 export const PREVIEW_COLS = 80;
 export const PREVIEW_ROWS = 24;
 
@@ -86,5 +87,7 @@ export function previewRows(theme: Theme, cols: number, depth: Depth): readonly 
   // No key works in a printed frame, so the view line offers none (§7.5).
   const status = { session: SESSION, label: 'preview', replaying: false, notices: [], keys: false };
   const looks = { layout: DEFAULT_LAYOUT, themes: [{ source: 'user' as const, theme }], archetypes: ARCHETYPES };
-  return screenRows(frame(facts, health, now, viewport, {}, status, looks).canvas, depth);
+  // D257: `p_done` opens on the theme's ground and `p_work` draws as a row on the terminal's background,
+  // so one frame shows both places a theme draws.
+  return screenRows(frame(facts, health, now, viewport, { selected: 'p_done' }, status, looks).canvas, depth);
 }
