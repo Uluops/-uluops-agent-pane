@@ -132,7 +132,7 @@ Each region names its glyphs on its own header line. All of them:
   time before the state. Rows change only when the state changes or a fact arrives (the task, the
   name), so the band does not move as numbers grow. An agent quiet for 6 hours, even one holding a
   prompt, has its time end at its last event: the time drops back there, and the state beside it
-  says why (`⏸ BLOCKED 7h`).
+  says why (`◌ STALLED 6h`, `⏸ BLOCKED 7h`).
 - **Under the band**, while the agent runs: the file ledger's rows (its count is on the counts row
   above), then `FINDINGS pending   REPORT pending`, or `REPORT ready` for a woken agent that has
   one, then the token bar and its legend when they are not beside the sprite. A stalled agent with
@@ -196,6 +196,8 @@ Each region names its glyphs on its own header line. All of them:
   stalled agent with no stop shows its last text, labelled `read with no stop`.
 - **`◷ in tool 3m`** is a tool call open that long. With no hooks, a long build and an agent waiting
   on a prompt look alike.
+- **`◌ stalled 14m`** is an agent with nothing open and no event for that long; it reads stalled from
+  10 minutes.
 - **`■ done`** is a clean stop; `■ interrupted` and `■ session ended` say how one wasn't.
 
 ### The view line

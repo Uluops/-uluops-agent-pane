@@ -304,7 +304,10 @@ function header(
       word: state.word || stopped || themed || signal,
       error_kind: status.error_kind,
       stop: status.stop,
-      age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' ? age(status.quiet_s) : null,
+      // How long the state has held: a block from its prompt, an open call or a stall from the agent's last
+      // event. A stall carries it so the open pane's time dropping back at the 6-hour cap says why beside it,
+      // as `⏸ BLOCKED 7h` does (Alex 2026-11-23, d15).
+      age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s) : null,
     },
     sprite: { level: entry.sprite ?? 'small', mood: status.mood },
     body: (identity['agent_type'] as string | undefined) ?? null,

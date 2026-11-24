@@ -258,10 +258,17 @@ test('d3: the header\'s elapsed time and the open band read one life', () => {
   assert.match(top(rows([spawn('a', T0)], T0 + 5_000)), / 5s  ● WORKING│$/);
   // Stalled with no call open, 11 quiet minutes: the open pane runs to now; its grid member ends at its last event.
   const quiet = T0 + 12_500 + 11 * 60_000;
-  assert.match(top(rows(live, quiet)), / 11m 12s  ◌ STALLED│$/, top(rows(live, quiet)));
+  // The state carries its quiet time, since the agent's last event (Alex 2026-11-23, d15).
+  assert.match(top(rows(live, quiet)), / 11m 12s  ◌ STALLED 11m│$/, top(rows(live, quiet)));
   assert.ok(hasNow(rows(live, quiet)), 'the open band still says now');
   const grid = rows([...live, spawn('b', T0 + 500), ...calls('b', T0 + 500, 3)], quiet, {}, { cols: 200, rows: 50 });
-  assert.match(top(grid), / 10s  ◌ STALLED│/, `the grid member ends at its last event, +10.5 s (D212)\n${grid.join('\n')}`);
+  assert.match(top(grid), / 10s  ◌ STALLED 11m│/, `the grid member ends at its last event, +10.5 s (D212)\n${grid.join('\n')}`);
+  // Quiet past 6 hours with nothing open: the time drops back to the last event, and the stall says how
+  // long it has been quiet beside it, as a held prompt does below (Alex 2026-11-23, d15). Control: just
+  // under the cap, the time still runs to now.
+  const capped = T0 + 12_500 + 6 * 3_600_000 + 30_000;
+  assert.match(top(rows(live, capped)), / 10s  ◌ STALLED 6h│$/, top(rows(live, capped)));
+  assert.match(top(rows(live, capped - 60_000)), / 5h 59m  ◌ STALLED 5h│$/, top(rows(live, capped - 60_000)));
   // Quiet 6 hours, holding a prompt: the life ends at the last event, on the open pane and as a grid member.
   const asking = [...live, ev('a', 'blocked', T0 + 12_600, { block_id: 'p', subject: 'Bash' })];
   const late = T0 + 12_600 + 7 * 3_600_000;
