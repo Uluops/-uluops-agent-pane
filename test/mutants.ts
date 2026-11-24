@@ -2122,8 +2122,8 @@ function count(value: number): string {
   {
     file: LAYOUT,
     name: `layout: block age dropped`,
-    from: `age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' ? age(status.quiet_s) : null,`,
-    to: `age: signal === 'long_tool' ? age(status.quiet_s) : null,`,
+    from: `age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s) : null,`,
+    to: `age: signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s) : null,`,
   },
   {
     file: LAYOUT,
@@ -2260,7 +2260,7 @@ function count(value: number): string {
   {
     file: LAYOUT,
     name: `every block age shows`,
-    from: `age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' ? age(status.quiet_s) : null,`,
+    from: `age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s) : null,`,
     to: `age: age(status.block_s),`,
   },
   {
@@ -3296,8 +3296,8 @@ const cacheText`,
   {
     file: LAYOUT,
     name: `a long call shows no age`,
-    from: `: signal === 'long_tool' ? age(status.quiet_s) : null,`,
-    to: `: null,`,
+    from: `: signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s) : null,`,
+    to: `: signal === 'stalled' ? age(status.quiet_s) : null,`,
   },
   {
     file: PROJECT,
@@ -7419,7 +7419,7 @@ const cacheText`,
     name: `an age past the state reserve is kept`,
     from: `  return cells(aged) <= room ? aged : shown;`,
     to: `  return aged;`,
-    equivalent: `Only \`blocked\` and \`long_tool\` carry an age, and both draw spec words (\`STATE\` gives them one, which wins over a theme's): \`⏸ BLOCKED 1000h\` is 15 cells, under the 19-cell reserve \`■ SESSION ENDED 23h\` sets. The card's room is never under that reserve (\`CARD_FLOOR\`), so it holds there too. Kept as §6.5's rule for a state that gains an age and a narrower spec word later.`,
+    equivalent: `Only \`blocked\`, \`long_tool\` and \`stalled\` carry an age, and all three draw spec words (\`STATE\` gives them one, which wins over a theme's): \`⏸ BLOCKED 1000h\` and \`◌ STALLED 1000h\` are 15 cells, under the 19-cell reserve \`■ SESSION ENDED 23h\` sets. The card's room is never under that reserve (\`CARD_FLOOR\`), so it holds there too. Kept as §6.5's rule for a state that gains an age and a narrower spec word later.`,
   },
   { file: OPEN_PANE, name: `row 1a reaches the state cell's columns (d7, D232)`, from: `const room1a = width - STATE_RESERVE - GAP.length;`, to: `const room1a = width;` },
   { file: REGIONS, name: `the error kind quoted as an epigraph (D107)`, from: `return failed ? header.lead : \`"\${header.lead}"\`;`, to: `return \`"\${header.lead}"\`;` },
@@ -7550,4 +7550,6 @@ const cacheText`,
   { file: LAYOUT, name: `the findings node drops the verdict's source (D228)`, from: `    source: r?.source ?? null,
   };`, to: `    source: null,
   };` },
+  // d15 (Alex 2026-11-23): a stall carries its quiet time, so the time's drop at the 6-hour cap says why.
+  { file: LAYOUT, name: `a stall draws no quiet time (d15)`, from: `signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s)`, to: `signal === 'long_tool' ? age(status.quiet_s)` },
 ];

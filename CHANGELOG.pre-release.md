@@ -255,6 +255,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A stall carries its quiet time** (`◌ STALLED 6h`, at every tier; Alex 2026-11-23 at d15, the owner's
+  reading of the open pane). `blocked` and `long_tool` already drew theirs; a stall drew none, so where
+  the open pane's time drops back to the last event at the 6-hour cap (D222), nothing beside it said
+  why. The age is the time since the agent's last event, as `long_tool`'s is. `◌ STALLED 1000h` is 15
+  cells, inside the state reserve (19), so no row moves.
+
 - **The card's rows** (P-c2b). Today's card stacked the header (glyph and title, the lead, the harness
   name, the task), the tokens, the findings count with the top finding's title, the tally and the
   action. q9 D's card drops the epigraph, the harness name, the version and the top finding's title
