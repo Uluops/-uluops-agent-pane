@@ -13,6 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The palette, read once per theme** (recorder spec v0.7.4 §7.4, D243, D248, D249, P-d1a). `paletteOf`
+  in `style.ts` returns a theme's five colours, whether its ground is light (luminance over 0.4, read
+  from `truecolor` and so the same at every depth; a NaN reads as light), the accent's ratio against
+  the reference terminal `#1e1e1e` at each depth, and whether it clears `FLOOR.accent` there (a NaN
+  ratio reads as not kept). It returns null for a theme with no palette of five role objects, as an
+  archetype has none, and does not catch throws: both loaders validate, so a throw is a bug and will
+  show as `pane failed`. Nothing draws it yet; P-d1b does.
+- **`validate` names a dropped accent and a light ground** under `loads` (D243, D261), in D233's shape,
+  exit code unchanged: `accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on
+  xterm's defaults; needs 3.0:1 on #1e1e1e)` and `ground: light (0.79), drawn host on a dark terminal:
+  ground, ink and muted not drawn`. Ratios print to two places, as the `legibility` lines do, where
+  the spec's example has one: at one, an accent at 2.96:1 would print `3.0:1` beside `needs 3.0:1`.
+
 - **The card as q9 D** (recorder spec v0.6.4 §6.8, D228, P-c2b). A card keeps the open pane's 12 × 6
   sprite space, glyph in its corner, and draws beside it the title with its ordinal, the state cell,
   the task in two rows broken by word (the second cut with `…`, a one-row task keeping a blank second
@@ -254,6 +267,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test lists it; consumers of `Life` gain a key.
 
 ### Changed
+
+- **`preview` opens one pane** (D257). It selects the finished agent, so the frame is that agent's
+  open pane, the row heading and the working agent as a row, where it drew two panes in a grid with
+  none open. One frame now shows both places a theme draws.
+- **The contrast maths moved from `validate.ts` to `style.ts`** (recorder spec §7.4): `luminance`,
+  `contrast`, `hexAt`, `FLOOR` and `DEPTHS`. `frame` is a stage and may not import the validator, and
+  §8.8's floor and D243's drop must read one formula and one constant. `./validate` re-exports
+  `contrast`, `hexAt`, `FLOOR` and `DEPTHS` as before, and `check:pack` now checks that it does.
+- **`npm run test:mutants -- <file>`** also selects by file (`src/style.ts`), so a part's filtered pass
+  names the files it touched rather than a name fragment.
 
 - **A stall carries its quiet time** (`◌ STALLED 6h`, at every tier; Alex 2026-11-23 at d15, the owner's
   reading of the open pane). `blocked` and `long_tool` already drew theirs; a stall drew none, so where

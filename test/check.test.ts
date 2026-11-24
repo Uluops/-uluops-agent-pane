@@ -1,11 +1,12 @@
 // `agent-pane validate <file>` (spec §8.4.4, D169): the load rules on one file, then, in a folder
 // `follow` reads, what it overrides and what overrides it. Folders are compared by real path.
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { checkTheme, loadedTheme, type Folders } from '../src/check.js';
+import { checkTheme, loadedTheme, paletteLines, type Folders } from '../src/check.js';
+import type { Theme } from '../src/resolve.js';
 import { starterTheme } from '../src/init.js';
 
 const uid = process.getuid?.() ?? 0;
@@ -242,4 +243,29 @@ test('a file named in another case goes by the name its folder lists', { skip: f
   assert.deepEqual(checkTheme(join(user, 'SCOUT.THEME.JSON'), folders).lines, ['SCOUT.THEME.JSON: loads', 'in your themes folder', '  overridden by 10-scout.theme.json']);
   for (let i = 0; i <= 64; i++) writeFileSync(join(user, `t${String(i).padStart(3, '0')}.theme.json`), json(byProfile(`p${i}`)));
   assert.equal(checkTheme(join(user, 'T064.theme.json'), folders).loads, false, 'the cap finds it under its listed name too');
+});
+
+// Recorder spec §7.4 (D243, D261): what the palette leaves undrawn, under `loads`. Imported, not spawned,
+// so the mutant runner's copy reaches it (the CLI's tests run `dist`, which mutants don't touch).
+const fixture = (name: string) => readFileSync(new URL(`../../test/fixtures/${name}.theme.json`, import.meta.url), 'utf8');
+
+test('a dropped accent and a light ground are named under loads, with the basis of each ratio (D243, D261)', () => {
+  const { folders, away } = setup();
+  writeFileSync(join(away, 'confucius.theme.json'), fixture('confucius'));
+  const report = checkTheme(join(away, 'confucius.theme.json'), folders);
+  assert.equal(report.loads, true, 'neither is a refusal');
+  assert.deepEqual(report.lines, [
+    'confucius.theme.json: loads',
+    "  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)",
+    '  ground: light (0.79), drawn host on a dark terminal: ground, ink and muted not drawn',
+    'not in a folder follow reads; checked alone',
+  ]);
+  const rams = JSON.parse(fixture('rams')) as Theme;
+  assert.deepEqual(paletteLines(rams), [
+    "  accent: dropped on the terminal at ansi16 (2.85:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)",
+    '  ground: light (0.80), drawn host on a dark terminal: ground, ink and muted not drawn',
+  ]);
+  // A dark theme keeping its accent everywhere prints neither; an archetype, with no palette, neither.
+  assert.deepEqual(paletteLines(JSON.parse(fixture('socrates')) as Theme), []);
+  assert.deepEqual(paletteLines({ theme_id: 'archetype', sprite: { glyph: 'o' } }), []);
 });

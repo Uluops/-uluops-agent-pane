@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Tone } from '../src/apply_layout.js';
-import { ANSI16, depthOf, render, RESET, screenRows, sgr, STATE_STYLE, styleOf, type Colour, type Depth, type Mark } from '../src/style.js';
+import { readFileSync } from 'node:fs';
+import { ARCHETYPES } from '../src/tty.js';
+import { ANSI16, depthOf, FLOOR, LIGHT, paletteOf, render, RESET, screenRows, sgr, STATE_STYLE, styleOf, TERMINAL, type Colour, type Depth, type Mark } from '../src/style.js';
 
 const TONES = Object.keys(STATE_STYLE) as Tone[];
 const DEPTHS: Exclude<Depth, 'none'>[] = ['truecolor', 'ansi256', 'ansi16'];
@@ -125,4 +127,73 @@ test('screenRows at none is the plain frame, and keeps a coloured trailing space
   const canvas = { chars: [['a', ' ', ' '], [' ', ' ', ' '], ['b', ' ', ' ']], marks: [[null, null, null], [null, null, null], [null, N, null]] };
   assert.deepEqual(screenRows(canvas, 'none'), ['a', '', 'b']);
   assert.deepEqual(screenRows(canvas, 'ansi16'), ['a', '', `b${sgr(STATE_STYLE.neutral, 'ansi16')} ${RESET}`]);
+});
+
+// Recorder spec §7.4 (D243, D248, D249): a theme's palette as drawing will read it.
+const fixtureTheme = (name: string) => JSON.parse(readFileSync(new URL(`../../test/fixtures/${name}.theme.json`, import.meta.url), 'utf8')) as Record<string, unknown>;
+const withPalette = (palette: Record<string, unknown>) => ({ theme_id: 't', palette });
+const colour = (truecolor: string, ansi256: number, ansi16: (typeof ANSI16)[number]) => ({ truecolor, ansi256, ansi16 });
+const DARK = { ground: colour('#000000', 16, 'black'), ink: colour('#ffffff', 231, 'bright_white'), accent: colour('#d9a441', 179, 'yellow'), alert: colour('#d0605c', 167, 'red'), muted: colour('#8a8a8a', 245, 'bright_black') };
+
+test("e5: the accent is kept or dropped on the terminal at each depth, by the worked themes' ratios (D243)", () => {
+  const kept = (name: string) => paletteOf(fixtureTheme(name))?.kept;
+  const ratios = (name: string) => Object.values(paletteOf(fixtureTheme(name))?.onTerminal ?? {}).map((r) => r.toFixed(1));
+  // Confucius: dropped at truecolor (2.6:1) and 16 colours (1.8:1), kept at 256 (3.7:1).
+  assert.deepEqual(kept('confucius'), { truecolor: false, ansi256: true, ansi16: false });
+  assert.deepEqual(ratios('confucius'), ['2.6', '3.7', '1.8']);
+  // Rams: dropped at 16 colours only (2.9:1). Nietzsche keeps its accent everywhere (3.6:1 at the least).
+  assert.deepEqual(kept('rams'), { truecolor: true, ansi256: true, ansi16: false });
+  assert.equal(ratios('rams')[2], '2.9');
+  assert.deepEqual(kept('nietzsche'), { truecolor: true, ansi256: true, ansi16: true });
+  assert.equal(Math.min(...Object.values(paletteOf(fixtureTheme('nietzsche'))?.onTerminal ?? {})).toFixed(1), '3.6');
+  // An accent that clears its own ground but not the terminal's is dropped on the terminal: the ratio is
+  // read against #1e1e1e, not the theme's ground (#5a5a5a is 3.04:1 on #000000, 2.42:1 on #1e1e1e).
+  const own = paletteOf(withPalette({ ...DARK, accent: colour('#5a5a5a', 240, 'bright_black') }));
+  assert.equal(own?.kept.truecolor, false);
+  assert.ok((own?.onTerminal.truecolor ?? 0) < FLOOR.accent && TERMINAL === '#1e1e1e');
+});
+
+test('e4: a ground is light over 0.4 at every depth, and a malformed one reads as light (D238, D249)', () => {
+  assert.equal(paletteOf(fixtureTheme('confucius'))?.light, true);
+  assert.equal(paletteOf(fixtureTheme('rams'))?.light, true);
+  assert.equal(paletteOf(fixtureTheme('socrates'))?.light, false);
+  assert.equal(paletteOf(fixtureTheme('nietzsche'))?.light, false);
+  // Either side of the line: #a9a9a9 is 0.397, #aaaaaa 0.402.
+  assert.equal(paletteOf(withPalette({ ...DARK, ground: colour('#a9a9a9', 248, 'white') }))?.light, false);
+  assert.equal(paletteOf(withPalette({ ...DARK, ground: colour('#aaaaaa', 248, 'white') }))?.light, true);
+  assert.equal(LIGHT, 0.4);
+  // A NaN luminance reads as light, so a ground no loader would pass draws host, never as a ground.
+  assert.equal(paletteOf(withPalette({ ...DARK, ground: colour('#zzzzzz', 16, 'black') }))?.light, true);
+});
+
+test('paletteOf returns null for a theme with no palette of five role objects, an archetype among them', () => {
+  assert.ok(ARCHETYPES.size > 0);
+  for (const archetype of ARCHETYPES.values()) assert.equal(paletteOf(archetype), null, archetype.theme_id);
+  assert.equal(paletteOf({ theme_id: 't' }), null);
+  assert.equal(paletteOf(withPalette({ ...DARK, muted: undefined })), null, 'a role missing');
+  assert.equal(paletteOf(withPalette({ ...DARK, accent: '#d9a441' })), null, 'a role that is not an object');
+  assert.equal(paletteOf({ theme_id: 't', palette: [DARK] }), null, 'an array');
+  // A role that is an array would reach colourOf with no truecolor, and nearest256 would throw on it.
+  assert.equal(paletteOf(withPalette({ ...DARK, ink: ['#ffffff', 231, 'bright_white'] })), null, 'a role that is an array');
+  // A NaN ratio reads as not kept.
+  const odd = paletteOf(withPalette({ ...DARK, accent: colour('#zzzzzz', 179, 'yellow') }));
+  assert.equal(odd?.kept.truecolor, false);
+  // Derived ansi256 is read through colourOf (D166): a palette that leaves it out still has one.
+  const { ansi256: _drop, ...unwritten } = DARK.accent;
+  assert.equal(paletteOf(withPalette({ ...DARK, accent: unwritten }))?.accent.ansi256, 179);
+});
+
+test("e7: paletteOf's floor and its light line are the shared constants, with no number of its own", () => {
+  const source = readFileSync(new URL('../../src/style.ts', import.meta.url), 'utf8');
+  const start = source.indexOf('export function paletteOf(');
+  const body = source.slice(start, source.indexOf('\n}\n', start)).replace(/\/\/.*$/gm, '');
+  assert.ok(start >= 0 && body.length > 200, 'the body was found');
+  assert.match(body, /FLOOR\.accent/);
+  assert.match(body, /\bLIGHT\b/);
+  assert.match(body, /\bTERMINAL\b/);
+  // A number literal here would be a second floor, a second line or a second terminal: changing the
+  // constant would then move validate's floor and not the drop. `ansi256` is a name, not a literal.
+  assert.deepEqual(body.match(/(?<![\w.$#])\d+(?:\.\d+)?(?![\w])/g) ?? [], []);
+  // The check can fail.
+  assert.ok(/(?<![\w.$#])\d+(?:\.\d+)?(?![\w])/.test('kept: ratio >= 3.0'));
 });

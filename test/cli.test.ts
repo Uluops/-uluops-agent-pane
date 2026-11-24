@@ -161,6 +161,27 @@ test('validate names a field the fence drops under loads, and exits 0 (D233, rec
   assert.equal(starter.stdout, '2fa-auditor.theme.json: loads\nin your themes folder\n');
 });
 
+test('validate names a dropped accent and a light ground under loads, and exits 0 (D243, D261, recorder spec §7.4)', () => {
+  const home = tempDir('agent-pane-cli-validate-');
+  const out: Record<string, string> = {};
+  for (const name of ['confucius', 'rams', 'socrates', 'nietzsche']) {
+    writeFileSync(join(home, `${name}.theme.json`), fixture(name));
+    const r = runIn(home, 'validate', join(home, `${name}.theme.json`));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    out[name] = r.stdout;
+  }
+  assert.equal(
+    out['confucius'],
+    "confucius.theme.json: loads\n  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)\n  ground: light (0.79), drawn host on a dark terminal: ground, ink and muted not drawn\nnot in a folder follow reads; checked alone\n",
+  );
+  assert.equal(
+    out['rams'],
+    "rams.theme.json: loads\n  accent: dropped on the terminal at ansi16 (2.85:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)\n  ground: light (0.80), drawn host on a dark terminal: ground, ink and muted not drawn\nnot in a folder follow reads; checked alone\n",
+  );
+  // A dark theme whose accent is kept at every depth prints neither line.
+  for (const name of ['socrates', 'nietzsche']) assert.equal(out[name], `${name}.theme.json: loads\nnot in a folder follow reads; checked alone\n`);
+});
+
 test('validate takes one file; a flag-like or missing argument is a usage error', () => {
   const home = tempDir('agent-pane-cli-validate-');
   for (const args of [['validate'], ['validate', '-x'], ['validate', 'a', 'b'], ['preview']]) {

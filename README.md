@@ -397,13 +397,15 @@ the agent, the one the pane shows as its title:
 ```bash
 agent-pane init theme my-reviewer      # a starter for the agent my-reviewer, which loads as written
 agent-pane validate ~/.uluops/panes/my-reviewer.theme.json
-                                       # every problem and every dropped field; in a folder follow
-                                       # reads, what it overrides and what overrides it; exits 0
-                                       # when it loads, dropped fields or not, 2 when not
+                                       # every problem and every dropped field, a dropped accent
+                                       # and a light ground; in a folder follow reads, what it
+                                       # overrides and what overrides it; exits 0 when it loads,
+                                       # dropped fields or not, 2 when not
 agent-pane preview ~/.uluops/panes/my-reviewer.theme.json
-                                       # one frame of a sample run drawn with it, as two cards, which
-                                       # draw no epigraph or closing; plain when piped, and no keys
-                                       # offered, since none works in a printed frame
+                                       # one frame of a sample run drawn with it: the finished agent
+                                       # open, the working one as a row under it; at the terminal's
+                                       # own depth, plain when piped, and no keys offered, since
+                                       # none works in a printed frame
 ```
 
 `init` takes lower-case letters, digits, `_` and `-`, at most 64, since the name is both the theme's
@@ -453,6 +455,23 @@ the title), the rest of the theme loads, and the view line says so as informatio
 socrates.theme.json: loads
   fence: /voice/labels/findings "reported" is a pane word
 ```
+
+**What the palette will leave undrawn.** Only the open pane will stand on a theme's ground; every
+other pane, and every row, stands on the terminal's, which is taken to be dark. So `validate` measures
+the accent against `#1e1e1e` at each depth, and names the depths where it falls under 3.0:1, where it
+will be dropped for the terminal's own text colour. A theme whose ground is light (luminance over 0.4)
+will be drawn on the terminal's colours, its ground, ink and muted unused. Neither is a problem: the
+theme loads and `validate` exits 0.
+
+```
+confucius.theme.json: loads
+  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)
+  ground: light (0.79), drawn host on a dark terminal: ground, ink and muted not drawn
+```
+
+`#1e1e1e` is darker than most terminal themes' backgrounds, so an accent just over 3.0:1 can read
+under it on yours; and the 16-colour ratio uses xterm's default sixteen, which terminal themes remap,
+so at 16 colours the line can be wrong either way.
 
 - **Every drawn field** (the title, epigraph, captions, closing and status words) refuses a number in
   any script and the pane's marks (`·`, `—`, `…`, `›`, `~`, `#`, `+`, the state and severity glyphs,

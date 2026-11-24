@@ -2,7 +2,8 @@
 // character still passes `clean` in `compose`, so the only escape codes on screen are the ones `sgr`
 // writes here, from numbers. The build draws one plain design (D140): the state cell is the one thing
 // coloured, from the fixed table below, so state reads the same on every pane and no ground can hide it.
-// Themes' palettes use the same `Colour` once they load (U18).
+// A theme's palette is read here by `paletteOf` (recorder spec §7.4); `validate` reports what it finds,
+// and drawing it lands with P-d1b.
 import type { Tone } from './apply_layout.js';
 
 /** How many colours the terminal takes. `none` draws plain text. */
@@ -99,6 +100,107 @@ export function nearest256(hex: string): number {
 /** A written colour at all three depths: a written `ansi256` is the author's, and wins (D166). */
 export function colourOf(written: WrittenColour): Colour {
   return { truecolor: written.truecolor, ansi256: written.ansi256 ?? nearest256(written.truecolor), ansi16: written.ansi16 };
+}
+
+// The contrast maths (§8.8), moved here from `validate.ts` (recorder spec §7.4, D248): `frame` is a stage
+// and cannot import the validator, and §8.8's floor and D243's drop must read one formula and one constant.
+// `validate.ts` imports these back and re-exports `contrast`, `hexAt`, `FLOOR` and `DEPTHS` on `./validate`.
+
+/** The contrast floor (§8.8.1): the least ratio each palette role must reach against the ground, at
+ *  every depth in {@link DEPTHS}. The sixteen are read as xterm's defaults (`XTERM16`): terminal themes
+ *  remap them, so this is a floor. `accent` is also the floor an accent is kept by on the terminal (D243). */
+export const FLOOR = { ink: 4.5, accent: 3.0, alert: 3.0, muted: 3.0 } as const;
+/** The colour depths the floor is checked at, and a palette is read at. */
+export const DEPTHS = ['truecolor', 'ansi256', 'ansi16'] as const;
+
+/**
+ * WCAG's relative luminance.
+ *
+ * @param hex A colour as `#rrggbb`.
+ * @returns From 0 (black) to 1 (white); NaN when `hex` is not one.
+ */
+export function luminance(hex: string): number {
+  const channel = (at: number): number => {
+    const c = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+/**
+ * WCAG's contrast ratio of two colours, lighter over darker.
+ *
+ * @param a A colour as `#rrggbb`.
+ * @param b Another, in the same form. The order does not matter.
+ * @returns The ratio, from 1 (the same luminance) to 21 (black on white).
+ */
+export function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * The colour a palette entry draws as at a depth.
+ *
+ * @param c A palette colour with all three depths written or derived.
+ * @param depth The depth to read it at.
+ * @returns `#rrggbb`: the truecolor value, the ansi256 index through xterm's palette, or the ansi16
+ *   name through xterm's sixteen.
+ */
+export function hexAt(c: Colour, depth: Exclude<Depth, 'none'>): string {
+  if (depth === 'truecolor') return c.truecolor;
+  return depth === 'ansi256' ? xterm256(c.ansi256) : (XTERM16[ANSI16.indexOf(c.ansi16)] as string);
+}
+
+/** The terminal's background every accent is measured against (D242: the terminal is taken to be dark).
+ *  It is darker than most terminal themes' grounds, so an accent kept near the floor can read under it
+ *  there (recorder spec §7.4). A light-terminal setting, if one is added, replaces this. */
+export const TERMINAL = '#1e1e1e';
+/** What muted words and an unthemed or unselected border draw on the terminal's background, and what a
+ *  dropped accent's cursor falls back to (recorder spec §7.3). Drawn from P-d1b. */
+export const GREY: Colour = { truecolor: '#8a8a8a', ansi256: 245, ansi16: 'bright_black' };
+/** A ground whose luminance is over this is light, and is drawn host on a dark terminal (D238). */
+export const LIGHT = 0.4;
+
+/** The five roles of a theme's palette. */
+const ROLES = ['ground', 'ink', 'accent', 'alert', 'muted'] as const;
+
+/** A theme's palette, as drawing reads it (recorder spec §7.4, D248, D249). */
+export interface Palette {
+  readonly ground: Colour;
+  readonly ink: Colour;
+  readonly accent: Colour;
+  /** The sprite's error mood, for U20. Nothing draws it yet. */
+  readonly alert: Colour;
+  readonly muted: Colour;
+  /** The ground is light, at every depth (D249): it is drawn host, never its ground (D238). */
+  readonly light: boolean;
+  /** The accent's ratio against {@link TERMINAL} at each depth. The sixteen read as xterm's defaults. */
+  readonly onTerminal: Readonly<Record<(typeof DEPTHS)[number], number>>;
+  /** Whether the accent clears `FLOOR.accent` on the terminal at each depth; where it doesn't, it is
+   *  dropped there (D243). */
+  readonly kept: Readonly<Record<(typeof DEPTHS)[number], boolean>>;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * A theme's palette, read once per theme per frame (D248). Pure: it reads nothing but the theme, and is
+ * the one place that reads the reference terminal. It does not catch throws: both loaders validate, so a
+ * throw is a bug here and shows as `pane failed`, not as a look that can't be told from a drop.
+ *
+ * @param theme A loaded theme, or an archetype.
+ * @returns Null when the palette is not an object of five role objects, as an archetype has none. A NaN
+ *   luminance reads as light and a NaN ratio as not kept.
+ */
+export function paletteOf(theme: { readonly [key: string]: unknown }): Palette | null {
+  const written = theme['palette'];
+  if (!isObject(written) || !ROLES.every((role) => isObject(written[role]))) return null;
+  const [ground, ink, accent, alert, muted] = ROLES.map((role) => colourOf(written[role] as WrittenColour)) as [Colour, Colour, Colour, Colour, Colour];
+  const ratio = (depth: (typeof DEPTHS)[number]) => contrast(hexAt(accent, depth), TERMINAL);
+  const onTerminal = { truecolor: ratio('truecolor'), ansi256: ratio('ansi256'), ansi16: ratio('ansi16') };
+  const kept = { truecolor: onTerminal.truecolor >= FLOOR.accent, ansi256: onTerminal.ansi256 >= FLOOR.accent, ansi16: onTerminal.ansi16 >= FLOOR.accent };
+  return { ground, ink, accent, alert, muted, light: !(luminance(ground.truecolor) <= LIGHT), onTerminal, kept };
 }
 
 export interface Style {
