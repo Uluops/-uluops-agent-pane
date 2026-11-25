@@ -595,6 +595,12 @@ test('a terminal that refuses the first write ends the view with 1 instead of th
   assert.equal(keyboard.listenerCount('data'), 0);
 });
 
+// The shapes `sgr` writes, and no other: a foreground (truecolor, 256 or one of the sixteen), optionally
+// followed by a ground of the same kind. A ground alone is never written (run #29).
+const FG = '(?:38;2;\\d{1,3};\\d{1,3};\\d{1,3}|38;5;\\d{1,3}|3[0-7]|9[0-7])';
+const BG = '(?:48;2;\\d{1,3};\\d{1,3};\\d{1,3}|48;5;\\d{1,3}|4[0-7]|10[0-7])';
+const SGR = new RegExp(`^\\u001b\\[${FG}(?:;${BG})?m$`);
+
 // U13b. The only escape codes on screen are the painter's: the screen's own, and SGR from `sgr`: the state
 // table's foreground-and-ground pairs, a grounded pane's pairs, and a lone foreground for the grey and a kept
 // accent on the terminal's background (recorder spec §7.3).
@@ -639,10 +645,13 @@ test('no escape reaches the screen but the painter’s, whatever an agent names 
   for (const depth of ['truecolor', 'ansi256', 'ansi16', 'none'] as const) {
     const out = paintScreen(replayed(home, { depth }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3)));
     assert.ok(!out.includes('\u009b') && !out.includes('\u0007'), depth);
-    const strays = escapes(out).filter((code) => !SCREEN_CODES.has(code) && !/^\u001b\[(38;[25];[\d;]+?(;48;[25];[\d;]+)?|\d{2,3}(;\d{2,3})?)m$/.test(code));
+    const strays = escapes(out).filter((code) => !SCREEN_CODES.has(code) && !SGR.test(code));
     assert.deepEqual(strays, [], depth);
     assert.ok(escapes(out).some((code) => code.endsWith('m')) === (depth !== 'none'), `${depth} colours iff it has a depth`);
   }
+  // The SGR shapes admit what sgr writes and nothing near it.
+  for (const code of ['\u001b[38;2;1;2;3m', '\u001b[38;5;245m', '\u001b[90m', '\u001b[37;40m', '\u001b[38;2;1;2;3;48;2;4;5;6m', '\u001b[38;5;1;48;5;2m']) assert.ok(SGR.test(code), JSON.stringify(code));
+  for (const code of ['\u001b[22m', '\u001b[39m', '\u001b[48;5;16m', '\u001b[38;2;1m', '\u001b[38;5;1;2;3;4;5m', '\u001b[1m', '\u001b[40m']) assert.ok(!SGR.test(code), JSON.stringify(code));
   // The audit can fail: a planted code is caught.
   assert.deepEqual(
     escapes(`a\u001b[2Jb`).filter((code) => !SCREEN_CODES.has(code)),

@@ -13,6 +13,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **No grey at 16 colours** (D262, Alex 2026-11-24, from his reading of P-d1b under Solarized Dark).
+  Muted cells and grey borders on the terminal's background take the terminal's own text colour at 16
+  colours (no SGR), and keep `#8a8a8a` / 245 at truecolor and 256. Under Solarized Dark, which maps
+  `bright_black` to its own background, every grey border vanished: on a fresh install, where every
+  pane is unthemed, that was every border. The cursor pane still reads by `━` and, where kept, its
+  accent. `GREY.ansi16` stays `bright_black` as the value read at 16; nothing draws it.
+- **Review run #29's fixes to P-d1b.** `styleOf` draws an unsettled role mark plain instead of throwing
+  on its missing paint, and a test asserts every cell is settled after composing real frames, the grid
+  key's overlay among them; the role arm of `Mark` declares `paint?: never; state?: never`. A palette
+  colour whose `truecolor` is not a string, which no loader passes, is derived at once, so its throw
+  stays in the pane's `try`. `render` reuses a shared mark's escape across neighbouring cells. The tty
+  escape audit admits exactly the shapes `sgr` writes. `frame_cost.mjs` asserts every pane carries a
+  palette (e12 after the fixes: tiles 7.78 ms, cards 2.29, focus 2.82, open 1.69). The README says
+  the drop applies off the open pane, where a light theme's kept accent still marks the cursor.
+
 - **The canvas carries a theme's colours** (recorder spec v0.7.4 §7.2-§7.5, D235, D236, D243, D246-D252,
   D263, P-d1b). A span's mark is now the state or a role (`accent`, `muted`). After `compose` writes a
   pane, one pass over its rectangle settles every cell that is not the state's into a `PaneMark`: its

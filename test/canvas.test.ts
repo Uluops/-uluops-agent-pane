@@ -225,16 +225,18 @@ test('e3, e5: a selected border draws the accent where it is kept and grey where
     const theme = THEMES[name] as Theme;
     const others = Object.keys(THEMES).filter((n) => n !== name);
     const f = frameOf([name, ...others].map((n) => ({ id: n, profile: profileOf(THEMES[n] as Theme) })), Object.values(THEMES), { cursor: name });
-    const fgs = new Set(borderOf(f, name).map(({ mark }) => JSON.stringify(styleOf(paneMark(mark), depth).fg)));
+    const fgs = new Set(borderOf(f, name).map(({ mark }) => JSON.stringify(styleOf(paneMark(mark), depth).fg ?? null)));
     assert.equal(fgs.size, 1, `${name} ${depth}: one colour round the border`);
-    return { fg: JSON.parse([...fgs][0] as string), accent: paletteFor(theme).accent };
+    return { fg: (JSON.parse([...fgs][0] as string) ?? undefined) as unknown, accent: paletteFor(theme).accent };
   };
-  // Confucius: grey at truecolor (2.6:1) and 16 colours (1.8:1), its accent at 256 (3.7:1).
-  for (const depth of ['truecolor', 'ansi16'] as const) assert.deepEqual(border('confucius', depth).fg, GREY, depth);
+  // Confucius: grey at truecolor (2.6:1), its accent at 256 (3.7:1), and at 16 colours (1.8:1), where
+  // there is no grey (D262), the terminal's own text colour.
+  assert.deepEqual(border('confucius', 'truecolor').fg, GREY);
+  assert.equal(border('confucius', 'ansi16').fg, undefined);
   const kept = border('confucius', 'ansi256');
   assert.deepEqual(kept.fg, kept.accent);
-  // Rams: grey at 16 colours only. Nietzsche: its accent everywhere.
-  assert.deepEqual(border('rams', 'ansi16').fg, GREY);
+  // Rams: dropped at 16 colours only, where it is the terminal's text colour. Nietzsche: its accent everywhere.
+  assert.equal(border('rams', 'ansi16').fg, undefined);
   for (const depth of ['truecolor', 'ansi256'] as const) assert.deepEqual(border('rams', depth).fg, border('rams', depth).accent, depth);
   for (const depth of DEPTHS) assert.deepEqual(border('nietzsche', depth).fg, border('nietzsche', depth).accent, depth);
 });
@@ -288,7 +290,7 @@ test('e3: a pane with no palette, an archetype\'s or a failed one, draws grey bo
     for (const id of ['a', 'b']) {
       for (const { mark } of borderOf(f, id)) {
         assert.equal(paneMark(mark).paint.palette, null);
-        for (const depth of DEPTHS) assert.deepEqual(styleOf(paneMark(mark), depth).fg, GREY, `${id} ${depth}`);
+        for (const depth of DEPTHS) assert.deepEqual(styleOf(paneMark(mark), depth).fg, depth === 'ansi16' ? undefined : GREY, `${id} ${depth}`);
       }
     }
   }
@@ -321,4 +323,68 @@ test('e8: a role span laid over the state cell leaves it the state\'s, in either
     assert.equal(marks.join(''), 'maSSaiim', JSON.stringify(spans.map((span) => span.mark)));
     assert.deepEqual(canvas.marks[2]?.[2], { state: 'alert' });
   }
+});
+
+// Run #29: what the review asked to be pinned.
+
+test('after compose every cell in a frame is null (outside every pane), the state, or a settled pane mark', () => {
+  const ids = Object.keys(THEMES);
+  const many = Array.from({ length: 30 }, (_, k) => ({ id: `t${k}`, profile: profileOf(THEMES[ids[k % 4] as string] as Theme), done: k % 3 === 0 }));
+  const frames = [
+    frameOf([{ id: 'a', profile: 'socrates' }], [THEMES['socrates'] as Theme]),
+    frameOf(ids.map((name) => ({ id: name, profile: profileOf(THEMES[name] as Theme) })), Object.values(THEMES), { selected: 'socrates' }),
+    // A full grid with the key laid over its top row (`?`), the one overlay a frame draws.
+    frameOf(many, Object.values(THEMES), { key: true }, { cols: 100, rows: 30 }),
+    frameOf(many, Object.values(THEMES), {}, { cols: 60, rows: 12 }),
+  ];
+  let settled = 0;
+  for (const f of frames) {
+    f.canvas.marks.forEach((row, y) => row.forEach((mark, x) => {
+      if (mark === null) return;
+      assert.ok('state' in mark || 'paint' in mark, `unsettled at ${x},${y}: ${JSON.stringify(mark)}`);
+      settled += 1;
+    }));
+    assert.ok(f.canvas.marks[0]?.every((mark) => mark === null), 'the view line is outside every pane');
+  }
+  assert.ok(settled > 1000, `cells were checked: ${settled}`);
+});
+
+test('a pane too narrow for its border text draws a plain edge, every cell settled', () => {
+  const paint: PanePaint = { palette: paletteFor(THEMES['socrates'] as Theme), grounded: true };
+  for (const w of [2, 3, 4, 5, 6, 7]) {
+    const canvas = composeCanvas([{ id: 'a', tier: 'focus', x: 0, y: 0, w, h: 3, lines: ['one', 'two', 'three', 'four'], scroll: 0, paint }], '', { cols: 8, rows: 4 }, 'a');
+    const bottom = (canvas.chars[3] ?? []).slice(0, w).join('');
+    for (let x = 0; x < w; x += 1) {
+      const mark = paneMark(canvas.marks[3]?.[x] ?? null);
+      assert.equal(mark.role, LINES.has(bottom[x] as string) ? 'cursor' : 'ink', `w ${w} at ${x}: ${bottom}`);
+    }
+    // The count needs its own cells and an edge either side: at 7 wide ` ↓ ` fits, and under it none does.
+    assert.equal(bottom.includes('↓'), w >= 7, `w ${w}: ${bottom}`);
+  }
+});
+
+test('a hand-built palette whose truecolor is not a string fails its own pane, not the draw', () => {
+  const bad = { ...(THEMES['socrates'] as Theme), theme_id: 'bad', agent: { profile: 'bad' } } as Theme;
+  const palette = { ...(bad['palette'] as Record<string, object>), ink: { truecolor: 12345, ansi16: 'white' } };
+  const theme = { ...bad, palette } as Theme;
+  const f = frameOf([{ id: 'a', profile: 'bad' }, { id: 'b' }], [theme], { selected: 'a' });
+  assert.match(textOf(f.canvas).join('\n'), /pane failed/);
+  for (const depth of DEPTHS) assert.doesNotThrow(() => screenRows(f.canvas, depth), depth);
+});
+
+test('D262: at 16 colours the grey is not drawn, so muted and grey borders are the terminal\'s own text colour', () => {
+  const unthemed: PanePaint = { palette: null, grounded: false };
+  for (const role of ['muted', 'cursor'] as const) {
+    const mark: PaneMark = { role, paint: unthemed };
+    assert.deepEqual(styleOf(mark, 'ansi16'), {}, `${role} at 16`);
+    assert.equal(sgr(styleOf(mark, 'ansi16'), 'ansi16'), '', 'no escape at all');
+    for (const depth of ['truecolor', 'ansi256'] as const) assert.deepEqual(styleOf(mark, depth), { fg: GREY }, `${role} at ${depth}`);
+  }
+  // Confucius's accent is dropped at truecolor and 16: grey at truecolor, the terminal's own at 16.
+  const dropped: PaneMark = { role: 'cursor', paint: { palette: paletteFor(THEMES['confucius'] as Theme), grounded: false } };
+  assert.deepEqual(styleOf(dropped, 'truecolor'), { fg: GREY });
+  assert.deepEqual(styleOf(dropped, 'ansi16'), {});
+  // A kept accent still draws at 16 colours: Nietzsche's cursor border.
+  const kept: PaneMark = { role: 'cursor', paint: { palette: paletteFor(THEMES['nietzsche'] as Theme), grounded: false } };
+  assert.deepEqual(styleOf(kept, 'ansi16'), { fg: paletteFor(THEMES['nietzsche'] as Theme).accent });
 });

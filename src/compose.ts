@@ -110,7 +110,7 @@ function settle(canvas: readonly Row[], marking: readonly Marks[], pane: Painted
       let role: CellRole;
       if (mark !== null && !('paint' in mark)) role = mark.role;
       else if (pane.h === 1) role = selected && x === pane.x ? 'cursor' : 'ink';
-      else if ((y === top || y === bottom || x === pane.x || x === right) && LINES.has(row[x] as string)) role = edge;
+      else if ((y === top || y === bottom || x === pane.x || x === right) && LINES.has(row[x] ?? '')) role = edge;
       else role = 'ink';
       marks[x] = markOf(role);
     }

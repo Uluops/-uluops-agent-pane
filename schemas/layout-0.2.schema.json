@@ -53,7 +53,7 @@
         "host"
       ],
       "default": "theme",
-      "description": "theme: the open pane paints its theme's ground, and every other pane sits on the host surface (D235). host: every pane sits on the host surface and takes the accent, the neutral grey and the terminal's own ink."
+      "description": "theme: the open pane paints its theme's ground, and every other pane sits on the host surface (D235). host: every pane sits on the host surface and takes the accent where it clears the floor there, the neutral grey and the terminal's own ink."
     },
     "voice": {
       "type": "boolean",

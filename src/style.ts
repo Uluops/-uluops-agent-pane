@@ -1,9 +1,9 @@
 // Colour (spec §7 R1, §8.8, D134). A style rides beside the text as cell spans, never inside it: every
 // character still passes `clean` in `compose`, so the only escape codes on screen are the ones `sgr`
-// writes here, from numbers. The build draws one plain design (D140): the state cell is the one thing
-// coloured, from the fixed table below, so state reads the same on every pane and no ground can hide it.
-// A theme's palette is read here by `paletteOf` (recorder spec §7.4), and a pane's cells carry it from
-// `compose` (P-d1b, §7.3): the open pane stands on its theme's ground, and every other pane on the
+// writes here, from numbers. The state cell is coloured from the fixed table below whatever the theme
+// (D241), so state reads the same on every pane and no ground can hide it. A theme's palette is read here
+// by `paletteOf` (recorder spec §7.4), and every other cell of a pane carries a role and its pane's paint
+// from `compose` (P-d1b, §7.3): the open pane stands on its theme's ground, and every other pane on the
 // terminal's, its borders and labels grey and its accent kept only where it clears the floor there.
 import type { Tone } from './apply_layout.js';
 import type { Role } from './sprite.js';
@@ -107,10 +107,12 @@ export function colourOf(written: WrittenColour): Colour {
 /** {@link colourOf}, but a derived `ansi256` is found the first time it is read, and kept. `nearest256`
  *  costs about 40 µs, and a frame reads a palette per theme: 64 themes that leave out `ansi256` cost
  *  12.9 ms a frame derived up front, over e12's 16 ms with the rest of a 100-tile frame (recorder spec
- *  §7.7, measured 2026-11-24). Most panes never read most of it: off the open pane only the accent's is
- *  read, for the drop. A local cache on one object, not module memory. */
+ *  §7.7; `probe/census/frame_cost.mjs` in the specs folder, 2026-11-24). Most panes never read most of
+ *  it: off the open pane only the accent's is read, for the drop. A local cache on one object, not
+ *  module memory. A `truecolor` that is not a string, which no loader passes, is derived at once, so
+ *  `nearest256`'s throw on it happens inside `paletteOf`, in the pane's `try`, and never at the draw. */
 function lazyColour(written: WrittenColour): Colour {
-  if (written.ansi256 !== undefined) return colourOf(written);
+  if (written.ansi256 !== undefined || typeof written.truecolor !== 'string') return colourOf(written);
   let derived: number | undefined;
   return {
     truecolor: written.truecolor,
@@ -179,7 +181,11 @@ export function hexAt(c: Colour, depth: ColourDepth): string {
  *  there (recorder spec §7.4). A light-terminal setting, if one is added, replaces this. */
 export const TERMINAL = '#1e1e1e';
 /** What muted words and an unthemed or unselected border draw on the terminal's background, and what a
- *  dropped accent's cursor falls back to (recorder spec §7.3). */
+ *  dropped accent's cursor falls back to (recorder spec §7.3), at truecolor and 256. At 16 colours the
+ *  grey is not drawn: the cell takes the terminal's own text colour. `bright_black` is kept here as the
+ *  value read at 16, but Solarized Dark maps that slot to its own background, and every border vanished
+ *  under it (Alex's reading, D262, 2026-11-24); the terminal's default foreground is the one 16-colour
+ *  value every terminal theme keeps legible. */
 export const GREY: Colour = { truecolor: '#8a8a8a', ansi256: 245, ansi16: 'bright_black' };
 /** A ground whose luminance is over this is light, and is drawn in the terminal's own colours on a dark
  *  terminal (D238). */
@@ -254,7 +260,7 @@ export type SpanRole = Extract<CellRole, 'accent' | 'muted'>;
 
 /** What a run of cells is, which `paint` knows and the painter turns into colour: the state cell, or a
  *  role (D246). */
-export type Mark = StateMark | { readonly role: SpanRole };
+export type Mark = StateMark | { readonly role: SpanRole; readonly paint?: never; readonly state?: never };
 
 /** How one pane is drawn: its theme's palette, and whether it stands on that palette's ground (D235). A
  *  pane with no theme, or whose theme has no palette, is `{ palette: null, grounded: false }`. */
@@ -341,16 +347,19 @@ export function sgr(style: Style, depth: Depth): string {
 export function styleOf(mark: CellMark, depth: Depth): Style {
   if ('state' in mark) return Object.hasOwn(STATE_STYLE, mark.state) ? STATE_STYLE[mark.state] : {};
   if (depth === 'none') return {};
+  // A role mark that `compose` never settled has no paint. None can reach here (every span lies inside a
+  // settled rectangle), but it draws plain rather than throwing, as a mark is data.
+  if (!('paint' in mark)) return {};
   const { palette, grounded } = mark.paint;
   if (palette !== null && grounded) {
     const fg = mark.role === 'ink' ? palette.ink : mark.role === 'muted' ? palette.muted : mark.role === 'accent' || mark.role === 'cursor' ? palette.accent : undefined;
     return fg === undefined ? {} : { fg, bg: palette.ground };
   }
   const accent = palette !== null && palette.kept[depth] ? palette.accent : undefined;
-  if (mark.role === 'muted') return { fg: GREY };
-  if (mark.role === 'accent') return accent === undefined ? {} : { fg: accent };
-  if (mark.role === 'cursor') return { fg: accent ?? GREY };
-  return {};
+  // D262: no grey at 16 colours, so a muted word or a grey border is the terminal's own text colour there.
+  const grey = depth === 'ansi16' ? undefined : GREY;
+  const fg = mark.role === 'muted' ? grey : mark.role === 'accent' ? accent : mark.role === 'cursor' ? (accent ?? grey) : undefined;
+  return fg === undefined ? {} : { fg };
 }
 
 /** One row of cells and the mark of each, as `compose` leaves it, to one line of terminal output. Every
@@ -358,9 +367,14 @@ export function styleOf(mark: CellMark, depth: Depth): Style {
 export function render(chars: readonly string[], marks: readonly (CellMark | null)[], depth: Depth): string {
   let out = '';
   let open = '';
+  // `compose` makes one mark per role per pane, so neighbouring cells share one: its escape is reused.
+  let last: CellMark | null = null;
+  let lastWant = '';
   for (let at = 0; at < chars.length; at += 1) {
     const mark = marks[at] ?? null;
-    const want = mark === null ? '' : sgr(styleOf(mark, depth), depth);
+    const want = mark === last ? lastWant : mark === null ? '' : sgr(styleOf(mark, depth), depth);
+    last = mark;
+    lastWant = want;
     if (want !== open) {
       out += open === '' ? want : RESET + want;
       open = want;

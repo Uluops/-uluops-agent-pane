@@ -174,8 +174,11 @@ export function frame(
   // pane's `pane failed`, never an unthemed look that can't be told from a drop.
   const palettes = new Map<Theme, Palette | null>();
   const paletteFor = (theme: Theme): Palette | null => {
-    if (!palettes.has(theme)) palettes.set(theme, paletteOf(theme));
-    return palettes.get(theme) ?? null;
+    const known = palettes.get(theme);
+    if (known !== undefined) return known;
+    const made = paletteOf(theme);
+    palettes.set(theme, made);
+    return made;
   };
   const keyed: (readonly KeyPart[])[] = [];
   const placed: PaintedPane[] = plan.placements.map((placement, k) => {
