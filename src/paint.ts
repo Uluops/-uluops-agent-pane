@@ -6,8 +6,9 @@
 // latest action takes a line of its own under the tally (D130). The expanded forms, for `card`,
 // `standard` and `focus`, are text (D138–D140); the card's and the open pane's are composed in
 // `open_pane.ts` (recorder spec §6.3, §6.8). Colour isn't text: each line carries a span marking its
-// state cell, which the painter colours from the fixed table (§8.8, U13b), and `compose` gives every
-// other cell its pane's role (recorder spec §7.3), so `paint` imports types only.
+// state cell, which the painter colours from the fixed table (§8.8, U13b), and spans marking the words
+// that take a role (recorder spec §7.2, §7.6); `compose` gives every other cell its pane's role (§7.3),
+// so `paint` imports types only.
 import type { CountersNode, FindingsNode, HeaderNode, PaneTree, RecorderNode, RegionNode, TokenNode } from './apply_layout.js';
 import { cells, fit } from './cells.js';
 import { CARD_TIER, cardHead, H_TIER, openHead, reportPart, underBand } from './open_pane.js';
@@ -20,7 +21,9 @@ import {
   fitLine,
   GAP,
   headLines,
+  join,
   ledgerLines,
+  marked,
   meterLines,
   recorderLines,
   state,
@@ -30,6 +33,7 @@ import {
   who,
   type Look,
   type PaintedLines,
+  type Part,
   type RowColumns,
   type Surface,
 } from './regions.js';
@@ -48,12 +52,13 @@ const ROW_FINDINGS_FROM = 60;
 export const PLAIN_LOOK: Look = { labels: {}, closing: null };
 
 /** The most that fits, losing the cache share first, then the findings. The total goes last. */
-function facts(total: string | undefined, cache: string | undefined, found: string | undefined, room: number): string {
+function facts(total: Part | undefined, cache: Part | undefined, found: Part | undefined, room: number): StyledLine {
   const tries = [[total, cache, found], [total, found], [total]];
-  return tries.map((parts) => parts.filter((part) => part !== undefined).join(GAP)).find((text) => cells(text) <= room) ?? '';
+  return tries.map((parts) => join(parts.filter((part) => part !== undefined))).find((line) => cells(line.text) <= room) ?? { text: '', spans: [] };
 }
 
-const cacheText = (meter: TokenNode | undefined) => (meter === undefined ? undefined : `cache ${meter.cache.text}`);
+/** The cache share, its `cache` a unit word, muted (D253). */
+const cacheText = (meter: TokenNode | undefined) => (meter === undefined ? undefined : join([marked('cache', 'muted'), meter.cache.text], ' '));
 
 function row(header: HeaderNode, meter: TokenNode | undefined, found: FindingsNode | undefined, width: number): StyledLine {
   const status = state(header, false, width);
@@ -64,9 +69,9 @@ function row(header: HeaderNode, meter: TokenNode | undefined, found: FindingsNo
     width >= ROW_FINDINGS_FROM ? found?.brief : undefined,
     room,
   );
-  const title = width - cells(status) - GAP.length - (shown === '' ? 0 : cells(shown) + GAP.length);
+  const title = width - cells(status) - GAP.length - (shown.text === '' ? 0 : cells(shown.text) + GAP.length);
   const name = who(header, title);
-  return stated([name, status, shown].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name) + GAP.length, status, header);
+  return join([name, stated(status, 0, status, header), shown].filter((part) => part.text !== ''));
 }
 
 export const NAME_CAP = 32;
@@ -87,7 +92,7 @@ function cellsOf(tree: PaneTree): RowCells {
   const meter = tree.regions.find((r) => r.region === 'token_meter') as TokenNode | undefined;
   const found = tree.regions.find((r) => r.region === 'findings') as FindingsNode | undefined;
   return {
-    name: who(header, Number.POSITIVE_INFINITY),
+    name: who(header, Number.POSITIVE_INFINITY).text,
     status: state(header, false),
     total: meter?.total.text ?? '',
     cache: meter?.cache.text ?? '',
@@ -133,9 +138,10 @@ function tableLine(parts: RowCells, c: RowColumns, width: number, name: string):
   return fields.join(GAP).trimEnd();
 }
 
-/** The heading over a table of rows, its words over their columns. */
-export function rowHeading(c: RowColumns, width: number): string {
-  return tableLine(HEADING, c, width, HEADING.name);
+/** The heading over a table of rows, its words over their columns, muted as a label row: D253's one
+ *  named exception (recorder spec §7.5). */
+export function rowHeading(c: RowColumns, width: number): StyledLine {
+  return marked(tableLine(HEADING, c, width, HEADING.name), 'muted');
 }
 
 function tableRow(tree: PaneTree, c: RowColumns, width: number): StyledLine {
@@ -143,14 +149,15 @@ function tableRow(tree: PaneTree, c: RowColumns, width: number): StyledLine {
   const parts = cellsOf(tree);
   const shape = layoutOf(c, width);
   const name = who(header, shape.name);
-  const text = tableLine(parts, c, width, name);
-  return { text, spans: [{ at: shape.name + GAP.length, cells: cells(parts.status), mark: { state: header.status.tone } }] };
+  const text = tableLine(parts, c, width, name.text);
+  // The name is first, so its spans stand where `who` put them (D239).
+  return { text, spans: [...name.spans, { at: shape.name + GAP.length, cells: cells(parts.status), mark: { state: header.status.tone } }] };
 }
 
 function headerLine(header: HeaderNode, width: number): StyledLine {
   const status = state(header, true, width);
   const name = who(header, width - cells(status) - GAP.length);
-  return stated([name, status].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name) + GAP.length, status, header);
+  return join([name, stated(status, 0, status, header)].filter((part) => part.text !== ''));
 }
 
 /** The count whole or not at all; the top finding gets what is left, its title clipping. */
@@ -174,7 +181,7 @@ export function paint(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK)
   return paintStyled(tree, surface, look).map((line) => line.text);
 }
 
-/** `paint`, with each line's spans: today, where its state cell is. */
+/** `paint`, with each line's spans: where its state cell is, and the roles its painters marked (D246). */
 export function paintStyled(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK): StyledLine[] {
   return [...paintPane(tree, surface, look).lines];
 }

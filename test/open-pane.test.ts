@@ -111,7 +111,7 @@ test('d1: the H rows at 80, 120 and 160 columns, live and done, themed and plain
 test('d1: the state cell\'s span lands on its drawn columns beside the sprite', () => {
   for (const inside of [52, 78, 118, 158]) {
     const [top] = paintStyled(applyLayout(layout, view, socrates, { tier: 'focus' }), { width: inside, life: lived(641_000) }, lookOf(socrates));
-    const span = top?.spans[0];
+    const span = top?.spans.find((s) => 'state' in s.mark);
     assert.ok(span !== undefined, `${inside}: a span`);
     assert.equal([...(top?.text ?? '')].slice(span.at, span.at + span.cells).join(''), '● QUESTIONING', `${inside}: ${top?.text}`);
   }

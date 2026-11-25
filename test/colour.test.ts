@@ -41,7 +41,7 @@ function slice(text: string, at: number, n: number): string {
   return out;
 }
 
-test('every pane marks exactly its state cell, in its tone, at every tier and width', () => {
+test('every pane marks exactly one state cell, in its tone, at every tier and width; every other span is a role', () => {
   let checked = 0;
   for (const signal of SIGNALS) {
     for (const tier of TIERS) {
@@ -56,7 +56,10 @@ test('every pane marks exactly its state cell, in its tone, at every tier and wi
           paint(tree, { width, rows: 30 }),
           'the text is paint’s',
         );
-        const marked = lines.flatMap((line) => line.spans.map((span) => ({ line, span })));
+        const spans = lines.flatMap((line) => line.spans.map((span) => ({ line, span })));
+        // Role spans arrive with P-d2a (recorder spec §7.6); none of them is a state.
+        for (const { span } of spans) if (!('state' in span.mark)) assert.ok(span.mark.role === 'accent' || span.mark.role === 'muted', `${signal} ${tier} ${width}: a role`);
+        const marked = spans.filter(({ span }) => 'state' in span.mark);
         assert.equal(marked.length, 1, `${signal} ${tier} ${width}: one state cell`);
         const { line, span } = marked[0] as (typeof marked)[number];
         assert.deepEqual(span.mark, { state: TONE[signal] });
@@ -74,7 +77,7 @@ test('every pane marks exactly its state cell, in its tone, at every tier and wi
 test('a wide title moves the state cell by cells, not characters', () => {
   const tree = applyLayout(layout, viewOf('blocked', '検証エージェント'), plain, { tier: 'row' });
   const [line] = paintStyled(tree, { width: 80 });
-  const span = line?.spans[0];
+  const span = line?.spans.find((s) => 'state' in s.mark);
   assert.ok(line !== undefined && span !== undefined);
   // `o ` and eight wide characters, then the gap: 2 + 16 + 2 cells, where a count of characters says 12.
   assert.equal(span.at, 20);
