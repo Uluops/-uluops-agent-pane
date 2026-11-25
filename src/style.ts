@@ -336,9 +336,10 @@ export function sgr(style: Style, depth: Depth): string {
 
 /**
  * A cell's colours at a depth (recorder spec §7.3). The state takes the fixed table (D241). A grounded
- * pane draws each role on its ground. On the terminal's background ink is the terminal's own, muted
- * words and borders are {@link GREY}, and the accent draws only where it is kept at this depth (D243):
- * a dropped accent is plain text, and a dropped cursor grey.
+ * pane draws each role on its ground. At 16 colours its muted draws as its ink (D264), since a theme's
+ * 16-colour muted can be the terminal's background. On the terminal's background ink is the terminal's
+ * own, muted words and borders are {@link GREY}, and the accent draws only where it is kept at this
+ * depth (D243): a dropped accent is plain text, and a dropped cursor grey.
  *
  * @param mark A settled cell mark.
  * @param depth The depth being drawn. At `none` nothing is coloured.
@@ -352,7 +353,10 @@ export function styleOf(mark: CellMark, depth: Depth): Style {
   if (!('paint' in mark)) return {};
   const { palette, grounded } = mark.paint;
   if (palette !== null && grounded) {
-    const fg = mark.role === 'ink' ? palette.ink : mark.role === 'muted' ? palette.muted : mark.role === 'accent' || mark.role === 'cursor' ? palette.accent : undefined;
+    // D264: at 16 colours a theme's muted is its ink on its ground, since the sixteen a theme names for it
+    // can vanish on the ground under a terminal theme (D262's reading).
+    const muted = depth === 'ansi16' ? palette.ink : palette.muted;
+    const fg = mark.role === 'ink' ? palette.ink : mark.role === 'muted' ? muted : mark.role === 'accent' || mark.role === 'cursor' ? palette.accent : undefined;
     return fg === undefined ? {} : { fg, bg: palette.ground };
   }
   const accent = palette !== null && palette.kept[depth] ? palette.accent : undefined;

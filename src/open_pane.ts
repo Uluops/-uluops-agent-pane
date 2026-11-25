@@ -35,10 +35,13 @@ import {
   findingsLines,
   GAP,
   headLines,
+  fitLine,
   INDENT,
+  join,
   leadText,
   ledgerLines,
   legendPart,
+  marked,
   meterLines,
   sourced,
   stated,
@@ -50,8 +53,8 @@ import {
   type ReportView,
   type Surface,
 } from './regions.js';
-import type { StyledLine } from './style.js';
-import { COUNT_WORDS } from './words.js';
+import type { SpanRole, StyledLine } from './style.js';
+import { COUNT_WORDS, CUT } from './words.js';
 
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export const H_TIER = 'focus';
@@ -100,7 +103,7 @@ const WIDEST_SEGMENTS: TokenNode['segments'] = ['uncached_input', 'cache_creatio
 /** The meter's row head: the caption and total, then the cache share, each part whole. */
 function meterHead(meter: TokenNode, width: number): string {
   if (!meter.available) return `${meter.label} ${meter.total.text}`;
-  return whole([`${meter.label} ${meter.total.text}`, `cache read ${meter.cache.text}`], width, ' · ');
+  return whole([`${meter.label} ${meter.total.text}`, `cache read ${meter.cache.text}`], width, ' · ').text;
 }
 
 /** From this header width the meter's row also carries a 30-cell bar and the legend, one line (§6.3).
@@ -126,46 +129,57 @@ function stateCell(header: HeaderNode, room = STATE_RESERVE): string {
 }
 
 /** A column beside the sprite's space: each row prefixed by its row of the space, the glyph in its corner
- *  (D192), the space kept six rows tall. A styled row's spans move with it. */
-function besideSprite(column: readonly (string | StyledLine)[], glyph: string | null): (string | StyledLine)[] {
-  const lines: (string | StyledLine)[] = [];
+ *  (D192), the space kept six rows tall. A styled row's spans move with it. `corner` is the glyph's role:
+ *  the open pane's takes the accent (recorder spec §7.6); the card's waits for P-d2c and passes none. */
+function besideSprite(column: readonly (string | StyledLine)[], glyph: string | null, corner: SpanRole | null = null): StyledLine[] {
+  const lines: StyledLine[] = [];
   for (let row = 0; row < Math.max(SPRITE_ROWS, column.length); row += 1) {
-    const corner = row === 0 && glyph !== null ? glyph : '';
-    const prefix = corner + ' '.repeat(Math.max(0, COLUMN_AT - cells(corner)));
+    const mark = row === 0 && glyph !== null ? glyph : '';
+    const head = corner === null ? join([mark]) : marked(mark, corner);
     const line = column[row];
-    if (line === undefined) lines.push(corner);
-    else if (typeof line === 'string') lines.push(line === '' ? corner : `${prefix}${line}`);
-    else lines.push({ text: `${prefix}${line.text}`, spans: line.spans.map((span) => ({ ...span, at: span.at + COLUMN_AT })) });
+    if (line === undefined || line === '') lines.push(head);
+    else lines.push(join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], ''));
   }
   return lines;
 }
 
 /** Row 1, and row 1a when the harness name moves there (§6.5). The parts at the right are reserved at
  *  their widest, so the choices on the left read `W` and the name's width only, never the clock or a
- *  themed word. */
-function identity(header: HeaderNode, width: number, surface: Surface): (string | StyledLine)[] {
+ *  themed word. The title and its `#N` take the accent; the harness's name and the version are muted
+ *  (recorder spec §7.6). */
+function identity(header: HeaderNode, width: number, surface: Surface): StyledLine[] {
   const own = header.ordinal === null ? '' : ` #${header.ordinal}`;
   const ordinal = Math.max(cells(own), surface.ordinal === undefined || surface.ordinal === 0 ? 0 : surface.ordinal + 1);
   const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;
   const named = header.name !== header.title;
   const floor = Math.min(cells(header.title), TITLE_MIN);
   const beside = named && floor + ordinal + GAP.length + cells(header.name) <= left;
-  const name = named && beside ? `${GAP}${header.name}` : '';
-  const version = header.version === null ? '' : `${GAP}${header.version}`;
+  // Each part is the gap before it and its word, which alone takes the role.
+  const after = (gap: string, word: string | null, role: SpanRole): StyledLine => (word === null ? join([]) : join([gap, marked(word, role)], ''));
+  const name = after(GAP, named && beside ? header.name : null, 'muted');
+  const version = after(GAP, header.version, 'muted');
   // The title is cut to its floor before the version goes, then gets what the version leaves.
-  const keeps = left - ordinal - cells(name) - cells(version) >= floor;
-  const room = left - ordinal - cells(name) - (keeps ? cells(version) : 0);
-  const text = `${fit(header.title, Math.max(floor, room))}${own}${name}${keeps ? version : ''}`;
+  const keeps = left - ordinal - cells(name.text) - cells(version.text) >= floor;
+  const room = left - ordinal - cells(name.text) - (keeps ? cells(version.text) : 0);
+  const number = after(' ', header.ordinal === null ? null : `#${header.ordinal}`, 'accent');
+  const text = join([fitLine(marked(header.title, 'accent'), Math.max(floor, room)), number, name, ...(keeps ? [version] : [])], '');
   const status = stateCell(header);
   const right = `${elapsed(surface)}${GAP}${status}`;
   const at = width - cells(status);
-  const top = stated(`${text}${' '.repeat(Math.max(GAP.length, width - cells(text) - cells(right)))}${right}`, at, status, header);
-  if (!named || beside) return [top];
-  // Row 1a: flush right in `W` less the state cell's reserve and its gap, so no character of the name can
-  // reach the state cell's columns, whatever it holds (D232). Cut from the left: its end tells definitions apart.
-  const room1a = width - STATE_RESERVE - GAP.length;
-  const tail = fitTail(header.name, room1a);
-  return [top, ' '.repeat(Math.max(0, room1a - cells(tail))) + tail];
+  const top = stated(`${text.text}${' '.repeat(Math.max(GAP.length, width - cells(text.text) - cells(right)))}${right}`, at, status, header);
+  const row1 = { text: top.text, spans: [...text.spans, ...top.spans] };
+  return !named || beside ? [row1] : [row1, nameRow(header.name, width)];
+}
+
+/** Row 1a: the harness's name flush right in `W` less the state cell's reserve and its gap, so no character
+ *  of it can reach the state cell's columns, whatever it holds (D232). Cut from the left: its end tells
+ *  definitions apart, and the `…` the cut puts first takes no role (recorder spec §7.2). */
+function nameRow(name: string, width: number): StyledLine {
+  const room = width - STATE_RESERVE - GAP.length;
+  const tail = fitTail(name, room);
+  const cut = tail !== name && tail.startsWith(CUT) ? CUT.length : 0;
+  const pad = ' '.repeat(Math.max(0, room - cells(tail)));
+  return join([pad, tail.slice(0, cut), marked(tail.slice(cut), 'muted')], '');
 }
 
 /** The counts row: calls and wait under the activity caption, then the files count under its own. Theme
@@ -201,7 +215,7 @@ function countsRow(tree: PaneTree, look: Look, counters: CountersNode, ledger: F
   const bare = row(counters.label, plain, false);
   if (cells(bare.text) <= width) return bare;
   const counted = ledger === undefined || plain === null ? [] : [`${plain} ${ledger.count}`];
-  const text = whole([calls, ...counted], width, GROUP);
+  const text = whole([calls, ...counted], width, GROUP).text;
   return { text, files: counted.length > 0 && text !== calls && text !== '' };
 }
 
@@ -231,7 +245,7 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
   const ledger = tree.regions.find((r) => r.region === 'file_ledger') as FilesNode | undefined;
   const live = header.status.signal !== 'done';
   const said = leadText(header);
-  const lead = said === null ? [] : [fit(said, width)];
+  const lead = said === null ? [] : [fitLine(said, width)];
   const task = header.task === null ? [] : [fit(header.task, width)];
   const counts = counters === undefined ? undefined : countsRow(tree, look, counters, ledger, width);
   const activity =
@@ -252,13 +266,13 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
             ? (() => {
                 const head = meterHead(meter, width);
                 const room = width - cells(head) - GAP.length - BAR_FLOOR - GAP.length;
-                const legend = whole(meter.segments.filter((s) => s.value > 0).map(legendPart), room);
+                const legend = whole(meter.segments.filter((s) => s.value > 0).map(legendPart), room).text;
                 return `${head}${GAP}${bar(meter.segments, BAR_FLOOR)}${legend === '' ? '' : `${GAP}${legend}`}`;
               })()
             : meterHead(meter, width),
         ];
   const column = [...identity(header, width, surface), ...lead, ...task, ...activity, ...metered];
-  const lines = besideSprite(column, header.glyph);
+  const lines = besideSprite(column, header.glyph, 'accent');
   return { lines, beside: new Set([...regions].filter((r) => tree.regions.some((n) => n.region === r))), barBeside, filesCounted: counts?.files === true };
 }
 
@@ -314,7 +328,7 @@ export function underBand(tree: PaneTree, surface: Surface, look: Look, open: Op
       [...(found === undefined ? [] : [`${cap(found)} ${found.text}`]), ...(report === undefined ? [] : [`${cap(report)} ${ready ? COUNT_WORDS.ready : COUNT_WORDS.pending}`])],
       width,
       '   ',
-    );
+    ).text;
     // The shell reads a live pane's body only when it is stalled, so a body here is the stalled tail.
     const middle = !ready && body.length > 0 ? body : states === '' ? [] : [states];
     return [...files, ...activity, ...middle, ...metered];
@@ -331,7 +345,7 @@ function twoRows(text: string, width: number): string[] {
 }
 
 /** The meter's line on a card: the total, then the cache share, each whole. */
-const meterRow = (meter: TokenNode, width: number) => whole([meter.total.text, `cache ${meter.cache.text}`], width);
+const meterRow = (meter: TokenNode, width: number) => whole([meter.total.text, `cache ${meter.cache.text}`], width).text;
 
 /** The findings line on a card: the count, which carries the trust mark, whole or not at all; then each
  *  mark's count, most severe first, the least severe dropped first (Alex 2026-11-23, q9 D's tally). With no
@@ -390,13 +404,14 @@ export function cardHead(tree: PaneTree, header: HeaderNode, surface: Surface): 
   const status = stateCell(header, room);
   const task = header.task === null ? [] : twoRows(header.task, room);
   const column: (string | StyledLine)[] = [
-    who({ ...header, glyph: null }, room),
+    // The card's title and glyph take their roles in P-d2c (recorder spec §7.7).
+    who({ ...header, glyph: null }, room).text,
     stated(status, 0, status, header),
     task[0] ?? '',
     task[1] ?? '',
     ...tree.regions.filter((r) => regions.has(r.region)).map((r) => line(r, room) ?? ''),
   ];
-  const lines = besideSprite(column, header.glyph);
+  const lines: (string | StyledLine)[] = besideSprite(column, header.glyph);
   const headed = lines.length;
   let action: number | null = null;
   for (const region of tree.regions) {

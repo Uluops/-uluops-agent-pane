@@ -205,8 +205,10 @@ export function frame(
     }
   });
   if (plan.heading !== undefined && columns !== undefined) {
-    // No id is ever the cursor's, so the heading takes the strip's two-cell indent and never its mark.
-    placed.push({ id: '', tier: 'heading', x: 0, y: plan.heading, w: viewport.cols, h: 1, lines: [rowHeading(columns, viewport.cols - 2)] });
+    // No id is ever the cursor's, so the heading takes the strip's two-cell indent and never its mark. It
+    // carries no paint, so its muted words are the grey (recorder spec §7.5).
+    const heading = rowHeading(columns, viewport.cols - 2);
+    placed.push({ id: '', tier: 'heading', x: 0, y: plan.heading, w: viewport.cols, h: 1, lines: [heading.text], spans: [heading.spans] });
   }
   // The grid's key (recorder spec §5.4): the strips' parts merged by glyph, the scale's value the frame's.
   // It takes the first row nothing covers; with none, `?` lays it over the grid's top row, where the

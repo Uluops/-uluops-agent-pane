@@ -607,7 +607,7 @@ const fleet = [
 ];
 const table = (width: number, vs: readonly PaneView[] = fleet, all: readonly PaneView[] = vs) => {
   const columns = rowColumns(all.map(treeOf));
-  return { columns, rows: vs.map((v) => paintStyled(treeOf(v), { width, columns })[0]!), heading: rowHeading(columns, width) };
+  return { columns, rows: vs.map((v) => paintStyled(treeOf(v), { width, columns })[0]!), heading: rowHeading(columns, width).text };
 };
 const startOf = (line: string, part: string) => cells(line.slice(0, line.indexOf(part)));
 const endOf = (line: string, part: string) => startOf(line, part) + cells(part);
@@ -634,7 +634,7 @@ test('under the heading a cell drops the words the heading says, and a count kee
 
 test('the state cell is marked where its column starts', () => {
   const { rows, heading } = table(100);
-  for (const r of rows) assert.deepEqual(r.spans.map((s) => s.at), [startOf(heading, 'status')], r.text);
+  for (const r of rows) assert.deepEqual(r.spans.filter((s) => 'state' in s.mark).map((s) => s.at), [startOf(heading, 'status')], r.text);
 });
 
 test('widths come from every agent given, shown or not, and a name past the cap clips', () => {
@@ -664,14 +664,14 @@ test('a narrow table drops the cache column first, then findings, from every row
     const { rows, heading } = table(w);
     for (const line of [heading, ...rows.map((r) => r.text)]) assert.ok(cells(line) <= w, `${w}: ${line}`);
     const status = startOf(heading, 'status');
-    for (const r of rows) assert.equal(r.spans[0]?.at, status, `${w}: ${r.text}`);
+    for (const r of rows) assert.equal(r.spans.find((s) => 'state' in s.mark)?.at, status, `${w}: ${r.text}`);
   }
 });
 
 test('a table cell is marked with its state\'s tone, and a heading word wider than every cell sets its column', () => {
   const blocked = named('waiter', { status: { signal: 'blocked', block_s: 60 }, tokens: { total_effective: 9_100 } });
   const { rows, heading } = table(100, [blocked]);
-  assert.deepEqual(rows[0]?.spans[0]?.mark, { state: 'attention' });
+  assert.deepEqual(rows[0]?.spans.find((s) => 'state' in s.mark)?.mark, { state: 'attention' });
   // `9.1k` is narrower than `tokens`, so the column is the heading's and the total ends where it ends.
   assert.equal(endOf(rows[0]!.text, '9.1k'), endOf(heading, 'tokens'));
 });

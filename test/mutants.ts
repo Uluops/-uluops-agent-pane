@@ -2508,8 +2508,8 @@ function count(value: number): string {
   {
     file: REGIONS,
     name: `the title clips the ordinal`,
-    from: `return fit(name, limit - cells(number)) + number;`,
-    to: `return fit(name + number, limit);`,
+    from: `return join([fitLine(name, limit - cells(number)), ' ', marked(\`#\${ordinal}\`, 'accent')], '');`,
+    to: `return fitLine(marked(name.text + number, 'accent'), limit);`,
   },
   {
     file: REGIONS,
@@ -2532,20 +2532,20 @@ function count(value: number): string {
   {
     file: PAINT,
     name: `a fact is cut, not dropped`,
-    from: `return tries.map((parts) => parts.filter((part) => part !== undefined).join(GAP)).find((text) => cells(text) <= room) ?? '';`,
-    to: `return (tries[0] as (string | undefined)[]).filter((part) => part !== undefined).join(GAP);`,
+    from: `return tries.map((parts) => join(parts.filter((part) => part !== undefined))).find((line) => cells(line.text) <= room) ?? plain();`,
+    to: `return join((tries[0] as (Part | undefined)[]).filter((part) => part !== undefined));`,
   },
   {
     file: PAINT,
     name: `the total never drops`,
-    from: `?? '';
+    from: `?? plain();
 }
 
-const cacheText`,
-    to: `?? (total as string);
+/** The cache share`,
+    to: `?? join([total as Part]);
 }
 
-const cacheText`,
+/** The cache share`,
   },
   {
     file: PAINT,
@@ -2578,14 +2578,14 @@ const cacheText`,
   {
     file: PAINT,
     name: `cells are code points`,
-    from: `const title = width - cells(status) - GAP.length - (shown === '' ? 0 : cells(shown) + GAP.length);`,
-    to: `const title = width - status.length - GAP.length - (shown === '' ? 0 : shown.length + GAP.length);`,
+    from: `const title = width - cells(status) - GAP.length - (shown.text === '' ? 0 : cells(shown.text) + GAP.length);`,
+    to: `const title = width - status.length - GAP.length - (shown.text === '' ? 0 : shown.text.length + GAP.length);`,
   },
   {
     file: PAINT,
     name: `an empty facts line keeps its gap`,
-    from: `(shown === '' ? 0 : cells(shown) + GAP.length)`,
-    to: `(cells(shown) + GAP.length)`,
+    from: `(shown.text === '' ? 0 : cells(shown.text) + GAP.length)`,
+    to: `(cells(shown.text) + GAP.length)`,
   },
   {
     file: REGIONS,
@@ -3119,18 +3119,18 @@ const cacheText`,
   {
     file: REGIONS,
     name: `a part is cut, not dropped`,
-    from: `    if (cells(text) <= width) return text;
+    from: `    if (cells(line.text) <= width) return line;
   }
-  return '';`,
-    to: `    if (cells(text) <= width) return text;
+  return plain();`,
+    to: `    if (cells(line.text) <= width) return line;
   }
-  return parts.join(gap);`,
+  return join(parts, gap);`,
   },
   {
     file: REGIONS,
     name: `the full header drops the version`,
-    from: `const version = header.version === null ? '' : \` \${header.version}\`;`,
-    to: `const version = '';`,
+    from: `const version = header.version === null ? plain() : join([' ', marked(header.version, 'muted')], '');`,
+    to: `const version = { text: '', spans: [] };`,
   },
   {
     file: REGIONS,
@@ -3141,20 +3141,20 @@ const cacheText`,
   {
     file: REGIONS,
     name: `the name repeats the title`,
-    from: `const name = header.name === header.title ? [] : [header.name];`,
-    to: `const name = [header.name];`,
+    from: `const name = header.name === header.title ? [] : [marked(header.name, 'muted')];`,
+    to: `const name = [marked(header.name, 'muted')];`,
   },
   {
     file: REGIONS,
     name: `the full header drops the task`,
-    from: `...(header.task === null ? [] : [header.task])`,
+    from: `...(header.task === null ? [] : [styled(header.task)])`,
     to: ``,
   },
   {
     file: REGIONS,
     name: `status leaves the right edge`,
-    from: `const at = (left === '' ? 0 : cells(left) + Math.max(GAP.length, width - cells(left) - cells(clock) - cells(status))) + cells(clock);`,
-    to: `const at = (left === '' ? 0 : cells(left) + GAP.length) + cells(clock);`,
+    from: `const at = (left.text === '' ? 0 : cells(left.text) + Math.max(GAP.length, width - cells(left.text) - cells(clock) - cells(status))) + cells(clock);`,
+    to: `const at = (left.text === '' ? 0 : cells(left.text) + GAP.length) + cells(clock);`,
   },
   {
     file: REGIONS,
@@ -3245,7 +3245,7 @@ const cacheText`,
   {
     file: REGIONS,
     name: `a lone status is padded`,
-    from: `const at = (left === '' ? 0 :`,
+    from: `const at = (left.text === '' ? 0 :`,
     to: `const at = (false ? 0 :`,
   },
   {
@@ -3314,8 +3314,8 @@ const cacheText`,
   {
     file: REGIONS,
     name: `the ordinal outlives the status`,
-    from: `if (number === '' || limit - cells(number) < 1) return fit(name, limit);`,
-    to: `if (number === '') return fit(name, limit);`,
+    from: `if (number === '' || limit - cells(number) < 1) return fitLine(name, limit);`,
+    to: `if (number === '') return fitLine(name, limit);`,
   },
   {
     file: TTY,
@@ -3741,20 +3741,20 @@ const cacheText`,
   {
     file: PAINT,
     name: `a row marks the state by code points`,
-    from: `return stated([name, status, shown].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name) + GAP.length, status, header);`,
-    to: `return stated([name, status, shown].filter((part) => part !== '').join(GAP), name === '' ? 0 : name.length + GAP.length, status, header);`,
+    from: `return join([name, stated(status, 0, status, header), shown].filter((part) => part.text !== ''));`,
+    to: `return stated([name.text, status, shown.text].filter((part) => part !== '').join(GAP), name.text === '' ? 0 : name.text.length + GAP.length, status, header);`,
   },
   {
     file: PAINT,
     name: `a header line marks the gap as state`,
-    from: `return stated([name, status].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name) + GAP.length, status, header);`,
-    to: `return stated([name, status].filter((part) => part !== '').join(GAP), name === '' ? 0 : cells(name), status, header);`,
+    from: `return join([name, stated(status, 0, status, header)].filter((part) => part.text !== ''));`,
+    to: `return stated([name.text, status].filter((part) => part !== '').join(GAP), name.text === '' ? 0 : cells(name.text), status, header);`,
   },
   {
     file: REGIONS,
     name: `the full header marks its title as state`,
-    from: `const top = stated(\`\${left}\${' '.repeat(at - cells(clock) - cells(left))}\${clock}\${status}\`, at, status, header);`,
-    to: `const top = stated(\`\${left}\${' '.repeat(at - cells(clock) - cells(left))}\${clock}\${status}\`, 0, status, header);`,
+    from: `const top = join([left, \`\${' '.repeat(at - cells(clock) - cells(left.text))}\${clock}\`, stated(status, 0, status, header)], '');`,
+    to: `const top = join([stated(left.text, 0, status, header), \`\${' '.repeat(at - cells(clock) - cells(left.text))}\${clock}\`, status], '');`,
   },
   {
     file: REGIONS,
@@ -3962,6 +3962,39 @@ const cacheText`,
 `, to: `` },
   { file: STYLE, name: `P-d1b: a non-string truecolor derived at the draw (run #29)`, from: ` || typeof written.truecolor !== 'string') return colourOf(written);`, to: `) return colourOf(written);` },
   { file: STYLE, name: `P-d1b: render reuses the last escape for every cell (run #29)`, from: `const want = mark === last ? lastWant :`, to: `const want = at > 0 ? lastWant :` },
+  // P-d2a (recorder spec §7.2, §7.6): the identity, e9's identity half, e10 and D264.
+  { file: REGIONS, name: `P-d2a: the join leaves spans unshifted (e9)`, from: `for (const span of line.spans) spans.push({ ...span, at: span.at + at });`, to: `for (const span of line.spans) spans.push(span);` },
+  { file: REGIONS, name: `P-d2a: the join counts characters, not cells`, from: `    const at = cells(text);
+    for (const span`, to: `    const at = text.length;
+    for (const span` },
+  { file: REGIONS, name: `P-d2a: whole drops the spans of what it keeps`, from: `if (cells(line.text) <= width) return line;`, to: `if (cells(line.text) <= width) return { text: line.text, spans: [] };` },
+  { file: REGIONS, name: `P-d2a: the name drawn in ink (e9, e10)`, from: `const name = marked(glyph === null ? title : \`\${glyph} \${title}\`, 'accent');`, to: `const name = join([glyph === null ? title : \`\${glyph} \${title}\`]);` },
+  { file: REGIONS, name: `P-d2a: #N drawn in ink (e9)`, from: `' ', marked(\`#\${ordinal}\`, 'accent')], '');`, to: `' ', \`#\${ordinal}\`], '');` },
+  { file: REGIONS, name: `P-d2a: headLines' version drawn in ink (e9)`, from: `join([' ', marked(header.version, 'muted')], '')`, to: `join([' ', header.version], '')` },
+  { file: REGIONS, name: `P-d2a: the epigraph drawn in ink (e9)`, from: `: marked(\`"\${header.lead}"\`, 'muted');`, to: `: { text: \`"\${header.lead}"\`, spans: [] };` },
+  { file: REGIONS, name: `P-d2a: the error kind marked as muted (e9, D258)`, from: `return failed ? plain(header.lead) :`, to: `return failed ? marked(header.lead, 'muted') :` },
+  { file: REGIONS, name: `P-d2a: headLines' harness name drawn in ink (e9)`, from: `[marked(header.name, 'muted')]`, to: `[join([header.name])]` },
+  { file: REGIONS, name: `P-d2a: the task marked as muted (e9, D244)`, from: `[styled(header.task)]`, to: `[marked(header.task, 'muted')]` },
+  { file: OPEN_PANE, name: `P-d2a: the H corner's glyph drawn in ink (e9)`, from: `besideSprite(column, header.glyph, 'accent');`, to: `besideSprite(column, header.glyph);` },
+  { file: OPEN_PANE, name: `P-d2a: row 1's title drawn in ink (e9)`, from: `fitLine(marked(header.title, 'accent'), Math.max(floor, room))`, to: `fitLine(join([header.title]), Math.max(floor, room))` },
+  { file: OPEN_PANE, name: `P-d2a: row 1's harness name in the accent (e9)`, from: `const name = after(GAP, named && beside ? header.name : null, 'muted');`, to: `const name = after(GAP, named && beside ? header.name : null, 'accent');` },
+  { file: OPEN_PANE, name: `P-d2a: row 1's version in the accent (e9)`, from: `const version = after(GAP, header.version, 'muted');`, to: `const version = after(GAP, header.version, 'accent');` },
+  { file: OPEN_PANE, name: `P-d2a: row 1's role spans dropped (e9)`, from: `const row1 = { text: top.text, spans: [...text.spans, ...top.spans] };`, to: `const row1 = top;` },
+  { file: OPEN_PANE, name: `P-d2a: row 1a's … marked (e9)`, from: `const cut = tail !== name && tail.startsWith(CUT) ? CUT.length : 0;`, to: `const cut = 0;` },
+  { file: OPEN_PANE, name: `P-d2a: row 1a's name drawn in ink (e9)`, from: `marked(tail.slice(cut), 'muted')], '');`, to: `tail.slice(cut)], '');` },
+  { file: OPEN_PANE, name: `P-d2a: the H lead drawn plain (e9)`, from: `[fitLine(said, width)]`, to: `[fit(said.text, width)]` },
+  { file: PAINT, name: `P-d2a: a row's cache word drawn in ink (e9, D253)`, from: `join([marked('cache', 'muted'), meter.cache.text], ' ')`, to: `join(['cache', meter.cache.text], ' ')` },
+  { file: PAINT, name: `P-d2a: a table row's name drawn in ink (e10)`, from: `spans: [...name.spans, {`, to: `spans: [{` },
+  { file: PAINT, name: `P-d2a: the heading drawn plain (e10)`, from: `return marked(tableLine(HEADING, c, width, HEADING.name), 'muted');`, to: `return { text: tableLine(HEADING, c, width, HEADING.name), spans: [] };` },
+  // P-d2a review (tracker run #30): the survivors test-architect found, and the assertions added for them.
+  { file: REGIONS, name: `P-d2a: a cut keeps one cell less of its span (run #30)`, from: `const end = shown === text ? cells(text) : cells(shown) - 1;`, to: `const end = shown === text ? cells(text) : cells(shown) - 2;` },
+  { file: REGIONS, name: `P-d2a: any lead on error drawn as its kind (run #30)`, from: `const failed = header.status.signal === 'error' && header.lead === header.status.error_kind;`, to: `const failed = header.status.signal === 'error';` },
+  { file: REGIONS, name: `P-d2a: #N kept with no room for it (run #30)`, from: `if (number === '' || limit - cells(number) < 1) return fitLine(name, limit);`, to: `if (number === '' || limit - cells(number) < 0) return fitLine(name, limit);` },
+  { file: REGIONS, name: `P-d2a: a joined span one cell too long (run #30)`, from: `spans.push({ ...span, at: span.at + at });`, to: `spans.push({ ...span, at: span.at + at, cells: span.cells + 1 });` },
+  { file: PAINT, name: `P-d2a: the heading muted over its first word only (run #30)`, from: `return marked(tableLine(HEADING, c, width, HEADING.name), 'muted');`, to: `return join([marked(HEADING.name, 'muted'), tableLine(HEADING, c, width, HEADING.name).slice(HEADING.name.length)], '');` },
+  { file: FRAME, name: `P-d2a: the heading's spans not passed (e10)`, from: `lines: [heading.text], spans: [heading.spans] });`, to: `lines: [heading.text] });` },
+  { file: STYLE, name: `P-d2a: muted drawn as muted at 16 colours (D264)`, from: `const muted = depth === 'ansi16' ? palette.ink : palette.muted;`, to: `const muted = palette.muted;` },
+  { file: STYLE, name: `P-d2a: muted drawn as ink at every depth (D264)`, from: `const muted = depth === 'ansi16' ? palette.ink : palette.muted;`, to: `const muted = palette.ink;` },
   {
     file: SPRITE,
     name: `sprite shrinks`,
@@ -5624,8 +5657,8 @@ const cacheText`,
   {
     file: REGIONS,
     name: `the findings header has no key`,
-    from: `return [keyed(cap, found.text, key, width),`,
-    to: `return [keyed(cap, found.text, [], width),`,
+    from: `return [keyed(cap, found.text, key, width).text,`,
+    to: `return [keyed(cap, found.text, [], width).text,`,
   },
   {
     file: REGIONS,
@@ -5636,8 +5669,8 @@ const cacheText`,
   {
     file: REGIONS,
     name: `the files header has no key`,
-    from: `: keyed(cap, String(ledger.count), key, width);`,
-    to: `: keyed(cap, String(ledger.count), [], width);`,
+    from: `: keyed(cap, String(ledger.count), key, width).text;`,
+    to: `: keyed(cap, String(ledger.count), [], width).text;`,
   },
   {
     file: REGIONS,
@@ -6088,8 +6121,8 @@ const cacheText`,
   {
     file: PAINT,
     name: `table: status marked where the name ends`,
-    from: `spans: [{ at: shape.name + GAP.length, cells: cells(parts.status)`,
-    to: `spans: [{ at: cells(name) + GAP.length, cells: cells(parts.status)`,
+    from: `{ at: shape.name + GAP.length, cells: cells(parts.status)`,
+    to: `{ at: cells(name.text) + GAP.length, cells: cells(parts.status)`,
   },
   {
     file: PAINT,
@@ -7450,7 +7483,7 @@ const cacheText`,
   // P-c2a1: the open pane's header as q8d H (recorder spec §6.3-§6.5; d1-d7's controls, and the rows H builds).
   { file: OPEN_PANE, name: `the harness name drawn when it equals the title (d1)`, from: `const named = header.name !== header.title;`, to: `const named = true;` },
   { file: OPEN_PANE, name: `H_FLOOR set to 30 (d1)`, from: `export const H_FLOOR = TITLE_MIN + cells(ORDINAL_AT_FLOOR) + GAP.length + DURATION_CELLS + GAP.length + STATE_RESERVE;`, to: `export const H_FLOOR = 30;` },
-  { file: OPEN_PANE, name: `spans left unshifted beside the sprite (d1)`, from: `spans: line.spans.map((span) => ({ ...span, at: span.at + COLUMN_AT }))`, to: `spans: line.spans` },
+  { file: OPEN_PANE, name: `spans left unshifted beside the sprite (d1)`, from: `else lines.push(join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], ''));`, to: `else lines.push({ text: join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], '').text, spans: typeof line === 'string' ? [] : line.spans });` },
   { file: OPEN_PANE, name: `row 1a decided on the current elapsed width (d2)`, from: `const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;`, to: `const left = width - GAP.length - cells(elapsed(surface)) - GAP.length - STATE_RESERVE;` },
   { file: OPEN_PANE, name: `the state cell cut before the title (d7)`, from: `const status = stateCell(header);`, to: `const status = fit(stateCell(header), 5);` },
   {
@@ -7475,13 +7508,15 @@ const cacheText`,
     to: `  return aged;`,
     equivalent: `Only \`blocked\`, \`long_tool\` and \`stalled\` carry an age, and all three draw spec words (\`STATE\` gives them one, which wins over a theme's): \`⏸ BLOCKED 1000h\` and \`◌ STALLED 1000h\` are 15 cells, under the 19-cell reserve \`■ SESSION ENDED 23h\` sets. The card's room is never under that reserve (\`CARD_FLOOR\`), so it holds there too. Kept as §6.5's rule for a state that gains an age and a narrower spec word later.`,
   },
-  { file: OPEN_PANE, name: `row 1a reaches the state cell's columns (d7, D232)`, from: `const room1a = width - STATE_RESERVE - GAP.length;`, to: `const room1a = width;` },
-  { file: REGIONS, name: `the error kind quoted as an epigraph (D107)`, from: `return failed ? header.lead : \`"\${header.lead}"\`;`, to: `return \`"\${header.lead}"\`;` },
-  { file: REGIONS, name: `the epigraph loses its quotes`, from: `return failed ? header.lead : \`"\${header.lead}"\`;`, to: `return header.lead;` },
+  { file: OPEN_PANE, name: `row 1a reaches the state cell's columns (d7, D232)`, from: `const room = width - STATE_RESERVE - GAP.length;
+  const tail = fitTail(name, room);`, to: `const room = width;
+  const tail = fitTail(name, room);` },
+  { file: REGIONS, name: `the error kind quoted as an epigraph (D107)`, from: `return failed ? plain(header.lead) : marked(\`"\${header.lead}"\`, 'muted');`, to: `return marked(\`"\${header.lead}"\`, 'muted');` },
+  { file: REGIONS, name: `the epigraph loses its quotes`, from: `return failed ? plain(header.lead) : marked(\`"\${header.lead}"\`, 'muted');`, to: `return failed ? plain(header.lead) : marked(header.lead, 'muted');` },
   { file: OPEN_PANE, name: `a done pane keeps its action row (d1)`, from: `...(live ? [doing(counters, width)] : []),`, to: `doing(counters, width),` },
   { file: OPEN_PANE, name: `a tally too wide is cut, not blank (D128)`, from: `cells(tallyText(counters.tally)) <= width ? tallyText(counters.tally) : '',`, to: `tallyText(counters.tally),` },
   { file: OPEN_PANE, name: `a default caption is cut like a theme's`, from: `text !== null && text !== plain && cells(text) > TITLE_MIN;`, to: `text !== null && cells(text) > TITLE_MIN;` },
-  { file: OPEN_PANE, name: `the glyph leaves its corner (D192)`, from: `const corner = row === 0 && glyph !== null ? glyph : '';`, to: `const corner = '';` },
+  { file: OPEN_PANE, name: `the glyph leaves its corner (D192)`, from: `const mark = row === 0 && glyph !== null ? glyph : '';`, to: `const mark = '';` },
   { file: OPEN_PANE, name: `counters removed from BESIDE at focus (d5)`, from: `focus: ['token_meter', 'counters'],`, to: `focus: ['token_meter'],` },
   { file: OPEN_PANE, name: `the widest ordinal not reserved`, from: `surface.ordinal === undefined || surface.ordinal === 0 ? 0 : surface.ordinal + 1`, to: `0` },
   { file: WAVE, name: `the open pane ends a stall at its last event (d3)`, from: `const silent = grid && signals.active.includes('stalled') && open === null;`, to: `const silent = signals.active.includes('stalled') && open === null;` },
@@ -7508,7 +7543,7 @@ const cacheText`,
   // P-c2a2: under the band (recorder spec §6.6), the axis and the size (§6.9), D230, d13(b).
   { file: REGIONS, name: `the prefix omitted for a handback (d9)`, from: "return `(${source === null ? SOURCE_UNKNOWN : SOURCE_WORDS[source]}) ${said}`;", to: "return source === 'handback' ? said : `(${source === null ? SOURCE_UNKNOWN : SOURCE_WORDS[source]}) ${said}`;" },
   { file: REGIONS, name: `a verdict with no source draws no prefix (d9)`, from: "return `(${source === null ? SOURCE_UNKNOWN : SOURCE_WORDS[source]}) ${said}`;", to: "return source === null ? said : `(${SOURCE_WORDS[source]}) ${said}`;" },
-  { file: REGIONS, name: `the ledger keeps its count under the band (d9)`, from: `const head = counted ? whole(key, width) :`, to: `const head = false ? whole(key, width) :` },
+  { file: REGIONS, name: `the ledger keeps its count under the band (d9)`, from: `const head = counted ? whole(key, width).text :`, to: `const head = false ? whole(key, width).text :` },
   { file: OPEN_PANE, name: `the closing between the rule and the body (d9)`, from: `return [reportRule(report, cap, width), ...lines, ...closing];`, to: `return [reportRule(report, cap, width), ...closing, ...lines];` },
   { file: OPEN_PANE, name: `the rule drops its store before its label (d9)`, from: "`— ${report.size} · ${store} · ${id} —`, `— ${report.size} · ${id} —`", to: "`— ${cap} — ${report.size} · ${id} —`, `— ${report.size} · ${id} —`" },
   { file: OPEN_PANE, name: `the rule drops its id last but one (d9, D183 (7))`, from: "`— ${report.size} · ${id} —`, `— ${id} —`];", to: "`— ${report.size} · ${id} —`, `— ${report.size} —`];" },

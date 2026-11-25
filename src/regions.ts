@@ -16,7 +16,7 @@ import type {
 import { cells, fit, fitTail } from './cells.js';
 import { stripCells, type KeyPart, type Scale, type StripSpan } from './recorder.js';
 import { clean } from './sanitize.js';
-import type { Span, StyledLine } from './style.js';
+import type { Span, SpanRole, StyledLine } from './style.js';
 import { layoutBody } from './table.js';
 import { COUNT_WORDS, SOURCE_UNKNOWN, SOURCE_WORDS } from './words.js';
 
@@ -103,6 +103,45 @@ export const NAMES: Readonly<Record<string, string>> = {
   thinking: 'thinking',
 };
 
+/** A part of a line: plain text, which draws ink, or text with its spans (recorder spec §7.2). */
+export type Part = string | StyledLine;
+
+/** Text that takes no role: ink. A fresh line each call, since a caller may push spans onto it. */
+export const plain = (text = ''): StyledLine => ({ text, spans: [] });
+
+const styled = (part: Part): StyledLine => (typeof part === 'string' ? plain(part) : part);
+
+/**
+ * Text that takes one role over all of it (D246).
+ *
+ * @param text The text.
+ * @param role The role its cells take.
+ * @returns The text with one span over it, or none when it is empty.
+ */
+export function marked(text: string, role: SpanRole): StyledLine {
+  return { text, spans: text === '' ? [] : [{ at: 0, cells: cells(text), mark: { role } }] };
+}
+
+/**
+ * Parts joined by a gap, each part's spans moved by the cells before it (recorder spec §7.2, P-d2a).
+ *
+ * @param parts Plain or styled parts, in order.
+ * @param gap What goes between two parts. It takes no role.
+ * @returns The joined line with every part's spans.
+ */
+export function join(parts: readonly Part[], gap = GAP): StyledLine {
+  let text = '';
+  const spans: Span[] = [];
+  parts.forEach((part, n) => {
+    const line = styled(part);
+    if (n > 0) text += gap;
+    const at = cells(text);
+    for (const span of line.spans) spans.push({ ...span, at: span.at + at });
+    text += line.text;
+  });
+  return { text, spans };
+}
+
 /** The state cell: glyph, word and age. Too narrow for the age, it goes whole and the state stays. */
 export function state({ status }: HeaderNode, upper: boolean, width = Number.POSITIVE_INFINITY): string {
   const word = upper ? status.word.toUpperCase() : status.word;
@@ -111,12 +150,13 @@ export function state({ status }: HeaderNode, upper: boolean, width = Number.POS
 }
 
 /** The ordinal is what tells two of a definition apart, so the title clips before it does. With no
- *  room for both, the ordinal goes; status never does (D128). */
-export function who({ glyph, title, ordinal }: HeaderNode, limit: number): string {
-  const name = glyph === null ? title : `${glyph} ${title}`;
+ *  room for both, the ordinal goes; status never does (D128). The glyph, the title and its `#N` take the
+ *  accent (D237); a cut's `…` takes nothing (recorder spec §7.2). */
+export function who({ glyph, title, ordinal }: HeaderNode, limit: number): StyledLine {
+  const name = marked(glyph === null ? title : `${glyph} ${title}`, 'accent');
   const number = ordinal === null ? '' : ` #${ordinal}`;
-  if (number === '' || limit - cells(number) < 1) return fit(name, limit);
-  return fit(name, limit - cells(number)) + number;
+  if (number === '' || limit - cells(number) < 1) return fitLine(name, limit);
+  return join([fitLine(name, limit - cells(number)), ' ', marked(`#${ordinal}`, 'accent')], '');
 }
 
 /** A line whose state cell starts `at` cells in. */
@@ -147,42 +187,51 @@ export function caption(tree: PaneTree, look: Look, region: RegionNode & { reado
   return own ?? region.label;
 }
 
-/** The parts that fit, in order, each whole: the first is kept if anything is, the rest drop from the end. */
-export function whole(parts: readonly string[], width: number, gap = GAP): string {
+/**
+ * The parts that fit, in order, each whole: the first is kept if anything is, the rest drop from the end.
+ *
+ * @param parts Plain or styled parts; a styled part's spans move with it.
+ * @param width The cells the line may take.
+ * @param gap What goes between two parts.
+ * @returns The line, empty when not even the first part fits. A caller that wants text reads `.text`.
+ */
+export function whole(parts: readonly Part[], width: number, gap = GAP): StyledLine {
   for (let n = parts.length; n > 0; n -= 1) {
-    const text = parts.slice(0, n).join(gap);
-    if (cells(text) <= width) return text;
+    const line = join(parts.slice(0, n), gap);
+    if (cells(line.text) <= width) return line;
   }
-  return '';
+  return plain();
 }
 
-/** The lead row: on `error`, what went wrong, as the fact it is; else the theme's epigraph, quoted as the
- *  theme's voice (D107). Quotes on an error kind made an observed fact read as a line a theme wrote
- *  (Alex 2026-11-22: no quotes on the error kind, at every tier). */
-export function leadText(header: HeaderNode): string | null {
+/** The lead row: on `error`, what went wrong, as the fact it is, in ink (D258); else the theme's epigraph,
+ *  quoted as the theme's voice (D107), muted. Quotes on an error kind made an observed fact read as a line
+ *  a theme wrote (Alex 2026-11-22: no quotes on the error kind, at every tier). */
+export function leadText(header: HeaderNode): StyledLine | null {
   if (header.lead === null) return null;
   const failed = header.status.signal === 'error' && header.lead === header.status.error_kind;
-  return failed ? header.lead : `"${header.lead}"`;
+  return failed ? plain(header.lead) : marked(`"${header.lead}"`, 'muted');
 }
 
 /** The full header, as text until sprites draw (D139): title and version, the state cell at the right,
  *  the lead, the name and the task. The stop's cause is in the state word (D137). A `focus` pane too
- *  narrow for H draws this, with its elapsed time before the state cell (recorder spec §6.3). */
-export function headLines(header: HeaderNode, width: number, elapsed = ''): (string | StyledLine)[] {
+ *  narrow for H draws this, with its elapsed time before the state cell (recorder spec §6.3). The glyph
+ *  and title take the accent; the version, the epigraph and the harness's name are muted; the error
+ *  kind, the clock and the task are ink (recorder spec §7.6). */
+export function headLines(header: HeaderNode, width: number, elapsed = ''): StyledLine[] {
   const status = state(header, true, width);
   // The elapsed time yields to the state cell, which is never cut.
   const clock = elapsed === '' || cells(elapsed) + GAP.length + cells(status) > width ? '' : `${elapsed}${GAP}`;
-  const version = header.version === null ? '' : ` ${header.version}`;
+  const version = header.version === null ? plain() : join([' ', marked(header.version, 'muted')], '');
   const room = width - cells(clock) - cells(status) - GAP.length;
-  const left = room - cells(version) > TITLE_FLOOR ? who(header, room - cells(version)) + version : who(header, room);
+  const left = room - cells(version.text) > TITLE_FLOOR ? join([who(header, room - cells(version.text)), version], '') : who(header, room);
   // With no room for a title, status stands alone: padding it would cut it for nothing.
-  const at = (left === '' ? 0 : cells(left) + Math.max(GAP.length, width - cells(left) - cells(clock) - cells(status))) + cells(clock);
-  const top = stated(`${left}${' '.repeat(at - cells(clock) - cells(left))}${clock}${status}`, at, status, header);
+  const at = (left.text === '' ? 0 : cells(left.text) + Math.max(GAP.length, width - cells(left.text) - cells(clock) - cells(status))) + cells(clock);
+  const top = join([left, `${' '.repeat(at - cells(clock) - cells(left.text))}${clock}`, stated(status, 0, status, header)], '');
   const said = leadText(header);
   const lead = said === null ? [] : [said];
   // With no theme the title is the harness's name (D121), and a second line saying it again says nothing.
-  const name = header.name === header.title ? [] : [header.name];
-  return [top, ...lead, ...name, ...(header.task === null ? [] : [header.task])];
+  const name = header.name === header.title ? [] : [marked(header.name, 'muted')];
+  return [top, ...lead, ...name, ...(header.task === null ? [] : [styled(header.task)])];
 }
 
 /** Largest remainder, so the bar is exactly its width and each part is as near its share as cells allow. */
@@ -214,11 +263,11 @@ export function legendLines(segments: TokenNode['segments'], width: number): str
   if (cells(one) <= width) return [one];
   const sides = [named(parts.filter((s) => PROMPT_SIDE.has(s.component))), named(parts.filter((s) => !PROMPT_SIDE.has(s.component)))].filter((line) => line !== '');
   if (sides.every((line) => cells(line) <= width)) return sides;
-  return [whole(parts.map((s) => `${glyph(s)} ${s.text}`), width)];
+  return [whole(parts.map((s) => `${glyph(s)} ${s.text}`), width).text];
 }
 
 export function meterLines(meter: TokenNode, cap: string, width: number): string[] {
-  const head = `${cap.padEnd(METER_INDENT)}${meter.available ? whole([meter.total.text, `cache read ${meter.cache.text}`], width - Math.max(METER_INDENT, cap.length)) : meter.total.text}`;
+  const head = `${cap.padEnd(METER_INDENT)}${meter.available ? whole([meter.total.text, `cache read ${meter.cache.text}`], width - Math.max(METER_INDENT, cap.length)).text : meter.total.text}`;
   if (!meter.available) return [head];
   const legend = legendLines(meter.segments, width);
   // As long as the legend's longest line, so the two end together (Alex 2026-11-13), and never under 30
@@ -229,15 +278,24 @@ export function meterLines(meter: TokenNode, cap: string, width: number): string
   return [head, bar(meter.segments, Math.max(0, Math.min(width, span))), ...legend];
 }
 
-/** A section's header with its key after it, each part whole and the key dropping from its end first. */
-export function keyed(cap: string, first: string, key: readonly string[], width: number): string {
-  return whole([cap, first, ...key], width) || whole([first, ...key], width);
+/**
+ * A section's header with its key after it, each part whole and the key dropping from its end first.
+ *
+ * @param cap The caption, dropped whole when nothing fits with it.
+ * @param first The count after the caption.
+ * @param key The key's parts.
+ * @param width The cells the line may take.
+ * @returns The line with its parts' spans, empty when not even the count fits.
+ */
+export function keyed(cap: Part, first: Part, key: readonly Part[], width: number): StyledLine {
+  const capped = whole([cap, first, ...key], width);
+  return capped.text !== '' ? capped : whole([first, ...key], width);
 }
 
 /** The count, then each severity's, most severe first, so a narrow pane loses the least severe (D175). */
 export function findingsLines(found: FindingsNode, cap: string, width: number): string[] {
   const key = found.tally.map(({ glyph, word, count }) => `${glyph} ${count}${found.cut ? '+' : ''} ${word}`);
-  return [keyed(cap, found.text, key, width), ...found.rows.map((row) => `${INDENT}${row.glyph} ${row.title}`)];
+  return [keyed(cap, found.text, key, width).text, ...found.rows.map((row) => `${INDENT}${row.glyph} ${row.title}`)];
 }
 
 /** Each path keeps its end, which names the file; its tape of operations prints whole or not at all.
@@ -251,7 +309,7 @@ export function ledgerLines(ledger: FilesNode, cap: string, width: number, count
   });
   const more = ledger.more > 0 ? [`${INDENT}+${ledger.more} more`] : [];
   const key = ledger.key.map(({ glyph, word }) => `${glyph} ${word}`);
-  const head = counted ? whole(key, width) : keyed(cap, String(ledger.count), key, width);
+  const head = counted ? whole(key, width).text : keyed(cap, String(ledger.count), key, width).text;
   return [...(counted && head === '' ? [] : [head]), ...rows, ...more];
 }
 
@@ -260,7 +318,7 @@ export function countersFull(counters: CountersNode, cap: string, width: number)
   const mark = counters.tally.estimated ? '~' : '';
   const calls = `${mark}${counters.tally.tool_calls} ${COUNT_WORDS.tools}`;
   const waited = `${counters.waited_text} ${COUNT_WORDS.waited}`;
-  const head = whole([cap, calls, waited], width) || whole([calls, waited], width);
+  const head = whole([cap, calls, waited], width).text || whole([calls, waited], width).text;
   const tally = tallyText(counters.tally);
   return [head, ...(cells(tally) + INDENT.length <= width ? [`${INDENT}${tally}`] : []), `${INDENT}${doing(counters, width - INDENT.length)}`];
 }
@@ -289,7 +347,7 @@ export function sourced(said: unknown, source: ReportNode['source']): string | n
 
 /** Cut to the width. A span keeps only the cells still drawn, and never the `…` that marks a cut. */
 export function fitLine(line: string | StyledLine, width: number): StyledLine {
-  const { text, spans } = typeof line === 'string' ? { text: line, spans: [] } : line;
+  const { text, spans } = styled(line);
   const shown = fit(text, width);
   const end = shown === text ? cells(text) : cells(shown) - 1;
   const kept: Span[] = [];
