@@ -10,7 +10,7 @@
 // that take a role (recorder spec §7.2, §7.6); `compose` gives every other cell its pane's role (§7.3),
 // so `paint` imports types only.
 import type { CountersNode, FindingsNode, HeaderNode, PaneTree, RecorderNode, RegionNode, TokenNode } from './apply_layout.js';
-import { cells, fit } from './cells.js';
+import { cells } from './cells.js';
 import { CARD_TIER, cardHead, H_TIER, openHead, reportPart, underBand } from './open_pane.js';
 import {
   ACTION_FLOOR,
@@ -161,21 +161,22 @@ function headerLine(header: HeaderNode, width: number): StyledLine {
   return join([name, stated(status, 0, status, header)].filter((part) => part.text !== ''));
 }
 
-/** The count whole or not at all; the top finding gets what is left, its title clipping. */
-function findingsLine({ brief: text, rows }: FindingsNode, width: number): string {
+/** The count whole or not at all; the top finding gets what is left, its title clipping. Its mark takes
+ *  the accent (D245); the count and the title are ink. */
+function findingsLine({ brief: text, rows }: FindingsNode, width: number): string | StyledLine {
   if (cells(text) > width) return '';
   const [top] = rows;
   const room = width - cells(text) - GAP.length;
-  return top === undefined || room < 3 ? text : `${text}${GAP}${fit(`${top.glyph} ${top.title}`, room)}`;
+  return top === undefined || room < 3 ? text : join([text, fitLine(join([marked(top.glyph, 'accent'), top.title], ' '), room)]);
 }
 
 /** The tally whole or not at all (D128), and the action always, on a line of its own when one is spare. */
-function countersLines(counters: CountersNode, width: number, spare: boolean): string[] {
+function countersLines(counters: CountersNode, width: number, spare: boolean): StyledLine[] {
   const tally = tallyText(counters.tally);
   const action = doing(counters, width);
-  if (spare) return cells(tally) <= width ? [tally, action] : [action];
-  const shared = cells(tally) + GAP.length + ACTION_FLOOR <= width;
-  return [shared ? `${tally}${GAP}${doing(counters, width - cells(tally) - GAP.length)}` : action];
+  if (spare) return cells(tally.text) <= width ? [tally, action] : [action];
+  const shared = cells(tally.text) + GAP.length + ACTION_FLOOR <= width;
+  return [shared ? join([tally, doing(counters, width - cells(tally.text) - GAP.length)]) : action];
 }
 
 export function paint(tree: PaneTree, surface: Surface, look: Look = PLAIN_LOOK): string[] {

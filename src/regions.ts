@@ -164,21 +164,27 @@ export function stated(text: string, at: number, status: string, header: HeaderN
   return { text, spans: [{ at, cells: cells(status), mark: { state: header.status.tone } }] };
 }
 
-/** Calls that may touch files and aren't in the counts, so a bare zero can't read as clean. */
-export function tallyText({ reads, writes, bash, mcp, other, estimated }: CountersNode['tally']): string {
+/** A count and the unit word it counts, the word muted (D253): `12 read`, `3 tools`. */
+export const counted = (count: string, unit: string): StyledLine => join([count, marked(unit, 'muted')], ' ');
+
+/** Calls that may touch files and aren't in the counts, so a bare zero can't read as clean. Each kind's
+ *  word is a unit word, muted; the counts, `~` and `·` are ink (recorder spec §7.6). */
+export function tallyText({ reads, writes, bash, mcp, other, estimated }: CountersNode['tally']): StyledLine {
   const mark = estimated ? '~' : '';
   const uncounted = Object.entries({ bash, mcp, other }).filter(([, calls]) => calls > 0);
-  return [`${mark}${reads} ${COUNT_WORDS.read}`, `${mark}${writes} ${COUNT_WORDS.written}`, ...uncounted.map(([kind, calls]) => `+${mark}${calls} ${kind}`)].join(' · ');
+  return join([counted(`${mark}${reads}`, COUNT_WORDS.read), counted(`${mark}${writes}`, COUNT_WORDS.written), ...uncounted.map(([kind, calls]) => counted(`+${mark}${calls}`, kind))], ' · ');
 }
 
 /** What the agent is at, and for how long. A fact beside the status, never a state. The action clips;
- *  its age prints whole or not at all (§3.1). */
-export function doing({ open_block: open, block_age: blockAge, latest, age }: CountersNode, width: number): string {
+ *  its age prints whole or not at all (§3.1). The mark, `›` or `⏸`, takes the accent (D245); what it is
+ *  at and its age are ink, and so is the `—` of nothing seen yet. */
+export function doing({ open_block: open, block_age: blockAge, latest, age }: CountersNode, width: number): StyledLine {
   const [mark, what, when] = open === null ? ['›', latest ?? '—', age] : ['⏸', String(open), blockAge];
   const tail = when === null ? '' : ` ${when}`;
   const room = width - cells(mark) - 1 - cells(tail);
-  if (room >= 1) return `${mark} ${fit(what, room)}${tail}`;
-  return cells(`${mark}${tail}`) <= width ? `${mark}${tail}` : mark;
+  const drawn = marked(mark, 'accent');
+  if (room >= 1) return join([drawn, ` ${fit(what, room)}${tail}`], '');
+  return cells(`${mark}${tail}`) <= width ? join([drawn, tail], '') : drawn;
 }
 
 /** A theme's caption where the tier carries voice, else the layout's label. */
@@ -248,34 +254,40 @@ export const PROMPT_SIDE: ReadonlySet<string> = new Set(['uncached_input', 'cach
 
 /** One part of the legend, its glyph and name before its count (D175): `▓ cache write 12.3k`. The open
  *  pane's meter row draws these on one line (recorder spec §6.3). */
-export function legendPart(s: TokenNode['segments'][number]): string {
-  return `${BLOCKS[s.component] ?? '?'} ${NAMES[s.component] ?? s.component} ${s.text}`;
+export function legendPart(s: TokenNode['segments'][number]): StyledLine {
+  // The block takes the bar's accent (D237); its name is a unit word, muted (D253); the count is ink.
+  return join([marked(BLOCKS[s.component] ?? '?', 'accent'), marked(NAMES[s.component] ?? s.component, 'muted'), s.text], ' ');
 }
 
 /** Every part named (D175): on one line under the bar, else the prompt's side over the output's. Only where
  *  that can't fit do the names go, all at once, and the parts drop whole from the end, so a glyph is never
  *  named on one part and left bare on the next. Every line starts at the caption's column (D182). */
-export function legendLines(segments: TokenNode['segments'], width: number): string[] {
+export function legendLines(segments: TokenNode['segments'], width: number): StyledLine[] {
   const parts = segments.filter((s) => s.value > 0);
-  const glyph = (s: TokenNode['segments'][number]) => BLOCKS[s.component] ?? '?';
-  const named = (side: typeof parts) => side.map(legendPart).join(GAP);
+  const glyph = (s: TokenNode['segments'][number]) => marked(BLOCKS[s.component] ?? '?', 'accent');
+  const named = (side: typeof parts) => join(side.map(legendPart));
   const one = named(parts);
-  if (cells(one) <= width) return [one];
-  const sides = [named(parts.filter((s) => PROMPT_SIDE.has(s.component))), named(parts.filter((s) => !PROMPT_SIDE.has(s.component)))].filter((line) => line !== '');
-  if (sides.every((line) => cells(line) <= width)) return sides;
-  return [whole(parts.map((s) => `${glyph(s)} ${s.text}`), width).text];
+  if (cells(one.text) <= width) return [one];
+  const sides = [named(parts.filter((s) => PROMPT_SIDE.has(s.component))), named(parts.filter((s) => !PROMPT_SIDE.has(s.component)))].filter((line) => line.text !== '');
+  if (sides.every((line) => cells(line.text) <= width)) return sides;
+  return [whole(parts.map((s) => join([glyph(s), s.text], ' ')), width)];
 }
 
-export function meterLines(meter: TokenNode, cap: string, width: number): string[] {
-  const head = `${cap.padEnd(METER_INDENT)}${meter.available ? whole([meter.total.text, `cache read ${meter.cache.text}`], width - Math.max(METER_INDENT, cap.length)).text : meter.total.text}`;
+/** The cache share under its unit words, `cache read`, muted (D253). */
+export const cacheRead = (meter: TokenNode): StyledLine => join([marked('cache read', 'muted'), meter.cache.text], ' ');
+
+export function meterLines(meter: TokenNode, cap: string, width: number): StyledLine[] {
+  // The caption takes the accent (§7.6); its pad to the total's column is ink.
+  const pad = ' '.repeat(Math.max(0, METER_INDENT - cap.length));
+  const head = join([marked(cap, 'accent'), pad, meter.available ? whole([meter.total.text, cacheRead(meter)], width - Math.max(METER_INDENT, cap.length)) : meter.total.text], '');
   if (!meter.available) return [head];
   const legend = legendLines(meter.segments, width);
   // As long as the legend's longest line, so the two end together (Alex 2026-11-13), and never under 30
   // where the pane has room (§4.5): a longer bar is also a finer one. Never past the pane: the old 10-cell
   // least drew past a narrow pane's edge, where the line was cut with `…`. Never under 0: a negative width
   // throws.
-  const span = Math.max(BAR_FLOOR, ...legend.map(cells));
-  return [head, bar(meter.segments, Math.max(0, Math.min(width, span))), ...legend];
+  const span = Math.max(BAR_FLOOR, ...legend.map((line) => cells(line.text)));
+  return [head, marked(bar(meter.segments, Math.max(0, Math.min(width, span))), 'accent'), ...legend];
 }
 
 /**
@@ -292,35 +304,44 @@ export function keyed(cap: Part, first: Part, key: readonly Part[], width: numbe
   return capped.text !== '' ? capped : whole([first, ...key], width);
 }
 
-/** The count, then each severity's, most severe first, so a narrow pane loses the least severe (D175). */
-export function findingsLines(found: FindingsNode, cap: string, width: number): string[] {
-  const key = found.tally.map(({ glyph, word, count }) => `${glyph} ${count}${found.cut ? '+' : ''} ${word}`);
-  return [keyed(cap, found.text, key, width).text, ...found.rows.map((row) => `${INDENT}${row.glyph} ${row.title}`)];
+/** The count, then each severity's, most severe first, so a narrow pane loses the least severe (D175).
+ *  The caption and each finding mark take the accent (D245); a severity's word is a unit word, muted
+ *  (D253); the counts, `reported` and a finding's title are ink. */
+export function findingsLines(found: FindingsNode, cap: string, width: number): StyledLine[] {
+  const key = found.tally.map(({ glyph, word, count }) => join([marked(glyph, 'accent'), `${count}${found.cut ? '+' : ''}`, marked(word, 'muted')], ' '));
+  return [keyed(marked(cap, 'accent'), found.text, key, width), ...found.rows.map((row) => join([INDENT, marked(row.glyph, 'accent'), ` ${row.title}`], ''))];
 }
 
 /** Each path keeps its end, which names the file; its tape of operations prints whole or not at all.
- *  `counted`: the count is drawn elsewhere, on the open pane's counts row (recorder spec §6.6), so the
+ *  `countedThere`: the count is drawn elsewhere, on the open pane's counts row (recorder spec §6.6), so the
  *  head is the key alone, and nothing when no row uses a mark. */
-export function ledgerLines(ledger: FilesNode, cap: string, width: number, counted = false): string[] {
+export function ledgerLines(ledger: FilesNode, cap: string, width: number, countedThere = false): (string | StyledLine)[] {
   const rows = ledger.rows.map(({ path, tape, thrashing }) => {
     const marks = `${tape}${thrashing ? ' ⚠' : ''}`;
     const room = width - INDENT.length - GAP.length - cells(marks);
     return room >= 8 ? `${INDENT}${fitTail(path, room)}${GAP}${marks}` : `${INDENT}${fitTail(path, width - INDENT.length)}`;
   });
-  const more = ledger.more > 0 ? [`${INDENT}+${ledger.more} more`] : [];
-  const key = ledger.key.map(({ glyph, word }) => `${glyph} ${word}`);
-  const head = counted ? whole(key, width).text : keyed(cap, String(ledger.count), key, width).text;
-  return [...(counted && head === '' ? [] : [head]), ...rows, ...more];
+  // `more` is a unit word (D253); the key's words are, and its marks stay ink, as the rows' marks are.
+  const more = ledger.more > 0 ? [join([INDENT, counted(`+${ledger.more}`, 'more')], '')] : [];
+  const key = ledger.key.map(({ glyph, word }) => join([glyph, marked(word, 'muted')], ' '));
+  const head = countedThere ? whole(key, width) : keyed(marked(cap, 'accent'), String(ledger.count), key, width);
+  return [...(countedThere && head.text === '' ? [] : [head]), ...rows, ...more];
 }
 
-/** Calls and wait, then the tally on a line of its own, whole or not at all (D128), then the action. */
-export function countersFull(counters: CountersNode, cap: string, width: number): string[] {
-  const mark = counters.tally.estimated ? '~' : '';
-  const calls = `${mark}${counters.tally.tool_calls} ${COUNT_WORDS.tools}`;
-  const waited = `${counters.waited_text} ${COUNT_WORDS.waited}`;
-  const head = whole([cap, calls, waited], width).text || whole([calls, waited], width).text;
+/** Calls and wait, then the tally on a line of its own, whole or not at all (D128), then the action. The
+ *  caption takes the accent; `tools` and `waited` are unit words, muted (D253). */
+export function countersFull(counters: CountersNode, cap: string, width: number): StyledLine[] {
+  const { calls, waited } = activityParts(counters);
+  const capped = whole([marked(cap, 'accent'), calls, waited], width);
+  const head = capped.text !== '' ? capped : whole([calls, waited], width);
   const tally = tallyText(counters.tally);
-  return [head, ...(cells(tally) + INDENT.length <= width ? [`${INDENT}${tally}`] : []), `${INDENT}${doing(counters, width - INDENT.length)}`];
+  return [head, ...(cells(tally.text) + INDENT.length <= width ? [join([INDENT, tally], '')] : []), join([INDENT, doing(counters, width - INDENT.length)], '')];
+}
+
+/** The activity's two counts with their unit words: calls (`~` when estimated) and the wait. */
+export function activityParts(counters: CountersNode): { readonly calls: StyledLine; readonly waited: StyledLine } {
+  const mark = counters.tally.estimated ? '~' : '';
+  return { calls: counted(`${mark}${counters.tally.tool_calls}`, COUNT_WORDS.tools), waited: counted(counters.waited_text, COUNT_WORDS.waited) };
 }
 
 /** The body under its label: never a blank pane when something was asked for (§7.1). It fills the pane's

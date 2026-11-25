@@ -12,7 +12,6 @@ import { cells } from '../src/cells.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';
 import { frame, lookOf } from '../src/frame.js';
-import type { PaneEvent } from '../src/normalize.js';
 import { COLUMN_AT, H_FLOOR } from '../src/open_pane.js';
 import { paintStyled, type Surface } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';
@@ -20,6 +19,7 @@ import { headLines, join, marked, who, whole } from '../src/regions.js';
 import type { Theme } from '../src/resolve.js';
 import { GREY, paletteOf, styleOf, type CellMark, type Palette, type StyledLine } from '../src/style.js';
 import { ARCHETYPES } from '../src/tty.js';
+import { all, events, find, HEALTH, letters, roles, STATUS, T0 } from './roles.js';
 
 const root = new URL('../../', import.meta.url);
 const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;
@@ -34,31 +34,6 @@ function lines(tier: string, width: number, v: PaneView = view, more: Partial<Su
   return paintStyled(applyLayout(layout, v, socrates, { tier, ordinal }), { width, rows: 30, life: LIFE, ...more }, lookOf(socrates));
 }
 
-/** The role letter of each cell of a line: `a`ccent, `m`uted, `s`tate, `.` none. */
-function letters(line: StyledLine): string {
-  const out = Array.from({ length: cells(line.text) }, () => '.');
-  for (const span of line.spans) {
-    assert.ok(span.at >= 0 && span.at + span.cells <= out.length, `a span inside ${JSON.stringify(line.text)}`);
-    const letter = 'state' in span.mark ? 's' : span.mark.role[0];
-    for (let at = span.at; at < span.at + span.cells; at += 1) out[at] = letter as string;
-  }
-  return out.join('');
-}
-
-/** The role letters over the first occurrence of `part` in the line, from cell `after` on. */
-function roles(line: StyledLine | undefined, part: string, after = 0): string {
-  assert.ok(line !== undefined, `a line holding ${part}`);
-  const chars = [...line.text];
-  const cellAt = (n: number) => cells(chars.slice(0, n).join(''));
-  for (let n = 0; n < chars.length; n += 1) {
-    if (cellAt(n) < after) continue;
-    if (chars.slice(n).join('').startsWith(part)) return letters(line).slice(cellAt(n), cellAt(n) + cells(part));
-  }
-  assert.fail(`${JSON.stringify(part)} not in ${JSON.stringify(line.text)}`);
-}
-
-const find = (ls: readonly StyledLine[], part: string) => ls.find((l) => l.text.includes(part));
-const all = (letter: string, part: string) => letter.repeat(cells(part));
 
 test('e9: the H header: the corner glyph, the title and #N accent; the name and version muted; the clock and task none', () => {
   const ls = lines('focus', 118);
@@ -193,26 +168,6 @@ test('the join moves each part\'s spans by its offset, in cells, and whole keeps
 });
 
 // e10: whole frames, where rows draw through `tableRow` and the heading is its own placement.
-const T0 = 1_800_000_000_000;
-const HEALTH = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
-const STATUS = { session: 's', label: 'identity', replaying: false, notices: [], keys: false };
-function events(agents: readonly { id: string; profile?: string }[]): PaneEvent[] {
-  let n = 0;
-  const at = (dt: number, agent: string, type: string, data: Record<string, unknown>): PaneEvent => ({
-    spec: 'agent-pane-event/0.3',
-    event_id: `e${(n += 1)}`,
-    t_ms: T0 + dt,
-    session_id: 's',
-    agent_instance_id: agent,
-    type,
-    data,
-  });
-  return agents.flatMap(({ id, profile }, k) => [
-    at(k, id, 'agent_spawned', { agent: { name: `agent-${id}`, agent_type: 'analyst', ...(profile === undefined ? {} : { profile }) }, task_summary: `Task ${id}` }),
-    at(300 + k, id, 'token_delta', { input: 4000, cache_creation: 1000, cache_read: 2000, output: 300, accuracy: 'exact' }),
-  ]);
-}
-
 test('e10: in a frame a row\'s glyph and name draw its theme\'s accent, its facts ink, and the heading the grey', () => {
   const profile = (socrates.agent?.profile ?? '') as string;
   const facts = foldAll(NO_FACTS, events([{ id: 'p', profile }, { id: 'q', profile }, { id: 'r' }]));

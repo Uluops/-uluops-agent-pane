@@ -26,9 +26,11 @@ import {
 } from './apply_layout.js';
 import { cells, duration, DURATION_CELLS, fit, fitTail, wrap } from './cells.js';
 import {
+  activityParts,
   BAR_FLOOR,
   bar,
   bodyLines,
+  cacheRead,
   caption,
   countersFull,
   doing,
@@ -100,17 +102,19 @@ const WIDEST_SEGMENTS: TokenNode['segments'] = ['uncached_input', 'cache_creatio
   text: count(999_949_999),
 }));
 
-/** The meter's row head: the caption and total, then the cache share, each part whole. */
-function meterHead(meter: TokenNode, width: number): string {
-  if (!meter.available) return `${meter.label} ${meter.total.text}`;
-  return whole([`${meter.label} ${meter.total.text}`, `cache read ${meter.cache.text}`], width, ' · ').text;
+/** The meter's row head: the caption and total, then the cache share, each part whole. The caption takes
+ *  the accent; `cache read` is muted (§7.6); the ` · ` between is ink, as a tally's is. */
+function meterHead(meter: TokenNode, width: number): StyledLine {
+  const total = join([marked(meter.label, 'accent'), meter.total.text], ' ');
+  if (!meter.available) return total;
+  return whole([total, cacheRead(meter)], width, ' · ');
 }
 
 /** From this header width the meter's row also carries a 30-cell bar and the legend, one line (§6.3).
  *  Derived from the formatters: the head and every legend part at their widest, so a live legend that
  *  grows never moves the bar; one that outgrows it drops whole parts from its end. */
 export const BAR_BESIDE =
-  cells(`${DEFAULT_LABELS.token_meter} ${WIDEST_COUNT} · cache read 100%`) + GAP.length + BAR_FLOOR + GAP.length + cells(WIDEST_SEGMENTS.map(legendPart).join(GAP));
+  cells(`${DEFAULT_LABELS.token_meter} ${WIDEST_COUNT} · cache read 100%`) + GAP.length + BAR_FLOOR + GAP.length + cells(join(WIDEST_SEGMENTS.map(legendPart)).text);
 
 /** The elapsed time of a life, or `—` for none (§6.4). */
 export function elapsed(surface: Surface): string {
@@ -186,37 +190,39 @@ function nameRow(name: string, width: number): StyledLine {
  *  captions that don't fit are cut first, then drawn as the default captions, then the wait goes, then the
  *  activity caption; the counts themselves are never cut (§6.3). `files` says whether the files count is
  *  on the row, so the ledger under the band drops its own only where this one is drawn (§6.6). */
-function countsRow(tree: PaneTree, look: Look, counters: CountersNode, ledger: FilesNode | undefined, width: number): { readonly text: string; readonly files: boolean } {
-  const mark = counters.tally.estimated ? '~' : '';
-  const calls = `${mark}${counters.tally.tool_calls} ${COUNT_WORDS.tools}`;
-  const waited = `${counters.waited_text} ${COUNT_WORDS.waited}`;
-  const row = (activity: string, files: string | null, wait: boolean) => ({
-    text: [[activity, calls].filter((part) => part !== '').join(' ') + (wait ? `${GAP}${waited}` : ''), ...(ledger === undefined || files === null ? [] : [`${files} ${ledger.count}`])].join(GROUP),
-    files: ledger !== undefined && files !== null,
-  });
+function countsRow(tree: PaneTree, look: Look, counters: CountersNode, ledger: FilesNode | undefined, width: number): { readonly line: StyledLine; readonly files: boolean } {
+  const { calls, waited } = activityParts(counters);
+  // Captions take the accent; the counts are ink and `tools` and `waited` muted, from `activityParts`.
+  const row = (activity: string, files: string | null, wait: boolean) => {
+    const head = join([...(activity === '' ? [] : [marked(activity, 'accent')]), calls], ' ');
+    const group = wait ? join([head, waited]) : head;
+    const shown = ledger !== undefined && files !== null;
+    return { line: join([group, ...(shown ? [join([marked(files, 'accent'), String(ledger.count)], ' ')] : [])], GROUP), files: shown };
+  };
+  const fits = (r: { readonly line: StyledLine }) => cells(r.line.text) <= width;
   let activity = caption(tree, look, counters);
   let files = ledger === undefined ? null : caption(tree, look, ledger);
-  if (cells(row(activity, files, true).text) <= width) return row(activity, files, true);
+  if (fits(row(activity, files, true))) return row(activity, files, true);
   // Cut the wider theme caption a cell at a time, neither under three cells. A default caption is the
   // spec's word, never a theme value, so it is never cut: it is drawn whole or dropped.
-  const themed = (text: string | null, plain: string | undefined) => text !== null && text !== plain && cells(text) > TITLE_MIN;
-  while (cells(row(activity, files, true).text) > width) {
+  const themed = (text: string | null, label: string | undefined) => text !== null && text !== label && cells(text) > TITLE_MIN;
+  while (!fits(row(activity, files, true))) {
     const a = themed(activity, counters.label) ? cells(activity) : 0;
     const f = themed(files, ledger?.label) ? cells(files as string) : 0;
     if (a === 0 && f === 0) break;
     if (a >= f) activity = fit(activity, a - 1);
     else files = fit(files as string, f - 1);
   }
-  if (cells(row(activity, files, true).text) <= width) return row(activity, files, true);
+  if (fits(row(activity, files, true))) return row(activity, files, true);
   // The default captions with the wait are not tried: they are at least as wide as theme captions cut to
   // three cells, which did not fit. So the wait goes, under the default captions, and then the activity
   // caption and, last, the files part, each whole.
-  const plain = ledger === undefined ? null : ledger.label;
-  const bare = row(counters.label, plain, false);
-  if (cells(bare.text) <= width) return bare;
-  const counted = ledger === undefined || plain === null ? [] : [`${plain} ${ledger.count}`];
-  const text = whole([calls, ...counted], width, GROUP).text;
-  return { text, files: counted.length > 0 && text !== calls && text !== '' };
+  const label = ledger === undefined ? null : ledger.label;
+  const bare = row(counters.label, label, false);
+  if (fits(bare)) return bare;
+  const filed = ledger === undefined || label === null ? [] : [join([marked(label, 'accent'), String(ledger.count)], ' ')];
+  const line = whole([calls, ...filed], width, GROUP);
+  return { line, files: filed.length > 0 && line.text !== calls.text && line.text !== '' };
 }
 
 /** The header's column and the space beside it, or `null` where the tier has no H. */
@@ -252,10 +258,10 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
     counters === undefined || counts === undefined
       ? []
       : [
-          counts.text,
+          counts.line,
           ...(live ? [doing(counters, width)] : []),
           // Whole or blank: the row is kept, so a tally that grows past the width moves nothing (D128).
-          cells(tallyText(counters.tally)) <= width ? tallyText(counters.tally) : '',
+          cells(tallyText(counters.tally).text) <= width ? tallyText(counters.tally) : '',
         ];
   const barBeside = meter !== undefined && meter.available && width >= BAR_BESIDE;
   const metered =
@@ -265,9 +271,9 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
           barBeside
             ? (() => {
                 const head = meterHead(meter, width);
-                const room = width - cells(head) - GAP.length - BAR_FLOOR - GAP.length;
-                const legend = whole(meter.segments.filter((s) => s.value > 0).map(legendPart), room).text;
-                return `${head}${GAP}${bar(meter.segments, BAR_FLOOR)}${legend === '' ? '' : `${GAP}${legend}`}`;
+                const room = width - cells(head.text) - GAP.length - BAR_FLOOR - GAP.length;
+                const legend = whole(meter.segments.filter((s) => s.value > 0).map(legendPart), room);
+                return join([head, marked(bar(meter.segments, BAR_FLOOR), 'accent'), ...(legend.text === '' ? [] : [legend])]);
               })()
             : meterHead(meter, width),
         ];
@@ -278,21 +284,28 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
 
 /** The report rule (§6.6): `— REPORT — 9.1 kB · transcript · d0b24a59 —`. The id is never dropped: the
  *  label goes first, then the store, then the size (D183 (7)); a cut id reads as another report's. */
-function reportRule(report: ReportNode, cap: string, width: number): string {
+function reportRule(report: ReportNode, cap: string, width: number): StyledLine {
   const id = report.sha256_prefix ?? '—';
   const store = report.store ?? '—';
-  const tries = [`— ${cap} — ${report.size} · ${store} · ${id} —`, `— ${report.size} · ${store} · ${id} —`, `— ${report.size} · ${id} —`, `— ${id} —`];
-  return tries.find((text) => cells(text) <= width) ?? id;
+  // The dashes and `·` are muted and the caption accent (D254); the size, store and id are ink, an unknown
+  // `—` in their place too (D258).
+  const dash = marked('—', 'muted');
+  const rule = (cap: string | null, facts: readonly string[]) =>
+    join([dash, ...(cap === null ? [] : [marked(cap, 'accent'), dash]), ...facts.flatMap((fact, n) => (n === 0 ? [fact] : [marked('·', 'muted'), fact])), dash], ' ');
+  const tries = [rule(cap, [report.size, store, id]), rule(null, [report.size, store, id]), rule(null, [report.size, id]), rule(null, [id])];
+  return tries.find((line) => cells(line.text) <= width) ?? join([id]);
 }
 
 /** The report once its agent has stopped (§6.6 done 5-7): the rule, the body under its label, then the
  *  theme's closing, so no theme text sits between the provenance and what it labels. With no report, the
  *  caption and `—`, and whatever body the shell read, labelled (D100). The body stays out of the tree:
  *  the shell reads it for the open pane only. */
-export function reportPart(report: ReportNode, cap: string, voiced: boolean, look: Look, body: ReportView | undefined, width: number): string[] {
+export function reportPart(report: ReportNode, cap: string, voiced: boolean, look: Look, body: ReportView | undefined, width: number): (string | StyledLine)[] {
   const lines = bodyLines(body, width);
-  if (!report.ready) return [`${cap}${GAP}—`, ...lines];
-  const closing = voiced && look.closing !== null ? [`${INDENT}— ${look.closing}`] : [];
+  // With no report the `—` stands alone, an unknown, ink; the caption takes the accent.
+  if (!report.ready) return [join([marked(cap, 'accent'), '—']), ...lines];
+  // The closing is the theme's voice, its `—` with it, in the accent (D254).
+  const closing = voiced && look.closing !== null ? [join([INDENT, marked(`— ${look.closing}`, 'accent')], '')] : [];
   return [reportRule(report, cap, width), ...lines, ...closing];
 }
 
@@ -324,13 +337,17 @@ export function underBand(tree: PaneTree, surface: Surface, look: Look, open: Op
   const body = bodyLines(surface.report, width);
   if (header.status.stop === null) {
     const ready = report?.ready === true;
+    // Each caption takes the accent; the count, `reported`, `ready` and `pending` are ink (D253).
     const states = whole(
-      [...(found === undefined ? [] : [`${cap(found)} ${found.text}`]), ...(report === undefined ? [] : [`${cap(report)} ${ready ? COUNT_WORDS.ready : COUNT_WORDS.pending}`])],
+      [
+        ...(found === undefined ? [] : [join([marked(cap(found), 'accent'), found.text], ' ')]),
+        ...(report === undefined ? [] : [join([marked(cap(report), 'accent'), ready ? COUNT_WORDS.ready : COUNT_WORDS.pending], ' ')]),
+      ],
       width,
       '   ',
-    ).text;
+    );
     // The shell reads a live pane's body only when it is stalled, so a body here is the stalled tail.
-    const middle = !ready && body.length > 0 ? body : states === '' ? [] : [states];
+    const middle = !ready && body.length > 0 ? body : states.text === '' ? [] : [states];
     return [...files, ...activity, ...middle, ...metered];
   }
   const verdict = report === undefined ? null : verdictText(report);
@@ -370,7 +387,8 @@ function outcome(header: HeaderNode, found: FindingsNode | undefined, counters: 
   if (verdict !== null) return twoRows(verdict, width);
   const failed = header.status.signal === 'error' ? header.status.error_kind : null;
   if (failed !== null) return twoRows(failed, width);
-  return [counters.latest === null && counters.open_block === null ? '—' : doing(counters, width)];
+  // The card's action mark takes its accent in P-d2c (recorder spec §7.7).
+  return [counters.latest === null && counters.open_block === null ? '—' : doing(counters, width).text];
 }
 
 /** The card's least inside width: the sprite's space and a column that holds the state cell at its widest,
@@ -417,7 +435,8 @@ export function cardHead(tree: PaneTree, header: HeaderNode, surface: Surface): 
   for (const region of tree.regions) {
     if (regions.has(region.region) || region.region === 'header' || region.region === 'recorder') continue;
     if (region.region === 'counters') {
-      const tally = tallyText(region.tally);
+      // The card's tally takes its roles in P-d2c (recorder spec §7.7).
+      const tally = tallyText(region.tally).text;
       lines.push(cells(tally) <= width ? tally : '');
       action = lines.length;
       lines.push(...outcome(header, found, region, width));
