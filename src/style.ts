@@ -336,9 +336,10 @@ export function sgr(style: Style, depth: Depth): string {
 
 /**
  * A cell's colours at a depth (recorder spec §7.3). The state takes the fixed table (D241). A grounded
- * pane draws each role on its ground, muted as ink at 16 colours (D264). On the terminal's background ink is the terminal's own, muted
- * words and borders are {@link GREY}, and the accent draws only where it is kept at this depth (D243):
- * a dropped accent is plain text, and a dropped cursor grey.
+ * pane draws each role on its ground. At 16 colours its muted draws as its ink (D264), since a theme's
+ * 16-colour muted can be the terminal's background. On the terminal's background ink is the terminal's
+ * own, muted words and borders are {@link GREY}, and the accent draws only where it is kept at this
+ * depth (D243): a dropped accent is plain text, and a dropped cursor grey.
  *
  * @param mark A settled cell mark.
  * @param depth The depth being drawn. At `none` nothing is coloured.

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applyLayout, type Layout } from '../src/apply_layout.js';
+import { applyLayout, type HeaderNode, type Layout } from '../src/apply_layout.js';
 import { cells } from '../src/cells.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';
@@ -16,7 +16,7 @@ import type { PaneEvent } from '../src/normalize.js';
 import { COLUMN_AT, H_FLOOR } from '../src/open_pane.js';
 import { paintStyled, type Surface } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';
-import { join, marked, whole } from '../src/regions.js';
+import { headLines, join, marked, who, whole } from '../src/regions.js';
 import type { Theme } from '../src/resolve.js';
 import { GREY, paletteOf, styleOf, type CellMark, type Palette, type StyledLine } from '../src/style.js';
 import { ARCHETYPES } from '../src/tty.js';
@@ -38,6 +38,7 @@ function lines(tier: string, width: number, v: PaneView = view, more: Partial<Su
 function letters(line: StyledLine): string {
   const out = Array.from({ length: cells(line.text) }, () => '.');
   for (const span of line.spans) {
+    assert.ok(span.at >= 0 && span.at + span.cells <= out.length, `a span inside ${JSON.stringify(line.text)}`);
     const letter = 'state' in span.mark ? 's' : span.mark.role[0];
     for (let at = span.at; at < span.at + span.cells; at += 1) out[at] = letter as string;
   }
@@ -86,6 +87,14 @@ test('e9: on error the lead row is the error kind, in ink, at H and in headLines
   }
 });
 
+test('e9: on error with no kind the lead is the epigraph, quoted and muted', () => {
+  const failed: PaneView = { ...view, status: { ...view.status, signal: 'error', error_kind: null } };
+  for (const [tier, width] of [['focus', 118], ['standard', 80]] as const) {
+    const said = '"An unexamined life is not worth living."';
+    assert.equal(roles(find(lines(tier, width, failed), 'unexamined'), said), all('m', said), `${tier} ${width}`);
+  }
+});
+
 test('e9: row 1a draws the harness name muted, and the … of its cut from the left takes nothing', () => {
   // Wide enough for H, too narrow for the name beside the title: it moves to row 1a.
   const long: PaneView = { ...view, identity: { ...view.identity, name: 'a-very-long-harness-name-that-will-not-fit-beside-the-title-anywhere-at-all' } };
@@ -102,7 +111,7 @@ test('e9: headLines, at standard and at focus under H_FLOOR: glyph and title acc
   for (const [tier, width] of [['standard', 80], ['focus', H_FLOOR + COLUMN_AT - 1]] as const) {
     const ls = lines(tier, width);
     const top = ls[0];
-    assert.equal(roles(top, `${view.identity.agent_type === undefined ? '' : ''}Socrates`), all('a', 'Socrates'), tier);
+    assert.equal(roles(top, 'Socrates'), all('a', 'Socrates'), tier);
     assert.equal(letters(top as StyledLine)[0], 'a', `${tier}: the glyph`);
     assert.equal(roles(top, '#3'), 'aa', tier);
     assert.equal(roles(top, '1.3.5'), 'mmmmm', tier);
@@ -138,7 +147,34 @@ test('e9: the … of a cut title takes nothing, in who and on row 1', () => {
     const [top] = paintStyled(applyLayout(layout, view, longTitle, { tier: 'focus', ordinal: 3 }), { width, life: LIFE }, lookOf(longTitle));
     assert.ok(top !== undefined && top.text.includes('…'), `${width}: ${top?.text}`);
     assert.equal(roles(top, '…'), '.', `${width}: row 1`);
+    const shown = top.text.slice(top.text.indexOf('Socrates'), top.text.indexOf('…'));
+    assert.equal(roles(top, shown, COLUMN_AT), all('a', shown), `${width}: the title up to its cut keeps the accent`);
+    assert.equal(roles(top, '#3'), 'aa', `${width}: #N after the cut`);
   }
+  const shown = line.text.slice(0, line.text.indexOf('…'));
+  assert.equal(roles(line, shown), all('a', shown), 'a row: the glyph and title up to the cut');
+  assert.equal(roles(line, '#3'), 'aa', 'a row: #N after the cut');
+});
+
+test('who: a cut leaves its … plain; with no room for #N the number goes and leaves no span', () => {
+  const header = applyLayout(layout, view, socrates, { tier: 'row', ordinal: 3 }).regions[0] as HeaderNode;
+  const four = who(header, 4);
+  assert.equal(four.text, '… #3');
+  assert.equal(letters(four), '..aa');
+  const three = who(header, 3);
+  assert.equal(three.text, '? …');
+  assert.equal(letters(three), 'aa.', 'the glyph and its space keep the accent, as in a whole name; the … takes nothing');
+  const bare = who({ ...header, glyph: null, ordinal: null }, 40);
+  assert.equal(bare.text, 'Socrates');
+  assert.equal(letters(bare), all('a', 'Socrates'), 'no glyph, no number: the title alone');
+});
+
+test('headLines with no version: no muted cell on row 1 but the title is still the accent', () => {
+  const header = applyLayout(layout, view, socrates, { tier: 'standard', ordinal: null }).regions[0] as HeaderNode;
+  const [top] = headLines({ ...header, version: null }, 80);
+  assert.ok(top !== undefined && !top.text.includes('1.3.5') && !top.text.includes('#'), top?.text);
+  assert.equal(roles(top, '? Socrates'), all('a', '? Socrates'));
+  assert.ok(!letters(top).includes('m'), letters(top));
 });
 
 test('the join moves each part\'s spans by its offset, in cells, and whole keeps the spans of the parts it keeps', () => {
@@ -211,8 +247,34 @@ test('e10: in a frame a row\'s glyph and name draw its theme\'s accent, its fact
   const hy = f.plan.heading + 1;
   const heading = (f.canvas.chars[hy] ?? []).join('');
   const word = cells(heading.slice(0, heading.indexOf('agent')));
-  assert.equal(fg(f.canvas.marks[hy]?.[word] ?? null), GREY.truecolor, 'the heading is grey (D253\'s named exception)');
+  const inked = [...heading].flatMap((char, x) => (char === ' ' ? [] : [x]));
+  assert.ok(inked.length >= cells('agentstatustokens'), heading);
+  for (const x of inked) assert.equal(fg(f.canvas.marks[hy]?.[x] ?? null), GREY.truecolor, `heading cell ${x} of ${JSON.stringify(heading)} is grey (D253's named exception)`);
   assert.equal(styleOf(f.canvas.marks[hy]?.[word] as CellMark, 'ansi16').fg, undefined, 'at 16 colours no grey (D262)');
+});
+
+test('e10: in a narrow frame a wide title cut in its column keeps the accent up to the cut, at 256 colours too', () => {
+  const wide: Theme = { ...socrates, display: { ...(socrates['display'] as object), title: '検証エージェントの長い名前' } };
+  const profile = (socrates.agent?.profile ?? '') as string;
+  const facts = foldAll(NO_FACTS, events([{ id: 'p', profile }, { id: 'q', profile }]));
+  const looks = { layout: DEFAULT_LAYOUT, themes: [{ source: 'user' as const, theme: wide }], archetypes: ARCHETYPES };
+  const f = frame(facts, HEALTH, T0 + 3000, { cols: 60, rows: 40 }, { selected: 'p' }, STATUS, looks);
+  const palette = paletteOf(wide) as Palette;
+  const rowPane = f.plan.placements.find((p) => p.id === 'q' && p.scroll === undefined);
+  assert.ok(rowPane !== undefined && rowPane.h === 1, 'q draws as a row');
+  const y = rowPane.y + 1;
+  const chars = f.canvas.chars[y] ?? [];
+  const text = chars.join('');
+  assert.ok(text.includes('…') && text.includes('検証'), text);
+  const x0 = chars.indexOf('検');
+  const cut = chars.indexOf('…');
+  const accent = (x: number, depth: 'truecolor' | 'ansi256') => {
+    const mark = f.canvas.marks[y]?.[x] ?? null;
+    return mark === null ? undefined : styleOf(mark, depth).fg;
+  };
+  for (let x = x0; x < cut; x += 1) if (chars[x] !== '') assert.equal(accent(x, 'truecolor')?.truecolor, palette.accent.truecolor, `cell ${x} of ${JSON.stringify(text)}`);
+  assert.equal(accent(cut, 'truecolor'), undefined, 'the cut mark takes nothing');
+  if (palette.kept.ansi256) assert.equal(accent(x0, 'ansi256')?.ansi256, palette.accent.ansi256, 'the accent at 256 colours');
 });
 
 test('D264: at 16 colours a grounded pane\'s muted draws its ink on its ground; above 16, its muted', () => {

@@ -7,10 +7,11 @@ it has read and written, and what it is doing now.
 rows, tiles, cards and larger panes, by how many fit, in one design for every agent. A theme you put
 in `~/.uluops/panes/` sets an agent's title, words and glyph, the open pane's ground and ink, and the
 cursor border's accent, which also colours the agent's glyph and title; the version, epigraph and
-harness name go quieter. Captions, the meter and the findings marks are not coloured yet. A pane with no theme, which is
-every pane until you add one, draws grey borders (see **Colour** under [Reading a pane](#reading-a-pane)). `agent-pane hooks install` adds `BLOCKED` and the session's end (not when it is killed with
-`SIGKILL`: see [Hooks](#hooks)). Not yet: shipped
-themes and `--host-surface`. Not published: it will go out restricted and unlicensed until it is
+harness name go quieter. A card's head, captions, the meter and the findings marks are not coloured
+yet. A pane with no theme, which is every pane until you add one, draws grey borders (see **Colour**
+under [Reading a pane](#reading-a-pane)). `agent-pane hooks install` adds `BLOCKED` and the
+session's end (not when it is killed with `SIGKILL`: see [Hooks](#hooks)). Not yet: shipped themes
+and `--host-surface`. Not published: it will go out restricted and unlicensed until it is
 polished. Claude Code on macOS and Linux only.
 
 ## Install
@@ -196,11 +197,12 @@ Each region names its glyphs on its own header line. All of them:
     theme draws grey borders.
   - **The agent's glyph and title,** with its `#N`, take the theme's accent, in the header and in the
     row list, under the same rule as its border: kept where readable on the terminal, plain where not.
-    The version, the epigraph and the harness's name are muted, as are the row list's heading and a
-    row's `cache`; the task, an error, counts and the state's own words are the text colour. At 16
-    colours an open pane's muted words take its ink, for the same reason borders lose their grey.
-  - **Captions, the meter and the findings and action marks** take no colour yet: that lands in a
-    later build.
+    The version, the epigraph and the harness's name are muted, as are the row list's heading and the
+    `cache` word where a row or tile draws one; the task, an error and counts are the text colour, and
+    the state keeps its fixed colour. At 16 colours an open pane's muted words take its ink, for the
+    same reason borders lose their grey.
+  - **A card's head, captions, the meter and the findings and action marks** take no colour yet: a
+    card's glyph and title are the text colour until a later build.
 - **Size.** Panes take the largest tier at which they all fit: rows, tiles, cards, standard panes or
   `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier, and
   an open pane is always drawn at `focus`. A pane's size follows its width and height, never what it
@@ -486,7 +488,7 @@ the depths where it falls under 3.0:1, where it is dropped: off the open pane, a
 grey instead. On a dark theme's open pane the accent stands on the theme's own ground, which the
 contrast floor already holds it to, so it is drawn there at every depth. A theme whose ground is light
 (luminance over 0.4) is drawn on the terminal's background, its ground, ink and muted unused, and its
-accent, where kept, still marks the cursor. Neither is a problem: the theme loads and `validate` exits 0.
+accent, where kept, still marks the cursor and the agent's glyph and title. Neither is a problem: the theme loads and `validate` exits 0.
 
 ```
 confucius.theme.json: loads

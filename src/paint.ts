@@ -25,6 +25,7 @@ import {
   ledgerLines,
   marked,
   meterLines,
+  plain,
   recorderLines,
   state,
   stated,
@@ -54,7 +55,7 @@ export const PLAIN_LOOK: Look = { labels: {}, closing: null };
 /** The most that fits, losing the cache share first, then the findings. The total goes last. */
 function facts(total: Part | undefined, cache: Part | undefined, found: Part | undefined, room: number): StyledLine {
   const tries = [[total, cache, found], [total, found], [total]];
-  return tries.map((parts) => join(parts.filter((part) => part !== undefined))).find((line) => cells(line.text) <= room) ?? { text: '', spans: [] };
+  return tries.map((parts) => join(parts.filter((part) => part !== undefined))).find((line) => cells(line.text) <= room) ?? plain();
 }
 
 /** The cache share, its `cache` a unit word, muted (D253). */

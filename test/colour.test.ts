@@ -59,6 +59,18 @@ test('every pane marks exactly one state cell, in its tone, at every tier and wi
         const spans = lines.flatMap((line) => line.spans.map((span) => ({ line, span })));
         // Role spans arrive with P-d2a (recorder spec §7.6); none of them is a state.
         for (const { span } of spans) if (!('state' in span.mark)) assert.ok(span.mark.role === 'accent' || span.mark.role === 'muted', `${signal} ${tier} ${width}: a role`);
+        for (const line of lines) {
+          const taken = new Set<number>();
+          for (const span of line.spans) {
+            const where = `${signal} ${tier} ${width}: ${JSON.stringify(line.text)}`;
+            assert.ok(span.at >= 0 && span.cells > 0 && span.at + span.cells <= cells(line.text), `${where}: a span inside its line`);
+            for (let x = span.at; x < span.at + span.cells; x += 1) {
+              assert.ok(!taken.has(x), `${where}: cell ${x} in one span only`);
+              taken.add(x);
+            }
+            if (!('state' in span.mark)) assert.ok(!slice(line.text, span.at, span.cells).includes('…'), `${where}: a cut mark takes no role`);
+          }
+        }
         const marked = spans.filter(({ span }) => 'state' in span.mark);
         assert.equal(marked.length, 1, `${signal} ${tier} ${width}: one state cell`);
         const { line, span } = marked[0] as (typeof marked)[number];

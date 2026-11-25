@@ -54,7 +54,7 @@ import {
   type Surface,
 } from './regions.js';
 import type { SpanRole, StyledLine } from './style.js';
-import { COUNT_WORDS } from './words.js';
+import { COUNT_WORDS, CUT } from './words.js';
 
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export const H_TIER = 'focus';
@@ -135,7 +135,7 @@ function besideSprite(column: readonly (string | StyledLine)[], glyph: string | 
   const lines: StyledLine[] = [];
   for (let row = 0; row < Math.max(SPRITE_ROWS, column.length); row += 1) {
     const mark = row === 0 && glyph !== null ? glyph : '';
-    const head = corner === null ? { text: mark, spans: [] } : marked(mark, corner);
+    const head = corner === null ? join([mark]) : marked(mark, corner);
     const line = column[row];
     if (line === undefined || line === '') lines.push(head);
     else lines.push(join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], ''));
@@ -155,7 +155,7 @@ function identity(header: HeaderNode, width: number, surface: Surface): StyledLi
   const floor = Math.min(cells(header.title), TITLE_MIN);
   const beside = named && floor + ordinal + GAP.length + cells(header.name) <= left;
   // Each part is the gap before it and its word, which alone takes the role.
-  const after = (gap: string, word: string | null, role: SpanRole) => (word === null ? join([]) : join([gap, marked(word, role)], ''));
+  const after = (gap: string, word: string | null, role: SpanRole): StyledLine => (word === null ? join([]) : join([gap, marked(word, role)], ''));
   const name = after(GAP, named && beside ? header.name : null, 'muted');
   const version = after(GAP, header.version, 'muted');
   // The title is cut to its floor before the version goes, then gets what the version leaves.
@@ -168,15 +168,18 @@ function identity(header: HeaderNode, width: number, surface: Surface): StyledLi
   const at = width - cells(status);
   const top = stated(`${text.text}${' '.repeat(Math.max(GAP.length, width - cells(text.text) - cells(right)))}${right}`, at, status, header);
   const row1 = { text: top.text, spans: [...text.spans, ...top.spans] };
-  if (!named || beside) return [row1];
-  // Row 1a: flush right in `W` less the state cell's reserve and its gap, so no character of the name can
-  // reach the state cell's columns, whatever it holds (D232). Cut from the left: its end tells definitions
-  // apart, and the `…` the cut puts first takes no role (recorder spec §7.2).
-  const room1a = width - STATE_RESERVE - GAP.length;
-  const tail = fitTail(header.name, room1a);
-  const cut = tail !== header.name && tail.startsWith('…') ? 1 : 0;
-  const pad = ' '.repeat(Math.max(0, room1a - cells(tail)));
-  return [row1, join([pad, tail.slice(0, cut), marked(tail.slice(cut), 'muted')], '')];
+  return !named || beside ? [row1] : [row1, nameRow(header.name, width)];
+}
+
+/** Row 1a: the harness's name flush right in `W` less the state cell's reserve and its gap, so no character
+ *  of it can reach the state cell's columns, whatever it holds (D232). Cut from the left: its end tells
+ *  definitions apart, and the `…` the cut puts first takes no role (recorder spec §7.2). */
+function nameRow(name: string, width: number): StyledLine {
+  const room = width - STATE_RESERVE - GAP.length;
+  const tail = fitTail(name, room);
+  const cut = tail !== name && tail.startsWith(CUT) ? CUT.length : 0;
+  const pad = ' '.repeat(Math.max(0, room - cells(tail)));
+  return join([pad, tail.slice(0, cut), marked(tail.slice(cut), 'muted')], '');
 }
 
 /** The counts row: calls and wait under the activity caption, then the files count under its own. Theme

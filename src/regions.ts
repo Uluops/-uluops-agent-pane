@@ -106,7 +106,10 @@ export const NAMES: Readonly<Record<string, string>> = {
 /** A part of a line: plain text, which draws ink, or text with its spans (recorder spec §7.2). */
 export type Part = string | StyledLine;
 
-const styled = (part: Part): StyledLine => (typeof part === 'string' ? { text: part, spans: [] } : part);
+/** Text that takes no role: ink. A fresh line each call, since a caller may push spans onto it. */
+export const plain = (text = ''): StyledLine => ({ text, spans: [] });
+
+const styled = (part: Part): StyledLine => (typeof part === 'string' ? plain(part) : part);
 
 /**
  * Text that takes one role over all of it (D246).
@@ -197,7 +200,7 @@ export function whole(parts: readonly Part[], width: number, gap = GAP): StyledL
     const line = join(parts.slice(0, n), gap);
     if (cells(line.text) <= width) return line;
   }
-  return { text: '', spans: [] };
+  return plain();
 }
 
 /** The lead row: on `error`, what went wrong, as the fact it is, in ink (D258); else the theme's epigraph,
@@ -206,7 +209,7 @@ export function whole(parts: readonly Part[], width: number, gap = GAP): StyledL
 export function leadText(header: HeaderNode): StyledLine | null {
   if (header.lead === null) return null;
   const failed = header.status.signal === 'error' && header.lead === header.status.error_kind;
-  return failed ? { text: header.lead, spans: [] } : marked(`"${header.lead}"`, 'muted');
+  return failed ? plain(header.lead) : marked(`"${header.lead}"`, 'muted');
 }
 
 /** The full header, as text until sprites draw (D139): title and version, the state cell at the right,
@@ -218,7 +221,7 @@ export function headLines(header: HeaderNode, width: number, elapsed = ''): Styl
   const status = state(header, true, width);
   // The elapsed time yields to the state cell, which is never cut.
   const clock = elapsed === '' || cells(elapsed) + GAP.length + cells(status) > width ? '' : `${elapsed}${GAP}`;
-  const version = header.version === null ? { text: '', spans: [] } : join([' ', marked(header.version, 'muted')], '');
+  const version = header.version === null ? plain() : join([' ', marked(header.version, 'muted')], '');
   const room = width - cells(clock) - cells(status) - GAP.length;
   const left = room - cells(version.text) > TITLE_FLOOR ? join([who(header, room - cells(version.text)), version], '') : who(header, room);
   // With no room for a title, status stands alone: padding it would cut it for nothing.
@@ -344,7 +347,7 @@ export function sourced(said: unknown, source: ReportNode['source']): string | n
 
 /** Cut to the width. A span keeps only the cells still drawn, and never the `…` that marks a cut. */
 export function fitLine(line: string | StyledLine, width: number): StyledLine {
-  const { text, spans } = typeof line === 'string' ? { text: line, spans: [] } : line;
+  const { text, spans } = styled(line);
   const shown = fit(text, width);
   const end = shown === text ? cells(text) : cells(shown) - 1;
   const kept: Span[] = [];

@@ -13,24 +13,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **The identity takes its roles** (recorder spec v0.7.5 §7.2 "Spans through joins", §7.6's P-d2a rows,
-  D237, D239, D244, D253, D258, D264, P-d2a). The glyph, the title and its `#N` are accent: in `who`,
-  so every header form and the row list take it, in the open pane's row 1 and in the sprite's corner.
-  The version, the epigraph and the harness's name are muted on row 1, row 1a and in `headLines`
-  (`standard`, and `focus` under `H_FLOOR`); a row's and a tile's `cache` is a muted unit word; the row
-  heading is muted, D253's one named exception, and `frame` now passes its spans, so it draws grey.
-  The task, the clock, an error kind on the lead row, counts and `reported` stay ink, and a `…` from
-  any cut, row 1a's left cut included, takes nothing. Mechanism: `regions.ts` gains `join` (parts of
-  `string | StyledLine` joined with each part's spans moved by its offset, in cells) and `marked`;
-  `whole` and `keyed` return a `StyledLine` in place, so the width rule lives once, and callers that
-  want text read `.text` until P-d2b styles their parts. `who` and `leadText` return `StyledLine`.
-  `besideSprite` takes the corner glyph's role; the card passes none, so the card waits for P-d2c.
-  **D264** (Alex 2026-11-24): at 16 colours a grounded pane's muted draws as its ink on its ground, in
-  `styleOf`, so no theme file changes for Solarized-style terminals that map `bright_black` to their
-  background. Tests: `test/identity.test.ts` (e9's identity half, e10, D264, the join); six tests
-  that read `spans[0]` or counted one span as the state now find the state span by `mark.state`
-  (`colour.test.ts`, `paint.test.ts`, `open-pane.test.ts`). 23 mutants re-anchored to the same
-  mutation in the new code; 24 new.
 - **No grey at 16 colours** (D262, Alex 2026-11-24, from his reading of P-d1b under Solarized Dark).
   Muted cells and grey borders on the terminal's background take the terminal's own text colour at 16
   colours (no SGR), and keep `#8a8a8a` / 245 at truecolor and 256. Under Solarized Dark, which maps
@@ -326,6 +308,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test lists it; consumers of `Life` gain a key.
 
 ### Changed
+
+- **The identity takes its roles** (recorder spec v0.7.5 §7.2 "Spans through joins", §7.6's P-d2a rows,
+  D237, D239, D244, D253, D258, D264, P-d2a). The glyph, the title and its `#N` are accent: in `who`,
+  so every header form and the row list take it, in the open pane's row 1 and in the sprite's corner.
+  The version, the epigraph and the harness's name are muted on row 1, row 1a and in `headLines`
+  (`standard`, and `focus` under `H_FLOOR`); a row's and a tile's `cache` is a muted unit word; the row
+  heading is muted, D253's one named exception, and `frame` now passes its spans, so it draws grey.
+  The task, the clock, an error kind on the lead row, counts and `reported` stay ink, and a `…` from
+  any cut, row 1a's left cut included, takes nothing. Mechanism: `regions.ts` gains `join` (parts of
+  `string | StyledLine` joined with each part's spans moved by its offset, in cells) and `marked`;
+  `whole` and `keyed` return a `StyledLine` in place, so the width rule lives once, and callers that
+  want text read `.text` until P-d2b styles their parts. `who` and `leadText` return `StyledLine`.
+  `besideSprite` takes the corner glyph's role; the card passes none, so the card waits for P-d2c.
+  **D264** (Alex 2026-11-24): at 16 colours a grounded pane's muted draws as its ink on its ground, in
+  `styleOf`, so no theme file changes for Solarized-style terminals that map `bright_black` to their
+  background. Tests: `test/identity.test.ts` (e9's identity half, e10, D264, the join); six tests
+  that read `spans[0]` or counted one span as the state now find the state span by `mark.state`
+  (`colour.test.ts`, `paint.test.ts`, `open-pane.test.ts`). 23 mutants re-anchored to the same
+  mutation in the new code; 24 new. Identity text drew as ink before this, and the row heading plain.
+- **Review run #30's fixes to P-d2a** (post-implementation + code-auditor, PASS, avg 91.33). Two
+  mutants test-architect ran outside the suite survived: a cut keeping one cell less of the title's
+  accent (`fitLine`'s end, `cells(shown) - 2`) and an error with no kind drawn as its kind (dropping
+  `leadText`'s `lead === error_kind`). Tests now assert the title up to its cut and its `#N` keep the
+  accent (row, row 1, a wide CJK title cut in a 60-column frame, at 256 colours too), that `who` with
+  no room for `#N` drops it and leaves no span, and that an error with no kind keeps the epigraph quoted
+  and muted. The all-tier sweep in `colour.test.ts` now checks every span, not only the state: inside
+  its line, no cell in two spans, no role on a `…`. The heading check covers every non-space cell, not
+  the first. Row 1a's cut is found by `CUT` (`words.ts`), not a copied `'…'`, in its own `nameRow`;
+  `plain()` replaces the repeated `{ text: '', spans: [] }`. Five new mutants, ten re-anchored. Two
+  allocation findings (`cellsOf` discarding `who`'s spans, `facts` joining every try) were measured,
+  not fixed: e12 at P-d2a is tiles 7.82 ms, cards 2.29, focus 2.82, open 1.74, against P-d1b's 7.78,
+  2.29, 2.82 and 1.69.
 
 - **`preview` opens one pane** (D257). It selects the finished agent, so the frame is that agent's
   open pane, the row heading and the working agent as a row, where it drew two panes in a grid with
