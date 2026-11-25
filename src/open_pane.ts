@@ -52,6 +52,7 @@ import {
   whole,
   who,
   type Look,
+  type Part,
   type ReportView,
   type Surface,
 } from './regions.js';
@@ -135,13 +136,14 @@ function stateCell(header: HeaderNode, room = STATE_RESERVE): string {
 /** A column beside the sprite's space: each row prefixed by its row of the space, the glyph in its corner
  *  (D192), the space kept six rows tall. A styled row's spans move with it. `corner` is the glyph's role:
  *  the open pane's takes the accent (recorder spec §7.6); the card's waits for P-d2c and passes none. */
-function besideSprite(column: readonly (string | StyledLine)[], glyph: string | null, corner: SpanRole | null = null): StyledLine[] {
+function besideSprite(column: readonly Part[], glyph: string | null, corner: SpanRole | null = null): StyledLine[] {
   const lines: StyledLine[] = [];
   for (let row = 0; row < Math.max(SPRITE_ROWS, column.length); row += 1) {
     const mark = row === 0 && glyph !== null ? glyph : '';
     const head = corner === null ? join([mark]) : marked(mark, corner);
     const line = column[row];
-    if (line === undefined || line === '') lines.push(head);
+    // An empty row, plain or styled, draws the sprite's cell alone, with no padding after it (run #31).
+    if (line === undefined || (typeof line === 'string' ? line : line.text) === '') lines.push(head);
     else lines.push(join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], ''));
   }
   return lines;
@@ -192,42 +194,51 @@ function nameRow(name: string, width: number): StyledLine {
  *  on the row, so the ledger under the band drops its own only where this one is drawn (§6.6). */
 function countsRow(tree: PaneTree, look: Look, counters: CountersNode, ledger: FilesNode | undefined, width: number): { readonly line: StyledLine; readonly files: boolean } {
   const { calls, waited } = activityParts(counters);
-  // Captions take the accent; the counts are ink and `tools` and `waited` muted, from `activityParts`.
-  const row = (activity: string, files: string | null, wait: boolean) => {
-    const head = join([...(activity === '' ? [] : [marked(activity, 'accent')]), calls], ' ');
+  // A caption takes the accent, drawn to the cells it is given: a cut one ends in `…`, which `fitLine` leaves
+  // unmarked (recorder spec §7.2; run #31). The counts are ink, and `tools` and `waited` muted.
+  const drawn = (text: string, at = cells(text)): StyledLine => fitLine(marked(text, 'accent'), at);
+  const row = (activity: StyledLine, files: StyledLine | null, wait: boolean) => {
+    const head = join([...(activity.text === '' ? [] : [activity]), calls], ' ');
     const group = wait ? join([head, waited]) : head;
     const shown = ledger !== undefined && files !== null;
-    return { line: join([group, ...(shown ? [join([marked(files, 'accent'), String(ledger.count)], ' ')] : [])], GROUP), files: shown };
+    return { line: join([group, ...(shown ? [join([files, String(ledger.count)], ' ')] : [])], GROUP), files: shown };
   };
   const fits = (r: { readonly line: StyledLine }) => cells(r.line.text) <= width;
-  let activity = caption(tree, look, counters);
-  let files = ledger === undefined ? null : caption(tree, look, ledger);
-  if (fits(row(activity, files, true))) return row(activity, files, true);
+  const activity = caption(tree, look, counters);
+  const files = ledger === undefined ? null : caption(tree, look, ledger);
+  // The cells each caption is drawn to. Cutting `fit`'s output again is the same as cutting the caption to
+  // the narrower width, so stepping these down cuts as the captions once were cut, a cell at a time.
+  let a = cells(activity);
+  let f = files === null ? 0 : cells(files);
+  const full = () => row(drawn(activity, a), files === null ? null : drawn(files, f), true);
+  const first = full();
+  if (fits(first)) return first;
   // Cut the wider theme caption a cell at a time, neither under three cells. A default caption is the
   // spec's word, never a theme value, so it is never cut: it is drawn whole or dropped.
-  const themed = (text: string | null, label: string | undefined) => text !== null && text !== label && cells(text) > TITLE_MIN;
-  while (!fits(row(activity, files, true))) {
-    const a = themed(activity, counters.label) ? cells(activity) : 0;
-    const f = themed(files, ledger?.label) ? cells(files as string) : 0;
-    if (a === 0 && f === 0) break;
-    if (a >= f) activity = fit(activity, a - 1);
-    else files = fit(files as string, f - 1);
+  const themed = (text: string | null, label: string | undefined, at: number) => (text !== null && text !== label && at > TITLE_MIN ? at : 0);
+  for (let r = first; !fits(r); r = full()) {
+    const ac = themed(activity, counters.label, cells(drawn(activity, a).text));
+    const fc = files === null ? 0 : themed(files, ledger?.label, cells(drawn(files, f).text));
+    if (ac === 0 && fc === 0) break;
+    if (ac >= fc) a = ac - 1;
+    else f = fc - 1;
   }
-  if (fits(row(activity, files, true))) return row(activity, files, true);
+  const cut = full();
+  if (fits(cut)) return cut;
   // The default captions with the wait are not tried: they are at least as wide as theme captions cut to
   // three cells, which did not fit. So the wait goes, under the default captions, and then the activity
   // caption and, last, the files part, each whole.
   const label = ledger === undefined ? null : ledger.label;
-  const bare = row(counters.label, label, false);
+  const bare = row(drawn(counters.label), label === null ? null : drawn(label), false);
   if (fits(bare)) return bare;
-  const filed = ledger === undefined || label === null ? [] : [join([marked(label, 'accent'), String(ledger.count)], ' ')];
+  const filed = ledger === undefined || label === null ? [] : [join([drawn(label), String(ledger.count)], ' ')];
   const line = whole([calls, ...filed], width, GROUP);
   return { line, files: filed.length > 0 && line.text !== calls.text && line.text !== '' };
 }
 
 /** The header's column and the space beside it, or `null` where the tier has no H. */
 export interface OpenHead {
-  readonly lines: readonly (string | StyledLine)[];
+  readonly lines: readonly Part[];
   /** The regions drawn here, which `paint` does not draw again under the band. */
   readonly beside: ReadonlySet<RegionNode['region']>;
   /** The meter's bar and legend are on its row here, so nothing of the meter draws under the band. */
@@ -300,7 +311,7 @@ function reportRule(report: ReportNode, cap: string, width: number): StyledLine 
  *  theme's closing, so no theme text sits between the provenance and what it labels. With no report, the
  *  caption and `—`, and whatever body the shell read, labelled (D100). The body stays out of the tree:
  *  the shell reads it for the open pane only. */
-export function reportPart(report: ReportNode, cap: string, voiced: boolean, look: Look, body: ReportView | undefined, width: number): (string | StyledLine)[] {
+export function reportPart(report: ReportNode, cap: string, voiced: boolean, look: Look, body: ReportView | undefined, width: number): Part[] {
   const lines = bodyLines(body, width);
   // With no report the `—` stands alone, an unknown, ink; the caption takes the accent.
   if (!report.ready) return [join([marked(cap, 'accent'), '—']), ...lines];
@@ -318,7 +329,7 @@ export function reportPart(report: ReportNode, cap: string, voiced: boolean, loo
  * verdict with its source, the findings, the ledger's rows, the report rule, the body under its label and,
  * last, the theme's closing, so no theme text sits between the provenance and what it labels.
  */
-export function underBand(tree: PaneTree, surface: Surface, look: Look, open: OpenHead): (string | StyledLine)[] {
+export function underBand(tree: PaneTree, surface: Surface, look: Look, open: OpenHead): Part[] {
   const { width } = surface;
   const find = <T extends RegionNode>(kind: T['region']) => (open.beside.has(kind) ? undefined : (tree.regions.find((r) => r.region === kind) as T | undefined));
   const header = tree.regions[0] as HeaderNode;
@@ -398,7 +409,7 @@ export const CARD_FLOOR = COLUMN_AT + STATE_RESERVE;
 
 /** The card's lines above its strip, and where `paint` may cut them from. */
 export interface CardHead {
-  readonly lines: readonly (string | StyledLine)[];
+  readonly lines: readonly Part[];
   /** The rows never cut: the sprite's space and what is beside it. */
   readonly headed: number;
   /** The outcome's first row, kept when a short card cuts upward from the row above it. */
@@ -421,7 +432,7 @@ export function cardHead(tree: PaneTree, header: HeaderNode, surface: Surface): 
     region.region === 'token_meter' ? meterRow(region, w) : region.region === 'findings' ? findingsRow(region, w) : null;
   const status = stateCell(header, room);
   const task = header.task === null ? [] : twoRows(header.task, room);
-  const column: (string | StyledLine)[] = [
+  const column: Part[] = [
     // The card's title and glyph take their roles in P-d2c (recorder spec §7.7).
     who({ ...header, glyph: null }, room).text,
     stated(status, 0, status, header),
@@ -429,7 +440,7 @@ export function cardHead(tree: PaneTree, header: HeaderNode, surface: Surface): 
     task[1] ?? '',
     ...tree.regions.filter((r) => regions.has(r.region)).map((r) => line(r, room) ?? ''),
   ];
-  const lines: (string | StyledLine)[] = besideSprite(column, header.glyph);
+  const lines: Part[] = besideSprite(column, header.glyph);
   const headed = lines.length;
   let action: number | null = null;
   for (const region of tree.regions) {

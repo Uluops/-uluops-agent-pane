@@ -9,6 +9,7 @@ import { applyLayout, type HeaderNode, type Layout } from '../src/apply_layout.j
 import { cells } from '../src/cells.js';
 import { composeCanvas, compose, type PaintedPane } from '../src/compose.js';
 import type { Signal } from '../src/derive.js';
+import { lookOf } from '../src/frame.js';
 import { paint, paintStyled } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';
 import type { Theme } from '../src/resolve.js';
@@ -84,6 +85,36 @@ test('every pane marks exactly one state cell, in its tone, at every tier and wi
     }
   }
   assert.equal(checked, SIGNALS.length * TIERS.length * 117);
+});
+
+// With a theme's voice: its captions are the theme's, and only they can be cut to fit (§6.3), so a cut
+// inside a paint function is reached only here (run #31, code-auditor: the plain sweep never cut one).
+test('under each worked theme\'s voice, no role lands on a cut\'s …, and every span is inside its line, once per cell', () => {
+  let checked = 0;
+  for (const name of ['socrates', 'nietzsche', 'confucius', 'rams']) {
+    const theme = json<Theme>(`${name}.theme.json`);
+    for (const view of [sample, viewOf('working')]) {
+      for (const tier of TIERS) {
+        const tree = applyLayout(layout, view, theme, { tier, ordinal: 2 });
+        for (let width = 8; width <= 200; width += 1) {
+          for (const line of paintStyled(tree, { width, rows: 60 }, lookOf(theme))) {
+            const taken = new Set<number>();
+            for (const span of line.spans) {
+              const where = `${name} ${tier} ${width}: ${JSON.stringify(line.text)}`;
+              assert.ok(span.at >= 0 && span.cells > 0 && span.at + span.cells <= cells(line.text), `${where}: inside its line`);
+              for (let x = span.at; x < span.at + span.cells; x += 1) {
+                assert.ok(!taken.has(x), `${where}: cell ${x} in one span only`);
+                taken.add(x);
+              }
+              if (!('state' in span.mark)) assert.ok(!slice(line.text, span.at, span.cells).includes('…'), `${where}: a cut mark takes no role`);
+            }
+          }
+          checked += 1;
+        }
+      }
+    }
+  }
+  assert.equal(checked, 4 * 2 * TIERS.length * 193);
 });
 
 test('a wide title moves the state cell by cells, not characters', () => {

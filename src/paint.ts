@@ -163,7 +163,7 @@ function headerLine(header: HeaderNode, width: number): StyledLine {
 
 /** The count whole or not at all; the top finding gets what is left, its title clipping. Its mark takes
  *  the accent (D245); the count and the title are ink. */
-function findingsLine({ brief: text, rows }: FindingsNode, width: number): string | StyledLine {
+function findingsLine({ brief: text, rows }: FindingsNode, width: number): Part {
   if (cells(text) > width) return '';
   const [top] = rows;
   const room = width - cells(text) - GAP.length;
@@ -205,7 +205,7 @@ export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_L
   const strip = band !== undefined && band.mode !== 'full' && surface.span !== undefined ? recorderLines(band, surface.span, width, surface.scale) : null;
   const drawn = strip !== null && strip.lines.length > 0 ? strip : null;
   const reserve = drawn === null || band === undefined ? 0 : band.mode === 'line' ? drawn.lines.length : band.partial ? 0 : 1;
-  const lines: (string | StyledLine)[] = [];
+  const lines: Part[] = [];
   let headed = 0;
   let action: number | null = null;
   // The open pane's header as q8d H (recorder spec §6.3): what it draws beside the sprite is not drawn again.

@@ -315,7 +315,7 @@ export function findingsLines(found: FindingsNode, cap: string, width: number): 
 /** Each path keeps its end, which names the file; its tape of operations prints whole or not at all.
  *  `countedThere`: the count is drawn elsewhere, on the open pane's counts row (recorder spec §6.6), so the
  *  head is the key alone, and nothing when no row uses a mark. */
-export function ledgerLines(ledger: FilesNode, cap: string, width: number, countedThere = false): (string | StyledLine)[] {
+export function ledgerLines(ledger: FilesNode, cap: string, width: number, countedThere = false): Part[] {
   const rows = ledger.rows.map(({ path, tape, thrashing }) => {
     const marks = `${tape}${thrashing ? ' ⚠' : ''}`;
     const room = width - INDENT.length - GAP.length - cells(marks);
@@ -367,7 +367,7 @@ export function sourced(said: unknown, source: ReportNode['source']): string | n
 }
 
 /** Cut to the width. A span keeps only the cells still drawn, and never the `…` that marks a cut. */
-export function fitLine(line: string | StyledLine, width: number): StyledLine {
+export function fitLine(line: Part, width: number): StyledLine {
   const { text, spans } = styled(line);
   const shown = fit(text, width);
   const end = shown === text ? cells(text) : cells(shown) - 1;

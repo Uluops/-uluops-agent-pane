@@ -43,6 +43,8 @@ test('e9: the open pane live, under BAR_BESIDE: the counts row, the action, the 
   assert.equal(roles(counts, '11 tools'), '...mmmmm', '`tools` is a unit word; the count is ink');
   assert.equal(roles(counts, '4.2s waited'), '.....mmmmmm');
   assert.equal(roles(counts, 'TEXTS EXAMINED 6'), `${all('a', 'TEXTS EXAMINED')}..`, 'the files caption; its count ink');
+  const row = 'QUESTIONS ASKED 11 tools  4.2s waited   TEXTS EXAMINED 6';
+  assert.equal(roles(counts, row), `${all('a', 'QUESTIONS ASKED')}....mmmmm.......mmmmmm...${all('a', 'TEXTS EXAMINED')}..`, 'the whole row, its gaps included');
   assert.equal(roles(find(ls, '› Read'), '› Read src/auth/session.ts'), `a${all('.', ' Read src/auth/session.ts')}`, 'the action mark (D245)');
   assert.equal(roles(find(ls, 'written'), '5 read · 1 written · +41 bash'), '..mmmm.....mmmmmmm.......mmmm', 'the tally: kinds muted; counts, `+` and `·` ink');
   const meter = find(ls, 'cache read');
@@ -63,7 +65,7 @@ test('e9: the open pane at BAR_BESIDE: the meter row carries the bar and the leg
   const meter = find(ls, 'thinking') as StyledLine;
   assert.ok(meter.text.includes('TOKENS') && meter.text.includes('▓▓'), meter.text);
   assert.equal(roles(meter, 'TOKENS'), 'aaaaaa');
-  assert.equal(roles(meter, ' · cache read'), `.${'.'}.${all('m', 'cache read')}`, 'the ` · ` is ink');
+  assert.equal(roles(meter, ' · cache read'), `...${all('m', 'cache read')}`, 'the ` · ` is ink');
   const bar = (meter.text.match(/[█▓▒▚░]{10,}/) ?? [''])[0];
   assert.equal(cells(bar), 30, 'the bar beside is BAR_FLOOR wide');
   assert.equal(roles(meter, bar), all('a', bar));
@@ -84,6 +86,41 @@ test('e9: the open pane done: the verdict, the findings and their key, the repor
   const closing = find(ls, 'I know that I know nothing');
   assert.equal(roles(closing, '— I know that I know nothing.'), all('a', '— I know that I know nothing.'), 'the closing, its `—` with it (D254)');
   assert.equal(roles(closing, '  —'), '..a', 'the indent before it takes nothing');
+});
+
+test('e9: a paused agent\'s `⏸` takes the accent; a live report not ready is `pending`, ink', () => {
+  const paused: PaneView = { ...live, activity: { ...live.activity, open_block: 'AskUserQuestion', block_s: 12 } as PaneView['activity'] };
+  const ls = lines('focus', 150, paused);
+  const action = find(ls, '⏸') as StyledLine;
+  assert.ok(action !== undefined && action.text.includes('AskUserQuestion'), ls.map((l) => l.text).join('\n'));
+  assert.equal(roles(action, '⏸ AskUserQuestion'), `a${all('.', ' AskUserQuestion')}`);
+  // Not ready is no report yet: the view carries none until it is read (project.ts).
+  const waiting: PaneView = { ...live, report: null };
+  const states = find(lines('focus', 150, waiting), 'pending');
+  assert.equal(roles(states, 'THE DIALOGUE pending'), `${all('a', 'THE DIALOGUE')}${all('.', ' pending')}`, '`pending` is a state of a count, ink (D253)');
+});
+
+test('e9: a done agent draws no action row, and its tally keeps its roles', () => {
+  const done: PaneView = { ...sample, status: { ...sample.status, signal: 'done' } };
+  const ls = lines('focus', 160, done);
+  assert.equal(find(ls, '› Read'), undefined, 'the action is drawn only while the agent is live');
+  assert.equal(roles(find(ls, 'written'), '5 read · 1 written'), '..mmmm.....mmmmmmm');
+});
+
+test('e9: the counts row at its narrowest keeps the files caption, and the report rule\'s shorter forms keep their roles', () => {
+  // A layout whose own activity label is too long to stand beside the counts at H's least width.
+  const long: Layout = { ...layout, labels: { ...layout.labels, counters: 'EVERYTHING THE AGENT DID' } };
+  const tree = applyLayout(long, live, { theme_id: 'plain', sprite: { glyph: 'o' } }, { tier: 'focus', ordinal: 3 });
+  const ls = paintStyled(tree, { width: H_FLOOR + COLUMN_AT, rows: 60, life: LIFE });
+  const counts = find(ls, 'tools') as StyledLine;
+  assert.ok(counts !== undefined && !counts.text.includes('EVERYTHING') && counts.text.includes('FILES 6'), counts?.text);
+  assert.equal(roles(counts, '11 tools   FILES 6'), '...mmmmm...aaaaa..', 'no activity caption; the files caption still the accent');
+  const report = applyLayout(layout, sample, socrates, { tier: 'focus', ordinal: 3 }).regions.find((r) => r.region === 'report') as ReportNode;
+  const rule = (width: number) => reportPart(report, 'THE DIALOGUE', true, look, undefined, width)[0] as StyledLine;
+  assert.equal(letters(rule(40)), `m.${all('.', '4.1 kB')}.m.${all('.', 'transcript')}.m.${all('.', '3f9a5d1c')}.m`, 'no caption');
+  assert.equal(letters(rule(25)), `m.${all('.', '4.1 kB')}.m.${all('.', '3f9a5d1c')}.m`, 'no store');
+  assert.equal(letters(rule(15)), `m.${all('.', '3f9a5d1c')}.m`, 'the id alone between dashes');
+  assert.equal(letters(rule(9)), all('.', '3f9a5d1c'), 'the id bare');
 });
 
 test('e9: a focus pane under H_FLOOR and standard: the meter, counters and ledger with their captions', () => {

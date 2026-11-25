@@ -8,11 +8,11 @@ rows, tiles, cards and larger panes, by how many fit, in one design for every ag
 in `~/.uluops/panes/` sets an agent's title, words and glyph, the open pane's ground and ink, and the
 cursor border's accent, which also colours the agent's glyph and title, the captions, the meter's bar
 and the finding and action marks; the version, epigraph, harness name and the words a count is counted
-in go quieter. A card's head is not coloured yet. A pane with no theme, which is every pane until you add one, draws grey borders (see **Colour**
-under [Reading a pane](#reading-a-pane)). `agent-pane hooks install` adds `BLOCKED` and the
-session's end (not when it is killed with `SIGKILL`: see [Hooks](#hooks)). Not yet: shipped themes
-and `--host-surface`. Not published: it will go out restricted and unlicensed until it is
-polished. Claude Code on macOS and Linux only.
+in go quieter. A card's head is not coloured yet. A pane with no theme, which is every pane until you
+add one, draws grey borders (see **Colour** under [Reading a pane](#reading-a-pane)). `agent-pane
+hooks install` adds `BLOCKED` and the session's end (not when it is killed with `SIGKILL`: see
+[Hooks](#hooks)). Not yet: shipped themes and `--host-surface`. Not published: it will go out
+restricted and unlicensed until it is polished. Claude Code on macOS and Linux only.
 
 ## Install
 
@@ -201,12 +201,14 @@ Each region names its glyphs on its own header line. All of them:
     `cache` word where a row or tile draws one; the task, an error and counts are the text colour, and
     the state keeps its fixed colour. At 16 colours an open pane's muted words take its ink, for the
     same reason borders lose their grey.
-  - **A pane's regions** take the same accent for their captions, the meter's bar and the legend's
-    blocks, the finding marks (`▲ ● ○`), the action marks (`›`, `⏸`) and a theme's closing line, its
-    `—` with it. The words a count is counted in are muted: `tools`, `waited`, `read`, `written`,
+  - **A pane's regions,** on every pane that draws them, take the same accent for their captions, the
+    meter's bar and the legend's blocks, the finding marks (`▲ ● ○`, before a key's count and at the
+    head of a finding's row, its title the text colour), the action marks (`›`, `⏸`) and a theme's
+    closing line, its `—` with it. The words a count is counted in are muted: `tools`, `waited`, `read`, `written`,
     `cache read`, the legend's names, the findings and file keys' words and `more`; so are the report
     rule's dashes and `·`. Counts, `reported`, `ready`, `pending`, a finding's title, the verdict, the
-    report's size, store and id, and the file keys' marks are the text colour. The recorder's band
+    report's size, store and id (an unknown `—` among them), and the file keys' marks are the text
+    colour. The recorder's band
     and strips take no colour.
   - **A card's head** (beside its sprite's space), its tally and its outcome take no colour yet: a
     card's glyph and title are the text colour until a later build.
