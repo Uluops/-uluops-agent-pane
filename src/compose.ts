@@ -3,11 +3,13 @@
 // frame is a grid of terminal cells, not of characters: a wide character takes two, and whatever
 // overwrites half of one blanks the other half, so text can't shift a neighbour. Every character on
 // screen passes `clean` here, whichever path it took. Colour isn't text: each cell carries a mark beside
-// its character (U13b), so no escape code rides in a string, and whatever writes a cell writes its mark.
+// its character (U13b), so no escape code rides in a string. A cell under a span takes the span's mark as
+// it is written; then one pass over each pane's rectangle settles every cell that is not the state's into
+// that pane's role and paint (recorder spec §7.3), so every rule about a pane's cells lives in one loop.
 import type { Placement, Viewport } from './arrange.js';
 import { cells, fit } from './cells.js';
 import { clean } from './sanitize.js';
-import type { Mark, Span } from './style.js';
+import type { CellMark, CellRole, Mark, PaneMark, PanePaint, Span } from './style.js';
 
 export interface PaintedPane extends Placement {
   readonly lines: readonly string[];
@@ -15,12 +17,15 @@ export interface PaintedPane extends Placement {
   readonly spans?: readonly (readonly Span[])[];
   /** The axis its bottom border carries (recorder spec §5.5), `w − 2` cells; blanks take the edge. */
   readonly bottom?: string;
+  /** Its theme's palette and whether it stands on that ground (D247). Absent, it draws unthemed: the
+   *  failed pane, the row heading and the grid's key. */
+  readonly paint?: PanePaint;
 }
 
 /** The frame as cells: a character per cell, and the mark it is drawn with. */
 export interface Canvas {
   readonly chars: readonly (readonly string[])[];
-  readonly marks: readonly (readonly (Mark | null)[])[];
+  readonly marks: readonly (readonly (CellMark | null)[])[];
 }
 
 export type { Viewport };
@@ -33,7 +38,8 @@ export function inner({ w, h }: Placement): { readonly width: number; readonly r
 /** One row of cells. `''` is the right half of the wide character to its left. */
 type Row = string[];
 
-type Marks = (Mark | null)[];
+/** While a frame is composed, a cell can still hold a span's role, which the pass settles. */
+type Marks = (Mark | CellMark | null)[];
 
 /** A blanked half takes no mark: it is a space nobody painted. */
 function set(row: Row, marks: Marks, at: number, value: string, mark: Mark | null): void {
@@ -57,9 +63,58 @@ function fitted(text: string, width: number, spans: readonly Span[] = []): [stri
   return [shown, spans.flatMap((span) => (span.at < end ? [{ ...span, cells: Math.min(span.cells, end - span.at) }] : []))];
 }
 
-/** The mark a span puts on the cell `offset` cells into a line, if any. */
+/** The mark a span puts on the cell `offset` cells into a line, if any. The state wins over a role laid
+ *  on the same cell, whatever order the spans were pushed in (D241). */
 function markAt(spans: readonly Span[], offset: number): Mark | null {
-  return spans.find((span) => offset >= span.at && offset < span.at + span.cells)?.mark ?? null;
+  let found: Mark | null = null;
+  for (const span of spans) {
+    if (offset < span.at || offset >= span.at + span.cells) continue;
+    if ('state' in span.mark) return span.mark;
+    found ??= span.mark;
+  }
+  return found;
+}
+
+/** A border's line characters (D252). Anything else drawn in a border is text, and takes ink. */
+const LINES = new Set(['─', '━', '│', '┌', '┐', '└', '┘']);
+const UNTHEMED: PanePaint = { palette: null, grounded: false };
+
+/**
+ * The pass over one pane's rectangle, after its text (recorder spec §7.3). A state mark stays; a span's
+ * role takes the pane's paint; every other cell takes its position's role: a line character on the
+ * border is the border's (`cursor` on the cursor pane, `muted` elsewhere), a row's first column is
+ * `cursor` on the cursor's row, where `▸` is drawn (D250, found by position, never by character), and
+ * the rest, blanks and border text included, is `ink`. One mark per role per pane, at most four.
+ */
+function settle(canvas: readonly Row[], marking: readonly Marks[], pane: PaintedPane, top: number, cursor: string | null | undefined): void {
+  const paint = pane.paint ?? UNTHEMED;
+  const made = new Map<CellRole, PaneMark>();
+  const markOf = (role: CellRole): PaneMark => {
+    const known = made.get(role);
+    if (known !== undefined) return known;
+    const mark = { role, paint };
+    made.set(role, mark);
+    return mark;
+  };
+  const selected = pane.id === cursor;
+  const edge: CellRole = selected ? 'cursor' : 'muted';
+  const bottom = top + pane.h - 1;
+  const right = pane.x + pane.w - 1;
+  for (let y = Math.max(0, top); y <= bottom; y += 1) {
+    const row = canvas[y];
+    const marks = marking[y];
+    if (row === undefined || marks === undefined) break;
+    for (let x = Math.max(0, pane.x); x <= right && x < row.length; x += 1) {
+      const mark = marks[x] ?? null;
+      if (mark !== null && 'state' in mark) continue;
+      let role: CellRole;
+      if (mark !== null && !('paint' in mark)) role = mark.role;
+      else if (pane.h === 1) role = selected && x === pane.x ? 'cursor' : 'ink';
+      else if ((y === top || y === bottom || x === pane.x || x === right) && LINES.has(row[x] as string)) role = edge;
+      else role = 'ink';
+      marks[x] = markOf(role);
+    }
+  }
 }
 
 function put(canvas: readonly Row[], marking: readonly Marks[], x: number, y: number, text: string, spans: readonly Span[] = [], shift = 0): void {
@@ -124,6 +179,7 @@ export function composeCanvas(placed: readonly PaintedPane[], line: string, view
     if (h === 1) {
       const [text, spans] = fitted(pane.lines[0] ?? '', space.width, pane.spans?.[0]);
       put(canvas, marks, x, y, `${pane.id === cursor ? '▸ ' : '  '}${text}`, spans, 2);
+      settle(canvas, marks, pane, y, cursor);
       continue;
     }
     const line = pane.id === cursor ? '━' : '─';
@@ -140,6 +196,9 @@ export function composeCanvas(placed: readonly PaintedPane[], line: string, view
       put(canvas, marks, x, y + k, '│');
       put(canvas, marks, x + w - 1, y + k, '│');
     }
+    settle(canvas, marks, pane, y, cursor);
   }
-  return { chars: canvas, marks };
+  // Only the view line and the space between panes are outside every rectangle, and no span reaches
+  // them, so no role is left unsettled.
+  return { chars: canvas, marks: marks as (CellMark | null)[][] };
 }

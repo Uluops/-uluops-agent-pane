@@ -69,7 +69,7 @@ export interface ReportView {
 
 
 /** The theme's words for a view: captions over data regions, and the report's closing line. Only
- *  `paint` reads them, so the tree stays profile-blind (D18). Plain until themes load (U18). */
+ *  `paint` reads them, so the tree stays profile-blind (D18). */
 export interface Look {
   readonly labels: Readonly<Partial<Record<Captioned, string>>>;
   readonly closing: string | null;

@@ -12,6 +12,7 @@ import { project, type PaneView, type ViewHealth } from './project.js';
 import { cells } from './cells.js';
 import { keyLine, peakRate, scalePart, type KeyPart, type Scale, type StripSpan } from './recorder.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
+import { paletteOf, type Palette } from './style.js';
 import { viewLine, type ViewNotice } from './view_line.js';
 import { H_TIER } from './open_pane.js';
 import { lifeOf, member, waveSpans, type Member } from './wave.js';
@@ -59,7 +60,7 @@ export interface Frame {
 
 /** A theme's captions and closing line, for `paint` (D156). A loaded theme passed the validator, so the
  *  shape is checked here only against a hand-built one: anything else reads as plain. `paint` uses them
- *  only where the tier carries voice, so `--plain` stays plain. */
+ *  only where the tier carries voice, so `--plain` keeps the pane's own words (colour is not words, D251). */
 export function lookOf(theme: Theme): Look {
   const voice = theme['voice'];
   if (voice === null || typeof voice !== 'object') return PLAIN_LOOK;
@@ -168,6 +169,14 @@ export function frame(
       // A pane whose band throws adds nothing to the scale; it paints, or fails, on its own below.
     }
   });
+  // Each theme's palette once per frame (D248), in a map local to this call: a module cache would be
+  // memory a stage may not keep. `paletteOf` runs inside the pane's `try`, so a throw there is that
+  // pane's `pane failed`, never an unthemed look that can't be told from a drop.
+  const palettes = new Map<Theme, Palette | null>();
+  const paletteFor = (theme: Theme): Palette | null => {
+    if (!palettes.has(theme)) palettes.set(theme, paletteOf(theme));
+    return palettes.get(theme) ?? null;
+  };
   const keyed: (readonly KeyPart[])[] = [];
   const placed: PaintedPane[] = plan.placements.map((placement, k) => {
     const { agent } = of(placement.id);
@@ -182,7 +191,11 @@ export function frame(
       const lived = placement.tier !== H_TIER ? {} : { ordinal, ...(life === null ? {} : { life }) };
       const { lines, bottom, key } = paintPane(tree, { ...space, ...banded, ...lived, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
       if (key !== undefined) keyed.push(key);
-      return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans), ...(bottom === undefined ? {} : { bottom }) };
+      // D235, D238: only the open pane stands on its ground, and only a dark theme's, on a `theme` surface.
+      // Every other pane, row and grid member stands on the terminal's.
+      const palette = paletteFor(theme);
+      const grounded = placement.scroll !== undefined && tree.surface === 'theme' && palette !== null && !palette.light;
+      return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans), paint: { palette, grounded }, ...(bottom === undefined ? {} : { bottom }) };
     } catch {
       const name = agent.identity['name'];
       return { ...placement, lines: [`${typeof name === 'string' ? name : 'Agent'}  pane failed`] };

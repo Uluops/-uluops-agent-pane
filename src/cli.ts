@@ -11,7 +11,8 @@ import type { ProvenanceRefusal } from './install.js';
 
 const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain] [--no-mouse]
                               a pane per subagent of one session; q quits; the wheel scrolls
-                              an open pane, and --no-mouse leaves the mouse to the terminal
+                              an open pane, and --no-mouse leaves the mouse to the terminal;
+                              --plain is plain words, and NO_COLOR=1 turns colour off
                               exits 0, 2 on a refusal, 1 on an internal failure, 128+n on signal n
        agent-pane sessions [--since <age>] [--folder <path>] [--all]
                               list sessions, newest first: id, age, agents, folder; the newest

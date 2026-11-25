@@ -3929,6 +3929,32 @@ const cacheText`,
     from: `Object.hasOwn(STATE_STYLE, mark.state) ? STATE_STYLE[mark.state] : {}`,
     to: `STATE_STYLE[mark.state]`,
   },
+  // P-d1b (recorder spec §7.2-§7.5): the canvas, e1-e3, e5's drawn half and e8.
+  { file: STYLE, name: `P-d1b: every trailing blank is coloured (e1)`, from: `const coloured = (mark: CellMark | null | undefined) => mark != null && sgr(styleOf(mark, depth), depth) !== '';`, to: `const coloured = (mark: CellMark | null | undefined) => true;` },
+  { file: TTY, name: `P-d1b: --plain turns colour off (e1, D251)`, from: `this.depth = options.depth ?? 'none';`, to: `this.depth = options.plain === true ? 'none' : (options.depth ?? 'none');` },
+  { file: COMPOSE, name: `P-d1b: a box is never settled (e2)`, from: `    settle(canvas, marks, pane, y, cursor);
+  }
+  // Only the view line`, to: `  }
+  // Only the view line` },
+  { file: COMPOSE, name: `P-d1b: a row is never settled (e2, e3)`, from: `      settle(canvas, marks, pane, y, cursor);
+      continue;`, to: `      continue;` },
+  { file: COMPOSE, name: `P-d1b: span roles left unsettled (e2)`, from: `if (mark !== null && !('paint' in mark)) role = mark.role;`, to: `if (mark !== null && !('paint' in mark)) continue;` },
+  { file: COMPOSE, name: `P-d1b: the accent on every border (e3)`, from: `const edge: CellRole = selected ? 'cursor' : 'muted';`, to: `const edge: CellRole = 'cursor';` },
+  { file: COMPOSE, name: `P-d1b: border text takes the border's role (e3, D252)`, from: ` && LINES.has(row[x] as string)) role = edge;`, to: `) role = edge;` },
+  { file: COMPOSE, name: `P-d1b: ▸ found by character (e3, D250)`, from: `role = selected && x === pane.x ? 'cursor' : 'ink';`, to: `role = row[x] === '▸' ? 'cursor' : 'ink';` },
+  { file: COMPOSE, name: `P-d1b: the pass takes the state cell (e8, D241)`, from: `      if (mark !== null && 'state' in mark) continue;
+`, to: `` },
+  { file: COMPOSE, name: `P-d1b: markAt takes the first span, not the state (e8)`, from: `    if ('state' in span.mark) return span.mark;
+`, to: `` },
+  { file: STYLE, name: `P-d1b: every themed pane grounded in styleOf (e2)`, from: `if (palette !== null && grounded) {`, to: `if (palette !== null) {` },
+  { file: STYLE, name: `P-d1b: grounded ink drawn plain (e2)`, from: `const fg = mark.role === 'ink' ? palette.ink :`, to: `const fg = mark.role === 'ink' ? undefined :` },
+  { file: STYLE, name: `P-d1b: the drop removed when drawn (e5, D243)`, from: `const accent = palette !== null && palette.kept[depth] ? palette.accent : undefined;`, to: `const accent = palette !== null ? palette.accent : undefined;` },
+  { file: STYLE, name: `P-d1b: muted drawn plain on the terminal`, from: `  if (mark.role === 'muted') return { fg: GREY };`, to: `  if (mark.role === 'muted') return {};` },
+  { file: STYLE, name: `P-d1b: a dropped cursor draws plain, not grey (e3)`, from: `return { fg: accent ?? GREY };`, to: `return accent === undefined ? {} : { fg: accent };` },
+  { file: FRAME, name: `P-d1b: every themed pane grounded (e2)`, from: `const grounded = placement.scroll !== undefined && tree.surface === 'theme' && palette !== null && !palette.light;`, to: `const grounded = palette !== null;` },
+  { file: FRAME, name: `P-d1b: surface not read (e2, e13)`, from: `placement.scroll !== undefined && tree.surface === 'theme' && palette`, to: `placement.scroll !== undefined && palette` },
+  { file: FRAME, name: `P-d1b: a light theme grounded (e2, D238)`, from: ` && palette !== null && !palette.light;`, to: ` && palette !== null;` },
+  { file: FRAME, name: `P-d1b: frame passes no paint`, from: `paint: { palette, grounded }, `, to: `` },
   {
     file: SPRITE,
     name: `sprite shrinks`,
@@ -5280,7 +5306,10 @@ const cacheText`,
   { file: STYLE, name: `P-d1a: the reference terminal lighter`, from: `export const TERMINAL = '#1e1e1e';`, to: `export const TERMINAL = '#000000';` },
   { file: STYLE, name: `P-d1a: the shape guard reads the palette only`, from: `if (!isObject(written) || !ROLES.every((role) => isObject(written[role]))) return null;`, to: `if (!isObject(written)) return null;` },
   { file: STYLE, name: `P-d1a: an array is a palette`, from: `const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);`, to: `const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;` },
-  { file: STYLE, name: `P-d1a: ansi256 not derived for a palette`, from: `colourOf(written[role] as WrittenColour)`, to: `(written[role] as Colour)` },
+  { file: STYLE, name: `P-d1a: ansi256 not derived for a palette`, from: `lazyColour(written[role] as WrittenColour)`, to: `(written[role] as Colour)` },
+  { file: STYLE, name: `P-d1b: a lazy ansi256 derives the wrong index (e12)`, from: `derived ??= nearest256(written.truecolor);`, to: `derived ??= 16;` },
+  { file: STYLE, name: `P-d1b: a written ansi256 is derived anyway when lazy`, from: `  if (written.ansi256 !== undefined) return colourOf(written);
+  let derived`, to: `  let derived` },
   { file: CHECK, name: `P-d1a: the accent line printed for a kept accent (e7)`, from: `if (dropped.length > 0) {`, to: `if (true) {` },
   { file: CHECK, name: `P-d1a: the 16-colour basis unnamed`, from: `\${depth === 'ansi16' ? " on xterm's defaults" : ''}`, to: `` },
   { file: CHECK, name: `P-d1a: the ground line never printed (e4)`, from: `  if (palette.light) {`, to: `  if (false) {` },
@@ -6798,8 +6827,8 @@ const cacheText`,
   {
     file: FRAME,
     name: `the frame drops a card's axis`,
-    from: `spans: lines.map((l) => l.spans), ...(bottom === undefined ? {} : { bottom }) };`,
-    to: `spans: lines.map((l) => l.spans) };`,
+    from: `paint: { palette, grounded }, ...(bottom === undefined ? {} : { bottom }) };`,
+    to: `paint: { palette, grounded } };`,
   },
   {
     file: LAYOUT,

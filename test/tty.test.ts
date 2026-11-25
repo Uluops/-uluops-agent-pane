@@ -595,7 +595,9 @@ test('a terminal that refuses the first write ends the view with 1 instead of th
   assert.equal(keyboard.listenerCount('data'), 0);
 });
 
-// U13b. The only escape codes on screen are the painter's: the screen's own, and the state table's SGR.
+// U13b. The only escape codes on screen are the painter's: the screen's own, and SGR from `sgr`: the state
+// table's foreground-and-ground pairs, a grounded pane's pairs, and a lone foreground for the grey and a kept
+// accent on the terminal's background (recorder spec §7.3).
 const SCREEN_CODES = new Set(['\u001b[H', '\u001b[K', '\u001b[J', '\u001b[0m']);
 const escapes = (text: string) => text.match(/\u001b(\[[0-9;?]*[ -/]*[@-~]|.)/gu) ?? [];
 
@@ -618,6 +620,18 @@ test('with no depth the follower draws plain text, and with one it colours the s
   assert.deepEqual(rows.map((row) => row.replace(/\u001b\[[0-9;]*m/g, '').trimEnd()), plainRows);
 });
 
+test('--plain keeps colour: a plain shell at 16 colours still draws a themed pane on its ground (D251)', () => {
+  const socrates = JSON.parse(readFileSync(new URL('../../test/fixtures/socrates.theme.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+  // Bound to the session's one agent by its name, so the lone agent opens on Socrates' ground.
+  const theme = { ...socrates, agent: { name: 'scout' } } as never;
+  const rows = replayed(session(), { plain: true, depth: 'ansi16', themes: [{ source: 'user', theme }] }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
+  // Socrates' ink on its ground at 16 colours: white on black.
+  assert.ok(rows.some((row) => row.includes('\u001b[37;40m')), rows.join('\n'));
+  // `plain` is words, not colour: the same frame at `none` has no escape at all.
+  const none = replayed(session(), { plain: true, depth: 'none', themes: [{ source: 'user', theme }] }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
+  assert.ok(none.every((row) => !row.includes('\u001b')));
+});
+
 test('no escape reaches the screen but the painter’s, whatever an agent names itself', () => {
   const home = session();
   const meta = join(home, 'projects', '-w', SID, 'subagents', `agent-${AGENT}.meta.json`);
@@ -625,7 +639,7 @@ test('no escape reaches the screen but the painter’s, whatever an agent names 
   for (const depth of ['truecolor', 'ansi256', 'ansi16', 'none'] as const) {
     const out = paintScreen(replayed(home, { depth }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3)));
     assert.ok(!out.includes('\u009b') && !out.includes('\u0007'), depth);
-    const strays = escapes(out).filter((code) => !SCREEN_CODES.has(code) && !/^\u001b\[(38;[25];[\d;]+;48;[25];[\d;]+|\d{2,3};\d{2,3})m$/.test(code));
+    const strays = escapes(out).filter((code) => !SCREEN_CODES.has(code) && !/^\u001b\[(38;[25];[\d;]+?(;48;[25];[\d;]+)?|\d{2,3}(;\d{2,3})?)m$/.test(code));
     assert.deepEqual(strays, [], depth);
     assert.ok(escapes(out).some((code) => code.endsWith('m')) === (depth !== 'none'), `${depth} colours iff it has a depth`);
   }

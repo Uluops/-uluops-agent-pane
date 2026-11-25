@@ -6,7 +6,8 @@
 // latest action takes a line of its own under the tally (D130). The expanded forms, for `card`,
 // `standard` and `focus`, are text (D138–D140); the card's and the open pane's are composed in
 // `open_pane.ts` (recorder spec §6.3, §6.8). Colour isn't text: each line carries a span marking its
-// state cell, and the painter colours it from the fixed table (§8.8, U13b), so `paint` imports types only.
+// state cell, which the painter colours from the fixed table (§8.8, U13b), and `compose` gives every
+// other cell its pane's role (recorder spec §7.3), so `paint` imports types only.
 import type { CountersNode, FindingsNode, HeaderNode, PaneTree, RecorderNode, RegionNode, TokenNode } from './apply_layout.js';
 import { cells, fit } from './cells.js';
 import { CARD_TIER, cardHead, H_TIER, openHead, reportPart, underBand } from './open_pane.js';

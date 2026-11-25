@@ -4,9 +4,9 @@ A pane per subagent of a Claude Code session, in the terminal: who it is, its st
 it has read and written, and what it is doing now.
 
 **Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
-rows, tiles, cards and larger panes, by how many fit, in one plain design for every agent, with only
-the state coloured. A theme you put in `~/.uluops/panes/` sets an agent's title, words and glyph, not
-its colours yet. `agent-pane hooks install` adds `BLOCKED` and the session's end (not when it is killed with
+rows, tiles, cards and larger panes, by how many fit, in one design for every agent. A theme you put
+in `~/.uluops/panes/` sets an agent's title, words and glyph, the open pane's ground and its border's
+accent; its text colours are not drawn yet (see **Colour** under [Reading a pane](#reading-a-pane)). `agent-pane hooks install` adds `BLOCKED` and the session's end (not when it is killed with
 `SIGKILL`: see [Hooks](#hooks)). Not yet: shipped
 themes and `--host-surface`. Not published: it will go out restricted and unlicensed until it is
 polished. Claude Code on macOS and Linux only.
@@ -72,7 +72,7 @@ agent-pane follow                      # started from inside a session: that ses
                                        # anywhere else: the newest launched from this folder; says it guessed
 agent-pane follow --session 56a1c0de   # one session, by id or a unique prefix of 8+ characters
 agent-pane follow --label auth-work    # the view line's name for it
-agent-pane follow --plain              # plain words everywhere
+agent-pane follow --plain              # plain words everywhere; colour stays (NO_COLOR turns it off)
 agent-pane follow --no-mouse           # leave the mouse to the terminal: no wheel scrolling
 NO_COLOR=1 agent-pane follow           # no colour at all
 ```
@@ -178,8 +178,17 @@ Each region names its glyphs on its own header line. All of them:
   pane's own (`■ DONE`). A card draws no epigraph, no harness name and no version: open the pane
   for those.
 - **The title** is the name Claude Code reports for the agent. A theme binds to that name.
-- **Colour** marks the state only, from a fixed table, so it reads the same on every pane: 16, 256 or
-  truecolor by what `TERM` and `COLORTERM` say, none with `NO_COLOR` or `TERM=dumb`.
+- **Colour** is drawn at 16, 256 or truecolor by what `TERM` and `COLORTERM` say, and not at all with
+  `NO_COLOR` or `TERM=dumb`. `--plain` changes words, not colour.
+  - **The state** comes from one fixed table, whatever the theme, so it reads the same on every pane.
+  - **The open pane** stands on its theme's ground, its text in the theme's ink. Only a dark theme's:
+    a light one is drawn in the terminal's own colours, since the terminal is taken to be dark.
+  - **Every other pane, and every row,** stands on the terminal's background. Borders are grey, and
+    the cursor's pane (the one `↑↓` and `enter` act on, `━`) is drawn in its theme's accent, as is a
+    row's `▸`, where that accent stays readable on a dark terminal; where it doesn't, the border is
+    grey too (see [Themes](#themes)). A pane with no theme, which is every pane until you add one,
+    draws grey borders.
+  - **Titles, labels and marks** take no colour yet: that lands in a later build.
 - **Size.** Panes take the largest tier at which they all fit: rows, tiles, cards, standard panes or
   `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier, and
   an open pane is always drawn at `focus`. A pane's size follows its width and height, never what it
@@ -384,8 +393,9 @@ What these rules do not cover:
 
 A theme gives one agent its own title, epigraph, status words for `working` and `done`, captions,
 and a one-cell glyph. It can't move or hide a fact, or change a state: `BLOCKED`, `STALLED` and
-`ERROR` are the pane's, not the theme's. Its colours and sprite are in the file but not drawn yet. A
-colour gives `truecolor` and `ansi16`; `ansi256` can be left out, and is then derived from the hex.
+`ERROR` are the pane's, not the theme's. Its sprite is not drawn yet; of its colours, the open pane
+draws its ground and ink, and a selected border its accent. A colour gives `truecolor` and `ansi16`;
+`ansi256` can be left out, and is then derived from the hex.
 
 Put a `*.theme.json` directly in `~/.uluops/panes/` and bind it to the name Claude Code reports for
 the agent, the one the pane shows as its title:
@@ -456,12 +466,12 @@ socrates.theme.json: loads
   fence: /voice/labels/findings "reported" is a pane word
 ```
 
-**What the palette will leave undrawn.** Only the open pane will stand on a theme's ground; every
-other pane, and every row, stands on the terminal's, which is taken to be dark. So `validate` measures
-the accent against `#1e1e1e` at each depth, and names the depths where it falls under 3.0:1, where it
-will be dropped for the terminal's own text colour. A theme whose ground is light (luminance over 0.4)
-will be drawn on the terminal's colours, its ground, ink and muted unused. Neither is a problem: the
-theme loads and `validate` exits 0.
+**What the palette leaves undrawn.** Only the open pane stands on a theme's ground, so `ground`, `ink`
+and `muted` draw there and nowhere else; every other pane, and every row, stands on the terminal's,
+which is taken to be dark. So `validate` measures the accent against `#1e1e1e` at each depth, and names
+the depths where it falls under 3.0:1, where it is dropped: a selected border draws grey instead. A
+theme whose ground is light (luminance over 0.4) is drawn in the terminal's own colours, its ground,
+ink and muted unused. Neither is a problem: the theme loads and `validate` exits 0.
 
 ```
 confucius.theme.json: loads
@@ -471,7 +481,9 @@ confucius.theme.json: loads
 
 `#1e1e1e` is darker than most terminal themes' backgrounds, so an accent just over 3.0:1 can read
 under it on yours; and the 16-colour ratio uses xterm's default sixteen, which terminal themes remap,
-so at 16 colours the line can be wrong either way.
+so at 16 colours the line can be wrong either way. At 16 colours the grey is `bright_black`, as most
+themes' `muted` is, and some terminal themes (Solarized Dark among them) map that to their own
+background, where it may not show.
 
 - **Every drawn field** (the title, epigraph, captions, closing and status words) refuses a number in
   any script and the pane's marks (`·`, `—`, `…`, `›`, `~`, `#`, `+`, the state and severity glyphs,

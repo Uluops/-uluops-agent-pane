@@ -1,5 +1,7 @@
-// The style channel (U13b): `paintStyled` marks each pane's state cell, `composeCanvas` carries the mark
-// cell by cell, and the painter colours it. These check the marks land on the state and nowhere else.
+// The style channel (U13b, recorder spec §7.2-§7.3): `paintStyled` marks each pane's state cell,
+// `composeCanvas` carries the mark cell by cell and then settles every other cell in a pane into a role
+// with the pane's paint, and the painter colours it. These check the state lands on the state cell and
+// nowhere else, and what the pass gives every other cell.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -10,7 +12,7 @@ import type { Signal } from '../src/derive.js';
 import { paint, paintStyled } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';
 import type { Theme } from '../src/resolve.js';
-import type { Mark } from '../src/style.js';
+import type { CellMark, Mark } from '../src/style.js';
 
 const root = new URL('../../', import.meta.url);
 const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;
@@ -57,7 +59,7 @@ test('every pane marks exactly its state cell, in its tone, at every tier and wi
         const marked = lines.flatMap((line) => line.spans.map((span) => ({ line, span })));
         assert.equal(marked.length, 1, `${signal} ${tier} ${width}: one state cell`);
         const { line, span } = marked[0] as (typeof marked)[number];
-        assert.equal(span.mark.state, TONE[signal]);
+        assert.deepEqual(span.mark, { state: TONE[signal] });
         assert.ok(span.at >= 0 && span.at + span.cells <= cells(line.text), `${signal} ${tier} ${width}: inside the line`);
         const text = slice(line.text, span.at, span.cells);
         assert.ok(!text.includes('…'), `${signal} ${tier} ${width}: the cut mark is never state`);
@@ -82,31 +84,37 @@ test('a wide title moves the state cell by cells, not characters', () => {
 const N: Mark = { state: 'neutral' };
 const A: Mark = { state: 'alert' };
 const pane = (more: Partial<PaintedPane> = {}): PaintedPane => ({ id: 'a', tier: 'tile', x: 0, y: 0, w: 12, h: 3, lines: ['ab cd'], ...more });
-const marksOf = (row: readonly (Mark | null)[] | undefined) => (row ?? []).map((mark) => (mark === null ? '.' : mark.state[0]));
+/** A row's marks as letters: a state's first letter in lower case, a settled role in capitals (`I`nk,
+ *  `M`uted, `C`ursor, `A`ccent), `.` for none. */
+const ROLE_LETTER: Record<string, string> = { ink: 'I', muted: 'M', cursor: 'C', accent: 'A' };
+const marksOf = (row: readonly (CellMark | null)[] | undefined) =>
+  (row ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? mark.state[0] : (ROLE_LETTER[mark.role] ?? '?')));
 
-test('a box carries the marks inside its border, and the border is never marked', () => {
+test('a box carries its state marks inside its border; the pass gives the border its role and the rest ink', () => {
   const canvas = composeCanvas([pane({ spans: [[{ at: 3, cells: 2, mark: N }]] })], '', { cols: 12, rows: 4 });
   assert.equal(canvas.chars[2]?.join(''), '│ab cd     │');
-  assert.deepEqual(marksOf(canvas.marks[2]).join(''), '....nn......');
-  assert.ok(canvas.marks[1]?.every((mark) => mark === null) && canvas.marks[3]?.every((mark) => mark === null));
+  assert.deepEqual(marksOf(canvas.marks[2]).join(''), 'MIIInnIIIIIM');
+  assert.equal(marksOf(canvas.marks[1]).join(''), 'MMMMMMMMMMMM', 'not the cursor: the border is muted');
+  assert.equal(marksOf(canvas.marks[3]).join(''), 'MMMMMMMMMMMM');
+  assert.ok(canvas.marks[0]?.every((mark) => mark === null), 'the view line is outside every pane');
 });
 
 test('a strip shifts its marks past the cursor mark', () => {
   const canvas = composeCanvas([pane({ h: 1, spans: [[{ at: 0, cells: 2, mark: A }]] })], '', { cols: 12, rows: 2 }, 'a');
   assert.equal(canvas.chars[1]?.join('').trimEnd(), '▸ ab cd');
-  assert.equal(marksOf(canvas.marks[1]).join(''), '..aa........');
+  assert.equal(marksOf(canvas.marks[1]).join(''), 'CIaaIIIIIIII', '▸ is the cursor, by position');
 });
 
 test('a scrolled pane marks the line that is shown', () => {
   const canvas = composeCanvas([pane({ h: 3, lines: ['one', 'two'], scroll: 1, spans: [[{ at: 0, cells: 3, mark: A }], [{ at: 0, cells: 1, mark: N }]] })], '', { cols: 12, rows: 4 });
   assert.equal(canvas.chars[2]?.join('').slice(0, 4), '│two');
-  assert.equal(marksOf(canvas.marks[2]).join('').slice(0, 4), '.n..');
+  assert.equal(marksOf(canvas.marks[2]).join('').slice(0, 4), 'MnII');
 });
 
 test('a line cut by compose never marks its ellipsis', () => {
   const canvas = composeCanvas([pane({ w: 7, lines: ['abcdefgh'], spans: [[{ at: 2, cells: 6, mark: N }]] })], '', { cols: 12, rows: 4 });
   assert.equal(canvas.chars[2]?.join('').slice(0, 7), '│abcd…│');
-  assert.equal(marksOf(canvas.marks[2]).join('').slice(0, 7), '...nn..');
+  assert.equal(marksOf(canvas.marks[2]).join('').slice(0, 7), 'MIInnIM', 'the … takes ink, never a role');
 });
 
 test('a wide character half overwritten leaves its other half blank and unmarked', () => {
@@ -117,7 +125,7 @@ test('a wide character half overwritten leaves its other half blank and unmarked
   assert.equal(canvas.chars[2]?.[1], ' ');
   assert.equal(canvas.marks[2]?.[1], null);
   assert.equal(canvas.chars[2]?.[2], '│');
-  assert.equal(canvas.marks[2]?.[2], null);
+  assert.equal(marksOf(canvas.marks[2])[2], 'M', 'the second box\'s border, settled by its own pass');
 });
 
 test('compose’s text is the canvas’s, marked or not', () => {
