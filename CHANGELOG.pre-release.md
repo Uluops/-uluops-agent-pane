@@ -309,6 +309,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Review run #31's fixes to P-d2b** (post-implementation + code-auditor, PASS, avg 90.33). A theme
+  caption cut to fit the open pane's counts row drew its `…` in the accent (themed panes 52-69 columns
+  wide; code-auditor): `countsRow` now tracks each caption's width in cells and draws it with
+  `fitLine`, which leaves a cut's `…` unmarked, cutting exactly as before. The sweep that holds "no role
+  on a `…`" ran under a plain theme only, where no caption is a theme's, so it could not reach the cut;
+  it now runs under each worked theme's voice at every tier and width 8-200, and failed on `3511bc5`
+  at Socrates' 52 columns before the fix. Tests for what test-architect's own mutants found unheld:
+  `⏸`, a done pane's missing action row, `pending`, the counts row's narrowest form and the report
+  rule's shorter forms. `besideSprite` treats an empty styled row as empty. `Part` replaces the
+  spelled-out `string | StyledLine` union; `countsRow` builds each row once. Text unchanged against
+  `21e1de8` over 43,232 cases (code-auditor's probe).
+- **A pane's regions take their roles** (recorder spec v0.7.6 §7.6's P-d2b rows, D237, D245,
+  D253, D254, D258, D260, P-d2b), on every pane that draws them. Captions, theme's or layout's, take
+  the accent on every region that draws one: the meter, the findings, the file ledger, the counters, the open pane's counts row and
+  meter row, the live states line and the report rule. So do the meter's bar and the legend's blocks,
+  the finding mark in a findings key, at the head of a finding's row and before a stacked card's top
+  finding (the finding's title stays ink), the action
+  marks `›` and `⏸`, and a theme's closing line with its `—`. Unit words are muted (D253): `tools`,
+  `waited`, `read`, `written` and a tally's uncounted kinds, `cache read`, the legend's names, the
+  findings key's severity words, the file key's words and `more`. The report rule's dashes and `·` are
+  muted; its size, store and id stay ink, an unknown `—` among them (D258). Counts, `reported`, `ready`,
+  `pending`, a finding's title, the verdict, a standalone `—`, the file key's marks and the band stay
+  ink (D260). The card's head, tally and outcome read `.text` until P-d2c. Mechanism: `counted` (a count
+  and its muted unit word), `cacheRead` and `activityParts` in `regions.ts`; `tallyText`, `doing`,
+  `legendPart`, `legendLines`, `meterLines`, `findingsLines`, `ledgerLines` and `countersFull` return
+  `StyledLine`s, as do the open pane's `meterHead`, `countsRow`, `reportRule` and `reportPart`, and
+  `paint.ts`'s `findingsLine` and `countersLines`. No text changes. Tests: `test/reach.test.ts` (e9's
+  regions half, through the pane's paint in a frame, D264 on a unit word); the role-letter helpers and
+  a frame's events move to `test/roles.ts`, shared with `identity.test.ts`. 40 mutants re-anchored to
+  the same mutation in the new code; 36 new, e9's controls among them.
 - **The identity takes its roles** (recorder spec v0.7.5 §7.2 "Spans through joins", §7.6's P-d2a rows,
   D237, D239, D244, D253, D258, D264, P-d2a). The glyph, the title and its `#N` are accent: in `who`,
   so every header form and the row list take it, in the open pane's row 1 and in the sprite's corner.
