@@ -126,7 +126,7 @@
         "alert",
         "muted"
       ],
-      "description": "accent is the identity hue (sprite, glyph, title). ground/ink/muted are used only when a renderer paints a per-pane ground; hosts with their own surface (console-kit) use theirs. alert appears only in the sprite's error mood; pane state uses Tone (D13).",
+      "description": "accent is the identity hue (sprite, glyph, title, the selected border). ground/ink/muted are used only where a renderer paints a pane's ground, which agent-pane does for the open pane of a dark theme only; hosts with their own surface (console-kit) use theirs. alert appears only in the sprite's error mood; pane state uses Tone (D13).",
       "properties": {
         "ground": {
           "$ref": "#/$defs/color"

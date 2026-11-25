@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Tone } from '../src/apply_layout.js';
 import { readFileSync } from 'node:fs';
 import { ARCHETYPES } from '../src/tty.js';
-import { ANSI16, depthOf, FLOOR, LIGHT, paletteOf, render, RESET, screenRows, sgr, STATE_STYLE, styleOf, TERMINAL, type Colour, type Depth, type Mark } from '../src/style.js';
+import { ANSI16, colourOf, depthOf, GREY as GREY_COLOUR, FLOOR, LIGHT, paletteOf, render, RESET, screenRows, sgr, STATE_STYLE, styleOf, TERMINAL, type CellMark, type Colour, type Depth, type Mark } from '../src/style.js';
 
 const TONES = Object.keys(STATE_STYLE) as Tone[];
 const DEPTHS: Exclude<Depth, 'none'>[] = ['truecolor', 'ansi256', 'ansi16'];
@@ -104,8 +104,8 @@ test('a malformed colour draws nothing, and what is drawn is digits', () => {
 
 test('a tone outside the table draws plain and never throws', () => {
   for (const state of ['x', '__proto__', 'toString', 'constructor']) {
-    assert.deepEqual(styleOf({ state } as unknown as Mark), {});
-    assert.equal(render(['a'], [{ state } as unknown as Mark], 'ansi16'), 'a');
+    assert.deepEqual(styleOf({ state } as unknown as CellMark, 'ansi16'), {});
+    assert.equal(render(['a'], [{ state } as unknown as CellMark], 'ansi16'), 'a');
   }
 });
 
@@ -196,4 +196,28 @@ test("e7: paletteOf's floor and its light line are the shared constants, with no
   assert.deepEqual(body.match(/(?<![\w.$#])\d+(?:\.\d+)?(?![\w])/g) ?? [], []);
   // The check can fail.
   assert.ok(/(?<![\w.$#])\d+(?:\.\d+)?(?![\w])/.test('kept: ratio >= 3.0'));
+});
+
+test('a palette that leaves out ansi256 derives each one as colourOf does, the same on a second read (laziness itself is timed by e12)', () => {
+  const unwritten = Object.fromEntries(Object.entries(fixtureTheme('confucius')['palette'] as Record<string, { truecolor: string; ansi16: string }>).map(([role, { truecolor, ansi16 }]) => [role, { truecolor, ansi16 }]));
+  const palette = paletteOf(withPalette(unwritten));
+  assert.ok(palette !== null);
+  for (const role of ['ground', 'ink', 'accent', 'alert', 'muted'] as const) {
+    const want = colourOf(unwritten[role] as never).ansi256;
+    assert.equal(palette[role].ansi256, want, role);
+    assert.equal(palette[role].ansi256, want, `${role}, read again`);
+  }
+  // The ratios read the derived accent: Confucius's derived 65, not its written 29.
+  assert.equal(palette.onTerminal.ansi256, paletteOf(withPalette({ ...unwritten, accent: { ...(unwritten['accent'] as object), ansi256: 65 } }))?.onTerminal.ansi256);
+});
+
+test('styleOf draws an unsettled role mark plain rather than throwing (run #29)', () => {
+  for (const depth of ['truecolor', 'ansi16', 'none'] as const) assert.deepEqual(styleOf({ role: 'accent' } as unknown as CellMark, depth), {});
+});
+
+test('render reuses a shared mark\'s escape across neighbouring cells, and still changes it where marks change', () => {
+  const grey = { role: 'muted', paint: { palette: null, grounded: false } } as const;
+  const on = sgr(STATE_STYLE.neutral, 'ansi256');
+  const off = sgr({ fg: GREY_COLOUR }, 'ansi256');
+  assert.equal(render(['a', 'b', 'c', 'd'], [grey, grey, N, grey], 'ansi256'), `${off}ab${RESET}${on}c${RESET}${off}d${RESET}`);
 });

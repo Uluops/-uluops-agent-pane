@@ -671,7 +671,7 @@ test('a narrow table drops the cache column first, then findings, from every row
 test('a table cell is marked with its state\'s tone, and a heading word wider than every cell sets its column', () => {
   const blocked = named('waiter', { status: { signal: 'blocked', block_s: 60 }, tokens: { total_effective: 9_100 } });
   const { rows, heading } = table(100, [blocked]);
-  assert.equal(rows[0]?.spans[0]?.mark.state, 'attention');
+  assert.deepEqual(rows[0]?.spans[0]?.mark, { state: 'attention' });
   // `9.1k` is narrower than `tokens`, so the column is the heading's and the total ends where it ends.
   assert.equal(endOf(rows[0]!.text, '9.1k'), endOf(heading, 'tokens'));
 });

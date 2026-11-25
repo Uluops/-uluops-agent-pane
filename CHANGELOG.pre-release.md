@@ -13,6 +13,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **No grey at 16 colours** (D262, Alex 2026-11-24, from his reading of P-d1b under Solarized Dark).
+  Muted cells and grey borders on the terminal's background take the terminal's own text colour at 16
+  colours (no SGR), and keep `#8a8a8a` / 245 at truecolor and 256. Under Solarized Dark, which maps
+  `bright_black` to its own background, every grey border vanished: on a fresh install, where every
+  pane is unthemed, that was every border. The cursor pane still reads by `━` and, where kept, its
+  accent. `GREY.ansi16` stays `bright_black` as the value read at 16; nothing draws it.
+- **Review run #29's fixes to P-d1b.** `styleOf` draws an unsettled role mark plain instead of throwing
+  on its missing paint, and a test asserts every cell is settled after composing real frames, the grid
+  key's overlay among them; the role arm of `Mark` declares `paint?: never; state?: never`. A palette
+  colour whose `truecolor` is not a string, which no loader passes, is derived at once, so its throw
+  stays in the pane's `try`. `render` reuses a shared mark's escape across neighbouring cells. The tty
+  escape audit admits exactly the shapes `sgr` writes. `frame_cost.mjs` asserts every pane carries a
+  palette (e12 after the fixes: tiles 7.78 ms, cards 2.29, focus 2.82, open 1.69). The README says
+  the drop applies off the open pane, where a light theme's kept accent still marks the cursor.
+
+- **The canvas carries a theme's colours** (recorder spec v0.7.4 §7.2-§7.5, D235, D236, D243, D246-D252,
+  D263, P-d1b). A span's mark is now the state or a role (`accent`, `muted`). After `compose` writes a
+  pane, one pass over its rectangle settles every cell that is not the state's into a `PaneMark`: its
+  role and the pane's `PanePaint` (palette, grounded). A line character on the border takes the
+  border's role (`cursor` on the cursor pane, `muted` elsewhere); text in the border, `↓ N more` and a
+  strip's axis labels, takes ink (D252); a row's first column takes `cursor` on the cursor's row, found
+  by position, so a `▸` in a name takes nothing from it (D250); a span's role keeps its role; the rest
+  is ink. `markAt` prefers the state span, so a role laid over the state cell never takes it (D241).
+  `frame` reads each theme's palette once per frame in a map local to the call (D248), and grounds
+  only the open pane, on a `theme` surface, of a dark theme (D235, D238); a lone agent and a one-row
+  open pane are open and so grounded (D263). `styleOf(mark, depth)` draws a grounded pane's roles on
+  its ground; on the terminal's background ink is the terminal's, muted and borders are the neutral
+  grey (`#8a8a8a`, 245, `bright_black`), and the accent draws only where `paletteOf` kept it at that
+  depth, a dropped cursor falling back to grey (D243). `--plain` keeps colour (D251).
+  - **This changes every pane drawn today:** an unthemed pane's borders were the terminal's ink and
+    are now grey; that follows from D235 and D243's unthemed look. No text is coloured yet (P-d2a).
+  - `test/stages.test.ts` admits `./sprite.js` among a stage's imports: `style.ts` takes the type
+    `Role` from it, so the cell roles and the sprite's palette roles are one vocabulary. `sprite.ts`
+    was already a stage and imports nothing.
+  - `test/tty.test.ts`'s escape audit admits a lone foreground SGR beside the pairs, for the grey and
+    a kept accent on the terminal's background.
+  - **`paletteOf` derives a left-out `ansi256` when it is first read** (e12, the fallback §7.7 names).
+    Derived up front, 64 themes that leave it out cost 12.9 ms a frame, and the 100-tile case ran
+    20.1 ms against the 16 ms bound. Off the open pane only the accent's is read, for the drop: tiles
+    9.98 ms, cards 2.72, focus 3.58, one pane open with rows 4.40 (`frame_cost.mjs`, 2026-11-24).
+
 - **The palette, read once per theme** (recorder spec v0.7.4 §7.4, D243, D248, D249, P-d1a). `paletteOf`
   in `style.ts` returns a theme's five colours, whether its ground is light (luminance over 0.4, read
   from `truecolor` and so the same at every depth; a NaN reads as light), the accent's ratio against

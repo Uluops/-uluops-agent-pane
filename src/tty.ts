@@ -1,7 +1,7 @@
 // The shell for a terminal (pipeline §1.1): the one module that reads the clock, the keyboard and the
 // screen. `Follower` holds what a view knows and touches no terminal; `run` drives one. Each key is
-// read whole and folded by `interact` against the frame last drawn (U14, D82). Colour is drawn at the depth the CLI read from the environment, and
-// only the state cell is coloured (D140); `none` draws plain text.
+// read whole and folded by `interact` against the frame last drawn (U14, D82). Colour is drawn at the depth the CLI read from the environment
+// (recorder spec §7.3), and `--plain` does not change it (D251); `none` draws plain text.
 import { age } from './apply_layout.js';
 import type { Binding, Notice } from './binding.js';
 import { clockForms } from './clock.js';
