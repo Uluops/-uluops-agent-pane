@@ -309,6 +309,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The card takes its roles** (recorder spec v0.7.7 §7.6's P-d2c rows, D237, D245, D253, D244, D258,
+  P-d2c), which completes P-d's colour. The glyph in the card's sprite corner, its title and `#N`, each
+  finding mark in its findings line (`▲1 ●1`) and the action mark in its outcome (`›`, `⏸`) take the
+  accent. `cache` on its meter row and the tally's kind words are muted. The task, the total and share,
+  the findings brief (`2 reported`), each mark's count and its `+`, the verdict, an error kind and the
+  `—` of no action stay ink. Mechanism: `cardHead` keeps `who`'s and `tallyText`'s spans instead of
+  reading `.text`; `meterRow`, `findingsRow` and `outcome` return `Part`s; `besideSprite` loses its
+  `corner` parameter, since both of its callers now pass the accent. No text changes: against
+  `dde420d`, 26,055 card cases (five themes with a plain one, nine views, widths 8-200, three ordinals)
+  draw identical text, and the probe reports 22,680 differences when the build's `cache` is changed to
+  `cachE`. Tests: two e9 cases for the card in `test/reach.test.ts`, both failing on `dde420d`;
+  `card.test.ts`'s "marked once" now counts state marks, since the card's other spans now carry roles.
+  Mutants: four card anchors re-anchored, seven P-d2c controls added.
 - **Review run #31's fixes to P-d2b** (post-implementation + code-auditor, PASS, avg 90.33). A theme
   caption cut to fit the open pane's counts row drew its `…` in the accent (themed panes 52-69 columns
   wide; code-auditor): `countsRow` now tracks each caption's width in cells and draws it with

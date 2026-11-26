@@ -84,8 +84,9 @@ test('d12: the state cell falls back to the spec\'s own word when the theme\'s d
   // The age goes before the word does: `◷ IN TOOL` keeps its word where the age would pass the room.
   const held = tweak({ status: { signal: 'long_tool', quiet_s: 41 } });
   assert.equal(column(card(held, 34, 11).lines)[1], '◷ IN TOOL 41s');
-  // The state cell is marked where it is drawn, once.
-  const marks = card(done, 34, 11, nietzsche).styled.flatMap((l) => l.spans);
+  // The state cell is marked where it is drawn, once. Since P-d2c the card's other spans carry roles
+  // (recorder spec §7.6), so the state's is found by its mark, not by being the only span.
+  const marks = card(done, 34, 11, nietzsche).styled.flatMap((l) => l.spans).filter((span) => 'state' in span.mark);
   assert.equal(marks.length, 1);
   assert.equal(marks[0]?.at, COLUMN_AT);
   assert.equal(marks[0]?.cells, cells('■ DONE'));

@@ -8,7 +8,7 @@ rows, tiles, cards and larger panes, by how many fit, in one design for every ag
 in `~/.uluops/panes/` sets an agent's title, words and glyph, the open pane's ground and ink, and the
 cursor border's accent, which also colours the agent's glyph and title, the captions, the meter's bar
 and the finding and action marks; the version, epigraph, harness name and the words a count is counted
-in go quieter. A card's head is not coloured yet. A pane with no theme, which is every pane until you
+in go quieter. A pane with no theme, which is every pane until you
 add one, draws grey borders (see **Colour** under [Reading a pane](#reading-a-pane)). `agent-pane
 hooks install` adds `BLOCKED` and the session's end (not when it is killed with `SIGKILL`: see
 [Hooks](#hooks)). Not yet: shipped themes and `--host-surface`. Not published: it will go out
@@ -210,8 +210,10 @@ Each region names its glyphs on its own header line. All of them:
     report's size, store and id (an unknown `—` among them), and the file keys' marks are the text
     colour. The recorder's band
     and strips take no colour.
-  - **A card's head** (beside its sprite's space), its tally and its outcome take no colour yet: a
-    card's glyph and title are the text colour until a later build.
+  - **A card** follows the same rules. The glyph in its sprite's corner, its title and `#N`, the
+    finding marks in its findings line and the action mark in its outcome take the accent; `cache` and
+    the tally's words are muted; the task, the counts, `reported`, the verdict and an error kind are
+    the text colour.
 - **Size.** Panes take the largest tier at which they all fit: rows, tiles, cards, standard panes or
   `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier, and
   an open pane is always drawn at `focus`. A pane's size follows its width and height, never what it
