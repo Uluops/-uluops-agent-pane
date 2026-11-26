@@ -184,7 +184,7 @@ Each region names its glyphs on its own header line. All of them:
 - **Colour** is drawn at 16, 256 or truecolor by what `TERM` and `COLORTERM` say, and not at all with
   `NO_COLOR` or `TERM=dumb`. `--plain` changes words, not colour. Each colour means one thing:
   - **The state** (`● ◷ ■ ⏸ ◌ ✖`, [above](#reading-a-pane)) has fixed colours, whatever the theme, so a
-    state reads the same on every pane: working, in a tool call and done on dark grey, blocked on
+    state's colour is the same on every pane, though a theme may word it: working, in a tool call and done on dark grey, blocked on
     yellow, stalled on orange, error on red.
   - **The accent** is the agent's own colour, from its theme. It marks who the pane is and the pane's
     marks: the glyph, the title and its `#N`; the captions; the meter's bar and its key's blocks; the
