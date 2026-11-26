@@ -134,13 +134,13 @@ function stateCell(header: HeaderNode, room = STATE_RESERVE): string {
 }
 
 /** A column beside the sprite's space: each row prefixed by its row of the space, the glyph in its corner
- *  (D192), the space kept six rows tall. A styled row's spans move with it. `corner` is the glyph's role:
- *  the open pane's takes the accent (recorder spec §7.6); the card's waits for P-d2c and passes none. */
-function besideSprite(column: readonly Part[], glyph: string | null, corner: SpanRole | null = null): StyledLine[] {
+ *  (D192), the space kept six rows tall. A styled row's spans move with it. The glyph takes the accent on
+ *  the open pane and the card alike (recorder spec §7.6). */
+function besideSprite(column: readonly Part[], glyph: string | null): StyledLine[] {
   const lines: StyledLine[] = [];
   for (let row = 0; row < Math.max(SPRITE_ROWS, column.length); row += 1) {
     const mark = row === 0 && glyph !== null ? glyph : '';
-    const head = corner === null ? join([mark]) : marked(mark, corner);
+    const head = marked(mark, 'accent');
     const line = column[row];
     // An empty row, plain or styled, draws the sprite's cell alone, with no padding after it (run #31).
     if (line === undefined || (typeof line === 'string' ? line : line.text) === '') lines.push(head);
@@ -289,7 +289,7 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
             : meterHead(meter, width),
         ];
   const column = [...identity(header, width, surface), ...lead, ...task, ...activity, ...metered];
-  const lines = besideSprite(column, header.glyph, 'accent');
+  const lines = besideSprite(column, header.glyph);
   return { lines, beside: new Set([...regions].filter((r) => tree.regions.some((n) => n.region === r))), barBeside, filesCounted: counts?.files === true };
 }
 
@@ -372,34 +372,37 @@ function twoRows(text: string, width: number): string[] {
   return rows.length <= 2 ? rows : [rows[0] as string, fit(rows.slice(1).join(' '), width)];
 }
 
-/** The meter's line on a card: the total, then the cache share, each whole. */
-const meterRow = (meter: TokenNode, width: number) => whole([meter.total.text, `cache ${meter.cache.text}`], width).text;
+/** The meter's line on a card: the total, then the cache share, each whole. `cache` is a unit word, muted
+ *  (D253); the total and the share are ink. */
+const meterRow = (meter: TokenNode, width: number): StyledLine =>
+  whole([meter.total.text, join([marked('cache', 'muted'), meter.cache.text], ' ')], width);
 
 /** The findings line on a card: the count, which carries the trust mark, whole or not at all; then each
  *  mark's count, most severe first, the least severe dropped first (Alex 2026-11-23, q9 D's tally). With no
  *  word beside it, a mark is the count: severities that share one (`▲` critical and high, `○` low, info and
- *  unrated) are summed, so `▲1 ▲1` can't read as one severity twice. */
-function findingsRow(found: FindingsNode, width: number): string {
+ *  unrated) are summed, so `▲1 ▲1` can't read as one severity twice. Each mark takes the accent (D245); the
+ *  count, its `+` and the brief are ink. */
+function findingsRow(found: FindingsNode, width: number): Part {
   const marks = new Map<string, number>();
   for (const { glyph, count } of found.tally) marks.set(glyph, (marks.get(glyph) ?? 0) + count);
-  const tally = [...marks].map(([glyph, count]) => `${glyph}${count}${found.cut ? '+' : ''}`);
+  const tally = [...marks].map(([glyph, count]) => join([marked(glyph, 'accent'), `${count}${found.cut ? '+' : ''}`], ''));
   for (let n = tally.length; n > 0; n -= 1) {
-    const text = `${found.brief}${GAP}${tally.slice(0, n).join(' ')}`;
-    if (cells(text) <= width) return text;
+    const line = join([found.brief, join(tally.slice(0, n), ' ')]);
+    if (cells(line.text) <= width) return line;
   }
   return cells(found.brief) <= width ? found.brief : '';
 }
 
 /** What the card says an agent came to, under the tally (§6.8, rows 7-8): the verdict with its source,
  *  else on `error` what went wrong, as the fact it is (D107; Alex 2026-11-23), else the action, else `—`.
- *  The verdict is the findings node's (D228): the card has no report region. */
-function outcome(header: HeaderNode, found: FindingsNode | undefined, counters: CountersNode, width: number): string[] {
+ *  The verdict is the findings node's (D228): the card has no report region. The action's mark takes the
+ *  accent (D245); the verdict, the error kind and `—` are ink. */
+function outcome(header: HeaderNode, found: FindingsNode | undefined, counters: CountersNode, width: number): Part[] {
   const verdict = found === undefined ? null : sourced(found.verdict, found.source);
   if (verdict !== null) return twoRows(verdict, width);
   const failed = header.status.signal === 'error' ? header.status.error_kind : null;
   if (failed !== null) return twoRows(failed, width);
-  // The card's action mark takes its accent in P-d2c (recorder spec §7.7).
-  return [counters.latest === null && counters.open_block === null ? '—' : doing(counters, width).text];
+  return [counters.latest === null && counters.open_block === null ? '—' : doing(counters, width)];
 }
 
 /** The card's least inside width: the sprite's space and a column that holds the state cell at its widest,
@@ -409,6 +412,7 @@ export const CARD_FLOOR = COLUMN_AT + STATE_RESERVE;
 
 /** The card's lines above its strip, and where `paint` may cut them from. */
 export interface CardHead {
+  /** Each row plain or styled: the card's roles ride on its rows' spans (recorder spec §7.6, P-d2c). */
   readonly lines: readonly Part[];
   /** The rows never cut: the sprite's space and what is beside it. */
   readonly headed: number;
@@ -428,13 +432,12 @@ export function cardHead(tree: PaneTree, header: HeaderNode, surface: Surface): 
   const room = width - COLUMN_AT;
   const regions = new Set(BESIDE[CARD_TIER] ?? []);
   const found = tree.regions.find((r) => r.region === 'findings') as FindingsNode | undefined;
-  const line = (region: RegionNode, w: number): string | null =>
+  const line = (region: RegionNode, w: number): Part | null =>
     region.region === 'token_meter' ? meterRow(region, w) : region.region === 'findings' ? findingsRow(region, w) : null;
   const status = stateCell(header, room);
   const task = header.task === null ? [] : twoRows(header.task, room);
   const column: Part[] = [
-    // The card's title and glyph take their roles in P-d2c (recorder spec §7.7).
-    who({ ...header, glyph: null }, room).text,
+    who({ ...header, glyph: null }, room),
     stated(status, 0, status, header),
     task[0] ?? '',
     task[1] ?? '',
@@ -446,9 +449,8 @@ export function cardHead(tree: PaneTree, header: HeaderNode, surface: Surface): 
   for (const region of tree.regions) {
     if (regions.has(region.region) || region.region === 'header' || region.region === 'recorder') continue;
     if (region.region === 'counters') {
-      // The card's tally takes its roles in P-d2c (recorder spec §7.7).
-      const tally = tallyText(region.tally).text;
-      lines.push(cells(tally) <= width ? tally : '');
+      const tally = tallyText(region.tally);
+      lines.push(cells(tally.text) <= width ? tally : '');
       action = lines.length;
       lines.push(...outcome(header, found, region, width));
       continue;

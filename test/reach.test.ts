@@ -3,8 +3,8 @@
 // rule's dashes and `·` are muted (D253, D254); counts, the task, `reported`, `ready`, `pending`, a finding's
 // title, the verdict, the report rule's size, store and id, and a standalone `—` take nothing (D258). The
 // recorder stays uncoloured (D260). Fixtures: the open pane live and done, under and over `BAR_BESIDE`;
-// a `focus` pane under `H_FLOOR`; `standard`; a tile; the stacked card under `CARD_FLOOR`. The card's own
-// head is P-d2c's.
+// a `focus` pane under `H_FLOOR`; `standard`; a tile; the stacked card under `CARD_FLOOR`; and the card at
+// and over `CARD_FLOOR` (P-d2c): its head, meter row, findings row, tally and outcome.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -148,6 +148,29 @@ test('e9: a tile, and a card stacked under CARD_FLOOR: the tally, the action, a 
   assert.ok(found.text.includes('▲'), `the stacked card draws its top finding: ${found.text}`);
   assert.equal(roles(found, '▲'), 'a', 'the finding mark');
   assert.equal(roles(found, '2 reported'), all('.', '2 reported'));
+});
+
+test('e9: the card (P-d2c): the corner glyph, the title and `#N`, `cache`, the finding marks, the tally, the verdict', () => {
+  for (const width of [CARD_FLOOR, 60]) {
+    const card = lines('card', width, live);
+    const [head] = card;
+    assert.equal(roles(head, '?'), 'a', `the corner glyph at ${width}`);
+    assert.equal(roles(head, 'Socrates #3'), `${all('a', 'Socrates')}.aa`, 'the title and its `#N` (`who`, as on the open pane)');
+    assert.equal(roles(find(card, 'Examine'), 'Examine the auth'), all('.', 'Examine the auth'), 'the task is ink (D244)');
+    assert.equal(roles(find(card, 'cache'), '51.0k  cache 93%'), `.......${all('m', 'cache')}....`, '`cache` is a unit word; the total and share ink');
+    assert.equal(roles(find(card, 'reported'), '2 reported  ▲1 ●1'), `${all('.', '2 reported  ')}a..a.`, 'each mark accent; the brief and counts ink');
+    assert.equal(roles(find(card, 'written'), '5 read · 1 written · +41 bash'), '..mmmm.....mmmmmmm.......mmmm', 'the tally');
+    assert.equal(roles(find(card, 'UNEXAMINED'), '(source unknown) UNEXAMINED'), all('.', '(source unknown) UNEXAMINED'), 'the verdict is ink');
+  }
+});
+
+test('e9: the card\'s outcome with no verdict is the action, its mark accent', () => {
+  const unjudged: PaneView = { ...live, report: live.report === null ? null : { ...live.report, verdict_summary: null } };
+  const card = lines('card', 60, unjudged);
+  const action = find(card, '› Read');
+  assert.ok(action !== undefined, card.map((l) => l.text).join('\n'));
+  assert.equal(roles(action, '› Read'), `a${all('.', ' Read')}`, 'the action mark (D245)');
+  // Every other outcome form, and the findings row cut and floored, are in card.test.ts's e9 (card) cases.
 });
 
 test('e9: a report not ready: the caption accent and the `—` an unknown, ink; an unknown store or id is ink too', () => {
