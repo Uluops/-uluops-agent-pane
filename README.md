@@ -198,7 +198,7 @@ Each region names its glyphs on its own header line. All of them:
   - **The agent's glyph and title,** with its `#N`, take the theme's accent, in the header and in the
     row list, under the same rule as its border: kept where readable on the terminal, plain where not.
     The version, the epigraph and the harness's name are muted, as are the row list's heading and the
-    `cache` word where a row or tile draws one; the task, an error and counts are the text colour, and
+    `cache` word where a row, tile or card draws one; the task, an error and counts are the text colour, and
     the state keeps its fixed colour. At 16 colours an open pane's muted words take its ink, for the
     same reason borders lose their grey.
   - **A pane's regions,** on every pane that draws them, take the same accent for their captions, the
@@ -212,8 +212,8 @@ Each region names its glyphs on its own header line. All of them:
     and strips take no colour.
   - **A card** follows the same rules. The glyph in its sprite's corner, its title and `#N`, the
     finding marks in its findings line and the action mark in its outcome take the accent; `cache` and
-    the tally's words are muted; the task, the counts, `reported`, the verdict and an error kind are
-    the text colour.
+    the tally's words are muted; the task, the counts, `reported`, the verdict, an error kind and the
+    `—` of no action are the text colour.
 - **Size.** Panes take the largest tier at which they all fit: rows, tiles, cards, standard panes or
   `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier, and
   an open pane is always drawn at `focus`. A pane's size follows its width and height, never what it

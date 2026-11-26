@@ -12,7 +12,9 @@ import { lookOf } from '../src/frame.js';
 import { BESIDE, CARD_FLOOR, COLUMN_AT, SPRITE_ROWS, STATE_RESERVE } from '../src/open_pane.js';
 import { paintPane, type Surface } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';
+import { doing } from '../src/regions.js';
 import type { Theme } from '../src/resolve.js';
+import { all, letters } from './roles.js';
 
 const root = new URL('../../', import.meta.url);
 const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;
@@ -205,4 +207,86 @@ test('a short card cuts upward from above the outcome, never the sprite\'s rows 
   const tight = card(view, 34, 9).lines;
   assert.deepEqual(tight.slice(0, SPRITE_ROWS + 2), [...full.slice(0, SPRITE_ROWS), ...full.slice(7, 9)]);
   assert.equal(tight.length, 10);
+});
+
+// e9 (card), recorder spec §7.6 (P-d2c): every outcome form and findings form the card draws, by role.
+// Review run #32 found these unpinned: each mutant in `test/mutants.ts`'s P-d2c block that names one of
+// them survived the suite before these cases.
+const roleRow = (v: PaneView, width: number, row: number, theme: Theme = plain): string => {
+  const line = card(v, width, 11, theme).styled[row];
+  assert.ok(line !== undefined, `row ${row} at ${width}`);
+  return letters(line);
+};
+const besideRow = (v: PaneView, width: number, row: number): string => roleRow(v, width, row).slice(COLUMN_AT);
+
+test('e9 (card): the outcome. An error kind, the `—` of no action and the verdict are ink; `›` and `⏸` accent', () => {
+  const failed = tweak({ status: { signal: 'error', error_kind: 'api_error' }, report: null });
+  assert.equal(card(failed, 34, 11).lines[7], 'api_error');
+  assert.equal(roleRow(failed, 34, 7), all('.', 'api_error'), 'the error kind is a fact, ink (D258)');
+  const idle = tweak({ activity: { latest: null }, report: null });
+  assert.equal(card(idle, 34, 11).lines[7], '—');
+  assert.equal(roleRow(idle, 34, 7), '.', 'the `—` of no action is ink');
+  const held = tweak({ activity: { open_block: 'Bash', block_s: 41 }, report: null });
+  assert.equal(card(held, 34, 11).lines[7], '⏸ Bash 41s');
+  assert.equal(roleRow(held, 34, 7), `a${all('.', ' Bash 41s')}`, 'the mark accent (D245); what holds it and its age ink');
+  // A verdict that wraps: both rows ink, the prefix and the cut's `…` included.
+  const said = card(view, 34, 11).lines;
+  assert.deepEqual([said[7], said[8]], ['(source unknown) UNEXAMINED: two', 'commitments rest on nothing.']);
+  assert.equal(roleRow(view, 34, 7), all('.', said[7] ?? ''));
+  assert.equal(roleRow(view, 34, 8), all('.', said[8] ?? ''), 'the verdict\'s second row too');
+});
+
+test('e9 (card): the action\'s narrow forms keep the mark\'s accent', () => {
+  const tree = applyLayout(layout, tweak({ activity: { age_s: 41 } }), plain, { tier: 'card', ordinal: 2 });
+  const counters = tree.regions.find((r) => r.region === 'counters');
+  assert.ok(counters !== undefined && counters.region === 'counters');
+  const aged = { ...counters, age: '41s' };
+  // Room for the mark and its age, not the action: `› 41s`.
+  const short = doing(aged, 5);
+  assert.equal(short.text, '› 41s');
+  assert.equal(letters(short), 'a....');
+  // Room for the mark alone.
+  const bare = doing(aged, 3);
+  assert.equal(bare.text, '›');
+  assert.equal(letters(bare), 'a');
+});
+
+test('e9 (card): the findings row. Each mark accent; the brief, the counts and a floor\'s `+` ink; cut or not', () => {
+  const items = ['critical', 'high', 'medium', 'low', 'info'].map((severity, n) => ({ severity, title: `t${n}` }));
+  const known = tweak({ findings: { state: 'known', count: 5, items } });
+  // Whole: three marks.
+  assert.equal(column(card(known, 34, 11).lines)[5], '5 reported  ▲2 ●1 ○2');
+  assert.equal(besideRow(known, 34, 5), `${all('.', '5 reported  ')}a..a..a.`);
+  // Cut at the floor: `○` dropped, and what is left keeps its roles.
+  assert.equal(column(card(known, CARD_FLOOR, 11).lines)[5], '5 reported  ▲2 ●1');
+  assert.equal(besideRow(known, CARD_FLOOR, 5), `${all('.', '5 reported  ')}a..a.`);
+  // A floor's `+` is part of the count, ink.
+  const floored = tweak({ findings: { state: 'known', count: 5, items, cut: true } });
+  assert.equal(column(card(floored, 38, 11).lines)[5], '5+ reported  ▲2+ ●1+ ○2+');
+  assert.equal(besideRow(floored, 38, 5), `${all('.', '5+ reported  ')}a...a...a..`);
+  // No tally: the brief alone, ink.
+  const pending = tweak({ findings: { state: 'pending', count: 0, items: [] } });
+  assert.equal(column(card(pending, 34, 11).lines)[5], 'findings pending');
+  assert.equal(besideRow(pending, 34, 5), all('.', 'findings pending'));
+});
+
+test('e9 (card): a task that wraps is ink on both rows; a title with no ordinal is accent whole', () => {
+  const task = 'Check every name in the event schema against what the fold reads and writes';
+  const long = tweak({ identity: { task_summary: task } });
+  const rows = column(card(long, 34, 11).lines);
+  assert.deepEqual([rows[2], rows[3]], ['Check every name in', 'the event schema ag…']);
+  assert.equal(besideRow(long, 34, 2), all('.', rows[2] ?? ''));
+  assert.equal(besideRow(long, 34, 3), all('.', rows[3] ?? ''), 'the second row, its `…` included (D244)');
+  const lone = paintPane(applyLayout(layout, view, plain, { tier: 'card', ordinal: null }), { width: 34, rows: 11, span }, lookOf(plain));
+  const [head] = lone.lines;
+  assert.ok(head !== undefined);
+  const title = head.text.slice(COLUMN_AT);
+  assert.ok(!title.includes('#'), `no ordinal: ${head.text}`);
+  assert.equal(letters(head), `a${all('.', ' '.repeat(COLUMN_AT - 1))}${all('a', title)}`, 'the corner glyph and the whole title');
+});
+
+test('e9 (card): a themed card\'s state cell keeps its own mark, with no role beside it on its row', () => {
+  const done = tweak({ status: { signal: 'done', stop: 'handback' } });
+  const row = roleRow(done, 38, 1, nietzsche);
+  assert.equal(row, `${all('.', ' '.repeat(COLUMN_AT))}${all('s', '■ REVALUATION COMPLETE')}`);
 });

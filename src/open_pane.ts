@@ -412,6 +412,7 @@ export const CARD_FLOOR = COLUMN_AT + STATE_RESERVE;
 
 /** The card's lines above its strip, and where `paint` may cut them from. */
 export interface CardHead {
+  /** Each row plain or styled: the card's roles ride on its rows' spans (recorder spec §7.6, P-d2c). */
   readonly lines: readonly Part[];
   /** The rows never cut: the sprite's space and what is beside it. */
   readonly headed: number;

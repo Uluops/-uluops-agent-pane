@@ -309,6 +309,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Review run #32's fixes to P-d2c** (post-implementation + code-auditor, WARN: all gates held, test-architect
+  66 under its 70; avg 91.5). The card's ink roles were stated and unpinned: test-architect's own card
+  mutants left 8 of 15 alive, and code-auditor found that the "cut findings row" case never cut (the
+  fixture's row was 18 cells in a room of 19). `card.test.ts` gains e9 (card) cases for every outcome
+  form (an error kind, the `—` of no action and a two-row verdict ink; `⏸` accent), the findings row
+  whole, cut at the floor, floored with its `+` ink and pending (the brief alone), a two-row task, a title
+  with no ordinal, `doing`'s narrow forms and a themed state cell. The reach test's cut loop, which
+  derived its expectation from the same glyph test it checked, is gone. Nine mutants join the P-d2c
+  controls. `CardHead.lines` says its rows may be styled; the README names the `—` of no action and the
+  card's `cache`. Code-auditor swept 1,322,960 card cases and 18,816 frames with no §7.2 breach (a
+  `fitLine` control faults 492,999) and found the text byte-identical against `dde420d`.
 - **The card takes its roles** (recorder spec v0.7.7 §7.6's P-d2c rows, D237, D245, D253, D244, D258,
   P-d2c), which completes P-d's colour. The glyph in the card's sprite corner, its title and `#N`, each
   finding mark in its findings line (`▲1 ●1`) and the action mark in its outcome (`›`, `⏸`) take the

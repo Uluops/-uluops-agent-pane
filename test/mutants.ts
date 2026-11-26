@@ -7679,6 +7679,18 @@ function count(value: number): string {
   { file: OPEN_PANE, name: `P-d2c: the card's findings brief in the accent (e9 control: data is ink)`, from: `const line = join([found.brief, join(tally.slice(0, n), ' ')]);`, to: `const line = join([marked(found.brief, 'accent'), join(tally.slice(0, n), ' ')]);` },
   { file: OPEN_PANE, name: `P-d2c: the card's tally drawn without its roles (e9)`, from: `lines.push(cells(tally.text) <= width ? tally : '');`, to: `lines.push(cells(tally.text) <= width ? tally.text : '');` },
   { file: OPEN_PANE, name: `P-d2c: the card's action mark drawn in ink (e9, D245)`, from: `? '—' : doing(counters, width)];`, to: `? '—' : doing(counters, width).text];` },
+  // Review run #32: each survived the suite before card.test.ts's e9 (card) cases (test-architect, code-auditor).
+  { file: OPEN_PANE, name: `P-d2c: the card's error kind in the accent (e9, D258)`, from: `if (failed !== null) return twoRows(failed, width);`, to: `if (failed !== null) return twoRows(failed, width).map((row) => marked(row, 'accent'));` },
+  { file: OPEN_PANE, name: `P-d2c: the card's \`—\` of no action in the accent (e9)`, from: `return [counters.latest === null && counters.open_block === null ? '—' : doing(counters, width)];`, to: `return [counters.latest === null && counters.open_block === null ? marked('—', 'accent') : doing(counters, width)];` },
+  { file: OPEN_PANE, name: `P-d2c: a floor's \`+\` in the accent (e9)`, from: `join([marked(glyph, 'accent'), \`\${count}\${found.cut ? '+' : ''}\`], '')`, to: `join([marked(glyph, 'accent'), \`\${count}\`, found.cut ? marked('+', 'accent') : ''], '')` },
+  { file: OPEN_PANE, name: `P-d2c: a cut findings row loses its marks' roles (e9)`, from: `const line = join([found.brief, join(tally.slice(0, n), ' ')]);`, to: `const line = join([found.brief, n < tally.length ? tally.slice(0, n).map((t) => t.text).join(' ') : join(tally.slice(0, n), ' ')]);` },
+  { file: OPEN_PANE, name: `P-d2c: the brief alone in the accent (e9)`, from: `return cells(found.brief) <= width ? found.brief : '';`, to: `return cells(found.brief) <= width ? marked(found.brief, 'accent') : '';` },
+  { file: OPEN_PANE, name: `P-d2c: the task's second row in the accent (e9, D244)`, from: `    task[1] ?? '',
+`, to: `    marked(task[1] ?? '', 'accent'),
+` },
+  { file: OPEN_PANE, name: `P-d2c: the verdict's second row muted (e9)`, from: `if (verdict !== null) return twoRows(verdict, width);`, to: `if (verdict !== null) return twoRows(verdict, width).map((row, n) => (n === 1 ? marked(row, 'muted') : row));` },
+  { file: REGIONS, name: `P-d2c: a title with no ordinal drawn in ink (e9)`, from: `if (number === '' || limit - cells(number) < 1) return fitLine(name, limit);`, to: `if (number === '' || limit - cells(number) < 1) return fitLine(name.text, limit);` },
+  { file: REGIONS, name: `P-d2c: the action's narrow form drops the mark's accent (e9)`, from: `return cells(\`\${mark}\${tail}\`) <= width ? join([drawn, tail], '') : drawn;`, to: `return cells(\`\${mark}\${tail}\`) <= width ? join([mark, tail], '') : drawn;` },
   { file: OPEN_PANE, name: `P-d2c: the card's verdict in the accent (e9 control: the verdict is ink)`, from: `if (verdict !== null) return twoRows(verdict, width);`, to: `if (verdict !== null) return twoRows(verdict, width).map((row) => marked(row, 'accent'));` },
   { file: PAINT, name: `the card drawn as the stacked form`, from: `const card = tree.tier === CARD_TIER && header.mode === 'full'`, to: `const card = tree.tier === 'none' && header.mode === 'full'` },
   { file: PAINT, name: `a short card cuts the sprite's rows`, from: `    headed = card.headed;

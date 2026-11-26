@@ -164,19 +164,13 @@ test('e9: the card (P-d2c): the corner glyph, the title and `#N`, `cache`, the f
   }
 });
 
-test('e9: the card\'s outcome with no verdict is the action, its mark accent; a cut findings row keeps the accent on its marks', () => {
-  const unjudged: PaneView = { ...live, report: { ...live.report, verdict_summary: null } } as PaneView;
+test('e9: the card\'s outcome with no verdict is the action, its mark accent', () => {
+  const unjudged: PaneView = { ...live, report: live.report === null ? null : { ...live.report, verdict_summary: null } };
   const card = lines('card', 60, unjudged);
   const action = find(card, '› Read');
   assert.ok(action !== undefined, card.map((l) => l.text).join('\n'));
   assert.equal(roles(action, '› Read'), `a${all('.', ' Read')}`, 'the action mark (D245)');
-  // At the floor the row keeps the brief and drops the least severe mark first; what is left keeps its role.
-  const narrow = lines('card', CARD_FLOOR, live);
-  const row = find(narrow, 'reported') as StyledLine;
-  for (const [at, letter] of [...letters(row)].entries()) {
-    const ch = [...row.text][at] ?? '';
-    assert.equal(letter, '▲●○'.includes(ch) ? 'a' : '.', `cell ${at} ${JSON.stringify(ch)} of ${JSON.stringify(row.text)}`);
-  }
+  // Every other outcome form, and the findings row cut and floored, are in card.test.ts's e9 (card) cases.
 });
 
 test('e9: a report not ready: the caption accent and the `—` an unknown, ink; an unknown store or id is ink too', () => {
