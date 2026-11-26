@@ -182,38 +182,39 @@ Each region names its glyphs on its own header line. All of them:
   for those.
 - **The title** is the name Claude Code reports for the agent. A theme binds to that name.
 - **Colour** is drawn at 16, 256 or truecolor by what `TERM` and `COLORTERM` say, and not at all with
-  `NO_COLOR` or `TERM=dumb`. `--plain` changes words, not colour.
-  - **The state** comes from one fixed table, whatever the theme, so it reads the same on every pane.
-  - **The open pane** stands on its theme's ground, its text in the theme's ink, and its border, when
-    it holds the cursor, in the theme's accent, which the theme's own checks hold readable on that
-    ground. Only a dark theme's: a light one is drawn on the terminal's background like the panes
-    below, since the terminal is taken to be dark.
-  - **Every other pane, and every row,** stands on the terminal's background. Borders are grey (at 16
-    colours, the terminal's own text colour: some terminal themes use the 16-colour grey as their
-    background, where a grey border would vanish), and
-    the cursor's pane (the one `↑↓` and `enter` act on, `━`) is drawn in its theme's accent, as is a
-    row's `▸`, where that accent stays readable on a dark terminal; where it doesn't, that border is
-    grey too (see [Themes](#themes)). This holds for a light theme's panes as well. A pane with no
-    theme draws grey borders.
-  - **The agent's glyph and title,** with its `#N`, take the theme's accent, in the header and in the
-    row list, under the same rule as its border: kept where readable on the terminal, plain where not.
-    The version, the epigraph and the harness's name are muted, as are the row list's heading and the
-    `cache` word where a row, tile or card draws one; the task, an error and counts are the text colour, and
-    the state keeps its fixed colour. At 16 colours an open pane's muted words take its ink, for the
-    same reason borders lose their grey.
-  - **A pane's regions,** on every pane that draws them, take the same accent for their captions, the
-    meter's bar and the legend's blocks, the finding marks (`▲ ● ○`, before a key's count and at the
-    head of a finding's row, its title the text colour), the action marks (`›`, `⏸`) and a theme's
-    closing line, its `—` with it. The words a count is counted in are muted: `tools`, `waited`, `read`, `written`,
-    `cache read`, the legend's names, the findings and file keys' words and `more`; so are the report
-    rule's dashes and `·`. Counts, `reported`, `ready`, `pending`, a finding's title, the verdict, the
-    report's size, store and id (an unknown `—` among them), and the file keys' marks are the text
-    colour. The recorder's band
-    and strips take no colour.
-  - **A card** follows the same rules. The glyph in its sprite's corner, its title and `#N`, the
-    finding marks in its findings line and the action mark in its outcome take the accent; `cache` and
-    the tally's words are muted; the task, the counts, `reported`, the verdict, an error kind and the
-    `—` of no action are the text colour.
+  `NO_COLOR` or `TERM=dumb`. `--plain` changes words, not colour. Each colour means one thing:
+  - **The state** (`● ◷ ■ ⏸ ◌ ✖`, [above](#reading-a-pane)) has fixed colours, whatever the theme, so a
+    state reads the same on every pane: working, in a tool call and done on dark grey, blocked on
+    yellow, stalled on orange, error on red.
+  - **The accent** is the agent's own colour, from its theme. It marks who the pane is and the pane's
+    marks: the glyph, the title and its `#N`; the captions; the meter's bar and its key's blocks; the
+    finding marks `▲ ● ○` and the action marks `›` `⏸`; a theme's closing line; and the cursor, as its
+    pane's border and a row's `▸`.
+  - **Muted** is for the words a count is counted in (`tools`, `waited`, `read`, `written`, `cache`,
+    `cache read`, a tally's `bash`, the meter's and keys' names, `more`) and for quiet words: the
+    version, the epigraph, the harness's name, the row list's heading, and the report rule's dashes and
+    `·`.
+  - **The text colour** is for everything else: the task, every count and value, `reported`, `ready`
+    and `pending` (they say how far a count has got, not what it counts), a finding's title, the
+    verdict, an error, the report's size, store and id, and `—` for unknown or for no action yet.
+  - **The recorder's band and strips** take no colour.
+- **Where those colours come from** depends on what the pane stands on.
+  - **A dark theme's open pane** stands on the theme's own ground: the text colour is the theme's
+    `ink`, muted is its `muted`, and its accent is always drawn, since the theme's own checks hold it
+    readable on that ground.
+  - **Everything else stands on the terminal's background:** every other pane, every row and card,
+    and the open pane when its theme is light or it has none. There the text colour is the
+    terminal's own, muted is a fixed grey, borders are grey, and the theme's `ground`, `ink` and
+    `muted` are not used. A terminal does not say what its background is, so it is taken to be dark,
+    and a theme's accent is drawn there only where it reads at least 3.0:1 against a dark reference
+    (see [Themes](#themes)). Where it doesn't, the accent's words and marks take the text colour and
+    the cursor's border and `▸` take grey; the cursor's pane still shows by its `━` border. A pane with
+    no theme has no accent and is drawn the same way. On a light terminal the same colours are drawn,
+    but the check was made against the wrong background, so an accent it kept may read faint.
+  - **At 16 colours** nothing is grey: grey borders and muted words take the terminal's text colour,
+    and a dark theme's open pane draws its muted words in its `ink`, because some terminal themes use
+    the 16-colour grey as their background, where a grey word would vanish.
+- **The cursor** is on one pane: the one `→` `←` move between and `⏎` opens, drawn with a `━` border.
 - **Size.** Panes take the largest tier at which they all fit: rows, tiles, cards, standard panes or
   `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier, and
   an open pane is always drawn at `focus`. A pane's size follows its width and height, never what it
@@ -499,7 +500,7 @@ the depths where it falls under 3.0:1, where it is dropped: off the open pane, a
 grey instead. On a dark theme's open pane the accent stands on the theme's own ground, which the
 contrast floor already holds it to, so it is drawn there at every depth. A theme whose ground is light
 (luminance over 0.4) is drawn on the terminal's background, its ground, ink and muted unused, and its
-accent, where kept, still marks the cursor and the agent's glyph and title. Neither is a problem: the theme loads and `validate` exits 0.
+accent, where kept, still marks the cursor and everything else the accent marks. Neither is a problem: the theme loads and `validate` exits 0.
 
 ```
 confucius.theme.json: loads

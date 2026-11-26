@@ -309,6 +309,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The README's Colour section says what each colour means** (lens run #33 on `README.md:184-216`:
+  Socrates 83, Nietzsche 76, Confucius 76, Rams 82). It listed which element took which colour, about
+  fifty of them, but never what a colour meant, so a word it did not list could not be read, and each
+  new element needed its own line. It now gives one line per meaning (the state, the accent, muted,
+  the text colour), then where the colours come from: a dark theme's open pane on its ground, and
+  everything else on the terminal's background, where muted is a fixed grey and the theme's `ground`,
+  `ink` and `muted` are not used. Four things it had wrong or left out: it named the cursor's pane by
+  `↑↓`, which only scroll (`→` `←` move the cursor, `interact.ts:46-61`); it said "muted" both for a
+  theme's `muted` and for the fixed grey off the open pane; it gave a pane with no theme, which is
+  every pane until you add one, a fallback for its borders only; and it called an accent's fallback
+  "plain", the name of the `--plain` flag, which changes words, not colour. It also now says why the
+  terminal is taken to be dark (a terminal does not report its background) and what that means on a
+  light one, and shows the state's fixed colours. Text only; nothing the pane draws changes.
 - **Review run #32's fixes to P-d2c** (post-implementation + code-auditor, WARN: all gates held, test-architect
   66 under its 70; avg 91.5). The card's ink roles were stated and unpinned: test-architect's own card
   mutants left 8 of 15 alive, and code-auditor found that the "cut findings row" case never cut (the
