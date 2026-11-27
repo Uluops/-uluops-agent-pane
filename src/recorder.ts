@@ -4,13 +4,14 @@
 // exactly `width` cells.
 //
 // The band (`full`): rule · axis · tools · texts · spend · waits · key · rule (§3.3). Each lane is a 7-cell
-// label (a `~` cell, the lane word, a space) and then `n` cells, one per `c` ms (§3.2). The strips have no
+// label (a `~` cell, the lane word, a space) and then `n` cells, which cover the drawn length `T` from the
+// span's start, each `T / n` ms (§3.7). The strips have no
 // label column, so `n` is the width (§5.2): `line` is spend over tools, its axis for the pane's bottom
 // border (§5.5); `inline` is the tools lane alone. Strips carry no `~` (D211): the pane's own lines do.
 import { cells, duration, fit } from './cells.js';
 import { BAND_MARKS, COUNT_WORDS, SEVERITY_MARKS, TAPE } from './words.js';
 import type { RecorderNode, Severity } from './apply_layout.js';
-import type { FileOp, ToolClass } from './fold.js';
+import type { Bucket, FileOp, ToolClass, Trace } from './fold.js';
 
 /** The time a band draws, in ms (D190). The open pane's runs from the agent's birth to `now` or its
  *  stop; a grid pane's is its wave's (§5.1). `live`: the span ends at `now`, so the axis says so. `held`:
@@ -22,8 +23,8 @@ export interface StripSpan {
   readonly held: boolean;
 }
 
-/** One spend scale for every strip in a frame (§5.3): the largest cell rate, in tokens per second, and
- *  whether the pane it came from is estimated, which the key then says. */
+/** One spend scale for every strip in a frame (§5.3): the largest display-bucket rate (§3.7, D271), in
+ *  tokens per second, and whether the pane it came from is estimated, which the key then says. */
 export interface Scale {
   readonly top: number;
   readonly estimated: boolean;
@@ -32,9 +33,8 @@ export interface Scale {
 export interface StripRows {
   /** §3.3's rows in order, each exactly the pane's inside width. None below the `n = 8` floor. */
   readonly lines: readonly string[];
-  /** The cell width chosen, in ms. */
-  readonly c: number;
-  /** The spend scale used: the largest cell rate, in tokens per second. */
+  /** The spend scale used, in tokens per second: the frame's, or the strip's own largest display-bucket
+   *  rate (§3.7, D271). The tallest bar may not reach it. */
   readonly top: number;
   /** The `line` form's axis, `width` cells, for the pane's bottom border (§5.5); blanks take the edge. */
   readonly axis?: string;
@@ -137,14 +137,30 @@ export function keyLine(parts: readonly KeyPart[], n: number): string {
   return joined();
 }
 
-/** The smallest `1000 × 2^k` whose cells, aligned to the epoch, fit `n` (D198). */
-export function cellWidth(start: number, end: number, n: number): number {
-  let c = BASE;
-  while (Math.floor(end / c) - Math.floor(start / c) + 1 > n) c *= 2;
-  return c;
+/** A live band's ladder starts at no less than this many seconds: below it a step would come round faster
+ *  than the one-second redraw. `DRAW_MS / (2^(1/11) − 1)` is 15.4 s, rounded up; `recorder.test.ts` holds
+ *  the two together (§3.7, D266). */
+const LADDER_FLOOR = 16;
+/** A live band's steps per doubling of its drawn length, each about 6.5% of it (D256's sixteenth, D266). */
+const STEPS_PER_DOUBLING = 11;
+
+/** The drawn length `T`, the time a strip's `n` cells cover, in ms (§3.7, D266-D268). Done: the span,
+ *  floored at `n` seconds (a cell is never under 1 s). Live: the least ladder point
+ *  `ceil(b × 2^(j / 11))` at or past the span, `b` being `max(n, 16)` seconds, so a live band re-fits only
+ *  in steps of about 6.5% and fills more than 93.8% of its width past the base. A function of its inputs
+ *  alone: nothing is carried between frames. */
+export function drawnLength(start: number, end: number, n: number, live: boolean): number {
+  const length = Math.max(0, end - start);
+  if (!live) return Math.max(n * BASE, length);
+  const base = Math.max(n, LADDER_FLOOR) * BASE;
+  // Stepped with whole-number comparisons: a log can land one step off near a ladder point.
+  const point = (j: number) => Math.ceil(base * 2 ** (j / STEPS_PER_DOUBLING));
+  let j = 0;
+  while (point(j) < length) j += 1;
+  return point(j);
 }
 
-interface Cell {
+export interface Cell {
   readonly starts: Record<ToolClass, number>;
   readonly ops: Record<FileOp, number>;
   busy: boolean;
@@ -172,57 +188,108 @@ function across(word: string, marked: boolean, text: string, n: number): string 
   return label(word, marked) + fit(text, n).padEnd(n);
 }
 
-interface Grid {
+/** Adds a bucket's marks to a cell: its letters, ops and busy, and `spend` of its spend. */
+function add(cell: Cell, bucket: Bucket, spend: number): void {
+  for (const k of CLASS_ORDER) cell.starts[k] += bucket.starts[k];
+  for (const op of OP_ORDER) cell.ops[op] += bucket.ops[op];
+  cell.busy ||= bucket.busy;
+  cell.spend += spend;
+}
+
+/** The trace's buckets merged up to `level` (D270), in pairs as `fold` rises and order-free for the same
+ *  reason: keys by division, `Math.floor(k / 2^d)`, never `k >> d`, which coerces to 32 bits and wraps on
+ *  2038-01-19. Nothing is stored: this runs on each call. */
+function displayed({ level: from, buckets }: Trace, level: number): Map<number, Cell> {
+  const out = new Map<number, Cell>();
+  const d = 2 ** (level - from);
+  for (const [key, bucket] of buckets) {
+    const k = Math.floor(key / d);
+    const cell = out.get(k) ?? blankCell();
+    add(cell, bucket, bucket.spend);
+    out.set(k, cell);
+  }
+  return out;
+}
+
+export interface Grid {
   readonly cells: readonly Cell[];
+  /** A cell's width, `T / n` ms: not a whole number in general. */
   readonly c: number;
   readonly m: number;
   readonly at: (t: number) => number;
-  /** A cell's spend as a rate, in tokens per second. */
+  /** The display width, `1000 × 2^ℓ` ms (D270): the merged buckets' width, never under the trace's own and
+   *  at most a cell wide unless the trace is coarser than a cell. */
+  readonly w: number;
+  /** A cell's spend as a rate, in tokens per second. It sets the cell's glyph, not the top. */
   readonly rates: readonly number[];
+  /** The largest display-bucket rate, in tokens per second (D271): a bucket's drawn spend (its share at or
+   *  after the strip's start; a point in the strip in full) over the display width `w`, whether the bucket
+   *  is cut or not. It does not depend on cell edges, so a re-fit alone does not move it (§3.7). */
+  readonly top: number;
 }
 
 /** The cells of a strip `n` wide: the shared aggregation of `stripCells` and `peakRate`, so the scale
- *  and the drawing cannot disagree (§5.3). */
-function gridOf(node: RecorderNode, strip: StripSpan, n: number): Grid {
-  const { start: s } = strip;
+ *  and the drawing cannot disagree (§5.3). Cells run from the span's start, each `T / n` ms (§3.7).
+ *  Exported for tests (f3, f4 read cell rates); not in `package.json#exports`. */
+export function gridOf(node: RecorderNode, strip: StripSpan, n: number): Grid {
+  // Times in whole ms, so a fractional clock cannot split a cell edge.
+  const s = Math.floor(strip.start);
   // A wall clock stepped back puts `now`, the live end, before the start; the grid then covers the one cell.
-  const e = Math.max(strip.end, s);
-  const c = cellWidth(s, e, n);
-  const first = Math.floor(s / c);
-  const m = Math.floor(e / c) - first + 1; // cells drawn: the start's to the end cell
-  const at = (t: number) => Math.min(m - 1, Math.max(0, Math.floor(t / c) - first));
+  const e = Math.max(Math.floor(strip.end), s);
+  const T = drawnLength(s, e, n, strip.live);
+  const c = T / n;
+  const m = Math.min(n, Math.floor(((e - s) * n) / T) + 1); // cells drawn: the start's to the end cell
+  // Scaled units, `(t − s) · n`, in which cell `i` is `[i·T, (i+1)·T)`: every placement is whole numbers.
+  const u = (t: number) => (Math.floor(t) - s) * n;
+  const clamp = (i: number) => Math.min(m - 1, Math.max(0, i));
+  const at = (t: number) => clamp(Math.floor(u(t) / T));
   const cells = Array.from({ length: m }, blankCell);
-  // A strip that starts after the agent's birth (a woken member's, §5.1) takes only the part of a bucket
-  // that overlaps it: the rest was spent before the wake. One that starts at the birth has nothing earlier.
-  const late = s > node.born;
 
-  // At or above the bucket width each cell is an exact union of buckets. Below it a bucket covers
-  // several cells: its letters and ops go in its first, busy marks all, and its spend is shared among
-  // the ones in the strip, so the lane's sum is the bucket's (§3.2).
-  const w = BASE * 2 ** node.trace.level;
-  for (const [key, bucket] of node.trace.buckets) {
-    const from = Math.floor((key * w) / c) - first;
-    const to = Math.floor(((key + 1) * w - 1) / c) - first;
-    const lo = Math.max(0, from);
-    const hi = Math.min(m - 1, to);
-    if (lo > hi) continue;
-    const head = cells[lo] as Cell;
-    for (const k of CLASS_ORDER) head.starts[k] += bucket.starts[k];
-    for (const op of OP_ORDER) head.ops[op] += bucket.ops[op];
-    // A bucket that ended at or before the strip start can still map into cell 0 (a cell wider than the
-    // gap): it adds no spend, so the share is floored at 0.
-    const share = late && key * w < s ? Math.max(0, ((key + 1) * w - s) / w) : 1;
-    for (let i = lo; i <= hi; i += 1) {
+  // The display level (D270): the coarsest bucket no wider than a cell, or the trace's own if coarser.
+  let level = 0;
+  while (BASE * 2 ** (level + 1) * n <= T) level += 1;
+  level = Math.max(node.trace.level, level);
+  const w = BASE * 2 ** level;
+  const born = Math.floor(node.born);
+  const stop = node.stop === null ? null : Math.floor(node.stop);
+
+  let top = 0;
+  for (const [k, bucket] of displayed(node.trace, level)) {
+    // The bucket's support (D269): the time it can stand for, cut to the agent's life, never to the
+    // strip's start or to `now`, so it is fixed once its events are written.
+    const a = Math.max(k * w, born);
+    const z = stop !== null ? Math.min((k + 1) * w, stop) : strip.live ? (k + 1) * w : Math.min((k + 1) * w, e);
+    const ua = u(a);
+    const uz = u(z);
+    if (uz <= ua) {
+      // No length (written at or after the stop): a point, drawn whole in its cell, never past ■ (D208).
+      // One before the strip draws nothing.
+      const p = u(Math.min(a, stop ?? e));
+      if (p < 0) continue;
+      add(cells[clamp(Math.floor(p / T))] as Cell, bucket, bucket.spend);
+      top = Math.max(top, bucket.spend / (w / 1000));
+      continue;
+    }
+    // Wholly before the strip (a woken member's pre-wake bucket): no spend, letter, op or busy.
+    if (uz <= 0) continue;
+    // The top counts the share the strip draws: from its start, cut at the life and not at `now` (D271).
+    top = Math.max(top, (bucket.spend * (uz - Math.max(ua, 0))) / (uz - ua) / (w / 1000));
+    // Letters and ops at the support's midpoint, through the clamp: one past the end cell waits there.
+    add(cells[clamp(Math.floor((ua + uz) / (2 * T)))] as Cell, { ...bucket, busy: false }, 0);
+    // Spend by overlap and busy wherever the support meets a drawn cell. The part before the strip and
+    // the part past the end cell are not drawn; the latter is drawn when the band reaches it.
+    for (let i = Math.max(0, Math.floor(ua / T)); i <= Math.min(m - 1, Math.floor((uz - 1) / T)); i += 1) {
       const cell = cells[i] as Cell;
       cell.busy ||= bucket.busy;
-      cell.spend += (bucket.spend * share) / (hi - lo + 1);
+      cell.spend += (bucket.spend * (Math.min(uz, (i + 1) * T) - Math.max(ua, i * T))) / (uz - ua);
     }
   }
-  // A call still open has no busy bucket yet (busy is written at its end): `open` draws it (§4), to the
-  // agent's own stop where it has one (D208).
-  const last = node.stop === null ? m - 1 : at(node.stop);
-  if (node.open !== null) for (let i = at(node.open); i <= last; i += 1) (cells[i] as Cell).busy = true;
-  return { cells, c, m, at, rates: cells.map(({ spend }) => spend / (c / 1000)) };
+  // A call still open has no busy bucket yet (busy is written at its end): `open` draws it (§4), from the
+  // first cell its start bucket meets, so the busy write at its end changes no cell already drawn, and to
+  // the agent's own stop where it has one (D208).
+  const last = stop === null ? m - 1 : at(stop);
+  if (node.open !== null) for (let i = at(Math.max(Math.floor(node.open / w) * w, born)); i <= last; i += 1) (cells[i] as Cell).busy = true;
+  return { cells, c, m, at, w, top, rates: cells.map(({ spend }) => spend / (c / 1000)) };
 }
 
 /** Cells a form draws in `width`: the band keeps a label column, the strips none (§5.2). */
@@ -254,20 +321,19 @@ function axisOf(strip: StripSpan, n: number, m: number, at: (t: number) => numbe
   return axis.join('');
 }
 
-/** The largest cell rate a pane draws, in tokens per second, for the frame's one scale (§5.3). A tile
- *  draws no spend, so it never sets the top. */
+/** The largest display-bucket rate a pane draws, in tokens per second, for the frame's one scale (§5.3,
+ *  D271). A tile draws no spend, so it never sets the top. */
 export function peakRate(node: RecorderNode, strip: StripSpan, width: number): number {
   const n = cellsIn(node, width);
   if (node.mode === 'inline' || n < FLOOR) return 0;
-  return Math.max(0, ...gridOf(node, strip, n).rates);
+  return gridOf(node, strip, n).top;
 }
 
 export function stripCells(node: RecorderNode, strip: StripSpan, width: number, scale?: Scale): StripRows {
   const n = cellsIn(node, width);
-  if (n < FLOOR) return { lines: [], c: BASE, top: 0 };
+  if (n < FLOOR) return { lines: [], top: 0 };
   const { start: s, held } = strip;
-  const { cells: grid, c, m, at, rates } = gridOf(node, strip, n);
-  const w = BASE * 2 ** node.trace.level;
+  const { cells: grid, c, m, at, w, rates, top: own } = gridOf(node, strip, n);
 
   // Tools: a letter, else ▬, else blank; then the stop, then the worst finding over it (§3.2).
   const tools = grid.map((cell) => {
@@ -286,8 +352,8 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
     return op === undefined ? ' ' : (TAPE[op] ?? '?');
   });
 
-  // One scale for the frame where `frame` passes one; the strip's own top where it is alone (§5.3).
-  const top = scale?.top ?? Math.max(0, ...rates);
+  // One scale for the frame where `frame` passes one; the strip's own top where it is alone (§5.3, D271).
+  const top = scale?.top ?? own;
   const spend = rates.map((v) => (v > 0 && top > 0 ? (SPARK[Math.min(7, Math.max(1, Math.ceil(7 * Math.sqrt(v / top)))) - 1] as string) : ' '));
   const cellsOf = (marks: readonly string[]) => marks.join('') + ' '.repeat(Math.max(0, n - marks.length));
 
@@ -307,9 +373,9 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
   if (node.stop !== null) parts.push({ rank: 3, order: FINDING_ORDER.length, glyph: STOP, text: `${STOP} stop` });
 
   // The strips (§5.2): no label, no texts, no waits; their parts go to the grid's key (§5.4).
-  if (node.mode === 'inline') return { lines: [cellsOf(tools)], c, top, key: parts };
+  if (node.mode === 'inline') return { lines: [cellsOf(tools)], top, key: parts };
   if (node.mode === 'line') {
-    return { lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)], c, top, axis: axisOf(strip, n, m, at), key: parts };
+    return { lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)], top, axis: axisOf(strip, n, m, at), key: parts };
   }
 
   // Waits: each span's start ⏸, then how it was held to its end. Where two overlap, ⏸ wins, then a
@@ -333,7 +399,7 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
     for (let x = before ? i : i + 1; x <= j; x += 1) mark(x, fill);
   }
 
-  // Axis: `≥64s` in the label column when a bucket is wider than a cell (§3.2).
+  // Axis: `≥64s` in the label column when a display bucket is wider than a cell (§3.2, D270).
   const wide = w > c ? fit(`≥${span(w)}`, LABEL - 1) : '';
 
   // The key: only what was drawn, through the grid's own `keyLine`, so the band's text is P-b's (§3.5, D214).
@@ -369,7 +435,6 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
       key,
       rule,
     ],
-    c,
     top,
   };
 }

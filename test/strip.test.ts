@@ -68,25 +68,33 @@ test('c4: a `line` strip is spend over tools, a tile\'s the tools lane alone, ev
   assert.equal(stripCells(node('inline'), span(0, 33), 8).lines.length, 1);
 });
 
-test('c4: tiles never set the frame\'s top; a `line` strip\'s rate is per cell of the full width', () => {
+test('c4: tiles never set the frame\'s top; a `line` strip\'s cells are the full width', () => {
   assert.equal(peakRate(node('inline'), span(0, 23), 24), 0, 'a tile draws no spend');
-  assert.equal(peakRate(node('line'), span(0, 33), 34), 400, '34 one-second cells: 400 a second');
-  assert.equal(peakRate(node('full'), span(0, 33), 41), 400, 'the band keeps its label: 34 cells in 41');
-  // At 2 s cells the first cell holds both buckets, 500 tokens, 250 a second: n is the width, not the width less a label.
-  assert.equal(peakRate(node('line'), span(0, 50), 34), 250);
+  assert.equal(peakRate(node('line'), span(0, 33), 34), 400, 'second 0\'s bucket: 400 a second');
+  // The top is a bucket rate (D271), so `n` shows through the display level (D270). At 70 s, 34 cells are
+  // 2.13 s wide, so seconds 0 and 1 merge into one 2 s bucket, 500 tokens, 250 a second; 41 cells are
+  // 1.76 s wide and keep 1 s buckets, 400 a second. The band keeps its label: 34 cells in 41.
+  assert.equal(peakRate(node('line'), span(0, 70), 34), 250);
+  assert.equal(peakRate(node('full'), span(0, 70), 41), 250, 'the band: 34 cells');
+  assert.equal(peakRate(node('line'), span(0, 70), 41), 400, 'a strip: 41 cells');
 });
 
-test('c4: one second later, a strip moves only where its own cells or the frame\'s top changed, its cells on the epoch', () => {
-  const n = node('line', { trace: traceOf({ 0: { starts: { read: 1 }, spend: 400 }, 3: { starts: { bash: 1 }, spend: 100 }, 6: { spend: 200 } }) });
+test('c4, f7: one second later a stopped member moves only where b4 allows; a start moved back re-fits it, every mark by `at`', () => {
+  // A member stopped at 12 s in a live wave (§5.1): its support's case order cuts its last bucket at its
+  // stop, though the span runs on (D269). One `Scale` for both frames.
+  const n = node('line', { trace: traceOf({ 0: { starts: { read: 1 }, spend: 400 }, 3: { starts: { bash: 1 }, spend: 100 }, 6: { spend: 200 }, 11: { starts: { write: 1 }, spend: 50 } }), stop: T0 + 11_500 });
   const scale = { top: 400, estimated: false };
   const a = stripCells(n, span(0, 20), 34, scale).lines;
   const b = stripCells(n, span(0, 21), 34, scale).lines;
   for (const k of [0, 1]) assert.equal(b[k]?.slice(0, 21), a[k]?.slice(0, 21), `lane ${k}`);
-  // A wave whose start moves back 1.5 s (a member born earlier drew its first call): each moment keeps its cell.
-  const late = stripCells(n, span(1.5, 20), 34, scale).lines;
-  const early = stripCells(n, span(0, 21.5), 34, scale).lines;
-  const byEpoch = (lines: readonly string[], from: number) => (k: number) => [...(lines[0] ?? '')][k - from];
-  for (const second of [3, 6]) assert.equal(byEpoch(late, 1)(second), byEpoch(early, 0)(second), `second ${second}`);
+  assert.equal([...(a[1] ?? '')][11], '■', `the stop in its cell: ${a[1]}`);
+  assert.equal([...(a[1] ?? '')].slice(12).join('').trim(), '', 'nothing past it: the last bucket is cut at the stop');
+  // The wave's start moved back 1.5 s (a member born earlier drew its first call): one `T`, 34 s, so each
+  // second's marks sit at `floor(t − s)` under the new start, one cell later (P-e gives up D198's epoch).
+  const late = [...(stripCells(n, span(1.5, 20), 34, scale).lines[1] ?? '')];
+  const early = [...(stripCells(n, span(0, 20), 34, scale).lines[1] ?? '')];
+  assert.deepEqual([late.indexOf('B'), early.indexOf('B')], [2, 3], `the bash start at 3.5 s, its bucket's midpoint: ${late.join('')} / ${early.join('')}`);
+  assert.deepEqual([late.indexOf('■'), early.indexOf('■')], [10, 11]);
 });
 
 // c5, c6: through `paint`, on the sample view's own trees.

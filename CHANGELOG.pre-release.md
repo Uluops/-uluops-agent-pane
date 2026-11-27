@@ -309,6 +309,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Every band fills its width** (recorder spec v0.7.16 P-e, §3.7, D256, D266-D271; `src/recorder.ts`).
+  P-b's cells were the smallest power of two seconds that fit, aligned to the epoch (the band entry
+  under Added, D198), so a band filled between half and all of its width: a median of 73% at the open
+  pane's 71 cells, over 2,155 real agents. Cells now divide a **drawn length** from the span's start.
+  A done band's is its span, never under a second a cell, so its stop is in the last column. A live
+  band's steps through fixed points, 11 to each doubling from a base of the band's width in seconds
+  (16 s at least), so it fills more than 93.8% past the base and its marks hold still between steps.
+  Each record bucket is spread over the cells its time covers, cut to the agent's life; its letter goes
+  in the cell holding its midpoint. The frame's spend scale is now the fastest spend in one record
+  bucket, not in one cell, so a re-fit alone does not move it. What a reader sees change:
+  - bands fill their width; a live band steps as it grows, by many columns on a wide pane
+    (about 13 at 200 columns);
+  - a done card's last tick goes (an 8-minute wave reads `0s 2m 4m 6m`);
+  - spend heights read lower, and the key's `▇` is the top, not the tallest bar;
+  - `▬` can run a cell past its call, and a young band smears a spike over two cells;
+  - the end cell under-draws while live, so steady spend can read as tapering at `now`;
+  - a frame can dim before the spike that caused it shows;
+  - a fan-out's birth burst dims older lanes, which brighten again about `2n` seconds later as its
+    record merges into wider buckets.
+
+  Grid panes of one size still share each column's moment; a `focus` band and a card of one wave no
+  longer line up column for column, only in proportion. `cellWidth` is gone (it was never exported from
+  the package) and `drawnLength(start, end, n, live)` replaces it; `StripRows.c`, which nothing read,
+  is removed. No contract changes.
+
 - **The README's Colour section says what each colour means** (lens run #33 on `README.md:184-216`:
   Socrates 83, Nietzsche 76, Confucius 76, Rams 82). It listed which element took which colour, about
   fifty of them, but never what a colour meant, so a word it did not list could not be read, and each

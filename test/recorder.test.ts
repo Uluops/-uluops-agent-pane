@@ -12,14 +12,15 @@ import { frame, type Looks, type Status } from '../src/frame.js';
 import type { PaneEvent } from '../src/normalize.js';
 import { paint } from '../src/paint.js';
 import type { PaneView, ViewHealth } from '../src/project.js';
-import { cellWidth, peakRate, stripCells, type StripSpan } from '../src/recorder.js';
+import { drawnLength, gridOf, peakRate, stripCells, type StripSpan } from '../src/recorder.js';
+import { DRAW_MS } from '../src/tty.js';
 import type { Theme } from '../src/resolve.js';
 import { TAPE } from '../src/tape.js';
 
 const root = new URL('../../', import.meta.url);
 const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;
 
-const T0 = 1_794_873_600_000; // a multiple of every cell width used here, so cells start where the band does
+const T0 = 1_794_873_600_000; // a multiple of 256 s, so a bucket of any level used here starts where the band does
 type Part = { starts?: Partial<Record<ToolClass, number>>; ops?: Partial<Record<FileOp, number>>; spend?: number; busy?: boolean };
 const bucket = ({ starts = {}, ops = {}, spend = 0, busy = false }: Part): Bucket => ({
   starts: { read: 0, write: 0, bash: 0, mcp: 0, agent: 0, other: 0, ...starts },
@@ -68,32 +69,22 @@ test('the band is eight rows, each exactly the width, and nothing below eight ce
   assert.equal(lane(band(node(), live(30), 15), 'tools').length, 8);
 });
 
-test('b5: the cell is the smallest power of two from 1 s whose epoch-aligned cells fit', () => {
-  assert.equal(cellWidth(0, 30_000, 31), 1000);
-  assert.equal(cellWidth(0, 30_000, 8), 4000, '2 s gives 16 cells, 4 s gives 8');
-  assert.equal(cellWidth(0, 300_000, 40), 8000, 'a ladder of 1, 2, 4, 8: never 5 or 10');
-  assert.equal(cellWidth(0, 50_000, 11), 8000, '5 s would fit eleven cells; the ladder has no 5');
-  // A start mid-cell takes a cell of its own: the floor rule, not (e − s) / c.
-  assert.equal(cellWidth(1900, 9100, 8), 2000, '9 one-second cells from 1.9 s to 9.1 s');
-  const lines = band(node({ born: T0 + 1900, stop: T0 + 9100 }), { start: T0 + 1900, end: T0 + 9100, live: false, held: false }, 15);
-  assert.ok(lane(lines, 'tools').includes('■'), `the stop cell is never clipped: ${lines.join('\n')}`);
-});
-
 test('b5: uniform spend draws one height, and a bucket wider than a cell keeps its sum', () => {
-  // Three hours at 32 s buckets, 100 tokens each: 256 s cells are exact unions of eight.
+  // Three hours at 32 s buckets, 100 tokens each, over 71 cells of 152 s: resampled by overlap, every cell
+  // holds the same rate however the 128 s display buckets fall across its edges (P-e, §3.7; f3 is exact).
   const parts: Record<number, Part> = {};
   for (let t = 0; t < 10_800; t += 32) parts[t] = { spend: 100 };
   const flat = lane(band(node({ trace: traceOf(parts, 5) }), done(10_800), 7 + 71), 'spend');
-  const inside = flat.slice(0, 42).filter((ch) => ch !== ' ');
-  assert.equal(inside.length, 42, flat.join(''));
-  assert.deepEqual([...new Set(inside)], ['▇'], `no beat: ${flat.join('')}`);
-  // One 64 s bucket over 1 s cells: its letter once, its busy across, its spend shared evenly.
+  assert.equal(flat.filter((ch) => ch !== ' ').length, 71, `a done band fills its width: ${flat.join('')}`);
+  assert.deepEqual([...new Set(flat.slice(0, 70))], ['▇'], `no beat: ${flat.join('')}`);
+  // One 64 s bucket over 1 s cells: its letter once, at its support's midpoint (31.5 s, the span ending at
+  // 63 s), its busy across, its spend shared by overlap.
   const wide = stripCells(node({ trace: traceOf({ 0: { starts: { read: 1 }, spend: 640, busy: true } }, 6) }), done(63), 7 + 71);
   const tools = lane(wide.lines, 'tools');
   assert.equal(tools.filter((ch) => ch === 'R').length, 1, tools.join(''));
-  assert.equal(tools[0], 'R');
-  assert.equal(tools[1], '▬', 'busy marks the rest');
-  assert.equal(wide.top * 64, 640, 'the lane sums to the bucket');
+  assert.equal(tools[31], 'R', tools.join(''));
+  assert.equal(tools[0], '▬', 'busy marks the rest');
+  assert.equal(wide.top * 64, 640, 'the top is the bucket\'s spend over its width, 64 s (D271)');
   assert.ok(wide.lines[1]?.startsWith('≥64s'), `the axis says the bucket is wider: ${wide.lines[1]}`);
   assert.ok(!band(node(), done(63), 78)[1]?.startsWith('≥'), 'not when it isn\'t');
 });
@@ -249,7 +240,8 @@ test('d10: the 2-minute step, and the band\'s end label once its span has ended 
   assert.deepEqual(words(live(480)), ['0s', '2m', '4m', '6m', 'now']);
   // Done, it gives way to the end label, which says it exactly.
   const eight = band(node(), done(500), 160)[1] ?? '';
-  assert.ok(/^ {7}0s +2m +4m +6m +8m 20s +$/.test(eight), eight);
+  // The span's end is the last column (P-e, §3.7): the label ends there.
+  assert.ok(/^ {7}0s +2m +4m +6m +8m 20s$/.test(eight), eight);
   assert.equal(eight.match(/8m/g)?.length, 1, 'the 8m tick gave way to `8m 20s`');
   // A 641 s agent: the 10m tick gives way to `10m 41s`, flush with the span's end cell.
   const ended = band(node(), done(641), 160)[1] ?? '';
@@ -259,9 +251,13 @@ test('d10: the 2-minute step, and the band\'s end label once its span has ended 
   assert.ok(!(band(node(), live(641), 160)[1] ?? '').includes('41s'));
   // Above ten minutes the ladder steps by three: a 61-minute agent, `0s 30m`, and the 1h tick gives way to `1h 01m`.
   assert.deepEqual(words(done(3660)), ['0s', '30m', '1h', '01m']);
-  // An 8-minute wave's card axis gains the 2m ticks, and carries no end label (the band's alone).
+  // An 8-minute wave's card axis gains the 2m ticks, and carries no end label (the band's alone). Its end
+  // is the last column, with no room for `8m` (P-e, §3.7).
   const card = stripCells(node({ mode: 'line' }), done(480), 60).axis ?? '';
-  assert.deepEqual(card.match(/\S+/g), ['0s', '2m', '4m', '6m', '8m'], card);
+  assert.deepEqual(card.match(/\S+/g), ['0s', '2m', '4m', '6m'], card);
+  // A done band shorter than its width ends short of the last column, and its label ends with its span.
+  const short = band(node(), done(30), W)[1] ?? '';
+  assert.equal(short.indexOf('30s') + 3, 7 + 31, `the end label at the span's end cell, 30: ${short}`);
 });
 
 test('§3.5: the key names only what was drawn, and drops whole parts, lowest rank first', () => {
@@ -334,10 +330,11 @@ test('c2: a woken member\'s strip clips what came before it: no block, no ⏸ in
   assert.equal(waits[30], ' ', 'and the one that ended before it is not drawn');
   const gone = node({ trace: traceOf({ 600: { starts: { read: 1 }, spend: 10 } }), spans: [{ from: T0 + 100_000, to: T0 + 200_000, end: 'answered' }] });
   assert.equal(lane(band(gone, wave(600, 639)), 'waits').join('').trim(), '', 'a block wholly before the strip draws nothing');
-  // A bucket straddling the strip's start gives the strip only its overlapping share.
+  // A bucket straddling the strip's start counts only the share the strip draws toward the top (D271,
+  // Alex 2026-11-27): half of a 64 s bucket of 640, over the bucket's 64 s. From the birth it counts whole.
   const straddle = node({ born: T0, trace: traceOf({ 0: { spend: 640 } }, 6) });
-  assert.equal(peakRate(straddle, wave(32, 71), W), 10, 'half of a 64 s bucket of 640, over 32 one-second cells');
-  assert.equal(peakRate(straddle, wave(0, 39), W), 640 / 40, 'from the birth, the whole bucket over the 40 cells it covers (§3.2)');
+  assert.equal(peakRate(straddle, wave(32, 71), W), 5, 'half of 640, over 64 s');
+  assert.equal(peakRate(straddle, wave(0, 39), W), 10, 'from the birth, 640 over 64 s');
 });
 
 test('c2: a bucket that ended before a woken member\'s strip start adds no spend, even inside cell 0 (tracker run #21)', () => {
@@ -369,6 +366,33 @@ test('c4: a cell\'s rate is its spend per second, one top serves every strip, an
   assert.match(key(400, true), /▇ ~400\/s/, 'an estimated top says so');
   // At 2 s cells a cell's 400 tokens are 200 a second.
   assert.equal(peakRate(node({ trace: traceOf({ 0: { spend: 400 } }) }), live(79), W), 200);
+  // A cell's glyph is its rate per second of the cell, not its spend: under a passed top of 800, 200 a
+  // second draws step 4 (√¼ of 7, rounded up), where 400 would draw step 5 (P-e, §3.7: the top is a
+  // bucket rate, so only the glyph still reads the cell's width).
+  const twoSecond = stripCells(node({ trace: traceOf({ 0: { spend: 400 } }) }), live(79), W, { top: 800, estimated: false }).lines;
+  assert.equal(lane(twoSecond, 'spend')[0], '▄');
+});
+
+test('D271: the top is a display bucket\'s drawn spend over its width, not over its support or a cell', () => {
+  // A heavy birth sliver: born 1.9 s into a 2 s bucket holding 1,000 tokens. Over the sliver it would be
+  // 10,000 a second, a top no cell draws; over the display width it is 500.
+  const sliver = node({ born: T0 + 1900, trace: traceOf({ 0: { spend: 1000 }, 2: { spend: 100 } }, 1) });
+  assert.equal(peakRate(sliver, { start: T0 + 1900, end: T0 + 40_000, live: true, held: true }, W), 500);
+  // A re-fit that keeps the display level, with no new spend: the spike straddles a cell edge in one frame
+  // and not the other, so the largest cell rate moves, and the top does not.
+  const spike = node({ trace: traceOf({ 5: { spend: 50 }, 20: { spend: 800 }, 30: { spend: 50 } }) });
+  const [one, two] = [41, 44].map((t) => live(t));
+  const cellPeak = (span: StripSpan) => Math.max(...gridOf(spike, span, 40).rates);
+  assert.notEqual(cellPeak(one as StripSpan), cellPeak(two as StripSpan), 'the case is live: cell rates differ across the re-fit');
+  assert.deepEqual([peakRate(spike, one as StripSpan, W), peakRate(spike, two as StripSpan, W)], [800, 800]);
+  // Two trace buckets merged into one display bucket (D270): 500 over 2 s, not each bucket's own over 2 s.
+  assert.equal(peakRate(node({ trace: traceOf({ 0: { spend: 400 }, 1: { spend: 100 } }) }), live(79), W), 250);
+});
+
+test('D266: a live band\'s base is at least the seconds whose 6.5% step outlasts the redraw', () => {
+  // `DRAW_MS / (2^(1/11) − 1)`, rounded up: a change to either fails here rather than loosening the bound.
+  assert.equal(drawnLength(T0, T0 + 1, 8, true), Math.ceil(DRAW_MS / (2 ** (1 / 11) - 1) / 1000) * 1000);
+  assert.equal(drawnLength(T0, T0 + 1, 40, true), 40_000, 'a base of n seconds where n is wider');
 });
 
 // b1: through `paint` and `frame`, on real panes.
