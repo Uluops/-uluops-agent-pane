@@ -6,7 +6,7 @@ import { atEnd, derive } from '../src/derive.js';
 import { foldAll, NO_FACTS, type Facts } from '../src/fold.js';
 import type { PaneEvent } from '../src/normalize.js';
 import { project, type ViewHealth } from '../src/project.js';
-import { cellWidth } from '../src/recorder.js';
+import { drawnLength } from '../src/recorder.js';
 import { LIVE_CAP_MS, member, waveSpans, type Member } from '../src/wave.js';
 
 const MIN = 60_000;
@@ -109,10 +109,12 @@ test('c1: two agents born in the same ms place the same way in either order', ()
   assert.deepEqual([...waveSpans(both)], [...waveSpans([...both].reverse())]);
 });
 
-test('c3: members of one wave in panes of one width choose one cell width, so cell k is one moment', () => {
+test('c3, f7: members of one wave in panes of one width choose one drawn length, so cell k is one moment', () => {
   const spans = waveSpans([m('a', T0, T0 + 40_000), m('b', T0 + 30_000, T0 + 200_000, true)]);
   const [a, b] = [spans.get('a'), spans.get('b')];
   assert.ok(a !== undefined && b !== undefined);
-  assert.equal(cellWidth(a.start, a.end, 34), cellWidth(b.start, b.end, 34));
+  assert.equal(drawnLength(a.start, a.end, 34, a.live), drawnLength(b.start, b.end, 34, b.live));
   assert.equal(a.start, b.start);
+  // Control: `T` from a member's own life in place of the wave's span differs.
+  assert.notEqual(drawnLength(T0, T0 + 40_000, 34, false), drawnLength(b.start, b.end, 34, b.live));
 });

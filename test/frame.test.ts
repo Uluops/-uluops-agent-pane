@@ -154,3 +154,53 @@ test('a strip\'s columns hold still when fewer of its rows fit: every agent in t
     assert.equal(few.column, all.column, selected);
   }
 });
+
+// f8 (recorder spec §3.7, D271): the frame's spend top over a seeded sequence of frames, read from the grid
+// key, moves only in a frame with one of §3.7's causes.
+test('f8: the frame\'s top moves only with new spend, the placed panes, a rise, a wave start or a display level', async () => {
+  const { drawnLength } = await import('../src/recorder.js');
+  const t0 = 1_794_873_600_000;
+  let id = 0;
+  const ev = (agent: string, type: string, t: number, data: object): PaneEvent => ({
+    spec: 'agent-pane-event/0.3', event_id: `f8-${(id += 1)}`, t_ms: t, session_id: 's', agent_instance_id: agent, type, data: data as PaneEvent['data'],
+  });
+  const spawn = (agent: string, t: number) => ev(agent, 'agent_spawned', t, { agent: { name: `scout-${agent}`, agent_type: 'explorer' }, task_summary: 'look' });
+  const call = (agent: string, t: number) => [ev(agent, 'tool_call', t, { call_id: `${agent}${t}`, tool: 'Read', phase: 'start' }), ev(agent, 'tool_call', t + 1500, { call_id: `${agent}${t}`, phase: 'end' })];
+  const spend = (agent: string, t: number, input: number) => ev(agent, 'token_delta', t, { input, cached_input: 0, cache_creation: 0, cache_read: 0, output: 0, thinking: 0, accuracy: 'exact' });
+  const all: PaneEvent[] = [
+    // a: calls to 60 s, a 3,000-token spike at 20.3 s, then quiet and alive, so its strip only re-fits.
+    spawn('a', t0), ...[1, 5, 9, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53, 57].flatMap((s) => call('a', t0 + s * 1000)), spend('a', t0 + 20_300, 3000), spend('a', t0 + 44_000, 50),
+    // b: small spend every 8 s; its calls keep the wave live.
+    spawn('b', t0 + 300), ...Array.from({ length: 15 }, (_, k) => [...call('b', t0 + 2000 + k * 8000), spend('b', t0 + 3700 + k * 8000, 40)]).flat(),
+    // c: spawned 1.7 s before a, its first call at 30 s moves the wave's start back across a bucket edge.
+    spawn('c', t0 - 1700), ...call('c', t0 + 30_000),
+    // d: a birth burst 0.05 s after its spawn at 90.9 s, at display level 1: 8,000 over the 2 s bucket.
+    spawn('d', t0 + 90_900), spend('d', t0 + 90_950, 8000), ...call('d', t0 + 91_200),
+  ].sort((x, y) => x.t_ms - y.t_ms);
+  const vp = { cols: 160, rows: 48 };
+  const frames = Array.from({ length: 118 }, (_, k) => t0 + 2000 + k * 1000).map((now) => {
+    const seen = all.filter((e) => e.t_ms <= now);
+    const f = foldAll(NO_FACTS, seen);
+    const f8 = frame(f, { ...HEALTH, hooks: true }, now, vp, { key: true }, STATUS, LOOKS);
+    const top = f8.rows.map((r) => /▇ ~?([\d.]+k?)\/s/.exec(r)?.[1]).find((x) => x !== undefined) ?? '';
+    const levels = [...f.instances.values()].map((a) => a.trace.level).join();
+    const placed = f8.plan.placements.map((p) => `${p.id}:${p.tier}:${p.w}`).join();
+    // The display level of each placed width on either possible start (§3.7: a re-fit that crosses one).
+    const display = f8.plan.placements.flatMap((p) => [t0 - 1700, t0].map((s) => Math.floor(Math.log2(drawnLength(s, now, p.w - 2, true) / (p.w - 2) / 1000)))).join();
+    return { now, top, levels, placed, display, bands: seen.filter((e) => e.type === 'tool_call').map((e) => e.agent_instance_id).filter((x, i, xs) => xs.indexOf(x) === i).join() };
+  });
+  let refits = 0;
+  for (let k = 1; k < frames.length; k += 1) {
+    const [p, q] = [frames[k - 1], frames[k]] as [(typeof frames)[number], (typeof frames)[number]];
+    const spent = all.some((e) => e.type === 'token_delta' && e.t_ms > p.now && e.t_ms <= q.now);
+    const cause = spent || p.levels !== q.levels || p.placed !== q.placed || p.display !== q.display || p.bands !== q.bands;
+    if (!cause) {
+      assert.equal(q.top, p.top, `at ${(q.now - t0) / 1000} s the top moved with no cause`);
+      if ((q.now - t0) / 1000 > 61 && (q.now - t0) / 1000 < 90) refits += 1;
+    }
+  }
+  assert.ok(frames.at(-1)?.placed.split(',').every((p) => !p.includes(':tile:')), frames.at(-1)?.placed);
+  assert.ok(refits >= 10, `${refits} quiet frames between 61 s and 90 s, where a's strip re-fits`);
+  assert.ok(frames.some((f) => f.top === '1.5k'), `a's spike at display level 1, 3,000 over 2 s: ${frames.map((f) => f.top).join(' ')}`);
+  assert.equal(frames.at(-1)?.top, '4.0k', 'd\'s burst over the 2 s bucket, not 8,000 over its 1.1 s sliver');
+});

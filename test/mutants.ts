@@ -6442,46 +6442,48 @@ function count(value: number): string {
   },
   {
     file: RECORDER,
-    name: `cells on a linear ladder`,
-    from: `while (Math.floor(end / c) - Math.floor(start / c) + 1 > n) c *= 2;`,
-    to: `while (Math.floor(end / c) - Math.floor(start / c) + 1 > n) c += BASE;`,
+    name: `cells on a linear ladder (f9: the ladder doubles)`,
+    from: `const point = (j: number) => Math.ceil(base * 2 ** (j / STEPS_PER_DOUBLING));`,
+    to: `const point = (j: number) => Math.ceil(base * (1 + j / STEPS_PER_DOUBLING));`,
   },
   {
     file: RECORDER,
-    name: `cells counted from the span length`,
-    from: `while (Math.floor(end / c) - Math.floor(start / c) + 1 > n) c *= 2;`,
-    to: `while (Math.floor((end - start) / c) + 1 > n) c *= 2;`,
+    name: `cells drawn counted up, not floored (f6)`,
+    from: `const m = Math.min(n, Math.floor(((e - s) * n) / T) + 1);`,
+    to: `const m = Math.min(n, Math.max(1, Math.ceil(((e - s) * n) / T)));`,
   },
   {
     file: RECORDER,
-    name: `cells anchored to the end, not the epoch`,
-    from: `const first = Math.floor(s / c);`,
-    to: `const first = Math.floor(e / c) - n + 1;`,
+    name: `cells anchored to the end, not the span start`,
+    from: `const u = (t: number) => (Math.floor(t) - s) * n;`,
+    to: `const u = (t: number) => (Math.floor(t) - (e - T)) * n;`,
   },
   {
     file: RECORDER,
     name: `the floor is gone`,
-    from: `if (n < FLOOR) return { lines: [], c: BASE, top: 0 };`,
-    to: `if (n < 1) return { lines: [], c: BASE, top: 0 };`,
+    from: `if (n < FLOOR) return { lines: [], top: 0 };`,
+    to: `if (n < 1) return { lines: [], top: 0 };`,
   },
   {
     file: RECORDER,
-    name: `a wide bucket puts its letter last`,
-    from: `const head = cells[lo] as Cell;`,
-    to: `const head = cells[hi] as Cell;`,
+    name: `a wide bucket puts its letter last (f9: the midpoint)`,
+    from: `add(cells[clamp(Math.floor((ua + uz) / (2 * T)))] as Cell, { ...bucket, busy: false }, 0);`,
+    to: `add(cells[clamp(Math.floor((uz - 1) / T))] as Cell, { ...bucket, busy: false }, 0);`,
   },
   {
     file: RECORDER,
     name: `a wide bucket repeats its letter`,
-    from: `cell.busy ||= bucket.busy;`,
+    from: `cell.busy ||= bucket.busy;
+      cell.spend +=`,
     to: `cell.busy ||= bucket.busy;
-      if (i > lo) for (const k of CLASS_ORDER) cell.starts[k] += bucket.starts[k];`,
+      for (const k of CLASS_ORDER) cell.starts[k] += bucket.starts[k];
+      cell.spend +=`,
   },
   {
     file: RECORDER,
-    name: `a wide bucket spends its whole sum in every cell`,
-    from: `cell.spend += (bucket.spend * share) / (hi - lo + 1);`,
-    to: `cell.spend += bucket.spend * share;`,
+    name: `a wide bucket spends its whole sum in every cell (f9: the overlap share)`,
+    from: `cell.spend += (bucket.spend * (Math.min(uz, (i + 1) * T) - Math.max(ua, i * T))) / (uz - ua);`,
+    to: `cell.spend += bucket.spend;`,
   },
   {
     file: RECORDER,
@@ -6503,9 +6505,9 @@ function count(value: number): string {
   },
   {
     file: RECORDER,
-    name: `an open call draws from the start`,
-    from: `if (node.open !== null) for (let i = at(node.open); i <= last; i += 1)`,
-    to: `if (node.open !== null) for (let i = 0; i <= last; i += 1)`,
+    name: `an open call draws from at(open), not its start bucket (f5)`,
+    from: `for (let i = at(Math.max(Math.floor(node.open / w) * w, born)); i <= last; i += 1)`,
+    to: `for (let i = at(node.open); i <= last; i += 1)`,
   },
   {
     file: RECORDER,
@@ -6706,9 +6708,9 @@ function count(value: number): string {
   },
   {
     file: RECORDER,
-    name: `a straddling bucket gives all its spend`,
-    from: `const share = late && key * w < s ? Math.max(0, ((key + 1) * w - s) / w) : 1;`,
-    to: `const share = 1;`,
+    name: `a straddling bucket gives all its spend to the strip: the support cut at s (f4, f9)`,
+    from: `const a = Math.max(k * w, born);`,
+    to: `const a = Math.max(k * w, born, s);`,
   },
   {
     file: RECORDER,
@@ -6732,8 +6734,14 @@ function count(value: number): string {
   {
     file: RECORDER,
     name: `the frame's scale is ignored`,
-    from: `const top = scale?.top ?? Math.max(0, ...rates);`,
-    to: `const top = Math.max(0, ...rates);`,
+    from: `const top = scale?.top ?? own;`,
+    to: `const top = own;`,
+  },
+  {
+    file: RECORDER,
+    name: `stripCells' own top from cell rates (D271)`,
+    from: `const top = scale?.top ?? own;`,
+    to: `const top = scale?.top ?? Math.max(0, ...rates);`,
   },
   {
     file: RECORDER,
@@ -6763,7 +6771,7 @@ function count(value: number): string {
   {
     file: RECORDER,
     name: `busy runs past the stop`,
-    from: `const last = node.stop === null ? m - 1 : at(node.stop);`,
+    from: `const last = stop === null ? m - 1 : at(stop);`,
     to: `const last = m - 1;`,
   },
   {
@@ -6824,16 +6832,146 @@ function count(value: number): string {
   {
     file: RECORDER,
     name: `a line strip draws no axis`,
-    from: `c, top, axis: axisOf(strip, n, m, at), key: parts };`,
-    to: `c, top, key: parts };`,
+    from: `top, axis: axisOf(strip, n, m, at), key: parts };`,
+    to: `top, key: parts };`,
   },
   {
     file: RECORDER,
-    name: `strip cells counted from the span start, not the epoch`,
-    from: `    const from = Math.floor((key * w) / c) - first;
-    const to = Math.floor(((key + 1) * w - 1) / c) - first;`,
-    to: `    const from = Math.floor((key * w - s) / c);
-    const to = Math.floor(((key + 1) * w - 1 - s) / c);`,
+    name: `strip cells on the epoch, not the span start (D198 kept)`,
+    from: `const u = (t: number) => (Math.floor(t) - s) * n;`,
+    to: `const u = (t: number) => (Math.floor(t) - Math.floor(s / 1000) * 1000) * n;`,
+  },
+  {
+    file: RECORDER,
+    name: `the ladder takes 10 steps a doubling (f9: the 11)`,
+    from: `const STEPS_PER_DOUBLING = 11;`,
+    to: `const STEPS_PER_DOUBLING = 10;`,
+  },
+  {
+    file: RECORDER,
+    name: `the ladder base at n, under 16 s too (f9: the 16)`,
+    from: `const LADDER_FLOOR = 16;`,
+    to: `const LADDER_FLOOR = 8;`,
+  },
+  {
+    file: RECORDER,
+    name: `a ladder point floored (f9: the ceil)`,
+    from: `const point = (j: number) => Math.ceil(`,
+    to: `const point = (j: number) => Math.floor(`,
+  },
+  {
+    file: RECORDER,
+    name: `the ladder's base in 1024 ms seconds (f9: the base's 1000)`,
+    from: `const base = Math.max(n, LADDER_FLOOR) * BASE;`,
+    to: `const base = Math.max(n, LADDER_FLOOR) * 1024;`,
+  },
+  {
+    file: RECORDER,
+    name: `a live band drawn as done (f9: the live branch)`,
+    from: `if (!live) return Math.max(n * BASE, length);`,
+    to: `if (true) return Math.max(n * BASE, length);`,
+  },
+  {
+    file: RECORDER,
+    name: `a done band not floored at n seconds (f9: the max with n × 1000)`,
+    from: `if (!live) return Math.max(n * BASE, length);`,
+    to: `if (!live) return Math.max(1, length);`,
+  },
+  {
+    file: RECORDER,
+    name: `the trace's level in place of the display level (f9, D270)`,
+    from: `level = Math.max(node.trace.level, level);`,
+    to: `level = node.trace.level;`,
+  },
+  {
+    file: RECORDER,
+    name: `the display level one too coarse (f9, D270)`,
+    from: `while (BASE * 2 ** (level + 1) * n <= T) level += 1;`,
+    to: `while (BASE * 2 ** level * n <= T) level += 1;`,
+  },
+  {
+    file: RECORDER,
+    name: `no birth cut: the support from k·w (f4, f9)`,
+    from: `const a = Math.max(k * w, born);`,
+    to: `const a = k * w;`,
+  },
+  {
+    file: RECORDER,
+    name: `no stop cut: a stopped member's last bucket runs past ■ (f9)`,
+    from: `const z = stop !== null ? Math.min((k + 1) * w, stop) : strip.live ? (k + 1) * w : Math.min((k + 1) * w, e);`,
+    to: `const z = stop !== null ? (k + 1) * w : strip.live ? (k + 1) * w : Math.min((k + 1) * w, e);`,
+  },
+  {
+    file: RECORDER,
+    name: `the live support cut at now (f2, f9)`,
+    from: `const z = stop !== null ? Math.min((k + 1) * w, stop) : strip.live ? (k + 1) * w : Math.min((k + 1) * w, e);`,
+    to: `const z = stop !== null ? Math.min((k + 1) * w, stop) : strip.live ? Math.min((k + 1) * w, e) : Math.min((k + 1) * w, e);`,
+  },
+  {
+    file: RECORDER,
+    name: `the support's cases in another order: live before stopped (f7, f9)`,
+    from: `const z = stop !== null ? Math.min((k + 1) * w, stop) : strip.live ? (k + 1) * w : Math.min((k + 1) * w, e);`,
+    to: `const z = strip.live ? (k + 1) * w : stop !== null ? Math.min((k + 1) * w, stop) : Math.min((k + 1) * w, e);`,
+  },
+  {
+    file: RECORDER,
+    name: `letters in the support's first cell (f5's first-cell control)`,
+    from: `add(cells[clamp(Math.floor((ua + uz) / (2 * T)))] as Cell, { ...bucket, busy: false }, 0);`,
+    to: `add(cells[clamp(Math.floor(ua / T))] as Cell, { ...bucket, busy: false }, 0);`,
+  },
+  {
+    file: RECORDER,
+    name: `a point at its own time, past ■ (f5, f9)`,
+    from: `const p = u(Math.min(a, stop ?? e));`,
+    to: `const p = u(a);`,
+  },
+  {
+    file: RECORDER,
+    name: `the clamp gone above (f6, f9)`,
+    from: `const clamp = (i: number) => Math.min(m - 1, Math.max(0, i));`,
+    to: `const clamp = (i: number) => Math.max(0, i);`,
+  },
+  {
+    file: RECORDER,
+    name: `the top a rate over the support, not w (D271, f9)`,
+    from: `top = Math.max(top, (bucket.spend * (uz - Math.max(ua, 0))) / (uz - ua) / (w / 1000));`,
+    to: `top = Math.max(top, (bucket.spend * (uz - Math.max(ua, 0))) / (uz - ua) / ((uz - ua) / n / 1000));`,
+  },
+  {
+    file: RECORDER,
+    name: `a straddler counted whole toward the top (D271, f9)`,
+    from: `top = Math.max(top, (bucket.spend * (uz - Math.max(ua, 0))) / (uz - ua) / (w / 1000));`,
+    to: `top = Math.max(top, bucket.spend / (w / 1000));`,
+  },
+  {
+    file: RECORDER,
+    name: `a pre-wake bucket counted toward the top (D271, f9)`,
+    from: `if (uz <= 0) continue;`,
+    to: `if (uz <= 0) {
+      top = Math.max(top, bucket.spend / (w / 1000));
+      continue;
+    }`,
+  },
+  {
+    file: RECORDER,
+    name: `the trace's w in place of the display w for the top (D271, f9)`,
+    from: `top = Math.max(top, (bucket.spend * (uz - Math.max(ua, 0))) / (uz - ua) / (w / 1000));`,
+    to: `top = Math.max(top, (bucket.spend * (uz - Math.max(ua, 0))) / (uz - ua) / (BASE * 2 ** node.trace.level / 1000));`,
+  },
+  {
+    file: RECORDER,
+    name: `each trace bucket's spend for its display bucket's (D271, f9)`,
+    from: `    add(cell, bucket, bucket.spend);
+    out.set(k, cell);`,
+    to: `    add(cell, bucket, 0);
+    cell.spend = Math.max(cell.spend, bucket.spend);
+    out.set(k, cell);`,
+  },
+  {
+    file: RECORDER,
+    name: `peakRate from cell rates (D271, f8)`,
+    from: `return gridOf(node, strip, n).top;`,
+    to: `return Math.max(0, ...gridOf(node, strip, n).rates);`,
   },
   {
     file: COMPOSE,
