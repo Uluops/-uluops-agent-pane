@@ -65,8 +65,10 @@ export const SEVERITY_MARKS = { critical: '▲', high: '▲', medium: '●', low
 /** A file row's tape: a mark per operation, keyed by the word the files header names it with (D175). */
 export const TAPE: Readonly<Record<string, string>> = { read: '·', search: '∘', glob: '∗', edit: '▪', write: '█' };
 
-/** The band's marks (`recorder.ts`): the spend sparkline, an open call, the stop, a held prompt. */
-export const BAND_MARKS = { spark: '▁▂▃▄▅▆▇', open: '▬', stop: '■', held: '⏸' } as const;
+/** The band's marks (`recorder.ts`): the spend sparkline, an open call, the stop, a held prompt, and a
+ *  request still open (D277). `⋯` is U+22EF, neutral width; `CUT`'s `…` ends cut text and never sits on a
+ *  band, so the two never share a place. */
+export const BAND_MARKS = { spark: '▁▂▃▄▅▆▇', open: '▬', stop: '■', held: '⏸', writing: '⋯' } as const;
 
 /** Where a fit cut text (`cells.ts`). */
 export const CUT = '…';
@@ -107,6 +109,7 @@ export const PANE_MARKS: readonly string[] = [
     BAND_MARKS.open,
     BAND_MARKS.stop,
     BAND_MARKS.held,
+    BAND_MARKS.writing,
     ...PAINT_MARKS,
   ]),
 ].sort();

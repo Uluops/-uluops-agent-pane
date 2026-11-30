@@ -29,6 +29,7 @@ const node = (more: Partial<RecorderNode> = {}): RecorderNode => ({
   spans: [],
   born: T0,
   stop: null,
+  writing: null,
   worst: null,
   estimated: false,
   partial: false,

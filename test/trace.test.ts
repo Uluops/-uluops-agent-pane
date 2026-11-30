@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { foldAll, NO_FACTS, type AgentFacts, type Bucket, type Facts, type Trace } from '../src/fold.js';
 import { HANDBACK, type PaneEvent } from '../src/normalize.js';
+import { shuffled } from './shuffled.js';
 
 const root = new URL('../../', import.meta.url);
 const FLEET: PaneEvent[] = readFileSync(new URL('test/fixtures/fleet-run.events.jsonl', root), 'utf8')
@@ -60,29 +61,6 @@ const range = ({ buckets }: Trace) => (buckets.length === 0 ? 0 : (buckets.at(-1
 const total = (trace: Trace, read: (b: Bucket) => number) => trace.buckets.reduce((sum, [, b]) => sum + read(b), 0);
 const sum = (record: Readonly<Record<string, number>>) => Object.values(record).reduce((a, b) => a + b, 0);
 
-/** A seeded shuffle that keeps every call's start before its end, as the order assumption requires (§2.1). */
-function shuffled(events: readonly PaneEvent[], seed: number): PaneEvent[] {
-  let s = seed >>> 0;
-  const rand = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32;
-  const out = [...events];
-  for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rand() * (i + 1));
-    [out[i], out[j]] = [out[j] as PaneEvent, out[i] as PaneEvent];
-  }
-  const key = (e: PaneEvent) => `${e.agent_instance_id} ${String(e.data['call_id'])}`;
-  const startAt = new Map<string, number>();
-  out.forEach((e, i) => {
-    if (e.type === 'tool_call' && e.data['phase'] === 'start') startAt.set(key(e), i);
-  });
-  out.forEach((e, i) => {
-    const at = startAt.get(key(e));
-    if (e.type === 'tool_call' && e.data['phase'] !== 'start' && at !== undefined && at > i) {
-      [out[i], out[at]] = [out[at] as PaneEvent, e];
-      startAt.set(key(e), i);
-    }
-  });
-  return out;
-}
 
 const TWO_HOURS = life('two', 7200, 300);
 const FIFTEEN_HOURS = life('fifteen', 54_000, 1275);

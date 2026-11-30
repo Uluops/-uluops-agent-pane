@@ -42,6 +42,30 @@ test('c1: a member ends at its stop, at an ended session, or runs to now', () =>
   assert.deepEqual(memberAt([...run, ended(T0 + 7000)], 'a', T0 + 9000)?.end, T0 + 7000, 'the session ended it');
 });
 
+test('h8: an agent in its first request is a member from its prompt, and one known from a hook alone is none (D281)', () => {
+  // Its first request: the prompt, no response yet. It draws `⋯` from the prompt and holds its wave to now.
+  const first = [spawn('a', T0)];
+  assert.deepEqual(memberAt(first, 'a', T0 + 5000), { born: T0, end: null });
+  const facts = foldAll(NO_FACTS, first);
+  const agent = facts.instances.get('a');
+  assert.ok(agent !== undefined);
+  assert.equal(project(agent, derive(agent, T0 + 5000), HEALTH).recorder?.writing, T0, '⋯ from its prompt');
+  // An agent that never calls a tool: spend, then its stop.
+  assert.deepEqual(memberAt([spawn('a', T0), ask('a', T0 + 3000), stop('a', T0 + 4000)], 'a', T0 + 9000), { born: T0, end: T0 + 4000 });
+  // Known only from a hook: no band, so no member, until a line of it is folded.
+  const hooked = [ev('a', 'blocked', T0, { block_id: 'b', subject: 'Bash' })];
+  assert.equal(memberAt(hooked, 'a', T0 + 5000), null);
+  assert.deepEqual(memberAt([...hooked, ask('a', T0 + 2000)], 'a', T0 + 5000), { born: T0, end: null });
+  // So it chains: b, in its first request when a stops, joins a's wave rather than waiting for a call.
+  const both = [spawn('a', T0), ...turn('a', T0 + 1000), stop('a', T0 + 4000), spawn('b', T0 + 3000)];
+  const members = ['a', 'b'].map((id) => {
+    const m = memberAt(both, id, T0 + 9000);
+    assert.ok(m !== null, `${id} is a member`);
+    return { id, born: m.born, end: m.end ?? T0 + 9000, held: m.end === null };
+  });
+  assert.deepEqual(waveSpans(members).get('b'), { start: T0, end: T0 + 9000, live: true, held: true });
+});
+
 test('c1: a resumed agent runs to now, though stoppedAt still has its old stop', () => {
   const events = [spawn('a', T0), ...turn('a', T0 + 1000), stop('a', T0 + 4000), ...turn('a', T0 + 5000)];
   assert.equal(memberAt(events, 'a', T0 + 6000)?.end, null);

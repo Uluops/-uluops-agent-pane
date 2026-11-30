@@ -42,8 +42,9 @@ export interface StripRows {
   readonly key?: readonly KeyPart[];
 }
 
-/** D206's ranks, 1 dropping last: waits, spend scale, finding and stop, `▬`, classes, files. */
-export type Rank = 1 | 2 | 3 | 4 | 5 | 6;
+/** D206's ranks, 1 dropping last: waits, spend scale, finding and stop, `▬`, classes, files, and `⋯ writing`
+ *  (D277), which only the band draws. */
+export type Rank = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 /** One mark the key names (D214): `R read`, `▲ finding`, `▇ 120/s`. `glyph` is what `frame` merges by;
  *  a part with none (`no hooks`) is text alone and merges by text. `rank` is D206's, `order` its place
@@ -75,6 +76,7 @@ const FINDING_ORDER: readonly string[] = ['▲', '●', '○'];
 const OPEN = BAND_MARKS.open;
 const STOP = BAND_MARKS.stop;
 const HELD = BAND_MARKS.held;
+const WRITING = BAND_MARKS.writing;
 /** The first step giving at most six ticks (§3.2), then whole days. `2m` (recorder spec §6.9, D225): with
  *  `1m` then `5m`, an 8-minute agent's axis read `0s 5m` and nothing between. */
 const STEPS: readonly number[] = [10, 30, 60, 120, 300, 600, 1800, 3600, 10800, 21600, 43200, 86400].map((s) => s * 1000);
@@ -107,8 +109,9 @@ export function scalePart({ top, estimated }: Scale): KeyPart {
   return { rank: 2, order: 0, glyph: '▇', text: `▇ ${estimated ? '~' : ''}${rate(top)}` };
 }
 
-/** The ranks in the key's left-to-right order, which is the lanes' (§3.5); D206 drops them by number. */
-const LANES: readonly Rank[] = [5, 4, 6, 2, 1, 3];
+/** The ranks in the key's left-to-right order, which is the lanes' (§3.5); D206 drops them by number.
+ *  `⋯ writing` is last, so its coming and going moves no other part, and dropped first (D277). */
+const LANES: readonly Rank[] = [5, 4, 6, 2, 1, 3, 7];
 /** A rank's own word, ahead of its parts: `files` keeps `· read` from reading as `R read` (§3.5). */
 const PREFIX: Readonly<Partial<Record<Rank, string>>> = { 6: 'files ' };
 
@@ -378,6 +381,11 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
     return { lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)], top, axis: axisOf(strip, n, m, at), key: parts };
   }
 
+  // A request still open (D277): `⋯` from when it began to the span's end, in the cells that draw no spend,
+  // so a spread that lands later takes its cells back. The band only: the strips' keys have no room (§5.4).
+  const spendLane = [...spend];
+  if (node.writing !== null && node.tokens) for (let i = at(node.writing); i < m; i += 1) if (spendLane[i] === ' ') spendLane[i] = WRITING;
+
   // Waits: each span's start ⏸, then how it was held to its end. Where two overlap, ⏸ wins, then a
   // wait still held, then an answered one, then one ended by the next sign of life (the spec is silent).
   const RANK: Readonly<Record<string, number>> = { [HELD]: 4, '≈': 3, '═': 2, '┄': 1, ' ': 0 };
@@ -407,6 +415,7 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
     const glyph = TAPE[op] ?? '?';
     if (drawn(texts, glyph)) parts.push({ rank: 6, order, glyph, text: `${glyph} ${op}` });
   });
+  if (drawn(spendLane, WRITING)) parts.push({ rank: 7, order: 0, glyph: WRITING, text: `${WRITING} writing` });
   if (!node.hooks) parts.push({ rank: 1, order: 0, glyph: '', text: 'no hooks' });
   else {
     const said: readonly (readonly [string, string])[] = [
@@ -430,7 +439,7 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
       wide.padEnd(LABEL) + axisOf(strip, n, m, at, true),
       lane(COUNT_WORDS.tools, node.partial, tools, n),
       lane('texts', node.partial, texts, n),
-      node.tokens ? lane('spend', node.estimated, spend, n) : label('spend', false) + '—'.repeat(n),
+      node.tokens ? lane('spend', node.estimated, spendLane, n) : label('spend', false) + '—'.repeat(n),
       node.hooks ? lane('waits', ended, waits, n) : across('waits', false, 'no hooks', n),
       key,
       rule,

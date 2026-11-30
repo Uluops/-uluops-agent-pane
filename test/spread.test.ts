@@ -274,6 +274,7 @@ function bandOf(agent: AgentFacts, n: number) {
     mode: 'full',
     trace: agent.trace,
     open: null,
+    writing: null,
     spans: [],
     born,
     stop,

@@ -465,7 +465,7 @@ test('a stop says how it came about at every tier, and no theme can word it (D13
 const band = (v: PaneView, tier = 'focus', profile: Theme = socrates): RecorderNode | undefined =>
   tree(v, tier, profile).regions.find((r): r is RecorderNode => r.region === 'recorder');
 
-test('the band sits under the header at focus, a strip last below it, none in a row, and nowhere before a recorder view (Q8c, D209)', () => {
+test('the band sits under the header at focus, a strip last below it, none in a row, and nowhere before a recorder view (D281, D209)', () => {
   assert.ok(view.recorder !== null, 'the sample has a band to show');
   assert.equal(tree(view).regions[1]?.region, 'recorder');
   for (const tier of TIERS) {
