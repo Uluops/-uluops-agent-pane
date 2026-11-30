@@ -417,7 +417,7 @@ test('b4, P-c2a1: a live open pane one second later changes only its times: the 
   // The result at 2.5 s is the newest line, so a request is open and `⋯` runs to now (D277).
   const spend = a.findIndex((r) => r.includes('│ spend '));
   assert.deepEqual(changed, [top, action, axis, spend], `rows ${changed.join(', ')} changed\n${a.join('\n')}\n---\n${b.join('\n')}`);
-  const dots = (row: string) => (/⋯+/.exec(row) ?? [''])[0].length;
+  const dots = (row: string) => [...row].filter((c) => c === '⋯').length;
   assert.equal((a[spend] ?? '').replaceAll('⋯', ' '), (b[spend] ?? '').replaceAll('⋯', ' '), 'the spend row: its ⋯ cells, and nothing else');
   assert.equal(dots(b[spend] ?? ''), dots(a[spend] ?? '') + 1, 'one cell longer, from the same start');
   assert.equal((a[spend] ?? '').indexOf('⋯'), (b[spend] ?? '').indexOf('⋯'));

@@ -295,6 +295,14 @@ export function gridOf(node: RecorderNode, strip: StripSpan, n: number): Grid {
   return { cells, c, m, at, w, top, rates: cells.map(({ spend }) => spend / (c / 1000)) };
 }
 
+/** `⋯` from cell `from` to the end cell `m - 1` in the cells that draw no spend, so a spread that lands
+ *  later takes its cells back (D277). A copy: `spend` is left as it is. */
+function withWriting(spend: readonly string[], from: number, m: number): string[] {
+  const out = [...spend];
+  for (let i = from; i < m; i += 1) if (out[i] === ' ') out[i] = WRITING;
+  return out;
+}
+
 /** Cells a form draws in `width`: the band keeps a label column, the strips none (§5.2). */
 const cellsIn = (node: RecorderNode, width: number) => (node.mode === 'full' ? width - LABEL : width);
 
@@ -381,10 +389,8 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
     return { lines: [node.tokens ? cellsOf(spend) : '—'.repeat(n), cellsOf(tools)], top, axis: axisOf(strip, n, m, at), key: parts };
   }
 
-  // A request still open (D277): `⋯` from when it began to the span's end, in the cells that draw no spend,
-  // so a spread that lands later takes its cells back. The band only: the strips' keys have no room (§5.4).
-  const spendLane = [...spend];
-  if (node.writing !== null && node.tokens) for (let i = at(node.writing); i < m; i += 1) if (spendLane[i] === ' ') spendLane[i] = WRITING;
+  // A request still open (D277), on the band only: the strips' keys have no room (§5.4).
+  const spendLane = node.writing !== null && node.tokens ? withWriting(spend, at(node.writing), m) : spend;
 
   // Waits: each span's start ⏸, then how it was held to its end. Where two overlap, ⏸ wins, then a
   // wait still held, then an answered one, then one ended by the next sign of life (the spec is silent).
@@ -415,7 +421,7 @@ export function stripCells(node: RecorderNode, strip: StripSpan, width: number, 
     const glyph = TAPE[op] ?? '?';
     if (drawn(texts, glyph)) parts.push({ rank: 6, order, glyph, text: `${glyph} ${op}` });
   });
-  if (drawn(spendLane, WRITING)) parts.push({ rank: 7, order: 0, glyph: WRITING, text: `${WRITING} writing` });
+  if (spendLane !== spend && drawn(spendLane, WRITING)) parts.push({ rank: 7, order: 0, glyph: WRITING, text: `${WRITING} writing` });
   if (!node.hooks) parts.push({ rank: 1, order: 0, glyph: '', text: 'no hooks' });
   else {
     const said: readonly (readonly [string, string])[] = [

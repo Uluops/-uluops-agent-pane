@@ -120,7 +120,7 @@ Each region names its glyphs on its own header line. All of them:
 | `▲` `●` `○` `■` | recorder, `tools` | the worst finding, once the agent has stopped and its findings are read, then `■`, the stop |
 | `·` `∘` `∗` `▪` `█` | recorder, `texts` | the tape's marks, the highest op in the cell |
 | `▁`…`▇` | recorder, `spend` | tokens spent in the cell, per second of it, on a square-root scale. A message's tokens are spread over the time it was being generated, from the prompt or tool result it answers to its last line, so a long report draws as a plateau across its writing rather than a spike where it starts; a message whose start was not read draws at its last line. The key's rate (`▇ 9.8k/s`) is the full height: the fastest spend in one of the record's buckets, one scale for every band on screen. A burst that shares its cell with quieter time draws below it; `—` across the lane when the meter is stopped |
-| `⋯` | recorder, `spend` | the open pane's band only, while the agent runs: a request is open, from the prompt or tool result it answers to `now`, with no call open. It is read from the absence of lines (Claude Code writes none while it waits on a response), so it says a request is open, not that tokens are flowing; spend takes its cells back once the message lands. A request that hangs reads `⋯ writing` until the agent counts as stalled at 10 minutes |
+| `⋯` | recorder, `spend` | the open pane's band only, while the agent runs with the meter on: a request is open, from the prompt or tool result it answers to `now`, with no call open. It is read from the absence of lines (Claude Code writes none while it waits on a response), so it says a request is open, not that tokens are flowing; spend takes its cells back once the message lands, and an API error ends it |
 | `⏸` `═` `┄` `≈` | recorder, `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
 
 - **The open pane's header.** At its left is a 12 × 6 space kept for the agent's sprite, with the
@@ -169,8 +169,8 @@ Each region names its glyphs on its own header line. All of them:
   time. At 80×24 the band takes 8 rows and the regions below it scroll.
 - **Grid panes share a clock.** Agents whose lives overlap form a wave and share one axis, so a column
   is one moment in every pane of one size. An agent joins its wave from its first transcript line, in
-  its first request, whether or not it ever calls a tool. `■` marks each agent's own stop, and a woken agent's wave starts at its
-  wake. Grid `focus` panes draw the full band.
+  its first request, whether or not it ever calls a tool. `■` marks each agent's own stop, and a woken
+  agent's wave starts at its wake. Grid `focus` panes draw the full band.
 - **Strips.** Smaller grid panes draw the recorder as a strip, with no lane words and no `~` of its
   own. A card or standard pane pins spend over tools to its last two rows, with the axis in its bottom
   border; `↓ N more` there instead means lines were lost below. A tile draws the tools lane alone,

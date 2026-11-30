@@ -143,7 +143,7 @@ function recorder(agent: AgentFacts, signals: Signals): RecorderView | null {
     trace,
     open: opens.length > 0 ? Math.min(...opens) : null,
     spans: blockSpans(agent).map(({ from, to, end }) => ({ from, to, end })),
-    born: life.born_t as number, // A line's event is an event, and every event sets `born_t`.
+    born: life.born_t ?? life.line_t, // Every event sets `born_t`, a line's included, so this is `born_t`.
     stop: finished(life) ? stoppedAt(life) : null,
     writing: open && signals.active.includes('working') && tools.open.size === 0 ? asked : null,
   };

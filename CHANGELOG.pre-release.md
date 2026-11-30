@@ -19,14 +19,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the spend lane was blank exactly while the agent was busiest. `fold` keeps two running maxima on the
   life: `user_t`, the newest prompt or tool result (an `agent_spawned` or a `tool_call` end), and
   `assistant_t`, the newest sign a response landed (a `tool_call` start, a `file_touched`, or a
-  `token_delta` at its message's last line, `to_ms` clamped as its spend is). `RecorderView.writing` is
+  `token_delta` at its message's last line, `to_ms` clamped as its spend is, or an `agent_error`: an API
+  error is the API's answer, and its retry writes no new prompt, so `⋯` never draws beside `✖`; review
+  run #35 found 3 rate-limited agents drawing both for 10 minutes before this was added). `RecorderView.writing` is
   `user_t` when it is above `assistant_t`, the agent is `working` (live, not blocked, quiet under 10
   minutes), and no call is open, the hand-back included; otherwise null. The band draws `⋯` (U+22EF,
   neutral width) on the spend lane from there to its end, in the cells with no spend, so a spread that
   lands later takes its cells back. The key reads `⋯ writing`, a new rank 7, placed last and dropped
   first (D206 amended), so its coming and going moves no other part. Bands only: grid strips and cards
   draw no `⋯`. It is drawn from an absence of lines, so it says a request is open, not that tokens are
-  flowing; a hung request reads `⋯ writing` until the 10-minute stall, after which the state cell's
+  flowing. Claude Code writes a second plain `user` line after a prompt (p50 0.21 s later, p90 1.0 s,
+  max 13.4 s over 2,057 agents), which moves the request's start, so the `⋯` cells drawn before it go
+  blank (a stated limit: at p90 at most one cell of the open band); a hung request reads `⋯ writing` until the 10-minute stall, after which the state cell's
   `◌ STALLED` speaks. Two maxima rather than one nullable fact, so the same events in any order give
   the same mark.
 - **`token_delta` says when its message was generated** (recorder spec v0.7.24 P-f1, §3.9, D276, D279;
@@ -353,8 +357,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   from `life.born_t`. What a reader sees change: an agent's first request draws, `⋯` while live and its
   spread spend once it lands, so the band starts at the agent's start; an agent that hands back without
   a tool call now has a band (spend, then `■`), where 10 of the store's handback agents had none on P-f1's
-  build (`spread_band.mjs`, 2026-11-30); for an agent
-  read from its start the regions below the band sit under it from the first frame and never move down.
+  build (`spread_band.mjs`, 2026-11-30); for an agent read from its start the regions below the band sit
+  under it from the first frame and never move down.
   **Waves change membership**, with no signature change: `member` reads `view.recorder`, so agents in
   their first request and agents that never call a tool now join waves. A wave can start earlier, and
   two waves close in time can chain into one. An agent known only from a hook's `blocked` or an inferred

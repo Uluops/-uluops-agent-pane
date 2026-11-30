@@ -435,6 +435,8 @@ test('h5: ⋯ draws on the spend lane from when the request began to the span\'s
   const spend = lane(lines, 'spend');
   const { at, m } = gridOf(asked, live(20), 40);
   const from = at(T0 + 10_000);
+  // Independently of `gridOf`: a live 40-cell band 20 s in draws 40 s (the ladder's base), a second a cell.
+  assert.deepEqual([from, m], [10, 21]);
   assert.ok(from > at(T0 + 2_000) + 1, 'a blank stretch between the spend and the request, for the control');
   assert.deepEqual(spend.slice(from, m), Array.from({ length: m - from }, () => '⋯'), spend.join(''));
   assert.ok(spend.slice(at(T0 + 2_000) + 1, from).every((c) => c === ' '), 'nothing before it began');
@@ -446,6 +448,12 @@ test('h5: ⋯ draws on the spend lane from when the request began to the span\'s
   assert.notEqual(after[cell], '⋯', 'a spend cell draws spend');
   assert.ok(after[cell] !== ' ', after.join(''));
   assert.equal(after[from], '⋯');
+  // A start outside the span clamps to its cells: before it, from the first cell; far past it, the end cell.
+  const early = lane(band(node({ ...asked, writing: T0 - 5_000 }), live(20)), 'spend');
+  assert.deepEqual(early.slice(3, m), Array.from({ length: m - 3 }, () => '⋯'), early.join(''));
+  assert.equal(early.length, 40);
+  const late = lane(band(node({ ...asked, writing: Number.MAX_SAFE_INTEGER }), live(20)), 'spend');
+  assert.deepEqual(late.map((c, i) => (c === '⋯' ? i : -1)).filter((i) => i >= 0), [m - 1], late.join(''));
   // No `writing`, no mark; no meter, no mark (the lane draws `—`).
   assert.ok(!lane(band(node({ ...asked, writing: null }), live(20)), 'spend').includes('⋯'));
   assert.ok(!band(node({ ...asked, tokens: false }), live(20)).join('').includes('⋯'));

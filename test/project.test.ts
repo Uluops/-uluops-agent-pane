@@ -276,40 +276,43 @@ test('h8: the band exists from the agent\'s first transcript line, and not from 
   assert.equal(agentOf([tokens(3000), start(2000)]).life.line_t, 2000, 'a minimum: the order changes nothing');
 });
 
-const result = (t: number, id: string) => event('tool_call', t, { call_id: id, phase: 'end' });
-
 test('h5: writing is the newest prompt or result once nothing has answered it, while working with no call open (D277)', () => {
   const writing = (events: PaneEvent[], now = 10_000) => viewOf(events, {}, now).recorder?.writing ?? null;
   // The first request: the prompt, and nothing back yet.
   assert.equal(writing([start(1000)]), 1000);
   // A response lands: a call, a file, or the spend's last line answers it.
   assert.equal(writing([start(1000), call(2000, 'Read', 'r')]), null, 'a call is open');
-  assert.equal(writing([start(1000), call(2000, 'Read', 'r'), result(3000, 'r')]), 3000, 'the result opens the next request');
-  assert.equal(writing([start(1000), call(2000, 'Read', 'r'), result(3000, 'r'), tokens(3000, { to_ms: 4000 })]), null, 'its message landed');
+  assert.equal(writing([start(1000), call(2000, 'Read', 'r'), end(3000, 'r')]), 3000, 'the result opens the next request');
+  assert.equal(writing([start(1000), call(2000, 'Read', 'r'), end(3000, 'r'), tokens(3000, { to_ms: 4000 })]), null, 'its message landed');
   assert.equal(writing([start(1000), tokens(900, { to_ms: 1200 })]), null, 'to_ms, not t_ms, is where it landed');
   assert.equal(writing([start(1000), tokens(1200, { to_ms: 900 })]), null, 'to_ms clamped up to t_ms, as its spend is');
   assert.equal(writing([start(1000), touch(1500, 'a.ts', 'read')]), null);
   // Equal stamps: answered. A strict `>`, so a result and a line in the same ms open nothing.
   assert.equal(writing([start(1000), tokens(1000)]), null);
   // A sibling call still open, or the hand-back: no `⋯` (the parallel windows of §3.9's probes).
-  const parallel = [start(1000), call(2000, 'Read', 'r'), call(2000, 'Read', 's'), result(3000, 'r')];
+  const parallel = [start(1000), call(2000, 'Read', 'r'), call(2000, 'Read', 's'), end(3000, 'r')];
   assert.equal(writing(parallel), null, 'a sibling is open');
-  assert.equal(writing([...parallel, result(3500, 's')]), 3500, 'both back');
+  assert.equal(writing([...parallel, end(3500, 's')]), 3500, 'both back');
   assert.equal(writing([start(1000), tokens(1500), call(2000, 'SubagentHandback', 'h')]), null, 'the report is being written');
   // A sibling's result after the hand-back opened is newer than every answer: only the open hand-back says no.
-  assert.equal(writing([start(1000), call(1800, 'Read', 'r'), call(2000, 'SubagentHandback', 'h'), result(2100, 'r')]), null, 'the hand-back counts as open');
+  assert.equal(writing([start(1000), call(1800, 'Read', 'r'), call(2000, 'SubagentHandback', 'h'), end(2100, 'r')]), null, 'the hand-back counts as open');
   // A call's start answers too. Its end always follows it, so this shows only when the result shares its ms.
-  assert.equal(writing([start(1000), call(2000, 'Read', 'r'), result(2000, 'r')]), null, 'answered by the call at 2000');
+  assert.equal(writing([start(1000), call(2000, 'Read', 'r'), end(2000, 'r')]), null, 'answered by the call at 2000');
   // Not working: blocked, stalled, or stopped.
   assert.equal(writing([start(1000), blocked(1500)]), null, 'blocked');
   assert.equal(writing([start(1000)], 1000 + 599_999), 1000, 'quiet under STALLED_MS');
   assert.equal(writing([start(1000)], 1000 + 600_000), null, 'stalled: the state cell speaks');
   assert.equal(writing([start(1000), tokens(1500), stop(2000)]), null, 'a done agent never draws it');
-  assert.equal(writing([start(1000), stop(2000), result(3000, 'late')]), null, 'nor a stopped one with a late result');
+  // An API error is the API's answer: no `⋯` beside ✖ while the agent waits to be retried (run #35, F1).
+  const failed = [start(1000), event('agent_error', 1300, { kind: 'rate_limit' })];
+  assert.equal(viewOf(failed, {}, 10_000).status.signal, 'error', 'the state cell says it');
+  assert.equal(writing(failed), null, 'answered by the error');
+  assert.equal(writing([...failed, start(2000)]), 2000, 'a new prompt opens a request again');
+  assert.equal(writing([start(1000), stop(2000), end(3000, 'late')]), null, 'nor a stopped one with a late result');
 });
 
 test('h5: writing is the same in any order of the same events (D277: two maxima, not one nullable fact)', () => {
-  const run = [start(1000), call(2000, 'Read', 'r'), call(2100, 'Bash', 'b'), result(2500, 'r'), touch(2600, 'a.ts', 'edit'), result(3000, 'b'), tokens(3000, { to_ms: 4200 }), call(4200, 'Read', 'q'), result(5000, 'q')];
+  const run = [start(1000), call(2000, 'Read', 'r'), call(2100, 'Bash', 'b'), end(2500, 'r'), touch(2600, 'a.ts', 'edit'), end(3000, 'b'), tokens(3000, { to_ms: 4200 }), call(4200, 'Read', 'q'), end(5000, 'q')];
   const at = (events: PaneEvent[]) => viewOf(events, {}, 10_000).recorder?.writing ?? null;
   const want = at(run);
   assert.equal(want, 5000, 'the fixture ends with a request open');
