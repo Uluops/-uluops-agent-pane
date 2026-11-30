@@ -89,7 +89,27 @@ const FIFTEEN_HOURS = life('fifteen', 54_000, 1275);
 /** Keys exactly 512 apart at level 0: one key more would rise. */
 const BOUNDARY = [spend(T0, { output: 1 }, 'edge'), call(T0 + 300_000, 'Read', 'e1', 'edge'), spend(T0 + 511_999, { output: 1 }, 'edge')];
 const SIX_HOUR_CALL = [call(T0, 'Bash', 'long', 'six'), spend(T0 + 1, { output: 3 }, 'six'), end(T0 + 6 * 3_600_000, 'long', 'six')];
-const ALL = [...TWO_HOURS, ...FIFTEEN_HOURS, ...BOUNDARY, ...SIX_HOUR_CALL, ...FLEET];
+/** h3 (recorder spec §3.9): messages spread over their generation, overlapping, up to the 900 s cap and
+ *  past it, some clamped, over a life long enough to rise twice. Seeded, so a failure re-runs. */
+function spreads(agent: string, messages: number): PaneEvent[] {
+  let s = 17;
+  const rand = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  const events = [event(agent, 'agent_spawned', T0, { agent: { name: agent } })];
+  let t = T0;
+  for (let n = 0; n < messages; n += 1) {
+    const from = t + Math.floor(rand() * 5000);
+    const length = n % 17 === 0 ? 600_000 + Math.floor(rand() * 400_000) : Math.floor(rand() * 40_000);
+    const to = from + length;
+    const at = n % 11 === 0 ? to + 3000 : from + Math.floor(rand() * (length + 1)); // some to_ms below t_ms
+    const keys = n % 7 === 0 ? { to_ms: to } : { from_ms: from, to_ms: to };
+    events.push(spend(at, { input: 1 + Math.floor(rand() * 50_000), cache_creation: n % 5, output: Math.floor(rand() * 9000), ...keys }, agent));
+    events.push(call(to, 'Read', `${agent}${n}`, agent), end(to + 400, `${agent}${n}`, agent));
+    t = from + Math.floor(length / 2);
+  }
+  return events;
+}
+const SPREADS = spreads('spread', 160);
+const ALL = [...TWO_HOURS, ...FIFTEEN_HOURS, ...BOUNDARY, ...SIX_HOUR_CALL, ...SPREADS, ...FLEET];
 
 test('the synthetic agents reach what the checks are about', () => {
   const facts = foldAll(NO_FACTS, ALL);
@@ -99,6 +119,12 @@ test('the synthetic agents reach what the checks are about', () => {
   assert.ok(at('fifteen').level >= 6 && at('two').level >= 3, 'both long agents have risen');
   assert.ok(at('fifteen').buckets.some(([, b]) => b.busy) && at('edge').buckets.every(([, b]) => !b.busy), 'busy and idle both occur');
   assert.ok(FLEET.some((e) => e.type === 'tool_call') && FLEET.some((e) => e.type === 'token_delta'));
+  // h3's agent: spreads over many keys, a cap passed, a level risen, every share whole.
+  const spreadTrace = at('spread');
+  assert.ok(spreadTrace.level >= 2, `the spread agent rises: level ${spreadTrace.level}`);
+  assert.ok(spreadTrace.buckets.filter(([, b]) => b.spend > 0).length > 100, `spreads cover many keys: ${spreadTrace.buckets.length}`);
+  assert.ok(spreadTrace.buckets.every(([, b]) => Number.isSafeInteger(b.spend)), 'whole tokens in every bucket');
+  assert.ok(SPREADS.some((e) => e.type === 'token_delta' && (e.data['to_ms'] as number) - (e.data['from_ms'] as number) > 900_000), 'one past the cap');
 });
 
 test('a1: twenty shuffles, each start kept before its end, give the in-order trace', () => {

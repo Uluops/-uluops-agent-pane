@@ -155,7 +155,7 @@
         },
         "data": {
           "type": "object",
-          "description": "Tokens spent since the previous token_delta for this instance, split by billing class.",
+          "description": "Tokens spent since the previous token_delta for this instance, split by billing class. t_ms is the line where the gain appears; from_ms and to_ms, when present, say when the message that spent them was generated (recorder spec D276, D279): from the prompt or tool result it answers to its last line. A consumer that reads neither draws the spend at t_ms.",
           "required": [
             "input",
             "cache_creation",
@@ -203,6 +203,14 @@
               "type": "integer",
               "minimum": 0,
               "description": "Stored subset of output. Sensitivity: id (spec §9.2), always emitted."
+            },
+            "from_ms": {
+              "type": "integer",
+              "description": "When the message began to be generated: the largest stamp of the instance's user lines before its first line, in epoch milliseconds. Absent when no user line came before it. Sensitivity: id (spec §9.2), emitted with to_ms."
+            },
+            "to_ms": {
+              "type": "integer",
+              "description": "The stamp of the message's last line, in epoch milliseconds. Absent when the reader could not mark it. Sensitivity: id (spec §9.2), emitted when known."
             },
             "accuracy": {
               "enum": [
