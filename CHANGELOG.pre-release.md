@@ -1270,6 +1270,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Every row's last column is drawn** (`src/tty.ts`, Alex 2026-11-30, from a screenshot: the view line's
+  clock read `08:4`, and no pane had its right border or corners). `paintScreen` wrote each row and then
+  `ESC[K`, and the frame then `ESC[J`. Every row fills the screen's width, and after a character lands in
+  the last column the cursor stays on that column until the next one wraps it. An erase sent then starts
+  at the cursor in xterm, iTerm2 and Ghostty, so it took the last cell of every row. Terminal.app puts the
+  cursor past the end there, which is why the acceptance runs did not show it. Each row is now erased
+  before it is drawn (`ESC[2K`), and the screen from the last row down before that row, so nothing is
+  erased after a row is drawn and a shorter frame still leaves nothing below it. A test model of the
+  screen with xterm's pending wrap reads frames back, with the old painter as its control.
+
 - **A hidden mark no longer pushes the state cell off the pane** (recorder spec d13(b); run #33's
   finding (4)). `cells()` counted U+034F, U+FE0F and U+180B as zero cells, being nonspacing marks,
   while `compose`, which cleans every string it puts, drew each as a one-cell `�`. Three of them in a

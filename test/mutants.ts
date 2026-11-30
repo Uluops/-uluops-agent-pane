@@ -3042,9 +3042,9 @@ function count(value: number): string {
   },
   {
     file: TTY,
-    name: `rows aren't cleared to their end`,
-    from: `rows.map((row) => \`\${row}\\u001b[K\`).join('\\r\\n')`,
-    to: `rows.join('\\r\\n')`,
+    name: `rows aren't cleared before they are drawn`,
+    from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`,
+    to: `.map((row) => \`\${row}\\r\\n\`)`,
   },
   {
     file: TTY,
@@ -7841,4 +7841,8 @@ function count(value: number): string {
   };` },
   // d15 (Alex 2026-11-23): a stall carries its quiet time, so the time's drop at the 6-hour cap says why.
   { file: LAYOUT, name: `a stall draws no quiet time (d15)`, from: `signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s)`, to: `signal === 'long_tool' ? age(status.quiet_s)` },
+  // The last column (Alex 2026-11-30): nothing is erased after a row is drawn.
+  { file: TTY, name: `each row erased after it is drawn, taking its last cell`, from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`, to: `.map((row) => \`\${row}\\u001b[K\\r\\n\`)` },
+  { file: TTY, name: `the rows below a frame aren't erased`, from: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;`, to: `return \`\\u001b[H\${above}\${rows.at(-1) ?? ''}\`;` },
+  { file: TTY, name: `the screen erased after the last row, taking its last cell`, from: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;`, to: `return \`\\u001b[H\${above}\${rows.at(-1) ?? ''}\\u001b[J\`;` },
 ];

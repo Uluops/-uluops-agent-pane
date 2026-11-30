@@ -442,9 +442,18 @@ const LEAVE = '\u001b[?25h\u001b[?1049l';
 const MOUSE_ON = '\u001b[?1000h\u001b[?1006h';
 const MOUSE_OFF = '\u001b[?1006l\u001b[?1000l';
 
-/** Draws a frame over the last: home, each row cleared to its end, and everything below cleared. */
+/**
+ * Draws a frame over the last: home, each row erased and then drawn, and everything from the last row
+ * down erased before that row is drawn. Nothing is erased after a row is drawn. A row fills the screen's
+ * width (the canvas is `rows x cols`), and after a character lands in the last column the cursor stays
+ * on that column until the next one wraps it. An erase sent then (`ESC[K`, `ESC[J`) starts at the cursor
+ * in xterm, iTerm2 and Ghostty, so it took the last cell of every row: each pane's right border and
+ * corners, and the view line's clock's last digit (Alex 2026-11-30). Terminal.app puts the cursor past
+ * the end there, which is why it did not show.
+ */
 export function paintScreen(rows: readonly string[]): string {
-  return `\u001b[H${rows.map((row) => `${row}\u001b[K`).join('\r\n')}\u001b[J`;
+  const above = rows.slice(0, -1).map((row) => `\u001b[2K${row}\r\n`).join('');
+  return `\u001b[H${above}\u001b[J${rows.at(-1) ?? ''}`;
 }
 
 export interface Running {
