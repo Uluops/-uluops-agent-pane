@@ -8,6 +8,7 @@
 import { isDoc, type Doc } from './gate.js';
 import { count, FILE_TOOLS, HANDBACK, type PaneEvent } from './normalize.js';
 import { SEVERITIES, type Severity } from './severity.js';
+import { spread } from './spread.js';
 import { SOURCES, type Source } from './words.js';
 
 export type { Severity } from './severity.js';
@@ -292,7 +293,8 @@ interface TraceWrite {
   readonly change: (bucket: Bucket) => Bucket;
 }
 
-/** One change per class and per op, made once, so a write allocates no function of its own. */
+/** One change per class and per op, made once, so a start or a file write allocates no function of its own. A
+ *  spend write does: `spent(share)` closes over its share, one per 1-second key. */
 const STARTED = Object.fromEntries(
   CLASSES.map((kind) => [
     kind,
@@ -316,30 +318,56 @@ const TOUCHED = Object.fromEntries(
 const spent = (spend: number) => (b: Bucket): Bucket => ({ starts: b.starts, busy: b.busy, ops: b.ops, spend: b.spend + spend });
 const busied = (b: Bucket): Bucket => (b.busy ? b : { starts: b.starts, busy: true, ops: b.ops, spend: b.spend });
 
+/** An optional time: absent is undefined; present, it must be a whole number of milliseconds. */
+function maybeTime(data: Doc, key: string): number | undefined {
+  const value = data[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw new Error(`${key}: not a time`);
+  return value;
+}
+
 /**
- * What an event writes to its agent's trace, or null. A start counts its class; an end marks its call
- * busy from its start to its end, clamped to the start (D149); the hand-back writes nothing. Read before
+ * Where a `token_delta`'s spend lands (recorder spec §3.9): over `[from_ms, to_ms]` when it has both, a
+ * point at `to_ms` with only that (a cut start), and a point at `t_ms` otherwise (an event from before
+ * P-f, or a line `ingest` could not mark). Clamped in this order, as busy writes clamp: `to_ms` up to
+ * `t_ms`, then `from_ms` down to `to_ms`. The schema cannot compare two fields, so the check is here.
+ */
+function spendSpan(data: Doc, t: number): readonly [number, number] {
+  const from = maybeTime(data, 'from_ms');
+  const given = maybeTime(data, 'to_ms');
+  if (given === undefined) return [t, t];
+  const to = Math.max(given, t);
+  return from === undefined ? [to, to] : [Math.min(from, to), to];
+}
+
+/**
+ * What an event writes to its agent's trace: none, or one write each. A start counts its class; an end
+ * marks its call busy from its start to its end, clamped to the start (D149); the hand-back writes
+ * nothing; spend is one write per 1-second key its generation meets, in whole tokens (D280), and none when it
+ * is not positive (see `spread`). Read before
  * the fold changes the agent: the end needs the start `toolFacts` deletes. It throws where the event is
  * malformed, inside `foldAll`'s `try`, so a failed event moves no fact and no trace.
  */
-function traceWrite({ tools }: AgentFacts, { type, data, t_ms: t }: PaneEvent): TraceWrite | null {
+function traceWrites({ tools }: AgentFacts, { type, data, t_ms: t }: PaneEvent): readonly TraceWrite[] {
   if (type === 'token_delta') {
     // The meter's `total_effective` basis (`project`): fresh input, cache writes and output. Thinking is inside output.
     const spend = count(data['input']) - count(data['cached_input']) + count(data['cache_creation']) + count(data['output']);
-    return spend === 0 ? null : { from: t, to: t, change: spent(spend) };
+    const [from, to] = spendSpan(data, t);
+    // A share's key at level 0 is its key at any level, `floor(k / 2^level)`, so where it lands is order-free.
+    return spread(spend, from, to).map(([key, share]) => ({ from: key * 1000, to: key * 1000, change: spent(share) }));
   }
   if (type === 'file_touched') {
-    return { from: t, to: t, change: TOUCHED[oneOf(data, 'op', OPS)] };
+    return [{ from: t, to: t, change: TOUCHED[oneOf(data, 'op', OPS)] }];
   }
-  if (type !== 'tool_call') return null;
+  if (type !== 'tool_call') return [];
   if (data['phase'] === 'start') {
     const tool = text(data, 'tool');
-    return tool === HANDBACK ? null : { from: t, to: t, change: STARTED[classOf(tool)] };
+    return tool === HANDBACK ? [] : [{ from: t, to: t, change: STARTED[classOf(tool)] }];
   }
   // An end with no start writes nothing: `lostBlocks` counts the start lost to the gate.
   const start = tools.open.get(text(data, 'call_id'));
-  if (start === undefined || start.tool === HANDBACK) return null;
-  return { from: start.t, to: Math.max(start.t, t), change: busied };
+  if (start === undefined || start.tool === HANDBACK) return [];
+  return [{ from: start.t, to: Math.max(start.t, t), change: busied }];
 }
 
 /**
@@ -411,7 +439,7 @@ function tokenFacts(agent: AgentFacts, data: Doc): AgentFacts {
 
 function fileFacts(agent: AgentFacts, data: Doc): AgentFacts {
   const path = text(data, 'path');
-  const op = text(data, 'op'); // Which ops the contract allows is `traceWrite`'s check, on the same event, first.
+  const op = text(data, 'op'); // Which ops the contract allows is `traceWrites`' check, on the same event, first.
   const old = agent.files.find((file) => file.path === path);
   const rows = agent.files.filter((file) => file.path !== path);
   const tool = (agent.latest ?? '').split(' ')[0] || op;
@@ -562,6 +590,14 @@ function lived(life: Life, event: PaneEvent): Life {
   };
 }
 
+/**
+ * The most trace writes `foldAll` holds for one agent before it applies them (run #34, security F1). A
+ * message can make up to 901 (a 900 s spread), so a batch read from one 8 MiB chunk of crafted lines could
+ * otherwise hold tens of millions until the batch ends. Writes are applied in the order they were made, so
+ * applying them in runs gives the trace applying them at once gives: this bounds memory, not the result.
+ */
+const HELD_WRITES = 4096;
+
 export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
   const seen = new Set(facts.seen);
   const instances = new Map(facts.instances);
@@ -581,13 +617,19 @@ export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
     }
     const agent = instances.get(id) ?? newAgent(id);
     try {
-      const write = traceWrite(agent, event);
+      const made = traceWrites(agent, event);
       instances.set(id, { ...applied(agent, event), life: lived(agent.life, event) });
       // Pushed only once the event folded, so a throw anywhere above leaves the trace as it was.
-      if (write !== null) {
-        const list = writes.get(id);
-        if (list === undefined) writes.set(id, [write]);
-        else list.push(write);
+      if (made.length > 0) {
+        const list = writes.get(id) ?? [];
+        for (const write of made) list.push(write);
+        if (list.length >= HELD_WRITES) {
+          const folded = instances.get(id) as AgentFacts;
+          instances.set(id, { ...folded, trace: written(folded.trace, list) });
+          writes.delete(id);
+        } else {
+          writes.set(id, list);
+        }
       }
     } catch {
       skipped.set(id, (skipped.get(id) ?? 0) + 1); // Never fatal, so one bad event can't stop a restart.

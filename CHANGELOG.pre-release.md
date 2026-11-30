@@ -13,6 +13,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`token_delta` says when its message was generated** (recorder spec v0.7.24 P-f1, §3.9, D276, D279;
+  `src/normalize.ts`, `src/ingest.ts`, `schemas/event-0.3.schema.json`). `data` gains `from_ms` and
+  `to_ms`, integers with sensitivity class `id`, amended into event-0.3 in place (additive, as D127 and
+  D142 were). `from_ms` is the largest stamp of the agent's `user` lines `normalize` has seen before the
+  message's first line (the prompt, or the tool result the request answers), pinned there so a result
+  interleaved inside the message never moves it; it is absent when no `user` line came first (a cut
+  start, 7 of 2,557 transcripts). `to_ms` is the stamp of the message's last line, which `ingest` marks
+  on each assistant `LineRecord` as `message_last_ms`, beside the line, never in it. `t_ms` keeps its
+  meaning, the line where the gain appears, and life's readers of it do not move.
+- **`ingest` holds back a read's last message** (D279). While an agent's file has more than a read took,
+  the lines from the first line of its last assistant `message.id` onward wait for the next read, kept
+  parsed, so no line is parsed twice and the budget is spent as before (`tail.ts` is unchanged). A read
+  that gets no bytes, or of a refused or missing file, moves nothing held; a restart drops what is held;
+  held lines over `READ_BUDGET` are passed on whole (a stated limit; the store's largest holdback
+  extent is 7.70 MB). So a replay read one 1 MiB chunk at a time folds the same trace as one whole read,
+  and every message reaches `normalize` whole. The main transcript is not held.
+- **`src/spread.ts`** (D280): a message's spend cut across the 1-second keys its generation meets, in
+  whole tokens by largest remainder, ties to the earlier key, so the shares sum exactly and a trace's
+  sums stay exact integers in any order and across any rise. Longer than 900 s (`SPREAD_CAP_MS`), or with
+  tokens × length reaching 2^53, a spread is a point at `to_ms`. A stage: it imports nothing.
+
 - **No grey at 16 colours** (D262, Alex 2026-11-24, from his reading of P-d1b under Solarized Dark).
   Muted cells and grey borders on the terminal's background take the terminal's own text colour at 16
   colours (no SGR), and keep `#8a8a8a` / 245 at truecolor and 256. Under Solarized Dark, which maps
@@ -309,6 +330,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The spend lane draws a message's spend while it was generated, not at its first line** (recorder spec
+  v0.7.24 P-f1, §3.9, D276; `src/fold.ts`). The same tokens, in the same total, land somewhere else, with
+  no change to any signature or type: the case this log exists for. Until now a message's whole spend was
+  a point at the first line whose usage moved, which for a report is the end of its thinking block, so a
+  band showed a spike and then blank while the report was written (p50 43 s, p90 91 s of the report, over
+  2,227 handback transcripts), and its first request drew nothing. `fold` now writes it over
+  `[from_ms, to_ms]` as one ordinary one-key write per 1-second key (no second write shape), clamped as
+  busy writes clamp: `to_ms` up to `t_ms`, then `from_ms` down to `to_ms`. `to_ms` alone is a point at
+  `to_ms`; neither key, or `from_ms` alone (an event from before this change), a point at `t_ms`, as
+  before. What a reader sees change: a report reads as a plateau across its writing; a band's spend
+  starts at its first request; the frame's spend scale (D271's top) falls, because spikes become
+  plateaus. The grid strips draw from the same trace, so their spend moves too. The README's spend row
+  says so. One case does change the total: a delta whose effective spend is not positive now writes
+  nothing, where before P-f1 a negative one wrote its negative. In this package a spend cannot be
+  negative (gains are clamped at 0, and no stage emits `cached_input`), so only a foreign event-0.3
+  stream could reach it (review run #34).
+  - **`foldAll` applies an agent's trace writes in runs of 4,096** rather than all at the batch's end
+    (review run #34, security F1). A spread can make 901 writes, so one 8 MiB chunk of crafted lines
+    could otherwise hold tens of millions until the batch ended and exhaust the heap. Writes are applied
+    in the order they were made, so the trace is the same; only what is held at once is bounded.
+  - **Cost, as measured (h9, 2026-11-30).** Spreading makes 4.5x the trace writes on `fold_cost`'s
+    pinned list (568k against 126k), so the fold over 28 real sessions takes 1.51x `2bab893`'s (77 ms
+    against 51 ms a pass, A/A 1.00). The parent rule holds each change to 1.25x; P-f1 is held to 2x
+    instead (Alex 2026-11-30), because the extra writes are the design. All of the rise is spreading:
+    the same build folding the events with `from_ms`/`to_ms` stripped matches the baseline, and one
+    write per message instead of one per key measured 1.64x on a scratch prototype, so the write shape
+    is not the cost. `spread()` has a one-key fast path and skips the sort when nothing is left over.
+  - **The spend scale reads lower** (b11, re-based, Alex 2026-11-30). With report cells now low
+    plateaus instead of blank, the share of non-empty spend cells at step 1 rose from 41.8% to 65.8%
+    (`spend_scale.mjs`, n = 100) and from 40.4% to 58.2% per frame (`live_scale.mjs`): the same top,
+    often a first request's cache write, over more cells. The 50% bound was set over the cells that
+    drew before P-f1; P-f1's figures are its new reference.
 - **Every band fills its width** (recorder spec v0.7.16 P-e, §3.7, D256, D266-D271; `src/recorder.ts`).
   P-b's cells were the smallest power of two seconds that fit, aligned to the epoch (the band entry
   under Added, D198), so a band filled between half and all of its width: a median of 73% at the open
@@ -642,7 +695,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     accuracy outside `exact`/`estimated`, a block with no id, an error kind that is a number, a report's
     bytes as text, or a finding title that is a number each folded as it came. A session end whose reason
     isn't a string, read outside that `try`, is counted under `session` and ends nothing. The file op's
-    enum is checked once, in `traceWrite`, which reads the event first; `fileFacts` checks only that it is
+    enum is checked once, in `traceWrite` (now `traceWrites`), which reads the event first; `fileFacts` checks only that it is
     a string, so the check has one mutant that can die.
   - The marker tests are split one scenario a test (test-architect, low, touched anyway).
   - `markHookFailed` takes its write function as a parameter, so a short marker write is tested: it

@@ -14,7 +14,7 @@ import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
 import { AGENT_FILE, realpathOrSelf, SESSION_ID } from './sessions.js';
 import { HOOK_EVENTS } from './spool.js';
-import { LINE_CAP, READ_BUDGET, Tail } from './tail.js';
+import { LINE_CAP, READ_BUDGET, Tail, type TailRead } from './tail.js';
 
 export interface Joined {
   readonly agent: { readonly name: string };
@@ -29,6 +29,9 @@ export interface LineRecord {
   readonly agent: string;
   readonly line: Doc;
   readonly joined?: Joined;
+  /** On an assistant line: the stamp of its message's last line among the lines passed on with it
+   *  (recorder spec D279). Kept beside the line, never inside it. Absent where `ingest` could not mark it. */
+  readonly message_last_ms?: number;
 }
 
 /** A `finished` flip. Timed by the file's mtime, which is all that says when it happened. */
@@ -61,8 +64,16 @@ export interface Health {
   readonly stopped: ReadonlySet<Source>;
 }
 
+/** A line `takeLine` parsed and admitted, with its size, held until its message is whole (D279). */
+interface Held {
+  readonly record: LineRecord;
+  readonly bytes: number;
+}
+
 interface Agent {
   readonly id: string;
+  /** From the first line of the last message read onward, while the file has more than was read. */
+  held: Held[];
   readonly tail: Tail;
   readonly metaPath: string;
   metaKey?: string;
@@ -72,6 +83,43 @@ interface Agent {
   finished: boolean;
   /** The first start, sent unnamed. Holds its ids and time only, never the prompt. */
   unnamedStart?: Doc;
+}
+
+/** The message id of an assistant line, or undefined. */
+function messageOf(line: Doc): string | undefined {
+  if (line['type'] !== 'assistant') return undefined;
+  const message = line['message'];
+  const id = isDoc(message) ? message['id'] : undefined;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+}
+
+/** Where the last assistant message of `lines` starts: its first line, `user` lines after it included.
+ *  A message's lines are never split by another's (0 of 45,966, `spread_interval.py`). */
+function lastMessageStart(lines: readonly Held[]): number {
+  let at = lines.length - 1;
+  while (at >= 0 && messageOf((lines[at] as Held).record.line) === undefined) at -= 1;
+  if (at < 0) return lines.length;
+  const id = messageOf((lines[at] as Held).record.line);
+  let first = at;
+  for (let k = at - 1; k >= 0; k -= 1) {
+    const other = messageOf((lines[k] as Held).record.line);
+    if (other === id) first = k;
+    else if (other !== undefined) break;
+  }
+  return first;
+}
+
+/** Each assistant line marked with its message's last stamp among `lines` (D279), in file order. */
+function marked(lines: readonly Held[]): LineRecord[] {
+  const last = new Map<string, number>();
+  for (const { record } of lines) {
+    const id = messageOf(record.line);
+    if (id !== undefined) last.set(id, lineTime(record.line));
+  }
+  return lines.map(({ record }) => {
+    const id = messageOf(record.line);
+    return id === undefined ? record : { ...record, message_last_ms: last.get(id) as number };
+  });
 }
 
 /** A plain user line: no tool_result in it. `normalize` decides what it means; this only joins. */
@@ -248,9 +296,12 @@ export class Ingest {
         this.skippedLines.delete(agent.id); // The same lines are about to count again.
         this.answered.delete(agent.id);
         this.blocksLost.delete(agent.id);
+        agent.held = []; // And so are the held ones.
       }
       this.count(agent, read.skipped);
-      for (const text of read.lines) this.takeLine(agent, text, records);
+      const fresh: Held[] = [];
+      for (const text of read.lines) this.takeLine(agent, text, fresh);
+      this.pass(agent, fresh, read, records);
       this.sendLateStart(agent, records);
     }
     if (this.spool !== undefined) {
@@ -406,7 +457,7 @@ export class Ingest {
       if (this.agents.has(id)) continue; // Its tail refuses what changes later.
       const tail = new Tail(join(this.folder, entry.name)); // A link or a FIFO is refused at its first read.
       const metaPath = join(this.folder, `agent-${id}.meta.json`);
-      this.agents.set(id, { id, tail, metaPath, finished: false });
+      this.agents.set(id, { id, tail, metaPath, finished: false, held: [] });
     }
     return true;
   }
@@ -488,7 +539,23 @@ export class Ingest {
     agent.finished = finished === true;
   }
 
-  private takeLine(agent: Agent, text: string, records: SourceRecord[]): void {
+  /**
+   * D279: a read ends on a message. While the file has more than this read took, the lines from the first
+   * line of the last message onward wait for the next read, so no message's spend is cut part way; what
+   * is passed on is marked with each message's last stamp. Held lines are kept parsed: none is parsed
+   * twice, and the budget is spent as before. A read with no bytes that has more, or one of a refused or
+   * missing file, moves nothing held. Held lines over `READ_BUDGET` are passed on whole (a stated limit).
+   */
+  private pass(agent: Agent, fresh: readonly Held[], read: TailRead, records: SourceRecord[]): void {
+    if (read.bytes === 0 && (read.more || read.refusal !== undefined)) return;
+    const lines = agent.held.length === 0 ? fresh : [...agent.held, ...fresh];
+    let cut = read.more ? lastMessageStart(lines) : lines.length;
+    if (cut < lines.length && lines.slice(cut).reduce((sum, held) => sum + held.bytes, 0) > READ_BUDGET) cut = lines.length;
+    agent.held = lines.slice(cut);
+    for (const record of marked(lines.slice(0, cut))) records.push(record); // A loop: a spread of a whole read's lines can overflow the stack.
+  }
+
+  private takeLine(agent: Agent, text: string, records: Held[]): void {
     const parsed = parse(text);
     const line = this.gate.admit(agent.id, parsed);
     if (parsed !== undefined && !isRead(parsed)) {
@@ -509,7 +576,7 @@ export class Ingest {
       const { type, timestamp, uuid } = line;
       agent.unnamedStart = { type, timestamp, uuid, message: { content: [] } };
     }
-    records.push(this.record(agent, line, start ? agent.joined : undefined));
+    records.push({ record: this.record(agent, line, start ? agent.joined : undefined), bytes: Buffer.byteLength(text) });
   }
 
   /**

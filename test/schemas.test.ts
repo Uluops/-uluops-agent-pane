@@ -140,7 +140,7 @@ test('event 0.3 states a sensitivity class on every open field, matching spec §
   walk(schema, '');
   const id = ['.event_id', '.t_ms', '.session_id', '.agent_instance_id', 'token_delta.data.input', 'token_delta.data.cached_input',
     'token_delta.data.cache_creation', 'token_delta.data.cache_read', 'token_delta.data.output', 'token_delta.data.reasoning_output',
-    'token_delta.data.thinking', 'token_delta.data.tool', 'tool_call.data.call_id', 'blocked.data.block_id', 'report_ready.data.report_id',
+    'token_delta.data.thinking', 'token_delta.data.tool', 'token_delta.data.from_ms', 'token_delta.data.to_ms', 'tool_call.data.call_id', 'blocked.data.block_id', 'report_ready.data.report_id',
     'report_ready.data.bytes', 'report_ready.data.sha256', 'report_ready.data.locator'];
   const label = ['agent_spawned.data.agent.name', 'agent_spawned.data.agent.agent_type', 'agent_spawned.data.agent.profile',
     'agent_spawned.data.task_summary', 'tool_call.data.tool', 'agent_error.data.kind', 'blocked.data.subject',

@@ -12,6 +12,7 @@ export interface Mutant {
 
 const NORMALIZE = 'src/normalize.ts';
 const FOLD = 'src/fold.ts';
+const SPREAD = 'src/spread.ts';
 const DERIVE = 'src/derive.ts';
 const SANITIZE = 'src/sanitize.ts';
 const PROJECT = 'src/project.ts';
@@ -121,8 +122,8 @@ export const MUTANTS: readonly Mutant[] = [
   {
     file: NORMALIZE,
     name: `token_delta names its request`,
-    from: `data: { ...gain, accuracy }`,
-    to: `data: { request_id: id, ...gain, accuracy }`,
+    from: `const data = { ...gain, accuracy, ...spanOf(state.starts.get(id), to) };`,
+    to: `const data = { request_id: id, ...gain, accuracy, ...spanOf(state.starts.get(id), to) };`,
   },
   {
     file: NORMALIZE,
@@ -6279,26 +6280,26 @@ function count(value: number): string {
   {
     file: FOLD,
     name: `a late end is not clamped`,
-    from: `return { from: start.t, to: Math.max(start.t, t), change: busied };`,
-    to: `return { from: start.t, to: t, change: busied };`,
+    from: `return [{ from: start.t, to: Math.max(start.t, t), change: busied }];`,
+    to: `return [{ from: start.t, to: t, change: busied }];`,
   },
   {
     file: FOLD,
     name: `busy only at the end`,
-    from: `return { from: start.t, to: Math.max(start.t, t), change: busied };`,
-    to: `return { from: Math.max(start.t, t), to: Math.max(start.t, t), change: busied };`,
+    from: `return [{ from: start.t, to: Math.max(start.t, t), change: busied }];`,
+    to: `return [{ from: Math.max(start.t, t), to: Math.max(start.t, t), change: busied }];`,
   },
   {
     file: FOLD,
     name: `the hand-back marks busy`,
-    from: `if (start === undefined || start.tool === HANDBACK) return null;`,
-    to: `if (start === undefined) return null;`,
+    from: `if (start === undefined || start.tool === HANDBACK) return [];`,
+    to: `if (start === undefined) return [];`,
   },
   {
     file: FOLD,
     name: `the hand-back counts as a start`,
-    from: `return tool === HANDBACK ? null : { from: t, to: t, change: STARTED[classOf(tool)] };`,
-    to: `return { from: t, to: t, change: STARTED[classOf(tool)] };`,
+    from: `return tool === HANDBACK ? [] : [{ from: t, to: t, change: STARTED[classOf(tool)] }];`,
+    to: `return [{ from: t, to: t, change: STARTED[classOf(tool)] }];`,
   },
   {
     file: FOLD,
@@ -6313,10 +6314,11 @@ function count(value: number): string {
     to: `+ count(data['cache_creation']) + count(data['output']) + count(data['cache_read']);`,
   },
   {
-    file: FOLD,
+    file: SPREAD,
     name: `a zero spend makes a bucket`,
-    from: `return spend === 0 ? null : { from: t, to: t, change: spent(spend) };`,
-    to: `return { from: t, to: t, change: spent(spend) };`,
+    from: `  if (tokens <= 0) return [];
+`,
+    to: ``,
   },
   {
     file: FOLD,
@@ -6345,9 +6347,9 @@ function count(value: number): string {
   {
     file: FOLD,
     name: `an unknown op writes nothing and fails nothing`,
-    from: `    return { from: t, to: t, change: TOUCHED[oneOf(data, 'op', OPS)] };`,
+    from: `    return [{ from: t, to: t, change: TOUCHED[oneOf(data, 'op', OPS)] }];`,
     to: `    const op = data['op'];
-    return OPS.some((o) => o === op) ? { from: t, to: t, change: TOUCHED[op as FileOp] } : null;`,
+    return OPS.some((o) => o === op) ? [{ from: t, to: t, change: TOUCHED[op as FileOp] }] : [];`,
   },
   {
     file: PROJECT,
@@ -7841,4 +7843,49 @@ function count(value: number): string {
   };` },
   // d15 (Alex 2026-11-23): a stall carries its quiet time, so the time's drop at the 6-hour cap says why.
   { file: LAYOUT, name: `a stall draws no quiet time (d15)`, from: `signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s)`, to: `signal === 'long_tool' ? age(status.quiet_s)` },
+  // P-f1: the trace (recorder spec §3.9, D276, D279, D280; h1-h4, h6, h7). Each names the check that kills it.
+  { file: SPREAD, name: `P-f1: float shares (h1)`, from: `let share = Math.floor(part / length);`, to: `let share = part / length;` },
+  { file: SPREAD, name: `P-f1: no 900 s cap (h1)`, from: `length > SPREAD_CAP_MS || `, to: `` },
+  { file: SPREAD, name: `P-f1: no 2^53 cap on the product (h1)`, from: ` || tokens * length >= 2 ** 53`, to: `` },
+  { file: SPREAD, name: `P-f1: ties go to the later key (h1)`, from: `|| a - b);`, to: `|| b - a);` },
+  { file: FOLD, name: `P-f1: spend drawn at the message's last line, not over it (h2)`, from: `return from === undefined ? [to, to] : [Math.min(from, to), to];`, to: `return [to, to];` },
+  { file: FOLD, name: `P-f1: to_ms not raised to t_ms (h7)`, from: `const to = Math.max(given, t);`, to: `const to = given;` },
+  { file: FOLD, name: `P-f1: the clamp's order reversed (h7)`, from: `  const to = Math.max(given, t);
+  return from === undefined ? [to, to] : [Math.min(from, to), to];`, to: `  const to = Math.max(given, t);
+  return from === undefined ? [to, to] : [Math.min(from, given), to];` },
+  {
+    file: FOLD,
+    name: `P-f1: from_ms not lowered to to_ms`,
+    from: `return from === undefined ? [to, to] : [Math.min(from, to), to];`,
+    to: `return from === undefined ? [to, to] : [from, to];`,
+    equivalent: `spread() draws a span with from > to as a point at to, which is what the clamp makes of it; the clamp stays because the spec states the rule on the event, not on spread()'s arguments`,
+  },
+  { file: FOLD, name: `P-f1: to_ms alone drawn at t_ms (h7)`, from: `return from === undefined ? [to, to] :`, to: `return from === undefined ? [t, t] :` },
+  { file: FOLD, name: `P-f1: from_ms alone spread to t_ms (h7)`, from: `if (given === undefined) return [t, t];`, to: `if (given === undefined) return from === undefined ? [t, t] : [Math.min(from, t), t];` },
+  { file: FOLD, name: `P-f1: a time that is not whole is read as one (h7)`, from: `if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw new Error(\`\${key}: not a time\`);`, to: `if (typeof value !== 'number') throw new Error(\`\${key}: not a time\`);` },
+  { file: NORMALIZE, name: `P-f1: the start not pinned, so a result inside the message moves it (h6)`, from: `const data = { ...gain, accuracy, ...spanOf(state.starts.get(id), to) };`, to: `const data = { ...gain, accuracy, ...spanOf(state.user_t, to) };` },
+  { file: NORMALIZE, name: `P-f1: the start taken at the message's first line (h6, h2)`, from: `starts: new Map(state.starts).set(id, state.user_t) };`, to: `starts: new Map(state.starts).set(id, lineTime(line)) };` },
+  { file: NORMALIZE, name: `P-f1: a cut start given from_ms 0 (h6)`, from: `return start === null || start === undefined ? { to_ms: to } :`, to: `return start === null || start === undefined ? { from_ms: 0, to_ms: to } :` },
+  { file: NORMALIZE, name: `P-f1: the message's last stamp dropped (h4, h6)`, from: `const tokens = tokenEvent(line, agent, t, pinned(line, state), record.message_last_ms);`, to: `const tokens = tokenEvent(line, agent, t, pinned(line, state), undefined);` },
+  { file: NORMALIZE, name: `P-f1: the newest user stamp, not the largest (h6)`, from: `state.user_t !== null && state.user_t >= t ? state`, to: `state.user_t === t ? state` },
+  { file: INGEST, name: `P-f1: no holdback (h4)`, from: `let cut = read.more ? lastMessageStart(lines) : lines.length;`, to: `let cut = lines.length;` },
+  { file: INGEST, name: `P-f1: a restart keeps what is held (h4)`, from: `        agent.held = []; // And so are the held ones.
+`, to: `` },
+  { file: INGEST, name: `P-f1: a read with no bytes passes on what is held (h4)`, from: `if (read.bytes === 0 && (read.more || read.refusal !== undefined)) return;`, to: `if (read.bytes === 0 && read.refusal !== undefined) return;
+    if (read.bytes === 0) {
+      for (const record of marked(agent.held)) records.push(record);
+      agent.held = [];
+      return;
+    }` },
+  { file: INGEST, name: `P-f1: a refused read passes on what is held (h4)`, from: `(read.more || read.refusal !== undefined)`, to: `read.more` },
+  { file: INGEST, name: `P-f1: no cap on what is held (h4)`, from: `    if (cut < lines.length && lines.slice(cut).reduce((sum, held) => sum + held.bytes, 0) > READ_BUDGET) cut = lines.length;
+`, to: `` },
+  { file: INGEST, name: `P-f1: held from the last assistant line, not its message's first (h4)`, from: `    if (other === id) first = k;
+    else if (other !== undefined) break;`, to: `    break;` },
+  { file: INGEST, name: `P-f1: a message marked with its first stamp, not its last (h4)`, from: `if (id !== undefined) last.set(id, lineTime(record.line));`, to: `if (id !== undefined && !last.has(id)) last.set(id, lineTime(record.line));` },
+  // Review run #34's follow-ups (security F1; the negative spend).
+  { file: FOLD, name: `P-f1: held writes kept to the batch's end (run #34 F1, the 256 MB heap test)`, from: `if (list.length >= HELD_WRITES) {`, to: `if (false) {` },
+  { file: FOLD, name: `P-f1: a run of held writes applied and then lost (run #34 F1)`, from: `          instances.set(id, { ...folded, trace: written(folded.trace, list) });
+`, to: `` },
+  { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (tokens <= 0) return [];`, to: `  if (tokens === 0) return [];` },
 ];

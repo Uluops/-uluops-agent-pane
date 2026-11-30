@@ -119,7 +119,7 @@ Each region names its glyphs on its own header line. All of them:
 | `▬` | recorder, `tools` | a call was open here; one still open runs to `now`, or to the stop |
 | `▲` `●` `○` `■` | recorder, `tools` | the worst finding, once the agent has stopped and its findings are read, then `■`, the stop |
 | `·` `∘` `∗` `▪` `█` | recorder, `texts` | the tape's marks, the highest op in the cell |
-| `▁`…`▇` | recorder, `spend` | tokens spent in the cell, per second of it, on a square-root scale; the key's rate (`▇ 9.8k/s`) is the full height: the fastest spend in one of the record's buckets, one scale for every band on screen. A spike that shares its cell with quieter time draws below it; `—` across the lane when the meter is stopped |
+| `▁`…`▇` | recorder, `spend` | tokens spent in the cell, per second of it, on a square-root scale. A message's tokens are spread over the time it was being generated, from the prompt or tool result it answers to its last line, so a long report draws as a plateau across its writing rather than a spike where it starts; a message whose start was not read draws at its last line. The key's rate (`▇ 9.8k/s`) is the full height: the fastest spend in one of the record's buckets, one scale for every band on screen. A burst that shares its cell with quieter time draws below it; `—` across the lane when the meter is stopped |
 | `⏸` `═` `┄` `≈` | recorder, `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
 
 - **The open pane's header.** At its left is a 12 × 6 space kept for the agent's sprite, with the

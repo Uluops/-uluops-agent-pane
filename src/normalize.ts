@@ -64,6 +64,11 @@ interface AgentCarry {
   readonly usage: ReadonlyMap<string, Tokens>;
   readonly outputs: OutputRun;
   readonly handbacks: ReadonlySet<string>;
+  /** The largest stamp of this agent's `user` lines so far: a prompt, or a result a request answers. */
+  readonly user_t: number | null;
+  /** Each message's start (recorder spec D276), pinned at its first line: `user_t` then, so a result
+   *  interleaved inside the message never moves it. Null when no `user` line came before (a cut start). */
+  readonly starts: ReadonlyMap<string, number | null>;
 }
 
 export type Carry = ReadonlyMap<string, AgentCarry>;
@@ -74,6 +79,8 @@ const FRESH: AgentCarry = {
   usage: new Map(),
   outputs: { count: 0, last: 0, rising: true },
   handbacks: new Set(),
+  user_t: null,
+  starts: new Map(),
 };
 
 interface Made {
@@ -140,7 +147,16 @@ function spawned(record: LineRecord): Doc {
   return { agent: { ...label, name: clean(name, 128) }, ...task };
 }
 
-function tokenEvent(line: Doc, agent: string, t: number, state: AgentCarry): { state: AgentCarry; made: Made[] } {
+/**
+ * Where a message's spend is drawn (D276, D279): from its pinned start to `to`, the stamp `ingest` marked
+ * as its last line. Either is left out when it is not known, and `fold` reads what is left.
+ */
+function spanOf(start: number | null | undefined, to: number | undefined): Doc {
+  if (to === undefined) return {};
+  return start === null || start === undefined ? { to_ms: to } : { from_ms: start, to_ms: to };
+}
+
+function tokenEvent(line: Doc, agent: string, t: number, state: AgentCarry, to: number | undefined): { state: AgentCarry; made: Made[] } {
   const message = line['message'] as Doc;
   const { id, usage } = message;
   if (typeof id !== 'string' || id === '' || !isDoc(usage)) return { state, made: [] };
@@ -182,7 +198,8 @@ function tokenEvent(line: Doc, agent: string, t: number, state: AgentCarry): { s
   if (!moved) return { state: next, made: [] };
   const accuracy = looksCumulative(run) ? 'estimated' : 'exact';
   const key = `tok:${String(line['uuid'])}`;
-  return { state: next, made: [{ type: 'token_delta', agent, key, data: { ...gain, accuracy }, t }] };
+  const data = { ...gain, accuracy, ...spanOf(state.starts.get(id), to) };
+  return { state: next, made: [{ type: 'token_delta', agent, key, data, t }] };
 }
 
 function toolEvents(line: Doc, block: Doc, agent: string, t: number): Made[] {
@@ -201,8 +218,17 @@ function toolEvents(line: Doc, block: Doc, agent: string, t: number): Made[] {
   return made;
 }
 
-function assistantEvents(line: Doc, agent: string, t: number, state: AgentCarry): { state: AgentCarry; made: Made[] } {
-  const tokens = tokenEvent(line, agent, t, state);
+/** Pins a message's start at its first line (D276): the largest `user` stamp seen before it, in file order. */
+function pinned(line: Doc, state: AgentCarry): AgentCarry {
+  const message = line['message'];
+  const id = isDoc(message) ? message['id'] : undefined;
+  if (typeof id !== 'string' || id === '' || state.starts.has(id)) return state;
+  return { ...state, starts: new Map(state.starts).set(id, state.user_t) };
+}
+
+function assistantEvents(record: LineRecord, t: number, state: AgentCarry): { state: AgentCarry; made: Made[] } {
+  const { line, agent } = record;
+  const tokens = tokenEvent(line, agent, t, pinned(line, state), record.message_last_ms);
   let next = tokens.state;
   const made = [...tokens.made];
   for (const block of blocksOf(line)) {
@@ -258,8 +284,8 @@ function lineEvents(record: LineRecord, carry: Carry): { carry: Carry; made: Mad
   const state = carry.get(agent) ?? FRESH;
   const side =
     type === 'assistant'
-      ? assistantEvents(line, agent, t, state)
-      : { state, made: userEvents(record, t, state) };
+      ? assistantEvents(record, t, state)
+      : { state: state.user_t !== null && state.user_t >= t ? state : { ...state, user_t: t }, made: userEvents(record, t, state) };
   const next = side.state === state ? carry : new Map(carry).set(agent, side.state);
   return { carry: next, made: [...side.made, ...errorEvent(line, agent, t)] };
 }
