@@ -7883,4 +7883,9 @@ function count(value: number): string {
   { file: INGEST, name: `P-f1: held from the last assistant line, not its message's first (h4)`, from: `    if (other === id) first = k;
     else if (other !== undefined) break;`, to: `    break;` },
   { file: INGEST, name: `P-f1: a message marked with its first stamp, not its last (h4)`, from: `if (id !== undefined) last.set(id, lineTime(record.line));`, to: `if (id !== undefined && !last.has(id)) last.set(id, lineTime(record.line));` },
+  // Review run #34's follow-ups (security F1; the negative spend).
+  { file: FOLD, name: `P-f1: held writes kept to the batch's end (run #34 F1, the 256 MB heap test)`, from: `if (list.length >= HELD_WRITES) {`, to: `if (false) {` },
+  { file: FOLD, name: `P-f1: a run of held writes applied and then lost (run #34 F1)`, from: `          instances.set(id, { ...folded, trace: written(folded.trace, list) });
+`, to: `` },
+  { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (tokens <= 0) return [];`, to: `  if (tokens === 0) return [];` },
 ];

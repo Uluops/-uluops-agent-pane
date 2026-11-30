@@ -1,6 +1,7 @@
 // P-f1 (recorder spec §3.9, checks h1, h2, h6 and h7): a message's spend is spread over its generation, in
 // whole tokens. h3 is in trace.test.ts beside a1 and a3; h4, the holdback, in holdback.test.ts.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -331,4 +332,60 @@ test('h2 control: the band as built on 2bab893 is blank inside the report, from 
   // And the same events with the keys: the spend total is unchanged, only where it lands.
   const sum = (a: AgentFacts) => a.trace.buckets.reduce((n, [, b]) => n + b.spend, 0);
   assert.equal(sum(replay(FIXTURE)), sum(old));
+});
+
+// Review run #34's follow-ups: a spend that is not positive, and held writes applied in runs (security F1).
+
+test('a spend that is not positive writes nothing, while the meter still counts its parts', () => {
+  assert.deepEqual(spread(-5, 0, 1000), []);
+  assert.deepEqual(spread(-5, 4000, 4000), [], 'a point too');
+  const T = 1_794_873_600_000;
+  const facts = foldAll(NO_FACTS, [delta('a', T + 2000, { input: 10, cached_input: 30, output: 5, from_ms: T, to_ms: T + 2000 })]);
+  const agent = facts.instances.get('a');
+  assert.deepEqual([agent?.tokens.input, agent?.tokens.cached_input, agent?.tokens.output], [10, 30, 5]);
+  assert.deepEqual(agent?.trace.buckets, [], 'no bucket for -15');
+  // A delta of exactly zero after the cached part is no write either, as before P-f1.
+  assert.deepEqual(traceOf([delta('a', T, { input: 30, cached_input: 30 })]).buckets, []);
+});
+
+/** `n` messages of one agent, each a 900 s spread and a tool call, so one batch makes ~901 n writes. */
+function longSpreads(n: number, T = 1_794_873_600_000): PaneEvent[] {
+  const events: PaneEvent[] = [];
+  for (let k = 0; k < n; k += 1) {
+    const from = T + k * 7000;
+    events.push(delta('a', from + 900_000, { input: 3, cache_creation: 900 + k, output: 40, from_ms: from, to_ms: from + 900_000 }));
+    events.push({ ...delta('a', from + 450_000, {}), type: 'tool_call', data: { call_id: `c${k}`, tool: 'Bash', phase: 'start' } });
+    events.push({ ...delta('a', from + 452_000, {}), type: 'tool_call', data: { call_id: `c${k}`, phase: 'end' } });
+  }
+  return events;
+}
+
+test('held trace writes applied in runs give the trace applying them at once gives', () => {
+  // 12 messages make ~10,800 writes: two runs of 4,096 and a remainder, against one event per batch.
+  const events = longSpreads(12);
+  const once = foldAll(NO_FACTS, events).instances.get('a')?.trace;
+  let facts = NO_FACTS;
+  for (const event of events) facts = foldAll(facts, [event]);
+  assert.ok(once !== undefined && once.buckets.length > 0);
+  assert.deepEqual(once, facts.instances.get('a')?.trace);
+  assert.ok(once.buckets.some(([, b]) => b.busy), 'busy writes interleave with the spreads');
+});
+
+test('one batch of 10,000 900 s spreads folds within a 256 MB heap (security F1)', () => {
+  // ~9M writes: held to the batch's end they need well over a gigabyte. A child process with a small
+  // heap is the check that can fail: holding them all makes it run out and exit non-zero.
+  const fold = new URL('../src/fold.js', import.meta.url).href;
+  const script = `
+    const { foldAll, NO_FACTS } = await import(${JSON.stringify(fold)});
+    const T = 1794873600000, events = [];
+    for (let k = 0; k < 10000; k += 1) {
+      const from = T + k * 7000;
+      events.push({ spec: 'agent-pane-event/0.3', event_id: 'e' + k, t_ms: from + 900000, session_id: 's', agent_instance_id: 'a', type: 'token_delta',
+        data: { input: 3, cache_creation: 900, cache_read: 0, output: 40, accuracy: 'exact', from_ms: from, to_ms: from + 900000 } });
+    }
+    const trace = foldAll(NO_FACTS, events).instances.get('a').trace;
+    process.stdout.write(String(trace.buckets.reduce((n, [, b]) => n + b.spend, 0)));`;
+  const run = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 50_000 });
+  assert.equal(run.status, 0, `exit ${String(run.status)} ${run.signal ?? ''} ${run.stderr.slice(-300)}`);
+  assert.equal(run.stdout, String(10_000 * 943), 'every token lands');
 });

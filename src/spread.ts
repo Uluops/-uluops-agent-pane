@@ -14,7 +14,10 @@ const KEY_MS = 1000;
  * overlap's proportion, cut by largest remainder with ties to the earlier key, so the shares are whole
  * and sum exactly to `tokens`, each within one token of its proportional share. `from === to` is a
  * point: one key, every token. A spread longer than `SPREAD_CAP_MS`, or one whose `tokens` times its
- * length reaches 2^53, is a point at `to`, so every product here is an exact integer.
+ * length reaches 2^53, is a point at `to`, so every product here is an exact integer. `tokens` at or
+ * below 0 is no pairs: a spend that is not positive writes nothing (before P-f1 a negative one wrote its
+ * negative). In this package a spend cannot be negative: gains are clamped at 0 and no stage emits
+ * `cached_input` (review run #34, code-auditor); a foreign event-0.3 stream could carry one.
  */
 export function spread(tokens: number, from: number, to: number): [number, number][] {
   const length = to - from;

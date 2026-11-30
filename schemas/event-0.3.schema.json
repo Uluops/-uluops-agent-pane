@@ -155,7 +155,7 @@
         },
         "data": {
           "type": "object",
-          "description": "Tokens spent since the previous token_delta for this instance, split by billing class. t_ms is the line where the gain appears; from_ms and to_ms, when present, say when the message that spent them was generated (recorder spec D276, D279): from the prompt or tool result it answers to its last line. A consumer that reads neither draws the spend at t_ms.",
+          "description": "Tokens spent since the previous token_delta for this instance, split by billing class. t_ms is the line where the gain appears; from_ms and to_ms, when present, say when the message that spent them was generated (recorder spec D276, D279): from the prompt or tool result it answers to its last line. A consumer that reads neither draws the spend at t_ms. This package's reader clamps to_ms up to t_ms, then from_ms down to to_ms, and draws to_ms alone as a point at max(to_ms, t_ms).",
           "required": [
             "input",
             "cache_creation",

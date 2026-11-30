@@ -342,7 +342,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   before. What a reader sees change: a report reads as a plateau across its writing; a band's spend
   starts at its first request; the frame's spend scale (D271's top) falls, because spikes become
   plateaus. The grid strips draw from the same trace, so their spend moves too. The README's spend row
-  says so.
+  says so. One case does change the total: a delta whose effective spend is not positive now writes
+  nothing, where before P-f1 a negative one wrote its negative. In this package a spend cannot be
+  negative (gains are clamped at 0, and no stage emits `cached_input`), so only a foreign event-0.3
+  stream could reach it (review run #34).
+  - **`foldAll` applies an agent's trace writes in runs of 4,096** rather than all at the batch's end
+    (review run #34, security F1). A spread can make 901 writes, so one 8 MiB chunk of crafted lines
+    could otherwise hold tens of millions until the batch ended and exhaust the heap. Writes are applied
+    in the order they were made, so the trace is the same; only what is held at once is bounded.
   - **Cost, as measured (h9, 2026-11-30).** Spreading makes 4.5x the trace writes on `fold_cost`'s
     pinned list (568k against 126k), so the fold over 28 real sessions takes 1.51x `2bab893`'s (77 ms
     against 51 ms a pass, A/A 1.00). The parent rule holds each change to 1.25x; P-f1 is held to 2x
@@ -688,7 +695,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     accuracy outside `exact`/`estimated`, a block with no id, an error kind that is a number, a report's
     bytes as text, or a finding title that is a number each folded as it came. A session end whose reason
     isn't a string, read outside that `try`, is counted under `session` and ends nothing. The file op's
-    enum is checked once, in `traceWrite`, which reads the event first; `fileFacts` checks only that it is
+    enum is checked once, in `traceWrite` (now `traceWrites`), which reads the event first; `fileFacts` checks only that it is
     a string, so the check has one mutant that can die.
   - The marker tests are split one scenario a test (test-architect, low, touched anyway).
   - `markHookFailed` takes its write function as a parameter, so a short marker write is tested: it

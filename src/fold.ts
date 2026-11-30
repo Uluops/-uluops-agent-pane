@@ -293,7 +293,8 @@ interface TraceWrite {
   readonly change: (bucket: Bucket) => Bucket;
 }
 
-/** One change per class and per op, made once, so a write allocates no function of its own. */
+/** One change per class and per op, made once, so a start or a file write allocates no function of its own. A
+ *  spend write does: `spent(share)` closes over its share, one per 1-second key. */
 const STARTED = Object.fromEntries(
   CLASSES.map((kind) => [
     kind,
@@ -342,7 +343,8 @@ function spendSpan(data: Doc, t: number): readonly [number, number] {
 /**
  * What an event writes to its agent's trace: none, or one write each. A start counts its class; an end
  * marks its call busy from its start to its end, clamped to the start (D149); the hand-back writes
- * nothing; spend is one write per 1-second key its generation meets, in whole tokens (D280). Read before
+ * nothing; spend is one write per 1-second key its generation meets, in whole tokens (D280), and none when it
+ * is not positive (see `spread`). Read before
  * the fold changes the agent: the end needs the start `toolFacts` deletes. It throws where the event is
  * malformed, inside `foldAll`'s `try`, so a failed event moves no fact and no trace.
  */
@@ -588,6 +590,14 @@ function lived(life: Life, event: PaneEvent): Life {
   };
 }
 
+/**
+ * The most trace writes `foldAll` holds for one agent before it applies them (run #34, security F1). A
+ * message can make up to 901 (a 900 s spread), so a batch read from one 8 MiB chunk of crafted lines could
+ * otherwise hold tens of millions until the batch ends. Writes are applied in the order they were made, so
+ * applying them in runs gives the trace applying them at once gives: this bounds memory, not the result.
+ */
+const HELD_WRITES = 4096;
+
 export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
   const seen = new Set(facts.seen);
   const instances = new Map(facts.instances);
@@ -611,9 +621,15 @@ export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
       instances.set(id, { ...applied(agent, event), life: lived(agent.life, event) });
       // Pushed only once the event folded, so a throw anywhere above leaves the trace as it was.
       if (made.length > 0) {
-        const list = writes.get(id);
-        if (list === undefined) writes.set(id, [...made]);
-        else list.push(...made);
+        const list = writes.get(id) ?? [];
+        for (const write of made) list.push(write);
+        if (list.length >= HELD_WRITES) {
+          const folded = instances.get(id) as AgentFacts;
+          instances.set(id, { ...folded, trace: written(folded.trace, list) });
+          writes.delete(id);
+        } else {
+          writes.set(id, list);
+        }
       }
     } catch {
       skipped.set(id, (skipped.get(id) ?? 0) + 1); // Never fatal, so one bad event can't stop a restart.
