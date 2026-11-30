@@ -7,6 +7,7 @@ import { tempDir } from './tmp.js';
 import { bind, bindingNotices } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
 import type { Action } from '../src/interact.js';
+import { cells } from '../src/cells.js';
 import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, paintScreen, POLL_MS, run, terminalGone, viewOf, type Io } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
@@ -242,7 +243,7 @@ test('the descriptor screen keeps what the terminal could not take yet and finis
  *  frame over about 1 KB (2026-11-12). With `drip`, each EAGAIN is followed by that much room, as if it had
  *  drained meanwhile; `drain` makes it take everything from then on. */
 function slowTerminal(room: number) {
-  const out: string[] = [];
+  const out: Buffer[] = []; // Bytes, decoded once: a frame cut mid-character would decode as U+FFFD.
   const state = { room, drip: 0, gone: undefined as string | undefined };
   const put = (_fd: number, bytes: Buffer, at: number) => {
     if (state.gone !== undefined) throw Object.assign(new Error(state.gone), { code: state.gone });
@@ -251,11 +252,19 @@ function slowTerminal(room: number) {
       throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' });
     }
     const take = Math.min(state.room, bytes.length - at);
-    out.push(bytes.subarray(at, at + take).toString('utf8'));
+    out.push(Buffer.from(bytes.subarray(at, at + take)));
     state.room -= take;
     return take;
   };
-  return { out, state, put, text: () => out.join(''), drain: () => void (state.room = Number.POSITIVE_INFINITY) };
+  return { out, state, put, text: () => Buffer.concat(out).toString('utf8'), drain: () => void (state.room = Number.POSITIVE_INFINITY) };
+}
+
+/** Whether written text ends on a whole frame: its last frame has every row, and its last row, drawn after
+ *  the erase below, every cell. Frames end on their last row's text, not on an erase (the last column). */
+function endsWhole(text: string, cols = 80, rows = 8): boolean {
+  const frame = text.slice(text.lastIndexOf('\u001b[H'));
+  const at = frame.lastIndexOf('\u001b[J');
+  return at !== -1 && frame.split('\r\n').length === rows && cells(frame.slice(at + 3).replace(/\u001b\[[0-9;]*m/gu, '')) === cols;
 }
 
 function slowView(room: number) {
@@ -279,10 +288,10 @@ function slowView(room: number) {
 
 test('a frame the terminal could not take whole is finished within milliseconds, with no key and no tick (2026-11-12)', () => {
   const { term, retries, fire } = slowView(40);
-  assert.ok(!term.text().endsWith('\u001b[J'), 'the first frame is cut where the terminal stopped taking it');
+  assert.ok(!endsWhole(term.text()), 'the first frame is cut where the terminal stopped taking it');
   term.drain();
   assert.equal(fire(), FLUSH_MS, 'the rest is tried again in milliseconds, not at the next draw');
-  assert.ok(term.text().endsWith('\u001b[J'), 'the frame is out whole');
+  assert.ok(endsWhole(term.text()), 'the frame is out whole');
   assert.equal(retries().length, 0, 'and nothing more is scheduled');
 });
 
@@ -333,14 +342,15 @@ test('a frame that arrives behind an unfinished one waits whole and goes next; a
 
 test('q behind an unfinished frame still gives the terminal back: the frame, then the way out', async () => {
   const { term, keyboard, view } = slowView(40);
-  assert.ok(!term.text().endsWith('\u001b[J'), 'a frame is held');
+  assert.ok(!endsWhole(term.text()), 'a frame is held');
   // From here the terminal drains a little between tries, as a real one does.
   term.state.drip = 64;
   keyboard.emit('data', 'q');
   assert.equal(await view.done, 0);
   const text = term.text();
   assert.ok(text.endsWith('\u001b[?25h\u001b[?1049l'), 'the cursor and the main screen are given back');
-  assert.ok(text.slice(0, -'\u001b[?25h\u001b[?1049l'.length).endsWith('\u001b[J'), 'after the held frame, whole');
+  const shown = text.slice(0, -'\u001b[?25h\u001b[?1049l'.length);
+  assert.ok(endsWhole(shown), 'after the held frame, whole');
 });
 
 test('a hang-up met while finishing a frame ends the view as SIGHUP does', async () => {
@@ -444,8 +454,60 @@ test('a failure in a tick gives the terminal back and ends with 1, keeping what 
   assert.equal(screen.written.at(-1), '\u001b[?25h\u001b[?1049l');
 });
 
-test('a frame overwrites the last: home, each row cleared to its end, the rest cleared', () => {
-  assert.equal(paintScreen(['a', 'b']), '\u001b[Ha\u001b[K\r\nb\u001b[K\u001b[J');
+test('a frame overwrites the last: home, each row erased then drawn, the rest erased before the last row', () => {
+  assert.equal(paintScreen(['a', 'b']), '\u001b[H\u001b[2Ka\r\n\u001b[Jb');
+  assert.equal(paintScreen([]), '\u001b[H\u001b[J');
+});
+
+/**
+ * A screen as xterm keeps it, enough to read a frame back: printable characters one cell each, SGR
+ * ignored, and the pending wrap: after a character lands in the last column the cursor stays there, and
+ * an erase then starts at it (`ESC[K`, `ESC[J`), as in xterm, iTerm2 and Ghostty. CR clears the wait.
+ */
+function screenOf(cols: number, rows: number, written: string, before?: readonly string[]): string[] {
+  const grid = Array.from({ length: rows }, (_, r) => [...(before?.[r] ?? '').padEnd(cols, ' ').slice(0, cols)]);
+  let r = 0;
+  let c = 0;
+  let wrapping = false;
+  const erase = (row: number, from: number) => {
+    for (let k = from; k < cols; k += 1) (grid[row] as string[])[k] = ' ';
+  };
+  for (const token of written.match(/\u001b\[[0-9;?]*[@-~]|[^]/gu) ?? []) {
+    if (token === '\u001b[H') [r, c, wrapping] = [0, 0, false];
+    else if (token === '\u001b[K') erase(r, c);
+    else if (token === '\u001b[2K') erase(r, 0);
+    else if (token === '\u001b[J') for (let k = r; k < rows; k += 1) erase(k, k === r ? c : 0);
+    else if (token.startsWith('\u001b[')) continue; // SGR
+    else if (token === '\r') [c, wrapping] = [0, false];
+    else if (token === '\n') r = Math.min(rows - 1, r + 1);
+    else {
+      if (wrapping) [r, c, wrapping] = [Math.min(rows - 1, r + 1), 0, false];
+      (grid[r] as string[])[c] = token;
+      if (c === cols - 1) wrapping = true;
+      else c += 1;
+    }
+  }
+  return grid.map((row) => row.join(''));
+}
+
+test('a full-width frame keeps its last column (Alex 2026-11-30: the clock and the right borders were cut)', () => {
+  const rows = ['view line 08:43', '┌─ pane ──────┐', '│ DONE       │', '└─────────────┘'].map((row) => row.padEnd(15, '·').slice(0, 15));
+  assert.deepEqual(screenOf(15, 4, paintScreen(rows)), rows);
+  // The control: the painter before the fix erased after each row, and the model shows the cut.
+  const before = `\u001b[H${rows.map((row) => `${row}\u001b[K`).join('\r\n')}\u001b[J`;
+  assert.deepEqual(screenOf(15, 4, before).map((row) => row.at(-1)), [' ', ' ', ' ', ' ']);
+});
+
+test('a real frame reads back whole, last column included', () => {
+  const rows = replayed(session(), { depth: 'none' }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
+  assert.ok(rows.length === 10 && rows.every((row) => [...row].length === 80), 'one cell a code point, so the model can read it');
+  assert.ok(rows.some((row) => row.at(-1) !== ' '), 'something is drawn in the last column');
+  assert.deepEqual(screenOf(80, 10, paintScreen(rows)), rows);
+});
+
+test('a frame leaves nothing of the last behind it: a shorter row, and the rows below a shorter frame', () => {
+  const stale = ['x'.repeat(10), 'x'.repeat(10), 'x'.repeat(10), 'x'.repeat(10)];
+  assert.deepEqual(screenOf(10, 4, paintScreen(['ab', 'cd']), stale), ['ab'.padEnd(10), 'cd'.padEnd(10), ' '.repeat(10), ' '.repeat(10)]);
 });
 
 const frames = (written: readonly string[]) => written.filter((w) => w.startsWith('\u001b[H'));
@@ -604,7 +666,7 @@ const SGR = new RegExp(`^\\u001b\\[${FG}(?:;${BG})?m$`);
 // U13b. The only escape codes on screen are the painter's: the screen's own, and SGR from `sgr`: the state
 // table's foreground-and-ground pairs, a grounded pane's pairs, and a lone foreground for the grey and a kept
 // accent on the terminal's background (recorder spec §7.3).
-const SCREEN_CODES = new Set(['\u001b[H', '\u001b[K', '\u001b[J', '\u001b[0m']);
+const SCREEN_CODES = new Set(['\u001b[H', '\u001b[2K', '\u001b[J', '\u001b[0m']);
 const escapes = (text: string) => text.match(/\u001b(\[[0-9;?]*[ -/]*[@-~]|.)/gu) ?? [];
 
 function replayed(home: string, options = {}) {

@@ -3043,9 +3043,9 @@ function count(value: number): string {
   },
   {
     file: TTY,
-    name: `rows aren't cleared to their end`,
-    from: `rows.map((row) => \`\${row}\\u001b[K\`).join('\\r\\n')`,
-    to: `rows.join('\\r\\n')`,
+    name: `rows aren't cleared before they are drawn`,
+    from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`,
+    to: `.map((row) => \`\${row}\\r\\n\`)`,
   },
   {
     file: TTY,
@@ -7888,4 +7888,8 @@ function count(value: number): string {
   { file: FOLD, name: `P-f1: a run of held writes applied and then lost (run #34 F1)`, from: `          instances.set(id, { ...folded, trace: written(folded.trace, list) });
 `, to: `` },
   { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (tokens <= 0) return [];`, to: `  if (tokens === 0) return [];` },
+  // The last column (Alex 2026-11-30): nothing is erased after a row is drawn.
+  { file: TTY, name: `each row erased after it is drawn, taking its last cell`, from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`, to: `.map((row) => \`\${row}\\u001b[K\\r\\n\`)` },
+  { file: TTY, name: `the rows below a frame aren't erased`, from: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;`, to: `return \`\\u001b[H\${above}\${rows.at(-1) ?? ''}\`;` },
+  { file: TTY, name: `the screen erased after the last row, taking its last cell`, from: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;`, to: `return \`\\u001b[H\${above}\${rows.at(-1) ?? ''}\\u001b[J\`;` },
 ];
