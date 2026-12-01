@@ -2,18 +2,19 @@
 // node and a width and returns its lines. Moved out of `paint.ts` unchanged, so the open pane can compose
 // its header and under-band from them without importing `paint`, which imports it. Nothing here imports
 // `paint.ts` back. The rules each function keeps are in its own comment, as they were in `paint.ts`.
-import type {
-  CountersNode,
-  FilesNode,
-  FindingsNode,
-  HeaderNode,
-  PaneTree,
-  RecorderNode,
-  RegionNode,
-  ReportNode,
-  TokenNode,
+import {
+  SPEC_STATES,
+  type CountersNode,
+  type FilesNode,
+  type FindingsNode,
+  type HeaderNode,
+  type PaneTree,
+  type RecorderNode,
+  type RegionNode,
+  type ReportNode,
+  type TokenNode,
 } from './apply_layout.js';
-import { cells, fit, fitTail } from './cells.js';
+import { cells, DURATION_CELLS, fit, fitTail } from './cells.js';
 import { stripCells, type KeyPart, type Scale, type StripSpan } from './recorder.js';
 import { clean } from './sanitize.js';
 import type { Span, SpanRole, StyledLine } from './style.js';
@@ -218,6 +219,21 @@ export function leadText(header: HeaderNode): StyledLine | null {
   return failed ? plain(header.lead) : marked(`"${header.lead}"`, 'muted');
 }
 
+/** The widest age `age()` gives a state cell that row 1 reserves (§6.5). A wider one is dropped. */
+const AGE_RESERVED = '23h';
+
+/** The state cell's reserve: the widest spec-owned cell, upper-cased as the header draws it, with a `23h` age.
+ *  Row 1 reserves it for every part; `headLines` for the model's (recorder spec §6.5, D285, run #36). */
+export const STATE_RESERVE = Math.max(...SPEC_STATES.map(({ glyph, word }) => cells(`${glyph} ${word.toUpperCase()} ${AGE_RESERVED}`)));
+
+/** The model after the version, `2.5.2 · opus-5.5` (D285): the ` · ` and the model muted together. With no
+ *  version the model takes the version's place, after `gap`, which takes no role as the version's does.
+ *  Empty with no model: no ` · ` and no gap. */
+export function modelPart(header: HeaderNode, gap: string): StyledLine {
+  if (header.model === null) return plain();
+  return header.version === null ? join([gap, marked(header.model, 'muted')], '') : marked(` · ${header.model}`, 'muted');
+}
+
 /** The full header, as text until sprites draw (D139): title and version, the state cell at the right,
  *  the lead, the name and the task. The stop's cause is in the state word (D137). A `focus` pane too
  *  narrow for H draws this, with its elapsed time before the state cell (recorder spec §6.3). The glyph
@@ -228,8 +244,15 @@ export function headLines(header: HeaderNode, width: number, elapsed = ''): Styl
   // The elapsed time yields to the state cell, which is never cut.
   const clock = elapsed === '' || cells(elapsed) + GAP.length + cells(status) > width ? '' : `${elapsed}${GAP}`;
   const version = header.version === null ? plain() : join([' ', marked(header.version, 'muted')], '');
+  const model = modelPart(header, ' ');
   const room = width - cells(clock) - cells(status) - GAP.length;
-  const left = room - cells(version.text) > TITLE_FLOOR ? join([who(header, room - cells(version.text)), version], '') : who(header, room);
+  // The model goes first, then the version, each while `who()` keeps more than TITLE_FLOOR (D285). The model's
+  // test reads the widest state cell and clock, not the live ones, so it does not come and go as the state
+  // changes or its age gains a digit; the version's reads the live ones, as before P-g (run #36, Alex 2026-12-01).
+  const reserved = width - (elapsed === '' ? 0 : DURATION_CELLS + GAP.length) - STATE_RESERVE - GAP.length;
+  const stamp = join([version, model], '');
+  const kept = reserved - cells(stamp.text) > TITLE_FLOOR ? stamp : version;
+  const left = room - cells(kept.text) > TITLE_FLOOR ? join([who(header, room - cells(kept.text)), kept], '') : who(header, room);
   // With no room for a title, status stands alone: padding it would cut it for nothing.
   const at = (left.text === '' ? 0 : cells(left.text) + Math.max(GAP.length, width - cells(left.text) - cells(clock) - cells(status))) + cells(clock);
   const top = join([left, `${' '.repeat(at - cells(clock) - cells(left.text))}${clock}`, stated(status, 0, status, header)], '');

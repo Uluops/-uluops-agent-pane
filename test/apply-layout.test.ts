@@ -147,7 +147,7 @@ test('the header has every key even when nothing fills it', () => {
   assert.equal(empty.glyph, null);
   assert.equal(empty.lead, null);
   assert.equal(empty.ordinal, null);
-  const shorn = { ...view, identity: { name: 'n', version: null } };
+  const shorn = { ...view, identity: { name: 'n', version: null, model: null } };
   assert.equal(head(shorn).task, null);
   assert.equal(head(shorn).body, null);
 });

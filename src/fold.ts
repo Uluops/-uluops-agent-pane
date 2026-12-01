@@ -6,7 +6,7 @@
 // the whole session is `seen`, and a batch copies it once: the prototype copied and scanned it per
 // event, which is what made its fold super-linear (MS-6).
 import { isDoc, type Doc } from './gate.js';
-import { count, FILE_TOOLS, HANDBACK, type PaneEvent } from './normalize.js';
+import { count, FILE_TOOLS, HANDBACK, NAMES_A_MODEL, type PaneEvent } from './normalize.js';
 import { SEVERITIES, type Severity } from './severity.js';
 import { spread } from './spread.js';
 import { SOURCES, type Source } from './words.js';
@@ -149,6 +149,9 @@ export interface AgentFacts {
   readonly blocks: ReadonlyMap<string, BlockFact>;
   readonly life: Life;
   readonly trace: Trace;
+  /** The newest model a `token_delta` named, with its `t_ms`: the largest pair by time, then by id, so
+   *  arrival order can't change it (recorder spec D283). Null until the first response names one. */
+  readonly model: { readonly t: number; readonly id: string } | null;
 }
 
 export interface Facts {
@@ -192,6 +195,7 @@ function newAgent(id: string): AgentFacts {
       line_t: null,
     },
     trace: { level: 0, buckets: [] },
+    model: null,
   };
 }
 
@@ -442,11 +446,15 @@ function spawnedFacts(agent: AgentFacts, data: Doc): AgentFacts {
   };
 }
 
-function tokenFacts(agent: AgentFacts, data: Doc): AgentFacts {
+function tokenFacts(agent: AgentFacts, data: Doc, t: number): AgentFacts {
   const sum = (key: TokenKey) => agent.tokens[key] + count(data[key]);
   const added = Object.fromEntries(TOKEN_KEYS.map((key) => [key, sum(key)])) as Record<TokenKey, number>;
+  // Read without throwing, unlike `accuracy`: a model that isn't a string must never cost the spend (D283).
+  const named = data['model'];
+  const { model } = agent;
+  const newer = typeof named === 'string' && NAMES_A_MODEL.test(named) && (model === null || t > model.t || (t === model.t && named > model.id));
   // The canary's word on the run so far, not a latch: it clears when output falls (§5.5).
-  return { ...agent, tokens: { ...added, accuracy: oneOf(data, 'accuracy', ACCURACIES) } };
+  return { ...agent, tokens: { ...added, accuracy: oneOf(data, 'accuracy', ACCURACIES) }, model: newer ? { t, id: named } : model };
 }
 
 function fileFacts(agent: AgentFacts, data: Doc): AgentFacts {
@@ -515,7 +523,7 @@ function applied(agent: AgentFacts, event: PaneEvent): AgentFacts {
     case 'agent_spawned':
       return spawnedFacts(agent, data);
     case 'token_delta':
-      return tokenFacts(agent, data);
+      return tokenFacts(agent, data, t);
     case 'file_touched':
       return fileFacts(agent, data);
     case 'tool_call':

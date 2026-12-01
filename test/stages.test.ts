@@ -94,9 +94,9 @@ const EVERY_KIND: StageRecord[] = [
     ...(line('user', 'u', 0, { content: 'go' }) as object),
     joined: { agent: { name: 'scout', agent_type: 'explorer', version: '1.0.0' }, task_summary: 'look' },
   } as unknown as StageRecord,
-  line('assistant', 'a1', 1, { id: 'm1', usage, content: [use('t1', 'Read', { file_path: '/w/a.ts' })] }, { cwd: '/w' }),
+  line('assistant', 'a1', 1, { id: 'm1', model: 'claude-opus-5-5', usage, content: [use('t1', 'Read', { file_path: '/w/a.ts' })] }, { cwd: '/w' }),
   line('user', 'r1', 2, { content: [result('t1')] }, { permissionDecision: { source: 'user_temporary' } }),
-  line('assistant', 'a2', 3, { id: 'm2', usage, content: [use('h', 'SubagentHandback')] }),
+  line('assistant', 'a2', 3, { id: 'm2', model: 'claude-opus-5-5', usage, content: [use('h', 'SubagentHandback')] }),
   line('user', 'r2', 4, { content: [result('h')] }),
   line('user', 'i', 5, { content: [{ type: 'text', text: '[Request interrupted by user]' }] }),
   line('assistant', 'e', 6, { id: 'm3', content: [] }, { isApiErrorMessage: true, error: 'server_error' }),
@@ -122,6 +122,7 @@ test('every event normalize makes passes the closed event schema, so none can gr
   for (const kind of ['agent_spawned', 'token_delta', 'file_touched', 'tool_call', 'agent_done', 'agent_error', 'blocked', 'session_ended']) {
     assert.ok(kinds.has(kind), `no ${kind} in the sample, so this proves nothing about it`);
   }
+  assert.ok(events.some((e) => e.type === 'token_delta' && e.data['model'] === 'claude-opus-5-5'), 'no token_delta names a model, so this proves nothing about data.model');
   for (const event of events) assert.ok(validate(event), `${event.type}: ${JSON.stringify(validate.errors)}`);
 });
 
@@ -145,7 +146,9 @@ test('facts and signals keep their shape: a new key has to be argued for here', 
   assert.deepEqual(keys(agent), [
     // `trace` (recorder spec D184): the flight recorder's bounded record of when things happened. The
     // other facts keep totals and maxima, so nothing else can say when a write or the spend landed.
-    'blocks', 'error_kind', 'files', 'findings', 'id', 'identity', 'latest', 'life', 'report', 'tokens', 'tools', 'trace',
+    // `model` (D283): the newest model a token_delta named, with its time, so arrival order can't change it.
+    // `identity` can't hold it: a spawn record's spread merges into identity, and a newest model is a maximum.
+    'blocks', 'error_kind', 'files', 'findings', 'id', 'identity', 'latest', 'life', 'model', 'report', 'tokens', 'tools', 'trace',
   ]);
   assert.deepEqual(keys(agent.trace), ['buckets', 'level']);
   const [, bucket] = agent.trace.buckets[0] ?? [0, {}];

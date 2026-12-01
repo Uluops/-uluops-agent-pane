@@ -13,6 +13,68 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The model on the name line** (recorder spec v0.7.29 P-g, §3.10, D282-D285; `src/normalize.ts`,
+  `src/fold.ts`, `src/project.ts`, `src/apply_layout.ts`, `src/open_pane.ts`, `src/regions.ts`,
+  `src/preview.ts`, `schemas/event-0.3.schema.json`). Row 1 of the open pane's header, and `headLines`,
+  draw the model the agent ran on after the version, muted with its ` · `: `2.5.2 · opus-5.5`; with no
+  version it takes the version's place after the gap. Alex asked for it on 2026-11-30, beside the
+  version and not as a row or a table column; the card at or over `CARD_FLOOR`, grid tiles, the compact
+  header line and the table draw none, as they draw no version.
+  - *The fact* (D282). `normalize` copies `message.model` into the `token_delta` it makes, as
+    `data.model`, cleaned and capped at 64 code points, when it is a non-empty string other than
+    `<synthetic>` (Claude Code's stamp on a message it wrote itself; all five in the store are API errors).
+    Otherwise the key is absent and the event is made as before, spend included. event-0.3 gains
+    `token_delta.data.model` (string, 1 to 64, sensitivity `label`), amended in place under D62 as
+    `from_ms` and `to_ms` were: an outside reader holding the 0.3 schema, which refuses unknown keys,
+    sees the change. The census (`probe/census/models.py`, 2,417 transcripts) found one model per agent
+    in every one, six ids, all short-formable. A model is a request's answer, not its request: the
+    `Agent` call's `model`, the definition's `model:` and `meta.json`'s `model` (in 46 of 2,418, an alias
+    such as `inherit`) are not read.
+  - *The fold* (D283). `AgentFacts` gains `model: { t, id } | null`, the newest by `t_ms`, a tie to the
+    larger id: a maximum over pairs, so the same events in any order give the same model. A
+    `token_delta` without a string `data.model` leaves it as it is, and `fold` reads the key without the
+    typed reads that throw and skip a whole event, so a bad model never costs a message's spend.
+    `tokenFacts` now takes the event's `t`. `project` writes `identity.model` (the id) beside
+    `identity.version`, over any `model` a spawn record's spread carried. Nothing draws before the
+    first response.
+  - *The short form* (D284). `shortModel` turns an id that matches
+    `^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$` whole into `<family>-<major>[.<minor>]`
+    (`claude-haiku-4-5-20251001` → `haiku-4.5`); any other id, a provider-prefixed one included, is drawn
+    whole as `clean()` left it. `HeaderNode.model` is the drawn form, `PaneView.identity.model` the id;
+    a view with no model reads null, never undefined, whatever wrote it. Stated limits: an unknown id
+    is dropped whole when row 1 has no room, and a long one has none below about 98-101 columns.
+  - *What gives way* (D285). Unthemed, narrowing: the title is cut to 8 cells (or its own width, when
+    shorter), then the model goes, then the title is cut to 3, then the version goes. At 80 columns the
+    model shows for every unthemed agent, and titles over 13-15 cells (10-12 with an ordinal reserved,
+    the common case: 74-84% of titles) lose their end, by 3 to 5 cells for a median one. Themed, with a
+    model: the harness name stays beside while a fixed 8 cells of title, the name, the version and the
+    model fit, whatever the theme title's own width, so rows still never depend on a theme value's
+    width (D18; d6's guarantee extends to panes with a model); before the model goes, the name moves to
+    row 1a. Without a model the name's test is today's. Stated limits: a band where a themed pane has
+    moved its name and still draws no model (`52 + ordinal + name` to `65 + ordinal + model` columns,
+    67 to 72 for a 15-cell name and opus); at the first response row 1 is re-cut once and a themed
+    pane can gain row 1a. `headLines` keeps the version and the model while `who()`'s room keeps more
+    than `TITLE_FLOOR`, then the version alone, then neither.
+  - *The preview.* `preview`'s canned agents carry `claude-opus-5-5` and a version, so a theme author
+    sees row 1 cut as the live pane cuts it. The canned model will age with the model generation.
+  - *Review follow-ups* (post-implementation run #36). A model with no character but white space names
+    nothing (`NAMES_A_MODEL`, in `normalize` and `fold`): it would have drawn an empty ` · ` and won the
+    newest over a real id. `headLines` tests the model against the state cell's reserve (`STATE_RESERVE`,
+    now defined in `regions.ts`) and the clock's, not the live ones, so on a standard pane the stamp no
+    longer comes and goes as the state changes or its age gains a digit (embodiment-lens; Alex
+    2026-12-01). The cost: a standard pane draws the model only from about 47 cells (opus; 49 sonnet), so
+    not on the default grid's 38-cell standard panes. The version's test is unchanged. Recorded as stated
+    limits, not changed: a themed pane with no version and a name under 13 cells (opus) moves its name with
+    no model drawn between `52 + ordinal + name` and `57 + ordinal + model` columns; a stamp dropped for
+    width leaves no mark (a `…` after the version would read as a cut version). Tests added for empty and
+    blank models in `fold`, the date's and minor's widths, a cut of astral characters, a long unknown id
+    through row 1, and the band without a version.
+  - Tests: `test/model.test.ts` (i1-i6), a preview case, `EVERY_KIND`'s lines carry a model, the
+    `AgentFacts` key pin gains `model`, the schema's label list gains it, and `sample.view.json`'s
+    identity gains `model: null`. Break census before the tests were written: 8 tests failed and one
+    test site stopped type-checking, all from the view fixture's missing key or the two pins; 4 mutant
+    anchors were lost and re-anchored. 22 new hand mutants, the controls the spec names.
+
 - **`⋯ writing`: a live band says a request is open** (recorder spec v0.7.25 P-f2, §3.9, D277;
   `src/fold.ts`, `src/project.ts`, `src/recorder.ts`, `src/words.ts`). While an agent waits on a response,
   Claude Code writes no `user` or `assistant` line (the arrival probe, Claude Code 2.1.316), so until now

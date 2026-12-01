@@ -55,6 +55,9 @@ export interface HeaderNode {
   readonly lead: string | null;
   readonly name: string;
   readonly version: string | null;
+  /** The model as drawn, the short form of `PaneView.identity.model` (`opus-5.5`), or that id whole when it
+   *  has none (D284). Null before the first response names one. */
+  readonly model: string | null;
   readonly task: string | null;
   readonly status: {
     readonly signal: Signal;
@@ -265,6 +268,19 @@ export function age(seconds: number | null): string | null {
   return seconds < 3600 ? `${Math.floor(seconds / 60)}m` : `${Math.floor(seconds / 3600)}h`;
 }
 
+/** A Claude id, whole: family, major, an optional minor of one or two digits, an optional eight-digit date,
+ *  which is never read as a minor (D284). */
+const CLAUDE_ID = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$/;
+
+/** `claude-opus-5-5` as `opus-5.5`, `claude-haiku-4-5-20251001` as `haiku-4.5`; any other id whole, as
+ *  `clean()` left it: the pane never cuts it (D284). */
+export function shortModel(id: string): string {
+  const parts = CLAUDE_ID.exec(id);
+  if (parts === null) return id;
+  const [, family, major, minor] = parts;
+  return minor === undefined ? `${family}-${major}` : `${family}-${major}.${minor}`;
+}
+
 function label(layout: Layout, key: Labelled): string {
   return layout.labels?.[key] ?? DEFAULT_LABELS[key];
 }
@@ -296,6 +312,8 @@ function header(
     lead: (signal === 'error' ? status.error_kind : null) || display.epigraph || null,
     name,
     version: identity.version,
+    // A view with no model reads null, never undefined, whatever wrote it (run #52, A10).
+    model: typeof identity.model === 'string' ? shortModel(identity.model) : null,
     task: (identity['task_summary'] as string | undefined) ?? null,
     status: {
       signal,

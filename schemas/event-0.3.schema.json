@@ -212,6 +212,12 @@
               "type": "integer",
               "description": "The stamp of the message's last line, in epoch milliseconds. Absent when the reader could not mark it. Sensitivity: id (spec §9.2), emitted when known."
             },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The model id the message names (recorder spec D282), as the transcript's message.model carries it: absent when the line names none, or names Claude Code's own <synthetic>. The pane keeps the newest per agent and draws it beside the version. Sensitivity: label (spec §9.2), cleaned and length-capped."
+            },
             "accuracy": {
               "enum": [
                 "exact",

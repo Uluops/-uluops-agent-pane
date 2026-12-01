@@ -63,7 +63,9 @@ const FINDINGS: readonly FindingsState[] = ['pending', 'known', 'unavailable'];
 const isFindingsState = (value: unknown): value is FindingsState => (FINDINGS as readonly unknown[]).includes(value);
 
 export interface PaneView {
-  readonly identity: Doc & { readonly version: string | null };
+  /** `model` is the id the newest `token_delta` named, as the event carried it (D283); the header draws
+   *  its short form (`HeaderNode.model`). */
+  readonly identity: Doc & { readonly version: string | null; readonly model: string | null };
   readonly status: {
     readonly signal: Signal;
     readonly mood: string;
@@ -165,7 +167,7 @@ export function project(agent: AgentFacts, signals: Signals, health: ViewHealth)
     report === null || !finished(life) ? 'pending' : isFindingsState(said) ? said : 'unavailable';
   const shown = state === 'known' ? agent.findings : [];
   return {
-    identity: { ...identity, version: typeof version === 'string' ? version : null },
+    identity: { ...identity, version: typeof version === 'string' ? version : null, model: agent.model?.id ?? null },
     status: {
       signal: signals.signal,
       mood: DEFAULT_MOOD[signals.signal],

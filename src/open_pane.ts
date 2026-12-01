@@ -13,7 +13,6 @@
 import {
   count,
   DEFAULT_LABELS,
-  SPEC_STATES,
   specWord,
   type CountersNode,
   type FilesNode,
@@ -45,9 +44,12 @@ import {
   legendPart,
   marked,
   meterLines,
+  modelPart,
   sourced,
   stated,
+  STATE_RESERVE,
   tallyText,
+  TITLE_FLOOR,
   verdictText,
   whole,
   who,
@@ -81,14 +83,12 @@ export const BESIDE: Readonly<Record<string, readonly RegionNode['region'][]>> =
 const GROUP = '   ';
 /** The title's least width on row 1 before the version goes (§6.5). */
 const TITLE_MIN = 3;
-/** The widest age `age()` gives a state cell that row 1 reserves (§6.5). A wider one is dropped. */
-const AGE_RESERVED = '23h';
 /** The ordinal `H_FLOOR` assumes: two digits. A view with a 100th agent of one definition has a wider one,
  *  which row 1 reserves from `Surface.ordinal` and the title gives way to. */
 const ORDINAL_AT_FLOOR = ' #99';
 
-/** The state cell's reserve: the widest spec-owned cell, upper-cased as the header draws it, with a `23h` age. */
-export const STATE_RESERVE = Math.max(...SPEC_STATES.map(({ glyph, word }) => cells(`${glyph} ${word.toUpperCase()} ${AGE_RESERVED}`)));
+/** The state cell's reserve, defined beside `headLines`, which reads it too (run #36). */
+export { STATE_RESERVE };
 
 /** H's least header width (recorder spec §6.3), derived from row 1's protected parts at their widest: the
  *  title's floor, a two-digit ordinal, the elapsed time's reserve and the state cell's, and the gaps. */
@@ -159,16 +159,23 @@ function identity(header: HeaderNode, width: number, surface: Surface): StyledLi
   const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;
   const named = header.name !== header.title;
   const floor = Math.min(cells(header.title), TITLE_MIN);
-  const beside = named && floor + ordinal + GAP.length + cells(header.name) <= left;
   // Each part is the gap before it and its word, which alone takes the role.
   const after = (gap: string, word: string | null, role: SpanRole): StyledLine => (word === null ? join([]) : join([gap, marked(word, role)], ''));
-  const name = after(GAP, named && beside ? header.name : null, 'muted');
   const version = after(GAP, header.version, 'muted');
-  // The title is cut to its floor before the version goes, then gets what the version leaves.
+  const model = modelPart(header, GAP);
+  // With no model, the name stays beside while the title keeps its floor, the version dropped (§6.5). With
+  // one, while a fixed TITLE_FLOOR, the version and the model fit beside it, whatever the title's own width,
+  // so a theme value's width never decides rows (D285, D18).
+  const test = header.model === null ? floor : TITLE_FLOOR + cells(version.text) + cells(model.text);
+  const beside = named && test + ordinal + GAP.length + cells(header.name) <= left;
+  const name = after(GAP, named && beside ? header.name : null, 'muted');
+  // The title is cut to TITLE_FLOOR (or its own width) before the model goes, then to its floor before the
+  // version goes, then gets what they leave (D285).
+  const stamped = left - ordinal - cells(name.text) - cells(version.text) - cells(model.text) >= Math.min(cells(header.title), TITLE_FLOOR);
   const keeps = left - ordinal - cells(name.text) - cells(version.text) >= floor;
-  const room = left - ordinal - cells(name.text) - (keeps ? cells(version.text) : 0);
+  const room = left - ordinal - cells(name.text) - (keeps ? cells(version.text) : 0) - (stamped ? cells(model.text) : 0);
   const number = after(' ', header.ordinal === null ? null : `#${header.ordinal}`, 'accent');
-  const text = join([fitLine(marked(header.title, 'accent'), Math.max(floor, room)), number, name, ...(keeps ? [version] : [])], '');
+  const text = join([fitLine(marked(header.title, 'accent'), Math.max(floor, room)), number, name, ...(keeps ? [version] : []), ...(stamped ? [model] : [])], '');
   const status = stateCell(header);
   const right = `${elapsed(surface)}${GAP}${status}`;
   const at = width - cells(status);
