@@ -40,6 +40,7 @@ const node = (mode: RecorderNode['mode'], more: Partial<RecorderNode> = {}): Rec
   spans: [],
   born: T0,
   stop: null,
+  writing: null,
   worst: null,
   estimated: false,
   partial: false,

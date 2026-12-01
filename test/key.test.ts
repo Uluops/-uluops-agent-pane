@@ -33,6 +33,7 @@ const node = (classes: readonly ToolClass[], more: Partial<RecorderNode> = {}): 
   spans: [],
   born: T0,
   stop: null,
+  writing: null,
   worst: null,
   estimated: false,
   partial: false,

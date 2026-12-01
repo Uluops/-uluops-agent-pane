@@ -172,10 +172,12 @@ test('f8: the frame\'s top moves only with new spend, the placed panes, a rise, 
     spawn('a', t0), ...[1, 5, 9, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53, 57].flatMap((s) => call('a', t0 + s * 1000)), spend('a', t0 + 20_300, 3000), spend('a', t0 + 44_000, 50),
     // b: small spend every 8 s; its calls keep the wave live.
     spawn('b', t0 + 300), ...Array.from({ length: 15 }, (_, k) => [...call('b', t0 + 2000 + k * 8000), spend('b', t0 + 3700 + k * 8000, 40)]).flat(),
-    // c: spawned 1.7 s before a, its first call at 30 s moves the wave's start back across a bucket edge.
+    // c: spawned 1.7 s before a, so its band holds the wave's start 1.7 s back from the first frame (D281).
     spawn('c', t0 - 1700), ...call('c', t0 + 30_000),
-    // d: a birth burst 0.05 s after its spawn at 90.9 s, at display level 1: 8,000 over the 2 s bucket.
-    spawn('d', t0 + 90_900), spend('d', t0 + 90_950, 8000), ...call('d', t0 + 91_200),
+    // d: spawned at 90.9 s, which narrows every pane to display level 1, and a burst 1.05 s later in the 2 s
+    // bucket its spawn cuts to a 1.1 s sliver: 8,000 over the bucket. A frame apart, so the frame at 91 s
+    // shows a's spike at level 1 before d's burst (D281: d's band, and its spend, show from its spawn).
+    spawn('d', t0 + 90_900), ...call('d', t0 + 91_200), spend('d', t0 + 91_950, 8000),
   ].sort((x, y) => x.t_ms - y.t_ms);
   const vp = { cols: 160, rows: 48 };
   const frames = Array.from({ length: 118 }, (_, k) => t0 + 2000 + k * 1000).map((now) => {
@@ -187,7 +189,9 @@ test('f8: the frame\'s top moves only with new spend, the placed panes, a rise, 
     const placed = f8.plan.placements.map((p) => `${p.id}:${p.tier}:${p.w}`).join();
     // The display level of each placed width on either possible start (§3.7: a re-fit that crosses one).
     const display = f8.plan.placements.flatMap((p) => [t0 - 1700, t0].map((s) => Math.floor(Math.log2(drawnLength(s, now, p.w - 2, true) / (p.w - 2) / 1000)))).join();
-    return { now, top, levels, placed, display, bands: seen.filter((e) => e.type === 'tool_call').map((e) => e.agent_instance_id).filter((x, i, xs) => xs.indexOf(x) === i).join() };
+    // An agent has a band from its first transcript line (D281).
+    const lines = ['agent_spawned', 'token_delta', 'tool_call', 'file_touched'];
+    return { now, top, levels, placed, display, bands: seen.filter((e) => lines.includes(e.type)).map((e) => e.agent_instance_id).filter((x, i, xs) => xs.indexOf(x) === i).join() };
   });
   let refits = 0;
   for (let k = 1; k < frames.length; k += 1) {

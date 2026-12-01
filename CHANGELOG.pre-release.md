@@ -13,6 +13,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`⋯ writing`: a live band says a request is open** (recorder spec v0.7.25 P-f2, §3.9, D277;
+  `src/fold.ts`, `src/project.ts`, `src/recorder.ts`, `src/words.ts`). While an agent waits on a response,
+  Claude Code writes no `user` or `assistant` line (the arrival probe, Claude Code 2.1.316), so until now
+  the spend lane was blank exactly while the agent was busiest. `fold` keeps two running maxima on the
+  life: `user_t`, the newest prompt or tool result (an `agent_spawned` or a `tool_call` end), and
+  `assistant_t`, the newest sign a response landed (a `tool_call` start, a `file_touched`, or a
+  `token_delta` at its message's last line, `to_ms` clamped as its spend is, or an `agent_error`: an API
+  error is the API's answer, and its retry writes no new prompt, so `⋯` never draws beside `✖`; review
+  run #35 found 3 rate-limited agents drawing both for 10 minutes before this was added). `RecorderView.writing` is
+  `user_t` when it is above `assistant_t`, the agent is `working` (live, not blocked, quiet under 10
+  minutes), and no call is open, the hand-back included; otherwise null. The band draws `⋯` (U+22EF,
+  neutral width) on the spend lane from there to its end, in the cells with no spend, so a spread that
+  lands later takes its cells back. The key reads `⋯ writing`, a new rank 7, placed last and dropped
+  first (D206 amended), so its coming and going moves no other part. Bands only: grid strips and cards
+  draw no `⋯`. It is drawn from an absence of lines, so it says a request is open, not that tokens are
+  flowing. Claude Code writes a second plain `user` line after a prompt (p50 0.21 s later, p90 1.0 s,
+  max 13.4 s over 2,057 agents), which moves the request's start, so the `⋯` cells drawn before it go
+  blank (a stated limit: at p90 at most one cell of the open band); a hung request reads `⋯ writing` until the 10-minute stall, after which the state cell's
+  `◌ STALLED` speaks. Two maxima rather than one nullable fact, so the same events in any order give
+  the same mark.
 - **`token_delta` says when its message was generated** (recorder spec v0.7.24 P-f1, §3.9, D276, D279;
   `src/normalize.ts`, `src/ingest.ts`, `schemas/event-0.3.schema.json`). `data` gains `from_ms` and
   `to_ms`, integers with sensitivity class `id`, amended into event-0.3 in place (additive, as D127 and
@@ -330,6 +350,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The band, its strips and its waves exist from the agent's first transcript line, not its first tool
+  start** (recorder spec v0.7.25 P-f2, §3.9, D281, amending Q8c and §5.1; `src/fold.ts`,
+  `src/project.ts`). `fold` keeps `line_t`, the smallest stamp of an `agent_spawned`, `token_delta`,
+  `tool_call` or `file_touched`, and `PaneView.recorder` is built once it is set. The band still runs
+  from `life.born_t`. What a reader sees change: an agent's first request draws, `⋯` while live and its
+  spread spend once it lands, so the band starts at the agent's start; an agent that hands back without
+  a tool call now has a band (spend, then `■`), where 10 of the store's handback agents had none on P-f1's
+  build (`spread_band.mjs`, 2026-11-30); for an agent read from its start the regions below the band sit
+  under it from the first frame and never move down.
+  **Waves change membership**, with no signature change: `member` reads `view.recorder`, so agents in
+  their first request and agents that never call a tool now join waves. A wave can start earlier, and
+  two waves close in time can chain into one. An agent known only from a hook's `blocked` or an inferred
+  `agent_done` still has no band and joins no wave until a line of it is read. `Life` gains `user_t`,
+  `assistant_t` and `line_t`; `RecorderView` gains `writing`.
+  - **As measured (h9, 2026-11-30, this machine's store, against P-f1's `257a7e3`).** 172 of 2,401 agents
+    gain a band (every one had spend and no tool start); 3 known only from a hook or a flag stay without.
+    Waves rise from 690 to 838 (multi-agent 379 to 390), the new ones mostly those agents alone. A wave's
+    start no longer moves back while it is live: `wave_moves.mjs` counts 0 moves where P-f1 had 194 in 179
+    waves (each at most 0.5 s), since a member now joins at its first line, which is its birth.
+    `wave_scale.mjs` at n = 34: 28.3% own scale, 37.8% wave, 72.2% session (P-f1 28.4%, 38.0%, 72.5%).
+    `frame_cost.mjs` medians 8.54 ms (tiles), 2.71 (cards), 3.27 (focus), 1.85 (open), under 16;
+    `refit_rate.mjs` 7.22 quiet re-fits a minute (bound 14.5), the top moving 0.45 times a minute.
+- **`validate` refuses `⋯` in a theme's slot fields** (D227's fence, `src/validate.ts`). The fence reads
+  `PANE_MARKS`, which `⋯` joins, so a theme whose drawn field contains it, valid before this change, is
+  now refused. No code in `validate.ts` changed.
 - **The spend lane draws a message's spend while it was generated, not at its first line** (recorder spec
   v0.7.24 P-f1, §3.9, D276; `src/fold.ts`). The same tokens, in the same total, land somewhere else, with
   no change to any signature or type: the case this log exists for. Until now a message's whole spend was

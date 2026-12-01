@@ -395,7 +395,7 @@ test('d4: the §6.2 rows H draws', () => {
   }
 });
 
-test('b4, P-c2a1: a live open pane one second later changes only its times: the elapsed time, the action\'s age, the band\'s axis', () => {
+test('b4, P-c2a1: a live open pane one second later changes only its times: the elapsed time, the action\'s age, the band\'s axis, and ⋯ to now', () => {
   let serial = 0;
   const T0 = 1_794_873_600_000;
   const ev = (type: string, t: number, data: object = {}): PaneEvent => ({ spec: 'agent-pane-event/0.3', event_id: `s${(serial += 1)}`, t_ms: t, session_id: 's', agent_instance_id: 'a', type, data: data as PaneEvent['data'] });
@@ -414,7 +414,13 @@ test('b4, P-c2a1: a live open pane one second later changes only its times: the 
   const top = a.findIndex((r) => r.includes('scout'));
   const action = a.findIndex((r) => r.includes('› Read'));
   const axis = a.findIndex((r) => /│ +0s .*now/.test(r));
-  assert.deepEqual(changed, [top, action, axis], `rows ${changed.join(', ')} changed\n${a.join('\n')}\n---\n${b.join('\n')}`);
+  // The result at 2.5 s is the newest line, so a request is open and `⋯` runs to now (D277).
+  const spend = a.findIndex((r) => r.includes('│ spend '));
+  assert.deepEqual(changed, [top, action, axis, spend], `rows ${changed.join(', ')} changed\n${a.join('\n')}\n---\n${b.join('\n')}`);
+  const dots = (row: string) => [...row].filter((c) => c === '⋯').length;
+  assert.equal((a[spend] ?? '').replaceAll('⋯', ' '), (b[spend] ?? '').replaceAll('⋯', ' '), 'the spend row: its ⋯ cells, and nothing else');
+  assert.equal(dots(b[spend] ?? ''), dots(a[spend] ?? '') + 1, 'one cell longer, from the same start');
+  assert.equal((a[spend] ?? '').indexOf('⋯'), (b[spend] ?? '').indexOf('⋯'));
   assert.equal((a[top] ?? '').replace(' 20s ', ' 21s '), b[top], 'row 1: the elapsed time, and nothing else');
   assert.equal((a[action] ?? '').replace('Read 17s', 'Read 18s'), b[action], 'the action: its age, and nothing else');
 });

@@ -58,7 +58,7 @@ test('the fence vocabulary is pinned: a word or mark added to words.ts is a deli
     'transcript tail', 'waited', 'working', 'written',
   ]);
   // In UTF-16 order, as `sort()` leaves it.
-  assert.deepEqual(PANE_MARKS, ['#', '+', '~', '·', '—', '…', '›', '↓', '∗', '∘', '⏸', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█', '■', '▪', '▬', '▲', '○', '◌', '●', '◷', '⚠', '✖']);
+  assert.deepEqual(PANE_MARKS, ['#', '+', '~', '·', '—', '…', '›', '↓', '∗', '∘', '⋯', '⏸', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█', '■', '▪', '▬', '▲', '○', '◌', '●', '◷', '⚠', '✖']);
   // Not in it, on purpose (§6.5): function words, the band's other lane names, the tools lane's letters, ( ).
   for (const word of ['a', 'no', 'not', 'with', 'texts', 'spend', 'waits']) assert.ok(!PANE_WORDS.includes(word), word);
   for (const mark of ['R', 'W', 'B', 'M', 'A', 'O', '(', ')']) assert.ok(!PANE_MARKS.includes(mark), mark);

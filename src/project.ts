@@ -49,6 +49,13 @@ export interface RecorderView {
   readonly born: number;
   /** The stop, once the agent has stopped, after `atEnd`. */
   readonly stop: number | null;
+  /**
+   * When the request still open began, while one is (recorder spec D277): the agent's newest prompt or tool
+   * result, once nothing has answered it, the agent is `working` (live, not blocked, quiet under 10
+   * minutes) and no call is open, the hand-back included. Null otherwise. The band draws `⋯` from here to
+   * its end. It is drawn from an absence of lines, so it says a request is open, not that tokens flow.
+   */
+  readonly writing: number | null;
 }
 
 export type FindingsState = 'pending' | 'known' | 'unavailable';
@@ -104,7 +111,8 @@ export interface PaneView {
     readonly age_s: number | null;
   };
   readonly report: ReportFact | null;
-  /** Null until the agent's first tool start, so the band takes no rows before it (Q8c). */
+  /** Null until a line of the agent's transcript is folded (D281): only an agent known from a hook or an
+   *  inferred stop alone has none, and its band takes no rows. */
   readonly recorder: RecorderView | null;
 }
 
@@ -123,18 +131,21 @@ function fileRow({ path, ops }: FileFact): PaneView['files'][number] {
   };
 }
 
-/** Q8c: from the first tool start the trace holds, which the hand-back never writes. */
-function recorder(agent: AgentFacts): RecorderView | null {
+/** D281: from the agent's first transcript line, so its first request, and an agent that never calls a
+ *  tool, have a band. `signals` says whether it is working, for `writing` (D277), rather than restating it. */
+function recorder(agent: AgentFacts, signals: Signals): RecorderView | null {
   const { trace, tools, life } = agent;
-  const started = trace.buckets.some(([, bucket]) => Object.values(bucket.starts).some((n) => n > 0));
-  if (!started) return null;
+  if (life.line_t === null) return null;
   const opens = [...tools.open.values()].filter(({ tool }) => tool !== HANDBACK).map(({ t }) => t);
+  const { user_t: asked, assistant_t: answered } = life;
+  const open = asked !== null && (answered === null || asked > answered);
   return {
     trace,
     open: opens.length > 0 ? Math.min(...opens) : null,
     spans: blockSpans(agent).map(({ from, to, end }) => ({ from, to, end })),
-    born: life.born_t as number, // A tool start is an event, and every event sets `born_t`.
+    born: life.born_t ?? life.line_t, // Every event sets `born_t`, a line's included, so this is `born_t`.
     stop: finished(life) ? stoppedAt(life) : null,
+    writing: open && signals.active.includes('working') && tools.open.size === 0 ? asked : null,
   };
 }
 
@@ -199,6 +210,6 @@ export function project(agent: AgentFacts, signals: Signals, health: ViewHealth)
       age_s: signals.age_s,
     },
     report,
-    recorder: recorder(agent),
+    recorder: recorder(agent, signals),
   };
 }

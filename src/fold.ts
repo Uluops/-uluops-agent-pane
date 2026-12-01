@@ -95,6 +95,15 @@ export interface Life {
    *  without these a woken agent that stopped again could not say when it woke. A flag stop isn't one: it
    *  can land after a quick wake. A set, so which source said it first changes nothing. */
   readonly stops: readonly number[];
+  /** The newest prompt or tool result: an `agent_spawned` or a `tool_call` end (recorder spec D277). */
+  readonly user_t: number | null;
+  /** The newest sign a response landed: a `tool_call` start, a `file_touched`, an `agent_error`, or a
+   *  `token_delta` at its last line (`to_ms`, clamped as its spend is). Above `user_t`, no request is open (D277). */
+  readonly assistant_t: number | null;
+  /** The first event read off a transcript line: an `agent_spawned`, `token_delta`, `tool_call` or
+   *  `file_touched`. A minimum, so order-free. The band exists from here (D281); a hook's `blocked` or an
+   *  inferred `agent_done` sets `born_t` but not this. */
+  readonly line_t: number | null;
 }
 
 /** How long a stop must stand before what follows is a wake, not a quick reply (recorder spec D213). */
@@ -178,6 +187,9 @@ function newAgent(id: string): AgentFacts {
       ticks: [],
       answers: [],
       stops: [],
+      user_t: null,
+      assistant_t: null,
+      line_t: null,
     },
     trace: { level: 0, buckets: [] },
   };
@@ -562,7 +574,8 @@ function lived(life: Life, event: PaneEvent): Life {
   const { type, data, t_ms: t } = event;
   // A block isn't activity: its stamp is taken by an async hook, and can land after the agent's last
   // line. A real wake needs no help, because a call's own line comes before its prompt (D123).
-  const started = type === 'agent_spawned' || (type === 'tool_call' && data['phase'] === 'start');
+  const callStart = type === 'tool_call' && data['phase'] === 'start';
+  const started = type === 'agent_spawned' || callStart;
   const acts = started && data['tool'] !== HANDBACK;
   // Any sign the agent has moved on, for a block with no answer on record. Tool calls don't count, at
   // either end: a parallel call's result lands during the prompt, and its tool_use line can too (P0b).
@@ -573,6 +586,11 @@ function lived(life: Life, event: PaneEvent): Life {
   const answered = type === 'tool_call' && data['answered'] === true;
   const flag = type === 'agent_done' && event.source?.inferred === true;
   const direct = type === 'agent_done' && !flag;
+  // D277: a prompt or a result opens a request. A call, a file, the spend's last line or an API error says
+  // it was answered: an error is the API's answer, and its retry writes no new prompt (run #35, F1).
+  const user = type === 'agent_spawned' || (type === 'tool_call' && !callStart);
+  const answeredAt = type === 'token_delta' ? spendSpan(data, t)[1] : callStart || type === 'file_touched' || type === 'agent_error' ? t : null;
+  const line = type === 'agent_spawned' || type === 'token_delta' || type === 'tool_call' || type === 'file_touched';
   return {
     born_t: life.born_t === null ? t : Math.min(life.born_t, t),
     last_t: high(life.last_t, t),
@@ -587,6 +605,9 @@ function lived(life: Life, event: PaneEvent): Life {
     ticks: moved ? inOrder(life.ticks, t) : life.ticks,
     answers: answered ? inOrder(life.answers, t) : life.answers,
     stops: direct ? inSet(life.stops, t) : life.stops,
+    user_t: user ? high(life.user_t, t) : life.user_t,
+    assistant_t: answeredAt === null ? life.assistant_t : high(life.assistant_t, answeredAt),
+    line_t: line ? (life.line_t === null ? t : Math.min(life.line_t, t)) : life.line_t,
   };
 }
 

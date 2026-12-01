@@ -6,6 +6,7 @@ import { atEnd, derive, stoppedAt } from '../src/derive.js';
 import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
 import type { PaneEvent } from '../src/normalize.js';
 import { project, type PaneView, type ViewHealth } from '../src/project.js';
+import { shuffled } from './shuffled.js';
 
 let serial = 0;
 const event = (type: string, t: number, data: object = {}, more: object = {}): PaneEvent => ({
@@ -198,7 +199,8 @@ test('project keeps its shape, and leaves the facts unchanged', () => {
   ]);
   const band = viewOf([start(1), call(2, 'Read'), event('blocked', 3, { block_id: 'b', subject: 'Read' })]).recorder;
   assert.ok(band !== null);
-  assert.deepEqual(keys(band), ['born', 'open', 'spans', 'stop', 'trace']);
+  // `writing` (recorder spec D277): when the request still open began, for the band's `⋯`.
+  assert.deepEqual(keys(band), ['born', 'open', 'spans', 'stop', 'trace', 'writing']);
   assert.equal(band.spans.length, 1, 'a span to look at');
   assert.deepEqual(keys(band.spans[0] as object), ['end', 'from', 'to'], 'no id or subject: the band has no use for them');
   assert.deepEqual(keys(view.status), ['block_s', 'error_kind', 'mood', 'quiet_s', 'signal', 'stop']);
@@ -247,14 +249,80 @@ test('a report cut at 500 findings prints a floor, from the event to the text (D
 
 const end = (t: number, id: string) => event('tool_call', t, { call_id: id, phase: 'end' });
 
-test('the band has no view until the first tool start, and the hand-back is none (Q8c)', () => {
-  assert.equal(viewOf([start(1000)]).recorder, null);
-  const spent = viewOf([start(1000), tokens(2000)]);
-  assert.ok(agentOf([start(1000), tokens(2000)]).trace.buckets.length > 0, 'spend wrote a bucket, so null is not an empty trace');
-  assert.equal(spent.recorder, null, 'spend alone starts no band');
-  assert.equal(viewOf([start(1000), call(2000, 'SubagentHandback')]).recorder, null);
-  const first = viewOf([start(1000), call(2000, 'Read')]).recorder;
-  assert.deepEqual(first === null ? null : { born: first.born, open: first.open, stop: first.stop }, { born: 1000, open: 2000, stop: null });
+const blocked = (t: number) => event('blocked', t, { block_id: `b${t}`, subject: 'Bash' });
+const flagged = (t: number) => event('agent_done', t, {}, { source: { inferred: true } });
+
+test('h8: the band exists from the agent\'s first transcript line, and not from a hook or an inferred stop (D281)', () => {
+  const born = (events: PaneEvent[]) => {
+    const band = viewOf(events).recorder;
+    return band === null ? null : { born: band.born, open: band.open, stop: band.stop };
+  };
+  // Each of a line's four kinds starts it, alone.
+  assert.deepEqual(born([start(1000)]), { born: 1000, open: null, stop: null }, 'the prompt, before any response');
+  assert.deepEqual(born([tokens(2000)]), { born: 2000, open: null, stop: null }, 'spend alone');
+  assert.deepEqual(born([touch(2000, 'a.ts', 'read')]), { born: 2000, open: null, stop: null });
+  assert.deepEqual(born([call(2000, 'Read')]), { born: 2000, open: 2000, stop: null });
+  // An agent whose only call is its hand-back: spend, then ■.
+  assert.deepEqual(born([start(1000), tokens(1500), call(2000, 'SubagentHandback'), stop(2500)]), { born: 1000, open: null, stop: 2500 });
+  // Known only from a hook, or a meta flag: no band until a line of it is folded. Q8c's gate (a tool
+  // start) fails the cases above; a gate on `born_t` (any event) fails these two.
+  assert.equal(viewOf([blocked(1000)]).recorder, null, 'a hook alone');
+  assert.equal(viewOf([flagged(1000)]).recorder, null, 'an inferred stop alone');
+  assert.equal(viewOf([blocked(1000), flagged(3000)]).recorder, null);
+  // Once a line arrives the band runs from the life's birth, the hook's stamp included (§3.9).
+  assert.deepEqual(born([blocked(1000), tokens(2000)]), { born: 1000, open: null, stop: null });
+  assert.equal(agentOf([blocked(1000), tokens(2000)]).life.line_t, 2000);
+  assert.equal(agentOf([tokens(2000), blocked(1000)]).life.line_t, 2000, 'a hook is no line, in either order');
+  assert.equal(agentOf([tokens(3000), start(2000)]).life.line_t, 2000, 'a minimum: the order changes nothing');
+});
+
+test('h5: writing is the newest prompt or result once nothing has answered it, while working with no call open (D277)', () => {
+  const writing = (events: PaneEvent[], now = 10_000) => viewOf(events, {}, now).recorder?.writing ?? null;
+  // The first request: the prompt, and nothing back yet.
+  assert.equal(writing([start(1000)]), 1000);
+  // A response lands: a call, a file, or the spend's last line answers it.
+  assert.equal(writing([start(1000), call(2000, 'Read', 'r')]), null, 'a call is open');
+  assert.equal(writing([start(1000), call(2000, 'Read', 'r'), end(3000, 'r')]), 3000, 'the result opens the next request');
+  assert.equal(writing([start(1000), call(2000, 'Read', 'r'), end(3000, 'r'), tokens(3000, { to_ms: 4000 })]), null, 'its message landed');
+  assert.equal(writing([start(1000), tokens(900, { to_ms: 1200 })]), null, 'to_ms, not t_ms, is where it landed');
+  assert.equal(writing([start(1000), tokens(1200, { to_ms: 900 })]), null, 'to_ms clamped up to t_ms, as its spend is');
+  assert.equal(writing([start(1000), touch(1500, 'a.ts', 'read')]), null);
+  // Equal stamps: answered. A strict `>`, so a result and a line in the same ms open nothing.
+  assert.equal(writing([start(1000), tokens(1000)]), null);
+  // A sibling call still open, or the hand-back: no `⋯` (the parallel windows of §3.9's probes).
+  const parallel = [start(1000), call(2000, 'Read', 'r'), call(2000, 'Read', 's'), end(3000, 'r')];
+  assert.equal(writing(parallel), null, 'a sibling is open');
+  assert.equal(writing([...parallel, end(3500, 's')]), 3500, 'both back');
+  assert.equal(writing([start(1000), tokens(1500), call(2000, 'SubagentHandback', 'h')]), null, 'the report is being written');
+  // A sibling's result after the hand-back opened is newer than every answer: only the open hand-back says no.
+  assert.equal(writing([start(1000), call(1800, 'Read', 'r'), call(2000, 'SubagentHandback', 'h'), end(2100, 'r')]), null, 'the hand-back counts as open');
+  // A call's start answers too. Its end always follows it, so this shows only when the result shares its ms.
+  assert.equal(writing([start(1000), call(2000, 'Read', 'r'), end(2000, 'r')]), null, 'answered by the call at 2000');
+  // Not working: blocked, stalled, or stopped.
+  assert.equal(writing([start(1000), blocked(1500)]), null, 'blocked');
+  assert.equal(writing([start(1000)], 1000 + 599_999), 1000, 'quiet under STALLED_MS');
+  assert.equal(writing([start(1000)], 1000 + 600_000), null, 'stalled: the state cell speaks');
+  assert.equal(writing([start(1000), tokens(1500), stop(2000)]), null, 'a done agent never draws it');
+  // An API error is the API's answer: no `⋯` beside ✖ while the agent waits to be retried (run #35, F1).
+  const failed = [start(1000), event('agent_error', 1300, { kind: 'rate_limit' })];
+  assert.equal(viewOf(failed, {}, 10_000).status.signal, 'error', 'the state cell says it');
+  assert.equal(writing(failed), null, 'answered by the error');
+  assert.equal(writing([...failed, start(2000)]), 2000, 'a new prompt opens a request again');
+  assert.equal(writing([start(1000), stop(2000), end(3000, 'late')]), null, 'nor a stopped one with a late result');
+});
+
+test('h5: writing is the same in any order of the same events (D277: two maxima, not one nullable fact)', () => {
+  const run = [start(1000), call(2000, 'Read', 'r'), call(2100, 'Bash', 'b'), end(2500, 'r'), touch(2600, 'a.ts', 'edit'), end(3000, 'b'), tokens(3000, { to_ms: 4200 }), call(4200, 'Read', 'q'), end(5000, 'q')];
+  const at = (events: PaneEvent[]) => viewOf(events, {}, 10_000).recorder?.writing ?? null;
+  const want = at(run);
+  assert.equal(want, 5000, 'the fixture ends with a request open');
+  const answered = at(run.slice(0, 7));
+  assert.equal(answered, null, 'and passes through an answered one');
+  for (let seed = 1; seed <= 20; seed += 1) {
+    const order = shuffled(run, seed);
+    assert.equal(at(order), want, order.map((e) => `${e.type}@${e.t_ms}`).join(' '));
+    assert.equal(at(shuffled(run.slice(0, 7), seed)), null);
+  }
 });
 
 test('the open call is the earliest still open, the hand-back left out', () => {

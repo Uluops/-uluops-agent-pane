@@ -20,9 +20,10 @@ export interface Member {
 }
 
 /**
- * When an agent's strip starts and ends, for its wave (D212, D213), or null if it has no band. `raw` is its
- * life before `atEnd`, which writes the session's end into `done_t` and `ticks`; `view` and `signals` are
- * after it. The end, in order:
+ * When an agent's strip starts and ends, for its wave (D212, D213), or null if it has no band. From D281
+ * that means no line of its transcript has been read, so an agent in its first request, or one that never
+ * calls a tool, is a member. `raw` is its life before `atEnd`, which writes the session's end into
+ * `done_t` and `ticks`; `view` and `signals` are after it. The end, in order:
  * 1. its stop, as the band has it: set only while it is finished, so a resumed agent has none;
  * 2. its last event, when `derive` marks it stalled with no call open, or it has been quiet
  *    `LIVE_CAP_MS` whatever it holds;

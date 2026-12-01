@@ -519,20 +519,20 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a late block reopens`,
-    from: `const started = type === 'agent_spawned' || (type === 'tool_call'`,
-    to: `const started = type === 'blocked' || type === 'agent_spawned' || (type === 'tool_call'`,
+    from: `const started = type === 'agent_spawned' || callStart;`,
+    to: `const started = type === 'blocked' || type === 'agent_spawned' || callStart;`,
   },
   {
     file: FOLD,
     name: `a tool end is activity`,
-    from: `(type === 'tool_call' && data['phase'] === 'start')`,
-    to: `type === 'tool_call'`,
+    from: `const started = type === 'agent_spawned' || callStart;`,
+    to: `const started = type === 'agent_spawned' || type === 'tool_call';`,
   },
   {
     file: FOLD,
     name: `a start is not activity`,
-    from: `const started = type === 'agent_spawned' || (`,
-    to: `const started = (`,
+    from: `const started = type === 'agent_spawned' || callStart;`,
+    to: `const started = callStart;`,
   },
   {
     file: FOLD,
@@ -1547,10 +1547,10 @@ export function foldAll(`,
   {
     file: PROJECT,
     name: `a change tick returns to the view`,
-    from: `    recorder: recorder(agent),
+    from: `    recorder: recorder(agent, signals),
   };
 }`,
-    to: `    recorder: recorder(agent),
+    to: `    recorder: recorder(agent, signals),
     changed: [],
   } as PaneView;
 }`,
@@ -1558,10 +1558,10 @@ export function foldAll(`,
   {
     file: PROJECT,
     name: `a context key comes back`,
-    from: `    recorder: recorder(agent),
+    from: `    recorder: recorder(agent, signals),
   };
 }`,
-    to: `    recorder: recorder(agent),
+    to: `    recorder: recorder(agent, signals),
     context: { fill: null },
   } as PaneView;
 }`,
@@ -6353,9 +6353,9 @@ function count(value: number): string {
   },
   {
     file: PROJECT,
-    name: `spend alone starts the band`,
-    from: `const started = trace.buckets.some(([, bucket]) => Object.values(bucket.starts).some((n) => n > 0));`,
-    to: `const started = trace.buckets.length > 0;`,
+    name: `P-f2: Q8c's gate, the band from the first tool start (h8)`,
+    from: `if (life.line_t === null) return null;`,
+    to: `if (!trace.buckets.some(([, bucket]) => Object.values(bucket.starts).some((n) => n > 0))) return null;`,
   },
   {
     file: PROJECT,
@@ -6537,8 +6537,8 @@ function count(value: number): string {
   {
     file: RECORDER,
     name: `spend never marked estimated`,
-    from: `lane('spend', node.estimated, spend, n)`,
-    to: `lane('spend', false, spend, n)`,
+    from: `lane('spend', node.estimated, spendLane, n)`,
+    to: `lane('spend', false, spendLane, n)`,
   },
   {
     file: RECORDER,
@@ -6549,8 +6549,8 @@ function count(value: number): string {
   {
     file: RECORDER,
     name: `a stopped meter draws its spend`,
-    from: `node.tokens ? lane('spend', node.estimated, spend, n) : label('spend', false) + '—'.repeat(n),`,
-    to: `lane('spend', node.estimated, spend, n),`,
+    from: `node.tokens ? lane('spend', node.estimated, spendLane, n) : label('spend', false) + '—'.repeat(n),`,
+    to: `lane('spend', node.estimated, spendLane, n),`,
   },
   {
     file: RECORDER,
@@ -7892,4 +7892,37 @@ function count(value: number): string {
   { file: TTY, name: `each row erased after it is drawn, taking its last cell`, from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`, to: `.map((row) => \`\${row}\\u001b[K\\r\\n\`)` },
   { file: TTY, name: `the rows below a frame aren't erased`, from: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;`, to: `return \`\\u001b[H\${above}\${rows.at(-1) ?? ''}\`;` },
   { file: TTY, name: `the screen erased after the last row, taking its last cell`, from: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;`, to: `return \`\\u001b[H\${above}\${rows.at(-1) ?? ''}\\u001b[J\`;` },
+  // P-f2, the drawing (recorder spec §3.9, D277, D281; checks h5, h8).
+  { file: PROJECT, name: `P-f2: the gate on born_t, so a hook alone has a band (h8)`, from: `if (life.line_t === null) return null;`, to: `if (life.born_t === null) return null;` },
+  { file: FOLD, name: `P-f2: spend is not a transcript line (h8)`, from: `const line = type === 'agent_spawned' || type === 'token_delta' || type === 'tool_call'`, to: `const line = type === 'agent_spawned' || type === 'tool_call'` },
+  { file: FOLD, name: `P-f2: a file is not a transcript line (h8)`, from: `type === 'tool_call' || type === 'file_touched';`, to: `type === 'tool_call';` },
+  { file: FOLD, name: `P-f2: the latest line, not the first (h8)`, from: `line ? (life.line_t === null ? t : Math.min(life.line_t, t)) : life.line_t`, to: `line ? t : life.line_t` },
+  { file: FOLD, name: `P-f2: a result opens no request (h5)`, from: `const user = type === 'agent_spawned' || (type === 'tool_call' && !callStart);`, to: `const user = type === 'agent_spawned';` },
+  { file: FOLD, name: `P-f2: the prompt opens no request (h5)`, from: `const user = type === 'agent_spawned' || (type === 'tool_call' && !callStart);`, to: `const user = type === 'tool_call' && !callStart;` },
+  { file: FOLD, name: `P-f2: spend answers at its own line, not its message's last (h5)`, from: `type === 'token_delta' ? spendSpan(data, t)[1] :`, to: `type === 'token_delta' ? t :` },
+  { file: FOLD, name: `P-f2: spend answers at an unclamped to_ms (h5)`, from: `type === 'token_delta' ? spendSpan(data, t)[1] :`, to: `type === 'token_delta' ? (maybeTime(data, 'to_ms') ?? t) :` },
+  { file: FOLD, name: `P-f2: a file answers nothing (h5)`, from: `callStart || type === 'file_touched' || type === 'agent_error' ? t : null`, to: `callStart || type === 'agent_error' ? t : null` },
+  { file: FOLD, name: `P-f2: a call answers nothing (h5)`, from: `callStart || type === 'file_touched' || type === 'agent_error' ? t : null`, to: `type === 'file_touched' || type === 'agent_error' ? t : null` },
+  { file: FOLD, name: `P-f2: the newest prompt by arrival, not the largest (h5's shuffles)`, from: `user_t: user ? high(life.user_t, t) : life.user_t,`, to: `user_t: user ? t : life.user_t,` },
+  { file: FOLD, name: `P-f2: the newest answer by arrival, not the largest (h5's shuffles)`, from: `assistant_t: answeredAt === null ? life.assistant_t : high(life.assistant_t, answeredAt),`, to: `assistant_t: answeredAt === null ? life.assistant_t : answeredAt,` },
+  { file: FOLD, name: `P-f2: one nullable fact, set by a prompt and cleared by an answer (h5's shuffles)`, from: `assistant_t: answeredAt === null ? life.assistant_t : high(life.assistant_t, answeredAt),`, to: `assistant_t: answeredAt === null ? (user ? null : life.assistant_t) : Number.MAX_SAFE_INTEGER,` },
+  { file: PROJECT, name: `P-f2: writing with a call open (h5, the parallel windows)`, from: `signals.active.includes('working') && tools.open.size === 0 ? asked : null`, to: `signals.active.includes('working') ? asked : null` },
+  { file: PROJECT, name: `P-f2: writing while the hand-back is open (h5)`, from: `signals.active.includes('working') && tools.open.size === 0 ? asked : null`, to: `signals.active.includes('working') && opens.length === 0 ? asked : null` },
+  { file: PROJECT, name: `P-f2: writing whatever the signal (h5)`, from: `open && signals.active.includes('working') && tools.open.size === 0`, to: `open && tools.open.size === 0` },
+  { file: PROJECT, name: `P-f2: writing while stalled (h5)`, from: `open && signals.active.includes('working') && tools.open.size === 0`, to: `open && !signals.active.includes('blocked') && !signals.active.includes('done') && tools.open.size === 0` },
+  { file: PROJECT, name: `P-f2: a request open at an equal stamp (h5)`, from: `(answered === null || asked > answered)`, to: `(answered === null || asked >= answered)` },
+  { file: RECORDER, name: `P-f2: ⋯ over spend (h5)`, from: `if (out[i] === ' ') out[i] = WRITING;`, to: `out[i] = WRITING;` },
+  { file: RECORDER, name: `P-f2: ⋯ from the band's first cell (h5)`, from: `withWriting(spend, at(node.writing), m)`, to: `withWriting(spend, 0, m)` },
+  { file: RECORDER, name: `P-f2: ⋯ stops a cell short of the end (h5)`, from: `for (let i = from; i < m; i += 1)`, to: `for (let i = from; i < m - 1; i += 1)` },
+  { file: RECORDER, name: `P-f2: ⋯ with no meter (h5)`, from: `node.writing !== null && node.tokens ? withWriting`, to: `node.writing !== null ? withWriting` },
+  { file: RECORDER, name: `P-f2: ⋯ writing left out of the key (h5)`, from: `  if (spendLane !== spend && drawn(spendLane, WRITING)) parts.push({ rank: 7, order: 0, glyph: WRITING, text: \`\${WRITING} writing\` });
+`, to: `` },
+  { file: RECORDER, name: `P-f2: ⋯ writing ranked with the open call (h5, D206)`, from: `parts.push({ rank: 7, order: 0, glyph: WRITING`, to: `parts.push({ rank: 4, order: 1, glyph: WRITING` },
+  { file: RECORDER, name: `P-f2: ⋯ writing first in the key (h5)`, from: `const LANES: readonly Rank[] = [5, 4, 6, 2, 1, 3, 7];`, to: `const LANES: readonly Rank[] = [7, 5, 4, 6, 2, 1, 3];` },
+  { file: WORDS, name: `P-f2: ⋯ not fenced (D227)`, from: `    BAND_MARKS.writing,
+`, to: `` },
+  // Review run #35's follow-ups (code-auditor F1; the optimizer's and test-architect's).
+  { file: FOLD, name: `P-f2: an API error answers nothing (run #35 F1)`, from: `callStart || type === 'file_touched' || type === 'agent_error' ? t : null`, to: `callStart || type === 'file_touched' ? t : null` },
+  { file: RECORDER, name: `P-f2: ⋯ on the strips too (h5, bands only)`, from: `  if (node.mode === 'inline') return { lines: [cellsOf(tools)], top, key: parts };`, to: `  if (node.writing !== null && node.tokens) for (let i = at(node.writing); i < m; i += 1) if (spend[i] === ' ') spend[i] = WRITING;
+  if (node.mode === 'inline') return { lines: [cellsOf(tools)], top, key: parts };` },
 ];

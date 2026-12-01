@@ -41,6 +41,7 @@ const node = (more: Partial<RecorderNode> = {}): RecorderNode => ({
   spans: [],
   born: T0,
   stop: null,
+  writing: null,
   worst: null,
   estimated: false,
   partial: false,
@@ -427,11 +428,65 @@ test('b1: the open pane draws the band at 80×24 with one agent and with two, sc
   }
 });
 
-test('b1: no band before the first tool start, and the rows below sit where they did', () => {
+test('h5: ⋯ draws on the spend lane from when the request began to the span\'s end, in the cells with no spend (D277)', () => {
+  // Spend in seconds 0-2; a result at 10 s, the request open since, at 20 s of a live 40-cell band.
+  const asked = node({ trace: traceOf({ 0: { starts: { read: 1 }, spend: 50 }, 2: { spend: 50 } }), writing: T0 + 10_000 });
+  const lines = band(asked, live(20));
+  const spend = lane(lines, 'spend');
+  const { at, m } = gridOf(asked, live(20), 40);
+  const from = at(T0 + 10_000);
+  // Independently of `gridOf`: a live 40-cell band 20 s in draws 40 s (the ladder's base), a second a cell.
+  assert.deepEqual([from, m], [10, 21]);
+  assert.ok(from > at(T0 + 2_000) + 1, 'a blank stretch between the spend and the request, for the control');
+  assert.deepEqual(spend.slice(from, m), Array.from({ length: m - from }, () => '⋯'), spend.join(''));
+  assert.ok(spend.slice(at(T0 + 2_000) + 1, from).every((c) => c === ' '), 'nothing before it began');
+  assert.ok(spend.slice(m).every((c) => c === ' '), 'nothing past the end cell');
+  // A spread landing inside the stretch takes its cells back: spend draws, `⋯` fills only the rest.
+  const landed = node({ ...asked, trace: traceOf({ 0: { starts: { read: 1 }, spend: 50 }, 2: { spend: 50 }, 15: { spend: 50 } }) });
+  const after = lane(band(landed, live(20)), 'spend');
+  const cell = gridOf(landed, live(20), 40).at(T0 + 15_000);
+  assert.notEqual(after[cell], '⋯', 'a spend cell draws spend');
+  assert.ok(after[cell] !== ' ', after.join(''));
+  assert.equal(after[from], '⋯');
+  // A start outside the span clamps to its cells: before it, from the first cell; far past it, the end cell.
+  const early = lane(band(node({ ...asked, writing: T0 - 5_000 }), live(20)), 'spend');
+  assert.deepEqual(early.slice(3, m), Array.from({ length: m - 3 }, () => '⋯'), early.join(''));
+  assert.equal(early.length, 40);
+  const late = lane(band(node({ ...asked, writing: Number.MAX_SAFE_INTEGER }), live(20)), 'spend');
+  assert.deepEqual(late.map((c, i) => (c === '⋯' ? i : -1)).filter((i) => i >= 0), [m - 1], late.join(''));
+  // No `writing`, no mark; no meter, no mark (the lane draws `—`).
+  assert.ok(!lane(band(node({ ...asked, writing: null }), live(20)), 'spend').includes('⋯'));
+  assert.ok(!band(node({ ...asked, tokens: false }), live(20)).join('').includes('⋯'));
+  // Bands only: the strips' keys have no room (§5.4).
+  for (const mode of ['line', 'inline'] as const) {
+    const strip = stripCells(node({ ...asked, mode }), live(20), 40);
+    assert.ok(!strip.lines.join('').includes('⋯'), mode);
+    assert.ok(!(strip.key ?? []).some(({ glyph }) => glyph === '⋯'), mode);
+  }
+});
+
+test('h5: ⋯ writing is last in the key, dropped first, and the parts before it do not move (D277, D206)', () => {
+  const asked = node({ trace: traceOf({ 0: { starts: { read: 1, bash: 1 }, spend: 50 }, 3: { ops: { read: 1 } } }), writing: T0 + 10_000 });
+  const key = (n: RecorderNode, width = W) => (band(n, live(20), width).at(-2) ?? '').trim();
+  const without = key(node({ ...asked, writing: null }));
+  const with_ = key(asked);
+  assert.ok(with_.endsWith('  ⋯ writing'), with_);
+  assert.equal(with_.slice(0, with_.length - '  ⋯ writing'.length), without, 'the parts before it unmoved');
+  // Cut: the widest band that cannot hold it drops it whole, and nothing else.
+  const wide = cells(with_) + 7;
+  assert.equal(key(asked, wide), with_);
+  assert.equal(key(asked, wide - 1), without, `at ${wide - 1} only ⋯ writing goes`);
+});
+
+test('h8, b1: a band from the first transcript line, so the rows below sit under it from the start and never move (D281)', () => {
   const spawned = [ev('a', 'agent_spawned', T0, { agent: { name: 'scout-a', agent_type: 'explorer' }, task_summary: 'look' }), ev('a', 'token_delta', T0 + 500, { input: 10, cached_input: 0, cache_creation: 0, cache_read: 0, output: 2, thinking: 0, accuracy: 'exact' })];
-  const rows = shown(spawned, { cols: 80, rows: 24 }, { cursor: 'a', selected: 'a' }, T0 + 1000);
-  assert.ok(!hasBand(rows), rows.join('\n'));
-  assert.ok(rows.some((r) => r.includes('TOKENS')), 'the meter where it was');
+  const before = shown(spawned, { cols: 80, rows: 24 }, { cursor: 'a', selected: 'a' }, T0 + 1000);
+  assert.ok(hasBand(before), `a band in the first request: ${before.join('\n')}`);
+  const called = [...spawned, ev('a', 'tool_call', T0 + 1500, { call_id: 'c', tool: 'Read', phase: 'start' })];
+  const after = shown(called, { cols: 80, rows: 24 }, { cursor: 'a', selected: 'a' }, T0 + 2000);
+  const meter = (rows: readonly string[]) => rows.findIndex((r) => r.includes('TOKENS'));
+  assert.ok(meter(before) >= 0, 'the meter is drawn');
+  assert.equal(meter(after), meter(before), 'the first tool call moves no row');
 });
 
 test('c2: a span whose end is before its start (a clock stepped back) with a call open draws, no failure (tracker run #21)', () => {
