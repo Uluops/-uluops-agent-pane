@@ -1,0 +1,428 @@
+// P-g: the model on the name line (recorder spec §3.10, D282-D285; checks i1-i6). i1 reads `normalize`'s
+// `data.model`, i2 `fold`'s newest model in any order, i3 the short form, i4 row 1 of the open pane's
+// header as it narrows, i5 `headLines`, and i6 the schema and the path from events to `HeaderNode`. Each
+// check's controls are hand mutants in `test/mutants.ts` (named `P-g:`), except the schema's, which a
+// mutant can't reach: those compile a copy of the schema with the keyword removed, here, and show it pass
+// what the real one refuses.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import { applyLayout, shortModel, type HeaderNode, type Layout } from '../src/apply_layout.js';
+import { cells } from '../src/cells.js';
+import type { Signals } from '../src/derive.js';
+import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
+import { lookOf } from '../src/frame.js';
+import { EMPTY_CARRY, normalize, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
+import { paint, paintStyled, type Surface } from '../src/paint.js';
+import { project, type PaneView } from '../src/project.js';
+import { COLUMN_AT } from '../src/open_pane.js';
+import { headLines } from '../src/regions.js';
+import type { Theme } from '../src/resolve.js';
+import type { StyledLine } from '../src/style.js';
+import { roles } from './roles.js';
+import { shuffled } from './shuffled.js';
+
+const root = new URL('../../', import.meta.url);
+const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(path, root), 'utf8')) as T;
+const layout = json<Layout>('test/fixtures/default.layout.json');
+const sample = json<PaneView>('test/fixtures/sample.view.json');
+const plain: Theme = { theme_id: 'plain', sprite: { glyph: 'o' } };
+const OPUS = 'claude-opus-5-5';
+
+// ---- i1: the fact, in `normalize` (D282) ----
+
+const SID = 'ssssssssssss';
+const at = (second: number) => `2026-11-04T00:00:${String(second).padStart(2, '0')}.000Z`;
+const assistant = (uuid: string, second: number, id: string, output: number, model?: unknown): StageRecord => ({
+  event: 'line',
+  agent: 'a',
+  session_id: SID,
+  line: {
+    type: 'assistant',
+    uuid,
+    timestamp: at(second),
+    message: { id, content: [], usage: { input_tokens: 10, output_tokens: output }, ...(model === undefined ? {} : { model }) },
+  },
+});
+
+function eventsOf(records: readonly StageRecord[]): PaneEvent[] {
+  let carry: Carry = EMPTY_CARRY;
+  return records.flatMap((record) => {
+    const next = normalize(record, carry);
+    carry = next.carry;
+    return next.events;
+  });
+}
+const tokens = (events: readonly PaneEvent[]) => events.filter((e) => e.type === 'token_delta');
+
+test('i1: a token_delta carries the message\'s model as data.model', () => {
+  const [made] = tokens(eventsOf([assistant('u1', 1, 'm1', 5, OPUS)]));
+  assert.equal(made?.data['model'], OPUS);
+});
+
+test('i1: <synthetic>, an empty string, a number or no model: the token_delta is made, with its spend, and no data.model', () => {
+  // Each line's usage moves, so each makes a token_delta: a <synthetic> line with a gain is the case the
+  // control that copies <synthetic> fails on (with no gain there'd be no event to carry it).
+  for (const model of ['<synthetic>', '', 42, undefined]) {
+    const made = tokens(eventsOf([assistant('u1', 1, 'm1', 5, model)]));
+    assert.equal(made.length, 1, `${String(model)}: one token_delta`);
+    const [event] = made;
+    assert.equal(event?.data['output'], 5, `${String(model)}: its spend`);
+    assert.equal(event?.data['input'], 10, `${String(model)}: its spend`);
+    assert.ok(event !== undefined && !Object.hasOwn(event.data, 'model'), `${String(model)}: no model key`);
+  }
+});
+
+test('i1: the model is cleaned: cut to 64 code points, a control character drawn as �', () => {
+  const long = `claude-${'x'.repeat(58)}`;
+  assert.equal(Array.from(long).length, 65);
+  const [cut] = tokens(eventsOf([assistant('u1', 1, 'm1', 5, long)]));
+  assert.equal(cut?.data['model'], long.slice(0, 64));
+  const [hidden] = tokens(eventsOf([assistant('u1', 1, 'm1', 5, 'claude-\u001b[31mopus')]));
+  assert.equal(hidden?.data['model'], 'claude-�[31mopus');
+});
+
+// ---- i2: order-free, in `fold` (D283) ----
+
+const T0 = 1_800_000_000_000;
+let serial = 0;
+const ev = (type: string, t: number, data: object = {}): PaneEvent => ({
+  spec: 'agent-pane-event/0.3',
+  event_id: `g${(serial += 1)}`,
+  t_ms: T0 + t,
+  session_id: 's',
+  agent_instance_id: 'a',
+  type,
+  data: data as PaneEvent['data'],
+});
+const spend = (t: number, model?: unknown) => ev('token_delta', t, { input: 1, cache_creation: 0, cache_read: 0, output: 1, accuracy: 'exact', ...(model === undefined ? {} : { model }) });
+const agentOf = (events: readonly PaneEvent[]) => foldAll(NO_FACTS, events).instances.get('a') as AgentFacts;
+
+test('i2: a switch: the newer model, in any of twenty orders, a later model-less token_delta changing nothing', () => {
+  const events = [ev('agent_spawned', 0, { agent: { name: 'n' } }), spend(1000, 'claude-sonnet-5-5'), spend(5000, OPUS), spend(9000)];
+  for (let seed = 1; seed <= 20; seed += 1) {
+    const agent = agentOf(shuffled(events, seed));
+    assert.deepEqual(agent.model, { t: T0 + 5000, id: OPUS }, `seed ${seed}`);
+    assert.equal(agent.tokens.output, 3, `seed ${seed}: every spend folded`);
+  }
+});
+
+test('i2: a tie at the newest stamp: the larger id, in any of twenty orders', () => {
+  // Two events at the agent's largest t_ms, distinct keys, two models: the tie rule decides, not arrival.
+  const events = [ev('agent_spawned', 0, { agent: { name: 'n' } }), spend(1000, 'claude-haiku-5-5'), spend(7000, 'claude-opus-5-5'), spend(7000, 'claude-sonnet-5-5')];
+  for (let seed = 1; seed <= 20; seed += 1) assert.equal(agentOf(shuffled(events, seed)).model?.id, 'claude-sonnet-5-5', `seed ${seed}`);
+});
+
+test('i2: null before the first token_delta with a model; a numeric data.model changes nothing and its spend folds', () => {
+  assert.equal(agentOf([ev('agent_spawned', 0, { agent: { name: 'n' } })]).model, null);
+  assert.equal(agentOf([ev('agent_spawned', 0, { agent: { name: 'n' } }), spend(1000)]).model, null, 'a token_delta with no model');
+  const numeric = agentOf([spend(1000, OPUS), spend(2000, 7)]);
+  assert.deepEqual(numeric.model, { t: T0 + 1000, id: OPUS });
+  assert.equal(numeric.tokens.output, 2, 'the numeric case\'s spend is folded');
+  assert.equal(foldAll(NO_FACTS, [spend(2000, 7)]).skipped.size, 0, 'and it is not a skipped event');
+});
+
+// ---- i3: the short form (D284) ----
+
+test('i3: the six store ids and two dated ones take the short form; five others are drawn whole', () => {
+  const short: [string, string][] = [
+    ['claude-opus-5-5', 'opus-5.5'],
+    ['claude-sonnet-5-5', 'sonnet-5.5'],
+    ['claude-haiku-5-5', 'haiku-5.5'],
+    ['claude-opus-4-8', 'opus-4.8'],
+    ['claude-sonnet-5', 'sonnet-5'],
+    ['claude-fable-5-2', 'fable-5.2'],
+    ['claude-haiku-4-5-20251001', 'haiku-4.5'],
+    ['claude-opus-4-20250514', 'opus-4'],
+  ];
+  for (const [id, drawn] of short) assert.equal(shortModel(id), drawn, id);
+  for (const id of ['anthropic.claude-opus-5-5', 'us.anthropic.claude-opus-5-5-v1:0', 'claude-opus-5-5@20260101', 'claude-3-5-sonnet-20241022', 'gpt-x']) {
+    assert.equal(shortModel(id), id, `${id}: whole`);
+  }
+});
+
+// ---- i4: row 1 (D285) ----
+
+/** Row 1's left part, by hand: the terminal less its border (2), the header's column (`COLUMN_AT`, 14), the
+ *  gap and the elapsed time's reserve (2 + 8), and the gap and the state cell's reserve (2 + 19). */
+const leftOf = (terminal: number) => terminal - 2 - 14 - 2 - 8 - 2 - 19;
+assert.equal(COLUMN_AT, 14, 'leftOf assumes the header column starts at 14');
+
+interface Parts {
+  readonly title: number;
+  readonly version: number;
+  readonly model: number;
+  readonly name: number | null;
+  readonly ordinal: number;
+}
+interface Row {
+  readonly title: number;
+  readonly version: boolean;
+  readonly model: boolean;
+  readonly beside: boolean;
+  readonly moved: boolean;
+}
+
+/** What §3.10 says row 1 draws at a terminal width, from each part's cells: an independent statement of
+ *  D285's tests, not the build's code. `name` is null on an unthemed pane. The version's part is its gap
+ *  and word; the model's is ` · ` and its word, or the gap and its word with no version. */
+function predicted(terminal: number, p: Parts): Row {
+  const left = leftOf(terminal);
+  const V = p.version === 0 ? 0 : 2 + p.version;
+  const M = p.model === 0 ? 0 : (p.version === 0 ? 2 : 3) + p.model;
+  const N = p.name === null ? 0 : 2 + p.name;
+  const floor3 = Math.min(p.title, 3);
+  const floor8 = Math.min(p.title, 8);
+  const beside = p.name !== null && (M === 0 ? floor3 : 8 + V + M) + p.ordinal + N <= left;
+  const n = beside ? N : 0;
+  const model = M > 0 && left - p.ordinal - n - V - M >= floor8;
+  const version = V > 0 && left - p.ordinal - n - V >= floor3;
+  const room = left - p.ordinal - n - (version ? V : 0) - (model ? M : 0);
+  return { title: Math.min(p.title, Math.max(floor3, room)), version, model, beside, moved: p.name !== null && !beside };
+}
+
+const withIdentity = (name: string, version: string | null, model: string | null): PaneView => ({
+  ...sample,
+  status: { ...sample.status, error_kind: null, stop: null },
+  identity: { ...sample.identity, name, version, model },
+});
+/** The header column's first two rows at a terminal width: row 1, and row 1a or whatever follows. */
+function header(v: PaneView, terminal: number, theme: Theme, ordinal: number | null = null, reserve?: number): [string, string] {
+  const surface: Surface = { width: terminal - 2, life: { start: T0, end: T0 + 641_000, live: true, held: true }, ...(reserve === undefined ? {} : { ordinal: reserve }) };
+  const lines = paint(applyLayout(layout, v, theme, { tier: 'focus', ordinal }), surface, lookOf(theme));
+  return [(lines[0] ?? '').slice(COLUMN_AT), (lines[1] ?? '').slice(COLUMN_AT)];
+}
+/** What row 1 drew: the title's cells (to its ordinal or first gap), and which parts are on it. */
+function drawn(rows: [string, string], title: string, name: string | null, version: string, model: string): Row {
+  const [top, next] = rows;
+  const lead = top.split(/ #|  /)[0] ?? '';
+  return {
+    title: cells(lead),
+    version: top.includes(`  ${version}`),
+    model: model !== '' && top.includes(model),
+    beside: name !== null && top.includes(`  ${name}`),
+    moved: name !== null && next.trim() === name,
+  };
+}
+
+/** Every width from `from` down to `to`: what row 1 drew against what D285 predicts. */
+function narrow(from: number, to: number, v: PaneView, theme: Theme, p: Parts, title: string, ordinal: number | null = null, reserve?: number) {
+  const name = p.name === null ? null : (v.identity['name'] as string);
+  const seen: Row[] = [];
+  for (let terminal = from; terminal >= to; terminal -= 1) {
+    const got = drawn(header(v, terminal, theme, ordinal, reserve), title, name, v.identity.version ?? '\u0000', v.identity.model === null ? '' : shortModel(v.identity.model));
+    const want = predicted(terminal, p);
+    assert.deepEqual(got, want, `${terminal} columns: ${header(v, terminal, theme, ordinal, reserve).join(' / ')}`);
+    seen.push(got);
+  }
+  return seen;
+}
+/** The first terminal width, narrowing, at which `test` holds. */
+const firstAt = (from: number, rows: readonly Row[], test: (row: Row) => boolean) => from - rows.findIndex(test);
+
+// The sample's harness name is `socrates-analyst`, 16 cells; its version `1.3.5`, 5; opus-5.5 is 8.
+const UNTHEMED: Parts = { title: 16, version: 5, model: 8, name: null, ordinal: 0 };
+
+test('i4: unthemed, versioned: the title shrinks to 8, the model goes, the title shrinks to 3, the version goes', () => {
+  const v = withIdentity('socrates-analyst', '1.3.5', OPUS);
+  const rows = narrow(100, 54, v, plain, UNTHEMED, 'socrates-analyst');
+  // By hand: everything fits while 16 + 7 + 11 <= T - 47, so from 81; the title is cut from 80; it reaches 8
+  // at 73 (8 + 7 + 11 = 26); the model goes at 72; the title, whole again, is cut from 70 and reaches 3 at
+  // 57; the version goes at 56.
+  assert.equal(firstAt(100, rows, (r) => r.title < 16), 80);
+  assert.equal(firstAt(100, rows, (r) => !r.model), 72);
+  assert.equal(rows[100 - 72]?.title, 16, 'at 72 the title takes back the model\'s cells');
+  assert.equal(firstAt(100, rows, (r) => !r.version), 56);
+  // One row as drawn, at 76: left 29, so the title is cut to 29 - 7 - 11 = 11 cells, then the version and the model.
+  assert.match(header(v, 76, plain)[0], /^socrates-a… {2}1\.3\.5 · opus-5\.5 +10m 41s {2}● WORKING$/);
+});
+
+test('i4: themed, versioned: the title to 8, the name to row 1a, the title to 8 again, the model goes, the title to 3, the version goes', () => {
+  const name = 'harness-name-15';
+  const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
+  const v = withIdentity(name, '1.3.5', OPUS);
+  const p: Parts = { title: 16, version: 5, model: 8, name: 15, ordinal: 0 };
+  const rows = narrow(110, 54, v, theme, p, 'Themed-Title-16c');
+  // By hand: the name beside while 8 + 17 + 7 + 11 <= T - 47, so to 90, where the title has 8; at 89 the
+  // name moves and the title grows back by 17, to 16; it is cut to 8 again at 73; the model goes at 72;
+  // the title reaches 3 at 57 and the version goes at 56.
+  assert.equal(firstAt(110, rows, (r) => r.moved), 89);
+  assert.equal(rows[110 - 90]?.title, 8);
+  assert.equal(rows[110 - 89]?.title, 16, 'the title takes back the name\'s cells and its gap');
+  assert.equal(firstAt(110, rows, (r) => !r.model), 72);
+  assert.equal(firstAt(110, rows, (r) => !r.version), 56);
+});
+
+test('i4: two themes, one width, a model known: the same rows in the same places, 84 to 94 columns (d6)', () => {
+  const name = 'harness-name-15';
+  const v = withIdentity(name, '1.3.5', OPUS);
+  const short: Theme = { theme_id: 's', display: { title: 'Abcd' } };
+  const long: Theme = { theme_id: 'l', display: { title: 'Abcdefghi' } };
+  for (let terminal = 84; terminal <= 94; terminal += 1) {
+    const a = header(v, terminal, short);
+    const b = header(v, terminal, long);
+    const placed = (rows: [string, string]) => [rows[0].includes(name), rows[1].trim() === name];
+    assert.deepEqual(placed(a), placed(b), `${terminal}: ${a.join(' / ')} vs ${b.join(' / ')}`);
+    // By hand: 8 + 17 + 7 + 11 = 43 <= T - 47 from 90, whatever the title's own width.
+    assert.equal(placed(a)[0], terminal >= 90, `${terminal}: the name beside from 90`);
+  }
+});
+
+test('i4: the band without a stamp: at 70, row 1a and no model; with no version, the model beside the moved name', () => {
+  const name = 'harness-name-15';
+  const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
+  const [top, next] = header(withIdentity(name, '1.3.5', OPUS), 70, theme);
+  assert.equal(next.trim(), name, 'row 1a');
+  assert.ok(!top.includes('opus-5.5') && top.includes('1.3.5'), `no model, the version kept: ${top}`);
+  // By hand: today's test keeps the name beside while 3 + 17 <= T - 47, down to 67; the model's fit on a moved
+  // row needs 8 + 7 + 11 <= T - 47, from 73: the band is 67 to 72 for this name.
+  const [bare, moved] = header(withIdentity(name, null, OPUS), 70, theme);
+  assert.equal(moved.trim(), name);
+  // Left 23 less the model's 10 leaves the title 13 cells.
+  assert.match(bare, /^Themed-Title… {2}opus-5\.5 /, `no band without a version: ${bare}`);
+});
+
+test('i4: themed, no model yet: today\'s test; the model\'s arrival moves the name in the same frame', () => {
+  const name = 'harness-name-15';
+  const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
+  const p: Parts = { title: 16, version: 5, model: 0, name: 15, ordinal: 0 };
+  const rows = narrow(100, 54, withIdentity(name, '1.3.5', null), theme, p, 'Themed-Title-16c');
+  // By hand: 3 + 17 <= T - 47 keeps the name beside down to 67.
+  assert.equal(firstAt(100, rows, (r) => r.moved), 66);
+  // At 80, between the two tests' thresholds (67 and 90): beside before the model, row 1a with it.
+  assert.ok(header(withIdentity(name, '1.3.5', null), 80, theme)[0].includes(name));
+  assert.equal(header(withIdentity(name, '1.3.5', OPUS), 80, theme)[1].trim(), name);
+});
+
+test('i4: no version: opus-5.5 alone after the gap, gone when the title would fall under 8', () => {
+  const p: Parts = { title: 16, version: 0, model: 8, name: null, ordinal: 0 };
+  const v = withIdentity('socrates-analyst', null, OPUS);
+  const rows = narrow(100, 54, v, plain, p, 'socrates-analyst');
+  // By hand: 8 + 2 + 8 <= T - 47 from 65; the model goes at 64.
+  assert.equal(firstAt(100, rows, (r) => !r.model), 64);
+  assert.match(header(v, 90, plain)[0], /^socrates-analyst {2}opus-5\.5 +10m/);
+});
+
+test('i4: a title under 8 cells keeps its own width as the floor: the model goes only when the whole title does not fit', () => {
+  const p: Parts = { title: 5, version: 5, model: 8, name: null, ordinal: 0 };
+  const rows = narrow(90, 54, withIdentity('scout', '1.3.5', OPUS), plain, p, 'scout');
+  // By hand: 5 + 7 + 11 <= T - 47 from 70; at 69 the model goes, the title never cut before it.
+  assert.equal(firstAt(90, rows, (r) => !r.model), 69);
+  assert.ok(rows.slice(0, 90 - 69).every((r) => r.title === 5), 'the title whole while the model shows');
+});
+
+test('i4: an ordinal reserved, #2 and #10: every step moves by its cells', () => {
+  const v = withIdentity('socrates-analyst', '1.3.5', OPUS);
+  const two = narrow(100, 57, v, plain, { ...UNTHEMED, ordinal: 3 }, 'socrates-analyst', 2, 2);
+  const ten = narrow(100, 58, v, plain, { ...UNTHEMED, ordinal: 4 }, 'socrates-analyst', 10, 3);
+  // By hand: 72 and 56 without one; 3 and 4 more.
+  assert.equal(firstAt(100, two, (r) => !r.model), 75);
+  assert.equal(firstAt(100, ten, (r) => !r.model), 76);
+  assert.equal(firstAt(100, two, (r) => !r.version), 59);
+  assert.equal(firstAt(100, ten, (r) => !r.version), 60);
+});
+
+test('i4: a nameless agent with a model and a version: `unknown` moves to row 1a below 82 columns', () => {
+  const v = withIdentity('unknown', '1.3.5', OPUS);
+  const p: Parts = { title: 5, version: 5, model: 8, name: 7, ordinal: 0 };
+  const rows = narrow(95, 60, v, plain, p, 'Agent');
+  // By hand: 8 + 9 + 7 + 11 <= T - 47 from 82.
+  assert.equal(firstAt(95, rows, (r) => r.moved), 81);
+  assert.match(header(v, 82, plain)[0], /^Agent {2}unknown {2}1\.3\.5 · opus-5\.5 /);
+});
+
+test('i4: a version arriving after the model re-cuts row 1 under the same tests', () => {
+  const name = 'harness-name-15';
+  const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
+  // By hand at 85: with no version 8 + 17 + 10 <= 38, beside; with a 5-cell version 8 + 17 + 7 + 11 > 38, row 1a.
+  const before = header(withIdentity(name, null, OPUS), 85, theme);
+  const after = header(withIdentity(name, '1.3.5', OPUS), 85, theme);
+  assert.ok(before[0].includes(name) && before[0].includes('opus-5.5'), before.join(' / '));
+  assert.equal(after[1].trim(), name, after.join(' / '));
+  assert.deepEqual(drawn(after, 'Themed-Title-16c', name, '1.3.5', 'opus-5.5'), predicted(85, { title: 16, version: 5, model: 8, name: 15, ordinal: 0 }));
+});
+
+test('i4: roles: the model, the dot and its spaces muted; the gap before the version or a lone model none; no model, no dot', () => {
+  const styled = (v: PaneView): StyledLine => {
+    const [top] = paintStyled(applyLayout(layout, v, plain, { tier: 'focus', ordinal: null }), { width: 118, life: { start: T0, end: T0 + 641_000, live: true, held: true } }, lookOf(plain));
+    return top as StyledLine;
+  };
+  const both = styled(withIdentity('socrates-analyst', '1.3.5', OPUS));
+  assert.equal(roles(both, '  1.3.5 · opus-5.5', COLUMN_AT), '..mmmmmmmmmmmmmmmm');
+  const lone = styled(withIdentity('socrates-analyst', null, OPUS));
+  assert.equal(roles(lone, '  opus-5.5', COLUMN_AT), '..mmmmmmmm');
+  const none = styled(withIdentity('socrates-analyst', '1.3.5', null));
+  assert.ok(!none.text.includes(' · '), none.text);
+});
+
+// ---- i5: headLines (D285) ----
+
+test('i5: headLines keeps the version and the model, then the version alone, then neither; the model alone with no version', () => {
+  const nodeOf = (v: PaneView): HeaderNode => {
+    const tree = applyLayout(layout, v, plain, { tier: 'standard', ordinal: null });
+    return tree.regions.find((r) => r.region === 'header') as HeaderNode;
+  };
+  const top = (v: PaneView, width: number) => (headLines(nodeOf(v), width)[0] as StyledLine).text;
+  const versioned = withIdentity('socrates-analyst', '1.3.5', OPUS);
+  // By hand: the room is the width less the state cell (`● WORKING`, 9) and a gap (2). Both are kept while
+  // room - 17 (` 1.3.5 · opus-5.5`) > 8, so from 37; the version alone while room - 6 > 8, from 26.
+  const shown = (width: number) => [top(versioned, width).includes('1.3.5'), top(versioned, width).includes('opus-5.5')];
+  assert.deepEqual(shown(37), [true, true]);
+  assert.deepEqual(shown(36), [true, false]);
+  assert.deepEqual(shown(26), [true, false]);
+  assert.deepEqual(shown(25), [false, false]);
+  // With no version, ` opus-5.5` (9): kept while room - 9 > 8, from 29.
+  const lone = withIdentity('socrates-analyst', null, OPUS);
+  assert.ok(top(lone, 29).includes(' opus-5.5') && !top(lone, 29).includes('·'), top(lone, 29));
+  assert.ok(!top(lone, 28).includes('opus'), top(lone, 28));
+});
+
+// ---- i6: the contract and the path ----
+
+test('i6: event 0.3 takes token_delta with and without model, and refuses one of 65 characters or an empty one', () => {
+  const schema = json<Record<string, unknown>>('schemas/event-0.3.schema.json');
+  const compile = (s: object) => new Ajv2020({ strict: false, allErrors: true }).compile(s);
+  const event = (model?: string) => ({ ...spend(1000, model), event_id: 'e' });
+  const real = compile(schema);
+  assert.ok(real(event()), 'no model');
+  assert.ok(real(event(OPUS)), 'a model');
+  assert.ok(real(event('m'.repeat(64))), '64 characters');
+  assert.ok(!real(event('m'.repeat(65))), '65 characters');
+  assert.ok(!real(event('')), 'empty');
+  // Controls: the schema without each keyword passes the case it exists to refuse.
+  const without = (keyword: string) => {
+    const copy = structuredClone(schema) as { $defs?: unknown };
+    const text = JSON.stringify(copy).replace(new RegExp(`"model":\\{"type":"string",([^}]*)\\}`), (_, inner: string) =>
+      `"model":{"type":"string",${inner.split(/,(?=")/).filter((part) => !part.startsWith(`"${keyword}"`)).join(',')}}`);
+    assert.notEqual(text, JSON.stringify(copy), `the control found ${keyword} to remove`);
+    return compile(JSON.parse(text) as object);
+  };
+  assert.ok(without('maxLength')(event('m'.repeat(65))), 'control: no maxLength, 65 passes');
+  assert.ok(without('minLength')(event('')), 'control: no minLength, empty passes');
+});
+
+test('i6: a view folded from a fixture reaches HeaderNode.model in its short form, and null, not undefined, with none', () => {
+  const HEALTH = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
+  const SIGNALS: Signals = { signal: 'working', active: ['working'], block_s: null, age_s: 0 };
+  const nodeOf = (events: readonly PaneEvent[]): HeaderNode => {
+    const view = project(agentOf(events), SIGNALS, HEALTH);
+    return applyLayout(layout, view, plain, { tier: 'focus', ordinal: null }).regions.find((r) => r.region === 'header') as HeaderNode;
+  };
+  const spawn = ev('agent_spawned', 0, { agent: { name: 'scout' } });
+  const named = nodeOf([spawn, spend(1000, 'claude-sonnet-5-5')]);
+  assert.equal(named.model, 'sonnet-5.5');
+  const view = project(agentOf([spawn, spend(1000, 'claude-sonnet-5-5')]), SIGNALS, HEALTH);
+  assert.equal(view.identity.model, 'claude-sonnet-5-5', 'the view keeps the id the event carried');
+  const none = nodeOf([spawn, spend(1000)]);
+  assert.ok(Object.hasOwn(none, 'model'));
+  assert.equal(none.model, null);
+});
+
+test('i6: project always writes identity.model, over one a spawn record\'s spread carried', () => {
+  const HEALTH = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
+  const SIGNALS: Signals = { signal: 'working', active: ['working'], block_s: null, age_s: 0 };
+  const spawn = ev('agent_spawned', 0, { agent: { name: 'scout', model: 'claude-planted-1' } });
+  const view = project(agentOf([spawn]), SIGNALS, HEALTH);
+  assert.equal(view.identity.model, null);
+});

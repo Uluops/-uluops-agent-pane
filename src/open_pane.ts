@@ -45,9 +45,11 @@ import {
   legendPart,
   marked,
   meterLines,
+  modelPart,
   sourced,
   stated,
   tallyText,
+  TITLE_FLOOR,
   verdictText,
   whole,
   who,
@@ -159,16 +161,23 @@ function identity(header: HeaderNode, width: number, surface: Surface): StyledLi
   const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;
   const named = header.name !== header.title;
   const floor = Math.min(cells(header.title), TITLE_MIN);
-  const beside = named && floor + ordinal + GAP.length + cells(header.name) <= left;
   // Each part is the gap before it and its word, which alone takes the role.
   const after = (gap: string, word: string | null, role: SpanRole): StyledLine => (word === null ? join([]) : join([gap, marked(word, role)], ''));
-  const name = after(GAP, named && beside ? header.name : null, 'muted');
   const version = after(GAP, header.version, 'muted');
-  // The title is cut to its floor before the version goes, then gets what the version leaves.
+  const model = modelPart(header, GAP);
+  // With no model, the name stays beside while the title keeps its floor, the version dropped (§6.5). With
+  // one, while a fixed TITLE_FLOOR, the version and the model fit beside it, whatever the title's own width,
+  // so a theme value's width never decides rows (D285, D18).
+  const test = header.model === null ? floor : TITLE_FLOOR + cells(version.text) + cells(model.text);
+  const beside = named && test + ordinal + GAP.length + cells(header.name) <= left;
+  const name = after(GAP, named && beside ? header.name : null, 'muted');
+  // The title is cut to TITLE_FLOOR (or its own width) before the model goes, then to its floor before the
+  // version goes, then gets what they leave (D285).
+  const stamped = left - ordinal - cells(name.text) - cells(version.text) - cells(model.text) >= Math.min(cells(header.title), TITLE_FLOOR);
   const keeps = left - ordinal - cells(name.text) - cells(version.text) >= floor;
-  const room = left - ordinal - cells(name.text) - (keeps ? cells(version.text) : 0);
+  const room = left - ordinal - cells(name.text) - (keeps ? cells(version.text) : 0) - (stamped ? cells(model.text) : 0);
   const number = after(' ', header.ordinal === null ? null : `#${header.ordinal}`, 'accent');
-  const text = join([fitLine(marked(header.title, 'accent'), Math.max(floor, room)), number, name, ...(keeps ? [version] : [])], '');
+  const text = join([fitLine(marked(header.title, 'accent'), Math.max(floor, room)), number, name, ...(keeps ? [version] : []), ...(stamped ? [model] : [])], '');
   const status = stateCell(header);
   const right = `${elapsed(surface)}${GAP}${status}`;
   const at = width - cells(status);

@@ -218,6 +218,14 @@ export function leadText(header: HeaderNode): StyledLine | null {
   return failed ? plain(header.lead) : marked(`"${header.lead}"`, 'muted');
 }
 
+/** The model after the version, `2.5.2 · opus-5.5` (D285): the ` · ` and the model muted together. With no
+ *  version the model takes the version's place, after `gap`, which takes no role as the version's does.
+ *  Empty with no model: no ` · ` and no gap. */
+export function modelPart(header: HeaderNode, gap: string): StyledLine {
+  if (header.model === null) return plain();
+  return header.version === null ? join([gap, marked(header.model, 'muted')], '') : marked(` · ${header.model}`, 'muted');
+}
+
 /** The full header, as text until sprites draw (D139): title and version, the state cell at the right,
  *  the lead, the name and the task. The stop's cause is in the state word (D137). A `focus` pane too
  *  narrow for H draws this, with its elapsed time before the state cell (recorder spec §6.3). The glyph
@@ -228,8 +236,12 @@ export function headLines(header: HeaderNode, width: number, elapsed = ''): Styl
   // The elapsed time yields to the state cell, which is never cut.
   const clock = elapsed === '' || cells(elapsed) + GAP.length + cells(status) > width ? '' : `${elapsed}${GAP}`;
   const version = header.version === null ? plain() : join([' ', marked(header.version, 'muted')], '');
+  const model = modelPart(header, ' ');
   const room = width - cells(clock) - cells(status) - GAP.length;
-  const left = room - cells(version.text) > TITLE_FLOOR ? join([who(header, room - cells(version.text)), version], '') : who(header, room);
+  // The model goes first, then the version, each while `who()` keeps more than TITLE_FLOOR (D285).
+  const stamp = join([version, model], '');
+  const kept = room - cells(stamp.text) > TITLE_FLOOR ? stamp : version;
+  const left = room - cells(kept.text) > TITLE_FLOOR ? join([who(header, room - cells(kept.text)), kept], '') : who(header, room);
   // With no room for a title, status stands alone: padding it would cut it for nothing.
   const at = (left.text === '' ? 0 : cells(left.text) + Math.max(GAP.length, width - cells(left.text) - cells(clock) - cells(status))) + cells(clock);
   const top = join([left, `${' '.repeat(at - cells(clock) - cells(left.text))}${clock}`, stated(status, 0, status, header)], '');

@@ -144,7 +144,7 @@ test('event 0.3 states a sensitivity class on every open field, matching spec §
     'report_ready.data.bytes', 'report_ready.data.sha256', 'report_ready.data.locator'];
   const label = ['agent_spawned.data.agent.name', 'agent_spawned.data.agent.agent_type', 'agent_spawned.data.agent.profile',
     'agent_spawned.data.task_summary', 'tool_call.data.tool', 'agent_error.data.kind', 'blocked.data.subject',
-    'report_ready.data.items[].title', 'report_ready.data.verdict_summary', 'session_ended.data.reason'];
+    'report_ready.data.items[].title', 'report_ready.data.verdict_summary', 'session_ended.data.reason', 'token_delta.data.model'];
   const want: Record<string, string> = {
     ...Object.fromEntries(id.map((f) => [f, 'id'])),
     ...Object.fromEntries(label.map((f) => [f, 'label'])),

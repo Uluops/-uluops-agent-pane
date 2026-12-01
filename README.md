@@ -125,12 +125,18 @@ Each region names its glyphs on its own header line. All of them:
 
 - **The open pane's header.** At its left is a 12 × 6 space kept for the agent's sprite, with the
   glyph in its corner. Beside it, the first row holds the title, `#2` when agents share a definition,
-  the name Claude Code reports and the version, and at its right how long the agent has existed
-  (`10m 41s`: from its spawn to its stop, or to now while it runs) and its state. Then the
+  the name Claude Code reports, the version and the model the agent ran on (`2.5.2 · opus-5.5`, from its
+  first response; an id with no short form is drawn whole), and at its right how long the agent has
+  existed (`10m 41s`: from its spawn to its stop, or to now while it runs) and its state. As the pane
+  narrows the title is cut to 8 cells before the model goes, and to 3 before the version goes; on a
+  themed pane the name Claude Code reports moves to a row of its own before the model goes. Then the
   epigraph, or on `error` what went wrong; the task; the counts (`ACTIVITY 29 tools  0.0s waited
   FILES 3`); while it runs, what it is doing (`› Grep 41s`); the read and write tally; and the
   tokens (`TOKENS 36.5k · cache read 56%`). A name too long for the first row takes a row of its
-  own, cut from the left so its end shows, and never reaches the state's columns. On a terminal of
+  own, cut from the left so its end shows, and never reaches the state's columns. On a themed pane
+  with a model, that test reserves 8 cells for the title whatever its length, so the model's arrival
+  at the first response can move the name to its own row, and in a band of about six columns (67 to
+  72 for a 15-cell name and `opus-5.5`) the name has moved and the model still does not fit. On a terminal of
   about 154 columns or more, the token bar and its legend sit on the tokens row; narrower, they draw
   under the band. Below about 54 columns the space goes and the header is the plain one, with the
   time before the state. Rows change only when the state changes or a fact arrives (the task, the
@@ -198,7 +204,7 @@ Each region names its glyphs on its own header line. All of them:
     pane's border and a row's `▸`.
   - **Muted** is for the words a count is counted in (`tools`, `waited`, `read`, `written`, `cache`,
     `cache read`, a tally's `bash`, the meter's and keys' names, `more`) and for quiet words: the
-    version, the epigraph, the harness's name, the row list's heading, and the report rule's dashes and
+    version, the model and its ` · `, the epigraph, the harness's name, the row list's heading, and the report rule's dashes and
     `·`.
   - **The text colour** is for everything else: the task, every count and value, `reported`, `ready`
     and `pending` (they say how far a count has got, not what it counts), a finding's title, the
@@ -546,7 +552,9 @@ that profile.
 
 A pane prints a definition's version only where agent-metrics is installed and its spawn record says
 the file that ran is under `~/.claude/agents`. A repo's own agent, even one named like yours, prints
-none.
+none. The model is read from the transcript, so every agent has one from its first response: it is
+what the API answered with (`message.model`), not the `model:` the definition or the `Agent` call
+asked for. An agent whose only responses are Claude Code's own `<synthetic>` (API errors) shows none.
 
 ## Contracts
 

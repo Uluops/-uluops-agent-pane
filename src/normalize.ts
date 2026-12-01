@@ -156,6 +156,15 @@ function spanOf(start: number | null | undefined, to: number | undefined): Doc {
   return start === null || start === undefined ? { to_ms: to } : { from_ms: start, to_ms: to };
 }
 
+/** Claude Code's stamp on a message it wrote itself, an API error among them: not a model (D282). */
+const SYNTHETIC = '<synthetic>';
+
+/** The model a message names, as `data.model` (D282): a label, cleaned and capped at 64 code points. Left out
+ *  when it is not a non-empty string, or is `<synthetic>`, and the event is made as before. */
+function modelOf(model: unknown): Doc {
+  return typeof model === 'string' && model !== '' && model !== SYNTHETIC ? { model: clean(model, 64) } : {};
+}
+
 function tokenEvent(line: Doc, agent: string, t: number, state: AgentCarry, to: number | undefined): { state: AgentCarry; made: Made[] } {
   const message = line['message'] as Doc;
   const { id, usage } = message;
@@ -198,7 +207,7 @@ function tokenEvent(line: Doc, agent: string, t: number, state: AgentCarry, to: 
   if (!moved) return { state: next, made: [] };
   const accuracy = looksCumulative(run) ? 'estimated' : 'exact';
   const key = `tok:${String(line['uuid'])}`;
-  const data = { ...gain, accuracy, ...spanOf(state.starts.get(id), to) };
+  const data = { ...gain, accuracy, ...spanOf(state.starts.get(id), to), ...modelOf(message['model']) };
   return { state: next, made: [{ type: 'token_delta', agent, key, data, t }] };
 }
 

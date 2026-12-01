@@ -2,6 +2,7 @@
   "identity": {
     "name": "socrates-analyst",
     "version": "1.3.5",
+    "model": null,
     "task_summary": "Examine the auth design",
     "agent_type": "analyst"
   },
