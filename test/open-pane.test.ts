@@ -214,16 +214,17 @@ test('row 1 reserves the widest ordinal in the view, so a late name cannot chang
   assert.equal(cut({}) - cut({ ordinal: cells('#12') }), cells(' #12'), 'the title gives the reserve its cells');
 });
 
-test('d2: row 1a is decided against the elapsed reserve, not the current elapsed time', () => {
+test('d2: the harness name\'s cut is decided against the elapsed reserve, not the current elapsed time (D286)', () => {
   // A name that fits beside a 3-cell elapsed time and not beside the 8-cell reserve, at 80 columns.
   const inside = 78;
   const left = inside - COLUMN_AT - 2 - DURATION_CELLS - 2 - STATE_RESERVE;
-  const name = 'n'.repeat(left - 3 - 2 + 4);
+  const name = 'n'.repeat(left - 5 - 2 - 7 + 4);
   const v = tweak({ identity: { name } });
   const theme: Theme = { theme_id: 't', display: { title: 'Title' } };
   const rows = (ms: number) => column(open(v, inside, theme, {}, ms));
-  assert.deepEqual(rows(41_000).length, rows(3_599_000).length);
-  assert.equal(rows(41_000)[1]?.trim(), name, 'the name on row 1a at 41s as at 59m 59s');
+  assert.equal(rows(41_000)[0]?.split('  ')[1], rows(3_599_000)[0]?.split('  ')[1], 'the same cut at 41s as at 59m 59s');
+  assert.ok(rows(41_000)[0]?.includes('…'), `cut: ${rows(41_000)[0]}`);
+  assert.equal(rows(41_000).length, rows(3_599_000).length);
 });
 
 test('d3: the header\'s elapsed time and the open band read one life', () => {
@@ -326,32 +327,30 @@ test('d6: two themes with the same fields draw the same rows in the same places'
   }
 });
 
-test('d7: row 1 at 80 columns', () => {
+test('d7: row 1 at 80 columns (D286: one row, the harness name cut first)', () => {
   const inside = 78;
   const W = inside - COLUMN_AT;
+  const left = W - 2 - DURATION_CELLS - 2 - STATE_RESERVE;
   const long = 'x'.repeat(100) + 'agent-tail-end-0123456789';
   const theme: Theme = { theme_id: 't', display: { title: 'A very long themed title that cannot fit beside' } };
   const v = tweak({ identity: { name: long } });
-  const [top, nameRow] = column(open(v, inside, theme, { ordinal: 2 }, 641_000));
-  // The name has moved to row 1a, so the title only shrinks: the version stays (§6.5's cut order).
+  const [top, next] = column(open(v, inside, theme, { ordinal: 2 }, 641_000));
+  // The name is dropped, so the title only shrinks: the version stays (§6.5's cut order), and no row 1a.
   assert.match(top ?? '', /^A very long .*… #2 {2}1\.3\.5 +10m 41s {2}● WORKING$/, `the title cut, the ordinal, elapsed and state whole: ${top}`);
-  const room = W - STATE_RESERVE - 2;
-  assert.equal(cells(nameRow ?? ''), room, 'row 1a ends left of the state cell\'s reserve');
-  assert.ok(nameRow?.endsWith(long.slice(-(room - 1))) && nameRow.trimStart().startsWith('…'), `cut from the left, its end intact: ${nameRow}`);
-  assert.deepEqual(column(open(v, inside, theme, { ordinal: 2 }, 41_000)).slice(0, 2).map((l) => l.trim().length > 0), [true, true], 'the same choice at 41s');
-  // A name exactly as wide as row 1 holds beside the reserves stays; one cell wider moves.
-  const left = W - 2 - DURATION_CELLS - 2 - STATE_RESERVE;
-  const fits = 'f'.repeat(left - 3 - cells(' #2') - 2);
+  assert.ok(!(next ?? '').includes('agent-tail-end'), `no row 1a: ${next}`);
+  assert.deepEqual(column(open(v, inside, theme, { ordinal: 2 }, 41_000)).slice(0, 1), column(open(v, inside, theme, { ordinal: 2 }, 641_000)).slice(0, 1).map((l) => l.replace('10m 41s', '    41s')), 'the same choice at 41s');
+  // A name exactly as wide as row 1 holds beside the reserves is whole; one cell wider is cut from the right.
+  const fits = 'f'.repeat(left - 3 - cells(' #2') - 2 - 7);
   const short: Theme = { theme_id: 's', display: { title: 'Abc' } };
-  const stays = column(open(tweak({ identity: { name: fits } }), inside, short, { ordinal: 2 }));
-  assert.match(stays[0] ?? '', new RegExp(`^Abc #2  ${fits} `), stays[0]);
-  const moves = column(open(tweak({ identity: { name: `${fits}f` } }), inside, short, { ordinal: 2 }));
-  assert.equal(moves[1]?.trim(), `${fits}f`, 'one cell wider: row 1a');
+  const whole = column(open(tweak({ identity: { name: fits } }), inside, short, { ordinal: 2 }));
+  assert.match(whole[0] ?? '', new RegExp(`^Abc #2  ${fits}  1\\.3\\.5 `), whole[0]);
+  const cut = column(open(tweak({ identity: { name: `${fits}f` } }), inside, short, { ordinal: 2 }));
+  assert.match(cut[0] ?? '', new RegExp(`^Abc #2  ${fits.slice(1)}…  1\\.3\\.5 `), `one cell wider: cut from the right, on row 1: ${cut[0]}`);
   // A themed working word of 24 characters gives way to the spec's word and does not move the name.
   const wordy: Theme = { theme_id: 'w', display: { title: 'Abc' }, status_words: { working: 'w'.repeat(24) } };
   const fallen = column(open(tweak({ identity: { name: fits } }), inside, wordy, { ordinal: 2 }));
   assert.match(fallen[0] ?? '', / {2}● WORKING$/, fallen[0]);
-  assert.match(fallen[0] ?? '', new RegExp(`^Abc #2  ${fits} `), 'the name stays');
+  assert.match(fallen[0] ?? '', new RegExp(`^Abc #2  ${fits} `), 'the name keeps its cells');
 });
 
 test('d4: the §6.2 rows H draws', () => {
@@ -566,13 +565,15 @@ test('d13(b): raw theme text and agent text through paint and compose: nothing h
     const top = rows[2] ?? '';
     assert.ok(/ 4s {2}■ D�\[31M�{5}N│$/.test(top), `the elapsed time and the state cell end at the border: ${top}`);
   }
-  // Row 1a by width (D232): a name wider than W, ending in a state cell's words, whether single-spaced or
-  // padded with U+2800 (not whitespace, so D230 keeps it), draws in no column of the state cell's reserve.
+  // The harness name by width (D232, D286): a name wider than W, ending in a state cell's words, whether
+  // single-spaced or padded with U+2800 (not whitespace, so D230 keeps it), is cut on row 1 from the right,
+  // so its tail is never drawn; it reaches no column of the elapsed time's or the state cell's reserve, and
+  // no row 1a carries it.
   for (const tail of [' ■ done 4m 12s', '\u2800'.repeat(30) + '■ done 4m 12s']) {
     const rows = draw(`${'m'.repeat(140)}${tail}`);
-    const row1a = (rows[3] ?? '').slice(1, -1);
-    const reserve = row1a.slice(cells(row1a) - STATE_RESERVE);
-    assert.equal(reserve.trim(), '', `nothing in the reserve's columns: ${JSON.stringify(row1a)}`);
-    assert.ok(row1a.trimEnd().endsWith('4m 12s'), 'the name ends row 1a');
+    const row1 = (rows[2] ?? '').slice(1, -1);
+    const reserve = row1.slice(cells(row1) - STATE_RESERVE - DURATION_CELLS - 4);
+    assert.ok(!reserve.includes('m'.repeat(2)) && !row1.includes('4m 12s'), `nothing of the name in the reserves' columns: ${JSON.stringify(row1)}`);
+    assert.ok(!rows.slice(3).some((r) => r.includes('m'.repeat(20))), `no row 1a: ${rows.slice(3, 5).join(' / ')}`);
   }
 });

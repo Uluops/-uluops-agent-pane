@@ -70,16 +70,15 @@ test('e9: on error with no kind the lead is the epigraph, quoted and muted', () 
   }
 });
 
-test('e9: row 1a draws the harness name muted, and the … of its cut from the left takes nothing', () => {
-  // Wide enough for H, too narrow for the name beside the title: it moves to row 1a.
+test('e9: row 1 draws the harness name muted, cut from the right, and the … of its cut takes nothing (D286)', () => {
+  // By hand: the inside less COLUMN_AT (14) and row 1's reserves (31) is the left part; the name gets what
+  // ` #3` (3), `Socrates` (8), a gap and `  1.3.5` (7) leave: at 75 inside, 10 cells.
   const long: PaneView = { ...view, identity: { ...view.identity, name: 'a-very-long-harness-name-that-will-not-fit-beside-the-title-anywhere-at-all' } };
-  const width = H_FLOOR + COLUMN_AT + 4;
-  const ls = lines('focus', width, long);
+  const ls = lines('focus', 75, long);
   const [top, second] = ls;
-  assert.ok(top !== undefined && !top.text.includes('a-very'), top?.text);
-  assert.ok(second !== undefined && second.text.trimStart().startsWith('…'), `row 1a is cut from the left: ${second?.text}`);
-  const tail = second.text.trimStart();
-  assert.equal(roles(second, tail), `.${all('m', tail.slice(1))}`);
+  assert.ok(top !== undefined && top.text.includes('Socrates #3  a-very-lo…  1.3.5'), top?.text);
+  assert.equal(roles(top, 'a-very-lo…'), `${all('m', 'a-very-lo')}.`);
+  assert.ok(second !== undefined && !second.text.includes('a-very'), `no row 1a: ${second?.text}`);
 });
 
 test('e9: headLines, at standard and at focus under H_FLOOR: glyph and title accent, version, epigraph and name muted, task none', () => {
