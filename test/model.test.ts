@@ -61,10 +61,11 @@ test('i1: a token_delta carries the message\'s model as data.model', () => {
   assert.equal(made?.data['model'], OPUS);
 });
 
-test('i1: <synthetic>, an empty string, a number or no model: the token_delta is made, with its spend, and no data.model', () => {
+test('i1: <synthetic>, an empty or blank string, a number or no model: the token_delta is made, with its spend, and no data.model', () => {
   // Each line's usage moves, so each makes a token_delta: a <synthetic> line with a gain is the case the
   // control that copies <synthetic> fails on (with no gain there'd be no event to carry it).
-  for (const model of ['<synthetic>', '', 42, undefined]) {
+  // A blank model (white space only) names nothing: it would draw an empty ` · ` (run #36).
+  for (const model of ['<synthetic>', '', '   ', '\t\u00a0', 42, undefined]) {
     const made = tokens(eventsOf([assistant('u1', 1, 'm1', 5, model)]));
     assert.equal(made.length, 1, `${String(model)}: one token_delta`);
     const [event] = made;
@@ -81,6 +82,10 @@ test('i1: the model is cleaned: cut to 64 code points, a control character drawn
   assert.equal(cut?.data['model'], long.slice(0, 64));
   const [hidden] = tokens(eventsOf([assistant('u1', 1, 'm1', 5, 'claude-\u001b[31mopus')]));
   assert.equal(hidden?.data['model'], 'claude-�[31mopus');
+  // Code points, not UTF-16 units: 65 astral characters (130 units) cut to 64 whole ones (run #36).
+  const wide = '\u{1F600}'.repeat(65);
+  const [emoji] = tokens(eventsOf([assistant('u1', 1, 'm1', 5, wide)]));
+  assert.equal(emoji?.data['model'], '\u{1F600}'.repeat(64));
 });
 
 // ---- i2: order-free, in `fold` (D283) ----
@@ -123,6 +128,16 @@ test('i2: null before the first token_delta with a model; a numeric data.model c
   assert.equal(foldAll(NO_FACTS, [spend(2000, 7)]).skipped.size, 0, 'and it is not a skipped event');
 });
 
+test('i2: an empty or blank data.model changes nothing in fold, even when newer, and its spend folds (run #36)', () => {
+  // fold does not trust its producer (D283): another stream's blank model must not win the newest.
+  for (const blank of ['', ' ', '\t']) {
+    const agent = agentOf([spend(1000, OPUS), spend(2000, blank)]);
+    assert.deepEqual(agent.model, { t: T0 + 1000, id: OPUS }, JSON.stringify(blank));
+    assert.equal(agent.tokens.output, 2, `${JSON.stringify(blank)}: its spend folded`);
+    assert.equal(agentOf([spend(2000, blank)]).model, null, `${JSON.stringify(blank)} alone`);
+  }
+});
+
 // ---- i3: the short form (D284) ----
 
 test('i3: the six store ids and two dated ones take the short form; five others are drawn whole', () => {
@@ -137,7 +152,8 @@ test('i3: the six store ids and two dated ones take the short form; five others 
     ['claude-opus-4-20250514', 'opus-4'],
   ];
   for (const [id, drawn] of short) assert.equal(shortModel(id), drawn, id);
-  for (const id of ['anthropic.claude-opus-5-5', 'us.anthropic.claude-opus-5-5-v1:0', 'claude-opus-5-5@20260101', 'claude-3-5-sonnet-20241022', 'gpt-x']) {
+  // The last three pin the clause widths: a date is exactly eight digits, a minor one or two (run #36).
+  for (const id of ['anthropic.claude-opus-5-5', 'us.anthropic.claude-opus-5-5-v1:0', 'claude-opus-5-5@20260101', 'claude-3-5-sonnet-20241022', 'gpt-x', 'claude-opus-4-202505', 'claude-opus-4-2025051', 'claude-opus-5-123']) {
     assert.equal(shortModel(id), id, `${id}: whole`);
   }
 });
@@ -332,6 +348,26 @@ test('i4: a nameless agent with a model and a version: `unknown` moves to row 1a
   assert.match(header(v, 82, plain)[0], /^Agent {2}unknown {2}1\.3\.5 · opus-5\.5 /);
 });
 
+test('i4: a long unknown id is drawn whole or not at all, at the widths its cells predict (run #36)', () => {
+  const id = 'us.anthropic.claude-opus-5-5-v1:0';
+  assert.equal(cells(id), 33);
+  const rows = narrow(110, 54, withIdentity('socrates-analyst', '1.3.5', id), plain, { ...UNTHEMED, model: 33 }, 'socrates-analyst');
+  // By hand: 8 + 7 + 36 <= T - 47 from 98; the id goes at 97 and the title takes back its 36 cells.
+  assert.equal(firstAt(110, rows, (r) => !r.model), 97);
+  for (let terminal = 98; terminal <= 110; terminal += 1) assert.ok(header(withIdentity('socrates-analyst', '1.3.5', id), terminal, plain)[0].includes(` · ${id}`), `${terminal}: whole`);
+});
+
+test('i4: the band without a version (a stated limit): a short themed name moves with no model drawn', () => {
+  // By hand, a 5-cell name with no version: today's test keeps it beside while 3 + 7 <= T - 47, to 57; the
+  // model fits on a moved row from 8 + 10 <= T - 47, 65. From 57 to 64 the name has moved and no model shows.
+  const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
+  const v = withIdentity('scout', null, OPUS);
+  const rows = narrow(80, 54, v, theme, { title: 16, version: 0, model: 8, name: 5, ordinal: 0 }, 'Themed-Title-16c');
+  const band = rows.map((r, n) => [80 - n, r] as const).filter(([, r]) => r.moved && !r.model).map(([w]) => w);
+  assert.deepEqual([Math.max(...band), Math.min(...band.filter((w) => w >= 57))], [64, 57]);
+  assert.ok(header(withIdentity('scout', null, null), 60, theme)[0].includes('scout'), 'before the model, beside at 60');
+});
+
 test('i4: a version arriving after the model re-cuts row 1 under the same tests', () => {
   const name = 'harness-name-15';
   const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
@@ -363,19 +399,44 @@ test('i5: headLines keeps the version and the model, then the version alone, the
     const tree = applyLayout(layout, v, plain, { tier: 'standard', ordinal: null });
     return tree.regions.find((r) => r.region === 'header') as HeaderNode;
   };
-  const top = (v: PaneView, width: number) => (headLines(nodeOf(v), width)[0] as StyledLine).text;
+  const top = (v: PaneView, width: number, elapsed = '') => (headLines(nodeOf(v), width, elapsed)[0] as StyledLine).text;
   const versioned = withIdentity('socrates-analyst', '1.3.5', OPUS);
-  // By hand: the room is the width less the state cell (`● WORKING`, 9) and a gap (2). Both are kept while
-  // room - 17 (` 1.3.5 · opus-5.5`) > 8, so from 37; the version alone while room - 6 > 8, from 26.
+  // By hand. The model is tested against the state cell's reserve (19) and a gap (2), whatever the live state
+  // (run #36): kept while width - 21 - 17 (` 1.3.5 · opus-5.5`) > 8, so from 47. The version keeps the live test:
+  // the room is the width less `● WORKING` (9) and a gap, and the version is kept while room - 6 > 8, from 26.
   const shown = (width: number) => [top(versioned, width).includes('1.3.5'), top(versioned, width).includes('opus-5.5')];
-  assert.deepEqual(shown(37), [true, true]);
-  assert.deepEqual(shown(36), [true, false]);
+  assert.deepEqual(shown(47), [true, true]);
+  assert.deepEqual(shown(46), [true, false]);
   assert.deepEqual(shown(26), [true, false]);
   assert.deepEqual(shown(25), [false, false]);
-  // With no version, ` opus-5.5` (9): kept while room - 9 > 8, from 29.
+  // With no version, ` opus-5.5` (9): kept while width - 21 - 9 > 8, from 39.
   const lone = withIdentity('socrates-analyst', null, OPUS);
-  assert.ok(top(lone, 29).includes(' opus-5.5') && !top(lone, 29).includes('·'), top(lone, 29));
-  assert.ok(!top(lone, 28).includes('opus'), top(lone, 28));
+  assert.ok(top(lone, 39).includes(' opus-5.5') && !top(lone, 39).includes('·'), top(lone, 39));
+  assert.ok(!top(lone, 38).includes('opus'), top(lone, 38));
+  // With the elapsed time drawn (a focus pane under H_FLOOR), its reserve (8) and gap (2) too: from 57.
+  assert.ok(top(versioned, 57, '10m 41s').includes('opus-5.5') && !top(versioned, 56, '10m 41s').includes('opus-5.5'));
+});
+
+test('i5: headLines\' model holds still as the state changes and its age gains digits (run #36)', () => {
+  // Before run #36 the model was tested against the live state cell: at 38 cells it showed while working, went
+  // at `◷ IN TOOL 25s` and came back at `■ DONE`. Now each width draws it in every state, or in none.
+  const states: Partial<PaneView['status']>[] = [
+    { signal: 'working', quiet_s: 0 },
+    { signal: 'long_tool', quiet_s: 25 },
+    { signal: 'long_tool', quiet_s: 600 },
+    { signal: 'stalled', quiet_s: 7200 },
+    { signal: 'done', stop: 'handback', quiet_s: 0 },
+  ];
+  for (const model of [OPUS, 'claude-sonnet-5-5']) {
+    for (let width = 30; width <= 70; width += 1) {
+      const seen = states.map((status) => {
+        const v: PaneView = { ...withIdentity('socrates-analyst', '1.3.5', model), status: { ...sample.status, error_kind: null, stop: null, ...status } };
+        const tree = applyLayout(layout, v, plain, { tier: 'standard', ordinal: null });
+        return (headLines(tree.regions.find((r) => r.region === 'header') as HeaderNode, width)[0] as StyledLine).text.includes(shortModel(model));
+      });
+      assert.ok(seen.every((s) => s === seen[0]), `${model} at ${width}: ${seen.join(' ')}`);
+    }
+  }
 });
 
 // ---- i6: the contract and the path ----

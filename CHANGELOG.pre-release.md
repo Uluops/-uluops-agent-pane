@@ -57,6 +57,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     than `TITLE_FLOOR`, then the version alone, then neither.
   - *The preview.* `preview`'s canned agents carry `claude-opus-5-5` and a version, so a theme author
     sees row 1 cut as the live pane cuts it. The canned model will age with the model generation.
+  - *Review follow-ups* (post-implementation run #36). A model with no character but white space names
+    nothing (`NAMES_A_MODEL`, in `normalize` and `fold`): it would have drawn an empty ` · ` and won the
+    newest over a real id. `headLines` tests the model against the state cell's reserve (`STATE_RESERVE`,
+    now defined in `regions.ts`) and the clock's, not the live ones, so on a standard pane the stamp no
+    longer comes and goes as the state changes or its age gains a digit (embodiment-lens; Alex
+    2026-12-01). The cost: a standard pane draws the model only from about 47 cells (opus; 49 sonnet), so
+    not on the default grid's 38-cell standard panes. The version's test is unchanged. Recorded as stated
+    limits, not changed: a themed pane with no version and a name under 13 cells (opus) moves its name with
+    no model drawn between `52 + ordinal + name` and `57 + ordinal + model` columns; a stamp dropped for
+    width leaves no mark (a `…` after the version would read as a cut version). Tests added for empty and
+    blank models in `fold`, the date's and minor's widths, a cut of astral characters, a long unknown id
+    through row 1, and the band without a version.
   - Tests: `test/model.test.ts` (i1-i6), a preview case, `EVERY_KIND`'s lines carry a model, the
     `AgentFacts` key pin gains `model`, the schema's label list gains it, and `sample.view.json`'s
     identity gains `model: null`. Break census before the tests were written: 8 tests failed and one

@@ -6,7 +6,7 @@
 // the whole session is `seen`, and a batch copies it once: the prototype copied and scanned it per
 // event, which is what made its fold super-linear (MS-6).
 import { isDoc, type Doc } from './gate.js';
-import { count, FILE_TOOLS, HANDBACK, type PaneEvent } from './normalize.js';
+import { count, FILE_TOOLS, HANDBACK, NAMES_A_MODEL, type PaneEvent } from './normalize.js';
 import { SEVERITIES, type Severity } from './severity.js';
 import { spread } from './spread.js';
 import { SOURCES, type Source } from './words.js';
@@ -452,7 +452,7 @@ function tokenFacts(agent: AgentFacts, data: Doc, t: number): AgentFacts {
   // Read without throwing, unlike `accuracy`: a model that isn't a string must never cost the spend (D283).
   const named = data['model'];
   const { model } = agent;
-  const newer = typeof named === 'string' && named !== '' && (model === null || t > model.t || (t === model.t && named > model.id));
+  const newer = typeof named === 'string' && NAMES_A_MODEL.test(named) && (model === null || t > model.t || (t === model.t && named > model.id));
   // The canary's word on the run so far, not a latch: it clears when output falls (§5.5).
   return { ...agent, tokens: { ...added, accuracy: oneOf(data, 'accuracy', ACCURACIES) }, model: newer ? { t, id: named } : model };
 }

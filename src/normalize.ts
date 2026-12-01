@@ -159,10 +159,14 @@ function spanOf(start: number | null | undefined, to: number | undefined): Doc {
 /** Claude Code's stamp on a message it wrote itself, an API error among them: not a model (D282). */
 const SYNTHETIC = '<synthetic>';
 
+/** A model id names something only when it has a character that isn't white space (run #36). */
+export const NAMES_A_MODEL = /\S/u;
+
 /** The model a message names, as `data.model` (D282): a label, cleaned and capped at 64 code points. Left out
- *  when it is not a non-empty string, or is `<synthetic>`, and the event is made as before. */
+ *  when it is not a string with a character that isn't white space, or is `<synthetic>`, and the event is made
+ *  as before. A blank one would otherwise draw an empty ` · ` and win the newest over a real id (run #36). */
 function modelOf(model: unknown): Doc {
-  return typeof model === 'string' && model !== '' && model !== SYNTHETIC ? { model: clean(model, 64) } : {};
+  return typeof model === 'string' && NAMES_A_MODEL.test(model) && model !== SYNTHETIC ? { model: clean(model, 64) } : {};
 }
 
 function tokenEvent(line: Doc, agent: string, t: number, state: AgentCarry, to: number | undefined): { state: AgentCarry; made: Made[] } {

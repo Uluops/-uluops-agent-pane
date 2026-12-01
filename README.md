@@ -7,8 +7,8 @@ it has read and written, and what it is doing now.
 rows, tiles, cards and larger panes, by how many fit, in one design for every agent. A theme you put
 in `~/.uluops/panes/` sets an agent's title, words and glyph, the open pane's ground and ink, and the
 cursor border's accent, which also colours the agent's glyph and title, the captions, the meter's bar
-and the finding and action marks; the version, epigraph, harness name and the words a count is counted
-in go quieter. A pane with no theme, which is every pane until you
+and the finding and action marks; the version, model, epigraph, harness name and the words a count is
+counted in go quieter. A pane with no theme, which is every pane until you
 add one, draws grey borders (see **Colour** under [Reading a pane](#reading-a-pane)). `agent-pane
 hooks install` adds `BLOCKED` and the session's end (not when it is killed with `SIGKILL`: see
 [Hooks](#hooks)). Not yet: shipped themes and `--host-surface`. Not published: it will go out
@@ -190,8 +190,9 @@ Each region names its glyphs on its own header line. All of them:
   write tally, then the verdict with where it was found (`(handback) One medium.`), or on `error`
   what went wrong, or what the agent is doing, or `—`. The strip takes the last two rows, and a
   taller card has blank rows above it. A theme's state word too wide for the card is drawn as the
-  pane's own (`■ DONE`). A card draws no epigraph, no harness name and no version: open the pane
-  for those.
+  pane's own (`■ DONE`). A card draws no epigraph, no harness name, no version and no model: open the
+  pane for those. A standard pane draws the model after its version only when the pane is about 47
+  cells wide or more, so that it does not come and go as the state word changes.
 - **The title** is the name Claude Code reports for the agent. A theme binds to that name.
 - **Colour** is drawn at 16, 256 or truecolor by what `TERM` and `COLORTERM` say, and not at all with
   `NO_COLOR` or `TERM=dumb`. `--plain` changes words, not colour. Each colour means one thing:
@@ -552,7 +553,7 @@ that profile.
 
 A pane prints a definition's version only where agent-metrics is installed and its spawn record says
 the file that ran is under `~/.claude/agents`. A repo's own agent, even one named like yours, prints
-none. The model is read from the transcript, so every agent has one from its first response: it is
+none. The model is read from the transcript, so an agent has one from its first real response: it is
 what the API answered with (`message.model`), not the `model:` the definition or the `Agent` call
 asked for. An agent whose only responses are Claude Code's own `<synthetic>` (API errors) shows none.
 

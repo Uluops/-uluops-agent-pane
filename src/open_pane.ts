@@ -13,7 +13,6 @@
 import {
   count,
   DEFAULT_LABELS,
-  SPEC_STATES,
   specWord,
   type CountersNode,
   type FilesNode,
@@ -48,6 +47,7 @@ import {
   modelPart,
   sourced,
   stated,
+  STATE_RESERVE,
   tallyText,
   TITLE_FLOOR,
   verdictText,
@@ -83,14 +83,12 @@ export const BESIDE: Readonly<Record<string, readonly RegionNode['region'][]>> =
 const GROUP = '   ';
 /** The title's least width on row 1 before the version goes (§6.5). */
 const TITLE_MIN = 3;
-/** The widest age `age()` gives a state cell that row 1 reserves (§6.5). A wider one is dropped. */
-const AGE_RESERVED = '23h';
 /** The ordinal `H_FLOOR` assumes: two digits. A view with a 100th agent of one definition has a wider one,
  *  which row 1 reserves from `Surface.ordinal` and the title gives way to. */
 const ORDINAL_AT_FLOOR = ' #99';
 
-/** The state cell's reserve: the widest spec-owned cell, upper-cased as the header draws it, with a `23h` age. */
-export const STATE_RESERVE = Math.max(...SPEC_STATES.map(({ glyph, word }) => cells(`${glyph} ${word.toUpperCase()} ${AGE_RESERVED}`)));
+/** The state cell's reserve, defined beside `headLines`, which reads it too (run #36). */
+export { STATE_RESERVE };
 
 /** H's least header width (recorder spec §6.3), derived from row 1's protected parts at their widest: the
  *  title's floor, a two-digit ordinal, the elapsed time's reserve and the state cell's, and the gaps. */

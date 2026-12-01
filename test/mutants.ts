@@ -7926,7 +7926,10 @@ function count(value: number): string {
   { file: RECORDER, name: `P-f2: ⋯ on the strips too (h5, bands only)`, from: `  if (node.mode === 'inline') return { lines: [cellsOf(tools)], top, key: parts };`, to: `  if (node.writing !== null && node.tokens) for (let i = at(node.writing); i < m; i += 1) if (spend[i] === ' ') spend[i] = WRITING;
   if (node.mode === 'inline') return { lines: [cellsOf(tools)], top, key: parts };` },
   // P-g: the model on the name line (recorder spec §3.10, D282-D285; checks i1-i6, test/model.test.ts).
-  { file: NORMALIZE, name: `P-g: <synthetic> copied as a model (i1)`, from: `model !== '' && model !== SYNTHETIC ?`, to: `model !== '' ?` },
+  { file: NORMALIZE, name: `P-g: <synthetic> copied as a model (i1)`, from: `NAMES_A_MODEL.test(model) && model !== SYNTHETIC ?`, to: `NAMES_A_MODEL.test(model) ?` },
+  { file: NORMALIZE, name: `P-g: a blank model copied (i1, run #36)`, from: `NAMES_A_MODEL.test(model) && model !== SYNTHETIC ?`, to: `model !== '' && model !== SYNTHETIC ?` },
+  { file: FOLD, name: `P-g: fold takes an empty model (i2, run #36)`, from: `typeof named === 'string' && NAMES_A_MODEL.test(named) &&`, to: `typeof named === 'string' &&` },
+  { file: FOLD, name: `P-g: fold takes a blank model (i2, run #36)`, from: `typeof named === 'string' && NAMES_A_MODEL.test(named) &&`, to: `typeof named === 'string' && named !== '' &&` },
   { file: NORMALIZE, name: `P-g: the model not cleaned (i1)`, from: `{ model: clean(model, 64) }`, to: `{ model }` },
   { file: NORMALIZE, name: `P-g: a bad model drops the event and its spend (i1)`, from: `  if (!moved) return { state: next, made: [] };
   const accuracy`, to: `  if (!moved || modelOf(message['model'])['model'] === undefined) return { state: next, made: [] };
@@ -7947,7 +7950,9 @@ function count(value: number): string {
   { file: OPEN_PANE, name: `P-g: the with-model name test applied with no model (i4)`, from: `const test = header.model === null ? floor : TITLE_FLOOR`, to: `const test = header.model === undefined ? floor : TITLE_FLOOR` },
   { file: OPEN_PANE, name: `P-g: the name moved only when the model then fits (i4, the band)`, from: `const beside = named && test + ordinal + GAP.length + cells(header.name) <= left;`, to: `const beside = named && (test + ordinal + GAP.length + cells(header.name) <= left || (floor + ordinal + GAP.length + cells(header.name) <= left && left - ordinal - cells(version.text) - cells(model.text) < Math.min(cells(header.title), TITLE_FLOOR)));` },
   { file: REGIONS, name: `P-g: the dot drawn in ink (i4)`, from: `marked(\` · \${header.model}\`, 'muted')`, to: `join([' · ', marked(header.model, 'muted')], '')` },
-  { file: REGIONS, name: `P-g: headLines keeps the model whenever it keeps the version (i5)`, from: `const kept = room - cells(stamp.text) > TITLE_FLOOR ? stamp : version;`, to: `const kept = stamp;` },
+  { file: REGIONS, name: `P-g: headLines keeps the model whenever it keeps the version (i5)`, from: `const kept = reserved - cells(stamp.text) > TITLE_FLOOR ? stamp : version;`, to: `const kept = stamp;` },
+  { file: REGIONS, name: `P-g: headLines tests the model against the live state cell (i5, run #36)`, from: `const kept = reserved - cells(stamp.text) > TITLE_FLOOR ? stamp : version;`, to: `const kept = room - cells(stamp.text) > TITLE_FLOOR ? stamp : version;` },
+  { file: REGIONS, name: `P-g: headLines' model test ignores the clock's reserve (i5, run #36)`, from: `const reserved = width - (elapsed === '' ? 0 : DURATION_CELLS + GAP.length) - STATE_RESERVE - GAP.length;`, to: `const reserved = width - STATE_RESERVE - GAP.length;` },
   { file: PREVIEW, name: `P-g: the canned agents name no model (i6)`, from: `const MODEL = 'claude-opus-5-5';`, to: `const MODEL = undefined;` },
   { file: PREVIEW, name: `P-g: the canned agents carry no version (i6)`, from: `versions: new Map([['p_done', VERSION], ['p_work', VERSION]])`, to: `versions: new Map()` },
 ];
