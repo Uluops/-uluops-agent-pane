@@ -63,14 +63,18 @@ test('a printed frame offers no keys: none of them work in it (§7.5, D170)', ()
   }
 });
 
-test('i6 (P-g): a themed canned pane at 80 columns, piped, draws the stamp, the name on row 1a, and the row heading in its 24 rows', () => {
+test('i6 (P-g), j5 (P-g2): a themed canned pane draws the stamp on one row 1, the harness name cut or dropped there, and the row heading in its 24 rows', () => {
   // The canned agents carry a version and claude-opus-5-5 (recorder spec §3.10), so a theme author sees row 1
-  // cut as the live pane cuts it.
+  // cut as the live pane cuts it. They share a name, so ` #N` is reserved (3 cells).
   const theme = { theme_id: 'themed', agent: { name: 'socrates-analyst' }, display: { title: 'Socrates' }, sprite: { glyph: 'S' } } as Theme;
   const rows = previewRows(theme, previewCols(false, 200), previewDepth(false, {}));
   assert.equal(rows.length, PREVIEW_ROWS);
+  // By hand at 80: the name gets 33 - 3 - 8 - 2 - 7 - 11 = 2 cells, under 3, so it is dropped (D286).
   assert.match(rows[2] ?? '', /^│S {13}Socrates {2}1\.0\.0 · opus-5\.5 +2s {2}■ DONE│$/, rows[2]);
-  assert.match(rows[3] ?? '', /^│ +socrates-analyst +│$/, 'the harness name on row 1a');
+  assert.match(rows[3] ?? '', /^│ {14}Review the session store +│$/, 'no row 1a: the task follows row 1');
   assert.match(rows.at(-2) ?? '', /^ {2}agent +status +tokens +cache +findings$/, 'the row heading still in the frame');
+  // At 90 it gets 12 cells, cut from the right.
+  const wide = previewRows(theme, 90, 'none');
+  assert.match(wide[2] ?? '', /^│S {13}Socrates {2}socrates-an… {2}1\.0\.0 · opus-5\.5 /, wide[2]);
   assert.ok(cannedRun(theme).filter((e) => e.type === 'token_delta').every((e) => e.data['model'] === 'claude-opus-5-5'));
 });

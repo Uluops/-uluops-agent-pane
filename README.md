@@ -127,20 +127,18 @@ Each region names its glyphs on its own header line. All of them:
   glyph in its corner. Beside it, the first row holds the title, `#2` when agents share a definition,
   the name Claude Code reports, the version and the model the agent ran on (`2.5.2 · opus-5.5`, from its
   first response; an id with no short form is drawn whole), and at its right how long the agent has
-  existed (`10m 41s`: from its spawn to its stop, or to now while it runs) and its state. As the pane
-  narrows the title is cut to 8 cells before the model goes, and to 3 before the version goes; on a
-  themed pane the name Claude Code reports moves to a row of its own before the model goes. Then the
+  existed (`10m 41s`: from its spawn to its stop, or to now while it runs) and its state. The first
+  row is always one row. As the pane narrows, on a themed pane the harness's name is cut
+  first, from the right, and goes when fewer than 3 cells are left for it; then the title is cut to 8
+  cells before the model goes, and to 3 before the version goes. Then the
   epigraph, or on `error` what went wrong; the task; the counts (`ACTIVITY 29 tools  0.0s waited
   FILES 3`); while it runs, what it is doing (`› Grep 41s`); the read and write tally; and the
-  tokens (`TOKENS 36.5k · cache read 56%`). A name too long for the first row takes a row of its
-  own, cut from the left so its end shows, and never reaches the state's columns. On a themed pane
-  with a model, that test reserves 8 cells for the title whatever its length, so the model's arrival
-  at the first response can move the name to its own row, and in a band of about six columns (67 to
-  72 for a 15-cell name and `opus-5.5`) the name has moved and the model still does not fit. On a terminal of
+  tokens (`TOKENS 36.5k · cache read 56%`). Nothing on the first row reaches the elapsed time's or the
+  state's columns. On a terminal of
   about 154 columns or more, the token bar and its legend sit on the tokens row; narrower, they draw
   under the band. Below about 54 columns the space goes and the header is the plain one, with the
-  time before the state. Rows change only when the state changes or a fact arrives (the task, the
-  name), so the band does not move as numbers grow. An agent quiet for 6 hours, even one holding a
+  time before the state. Rows change only when the state changes or a fact arrives (the task, an
+  epigraph), so the band does not move as numbers grow. An agent quiet for 6 hours, even one holding a
   prompt, has its time end at its last event: the time drops back there, and the state beside it
   says why (`◌ STALLED 6h`, `⏸ BLOCKED 7h`).
 - **Under the band**, while the agent runs: the file ledger's rows (its count is on the counts row

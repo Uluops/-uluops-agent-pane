@@ -158,7 +158,7 @@ test('i3: the six store ids and two dated ones take the short form; five others 
   }
 });
 
-// ---- i4: row 1 (D285) ----
+// ---- i4: row 1 (D285, and D286 for a themed pane's harness name) ----
 
 /** Row 1's left part, by hand: the terminal less its border (2), the header's column (`COLUMN_AT`, 14), the
  *  gap and the elapsed time's reserve (2 + 8), and the gap and the state cell's reserve (2 + 19). */
@@ -176,26 +176,30 @@ interface Row {
   readonly title: number;
   readonly version: boolean;
   readonly model: boolean;
-  readonly beside: boolean;
-  readonly moved: boolean;
+  /** The harness name's cells on row 1, its `…` included; 0 when it is not drawn. */
+  readonly name: number;
+  /** Row 1 is one row: the next row is not the harness name (D286: there is no row 1a). */
+  readonly oneRow: boolean;
 }
 
-/** What §3.10 says row 1 draws at a terminal width, from each part's cells: an independent statement of
- *  D285's tests, not the build's code. `name` is null on an unthemed pane. The version's part is its gap
- *  and word; the model's is ` · ` and its word, or the gap and its word with no version. */
+/** What §3.10 and §3.11 say row 1 draws at a terminal width, from each part's cells: an independent
+ *  statement of D285's and D286's rules, not the build's code. `name` is null on an unthemed pane. The
+ *  version's part is its gap and word; the model's is ` · ` and its word, or the gap and its word with no
+ *  version. The harness name gives way first: it takes what the whole title, a gap, the version and the
+ *  model leave, and is dropped below 3 cells, or below its own width when shorter (D286, run #38). */
 function predicted(terminal: number, p: Parts): Row {
   const left = leftOf(terminal);
   const V = p.version === 0 ? 0 : 2 + p.version;
   const M = p.model === 0 ? 0 : (p.version === 0 ? 2 : 3) + p.model;
-  const N = p.name === null ? 0 : 2 + p.name;
+  const spare = left - p.ordinal - p.title - 2 - V - M;
+  const name = p.name !== null && spare >= Math.min(3, p.name) ? Math.min(p.name, spare) : 0;
+  const n = name === 0 ? 0 : 2 + name;
   const floor3 = Math.min(p.title, 3);
   const floor8 = Math.min(p.title, 8);
-  const beside = p.name !== null && (M === 0 ? floor3 : 8 + V + M) + p.ordinal + N <= left;
-  const n = beside ? N : 0;
   const model = M > 0 && left - p.ordinal - n - V - M >= floor8;
   const version = V > 0 && left - p.ordinal - n - V >= floor3;
   const room = left - p.ordinal - n - (version ? V : 0) - (model ? M : 0);
-  return { title: Math.min(p.title, Math.max(floor3, room)), version, model, beside, moved: p.name !== null && !beside };
+  return { title: Math.min(p.title, Math.max(floor3, room)), version, model, name, oneRow: true };
 }
 
 const withIdentity = (name: string, version: string | null, model: string | null): PaneView => ({
@@ -203,26 +207,30 @@ const withIdentity = (name: string, version: string | null, model: string | null
   status: { ...sample.status, error_kind: null, stop: null },
   identity: { ...sample.identity, name, version, model },
 });
-/** The header column's first two rows at a terminal width: row 1, and row 1a or whatever follows. */
+/** The header column's first two rows at a terminal width: row 1 and the row after it. */
 function header(v: PaneView, terminal: number, theme: Theme, ordinal: number | null = null, reserve?: number): [string, string] {
   const surface: Surface = { width: terminal - 2, life: { start: T0, end: T0 + 641_000, live: true, held: true }, ...(reserve === undefined ? {} : { ordinal: reserve }) };
   const lines = paint(applyLayout(layout, v, theme, { tier: 'focus', ordinal }), surface, lookOf(theme));
   return [(lines[0] ?? '').slice(COLUMN_AT), (lines[1] ?? '').slice(COLUMN_AT)];
 }
-/** What row 1 drew: the title's cells (to its ordinal or first gap), and which parts are on it. */
+/** What row 1 drew: the title's cells (to its ordinal or first gap), the harness name's cells (the segment
+ *  after the title's, when it is the name or a cut of it from the right), and which parts are on it. */
 function drawn(rows: [string, string], title: string, name: string | null, version: string, model: string): Row {
   const [top, next] = rows;
   const lead = top.split(/ #|  /)[0] ?? '';
+  const second = top.split('  ')[1] ?? '';
+  const isName = name !== null && (second === name || (second.endsWith('…') && second.length > 1 && name.startsWith(second.slice(0, -1))));
+  const nextText = next.trim();
   return {
     title: cells(lead),
     version: top.includes(`  ${version}`),
     model: model !== '' && top.includes(model),
-    beside: name !== null && top.includes(`  ${name}`),
-    moved: name !== null && next.trim() === name,
+    name: isName ? cells(second) : 0,
+    oneRow: name === null || (nextText !== name && !(nextText.startsWith('…') && name.endsWith(nextText.slice(1)))),
   };
 }
 
-/** Every width from `from` down to `to`: what row 1 drew against what D285 predicts. */
+/** Every width from `from` down to `to`: what row 1 drew against what D285 and D286 predict. */
 function narrow(from: number, to: number, v: PaneView, theme: Theme, p: Parts, title: string, ordinal: number | null = null, reserve?: number) {
   const name = p.name === null ? null : (v.identity['name'] as string);
   const seen: Row[] = [];
@@ -254,61 +262,101 @@ test('i4: unthemed, versioned: the title shrinks to 8, the model goes, the title
   assert.match(header(v, 76, plain)[0], /^socrates-a… {2}1\.3\.5 · opus-5\.5 +10m 41s {2}● WORKING$/);
 });
 
-test('i4: themed, versioned: the title to 8, the name to row 1a, the title to 8 again, the model goes, the title to 3, the version goes', () => {
+test('i4: themed, versioned (j1): the name is cut from the right first and dropped below 3, then the title to 8, the model goes, the title to 3, the version goes', () => {
   const name = 'harness-name-15';
   const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
   const v = withIdentity(name, '1.3.5', OPUS);
   const p: Parts = { title: 16, version: 5, model: 8, name: 15, ordinal: 0 };
   const rows = narrow(110, 54, v, theme, p, 'Themed-Title-16c');
-  // By hand: the name beside while 8 + 17 + 7 + 11 <= T - 47, so to 90, where the title has 8; at 89 the
-  // name moves and the title grows back by 17, to 16; it is cut to 8 again at 73; the model goes at 72;
-  // the title reaches 3 at 57 and the version goes at 56.
-  assert.equal(firstAt(110, rows, (r) => r.moved), 89);
-  assert.equal(rows[110 - 90]?.title, 8);
-  assert.equal(rows[110 - 89]?.title, 16, 'the title takes back the name\'s cells and its gap');
+  // By hand: the name is whole while 49 + 16 + 15 + 7 + 11 <= T, so from 98; cut from 97, a cell a column,
+  // to 3 at 86; dropped at 85. Then the unthemed ladder: the title whole while 16 + 7 + 11 <= T - 47, to 81;
+  // cut from 80, to 8 at 73; the model goes at 72; the title reaches 3 at 57 and the version goes at 56.
+  assert.equal(firstAt(110, rows, (r) => r.name < 15), 97);
+  assert.equal(rows[110 - 86]?.name, 3);
+  assert.equal(firstAt(110, rows, (r) => r.name === 0), 85);
+  assert.equal(firstAt(110, rows, (r) => r.title < 16), 80);
   assert.equal(firstAt(110, rows, (r) => !r.model), 72);
   assert.equal(firstAt(110, rows, (r) => !r.version), 56);
+  // One row as drawn, at 90: the name gets 43 - 16 - 2 - 7 - 11 = 7 cells.
+  assert.match(header(v, 90, theme)[0], /^Themed-Title-16c {2}harnes… {2}1\.3\.5 · opus-5\.5 +10m 41s/);
 });
 
-test('i4: two themes, one width, a model known: the same rows in the same places, 84 to 94 columns (d6)', () => {
+test('i4: two themes, one width, a model known: one row 1 each, and the same rows after it, 60 to 120 columns (d6)', () => {
   const name = 'harness-name-15';
   const v = withIdentity(name, '1.3.5', OPUS);
   const short: Theme = { theme_id: 's', display: { title: 'Abcd' } };
   const long: Theme = { theme_id: 'l', display: { title: 'Abcdefghi' } };
-  for (let terminal = 84; terminal <= 94; terminal += 1) {
+  for (let terminal = 60; terminal <= 120; terminal += 1) {
     const a = header(v, terminal, short);
     const b = header(v, terminal, long);
-    const placed = (rows: [string, string]) => [rows[0].includes(name), rows[1].trim() === name];
-    assert.deepEqual(placed(a), placed(b), `${terminal}: ${a.join(' / ')} vs ${b.join(' / ')}`);
-    // By hand: 8 + 17 + 7 + 11 = 43 <= T - 47 from 90, whatever the title's own width.
-    assert.equal(placed(a)[0], terminal >= 90, `${terminal}: the name beside from 90`);
+    assert.equal(a[1], b[1], `${terminal}: the row after row 1`);
+    assert.ok(!a[1].includes('harness') && !b[1].includes('harness'), `${terminal}: no row 1a`);
   }
 });
 
-test('i4: the band without a stamp: at 70, row 1a and no model; with no version, the model beside the moved name', () => {
-  const name = 'harness-name-15';
+test('i4 (j2): one row 1 at every width, themed or not, with or without a model and a version', () => {
   const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
-  const [top, next] = header(withIdentity(name, '1.3.5', OPUS), 70, theme);
-  assert.equal(next.trim(), name, 'row 1a');
-  assert.ok(!top.includes('opus-5.5') && top.includes('1.3.5'), `no model, the version kept: ${top}`);
-  // By hand: today's test keeps the name beside while 3 + 17 <= T - 47, down to 67; the model's fit on a moved
-  // row needs 8 + 7 + 11 <= T - 47, from 73: the band is 67 to 72 for this name.
-  const [bare, moved] = header(withIdentity(name, null, OPUS), 70, theme);
-  assert.equal(moved.trim(), name);
-  // Left 23 less the model's 10 leaves the title 13 cells.
-  assert.match(bare, /^Themed-Title… {2}opus-5\.5 /, `no band without a version: ${bare}`);
+  for (const [th, title, nm] of [[theme, 'Themed-Title-16c', 15], [plain, 'harness-name-15', null]] as const) {
+    for (const version of ['1.3.5', null]) {
+      for (const model of [OPUS, null]) {
+        const p: Parts = { title: 16 - (th === plain ? 1 : 0), version: version === null ? 0 : 5, model: model === null ? 0 : 8, name: nm, ordinal: 0 };
+        narrow(200, 54, withIdentity('harness-name-15', version, model), th, p, title);
+        // The row after row 1 is the task at every width, themed or not (run #38: oneRow alone was vacuous
+        // on an unthemed pane, where there is no name to look for).
+        for (let terminal = 54; terminal <= 200; terminal += 1) {
+          assert.equal(header(withIdentity('harness-name-15', version, model), terminal, th)[1].trim(), 'Examine the auth design', `${title} ${String(version)} ${String(model)} at ${terminal}`);
+        }
+      }
+    }
+  }
 });
 
-test('i4: themed, no model yet: today\'s test; the model\'s arrival moves the name in the same frame', () => {
+test('i4 (j1): a themed pane with ` #2` and ` #10` reserved: the name\'s steps move by their cells (run #38)', () => {
+  const name = 'harness-name-15';
+  const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
+  const v = withIdentity(name, '1.3.5', OPUS);
+  const two = narrow(110, 57, v, theme, { title: 16, version: 5, model: 8, name: 15, ordinal: 3 }, 'Themed-Title-16c', 2, 2);
+  const ten = narrow(110, 58, v, theme, { title: 16, version: 5, model: 8, name: 15, ordinal: 4 }, 'Themed-Title-16c', 10, 3);
+  // By hand: 98 and 85 with no ordinal; 3 and 4 more.
+  assert.equal(firstAt(110, two, (r) => r.name < 15), 100);
+  assert.equal(firstAt(110, two, (r) => r.name === 0), 88);
+  assert.equal(firstAt(110, ten, (r) => r.name < 15), 101);
+  assert.equal(firstAt(110, ten, (r) => r.name === 0), 89);
+});
+
+test('i4 (j1): a wide-character name is cut by cells, a 2-cell character that would cross the limit left out (run #38)', () => {
+  const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
+  const v = withIdentity('日本語の名前', '1.3.5', OPUS);
+  // By hand: the name gets T - 47 - 16 - 2 - 7 - 11 = T - 83 cells. At 87, 4: `日` (2) and `…` (1), since `本`
+  // would make 5. At 88, 5: `日本…`. At 85, 2: under 3, dropped. Whole (12 cells) from 95.
+  const row = (t: number) => header(v, t, theme)[0];
+  assert.match(row(87), /^Themed-Title-16c {2}日… {2}1\.3\.5 /, row(87));
+  assert.match(row(88), /^Themed-Title-16c {2}日本… {2}1\.3\.5 /, row(88));
+  assert.match(row(85), /^Themed-Title-16c {2}1\.3\.5 /, row(85));
+  assert.match(row(95), /^Themed-Title-16c {2}日本語の名前 {2}1\.3\.5 /, row(95));
+});
+
+test('i4 (j4): a name shorter than NAME_MIN is drawn when it fits whole, and dropped only when it does not (run #38)', () => {
+  // `?` under `Agent` (nameless): 1 cell. By hand the room is T - 47 - 5 - 2 - 7 - 11 = T - 72: drawn from 73.
+  const v = withIdentity('?', '1.3.5', OPUS);
+  assert.match(header(v, 73, plain)[0], /^Agent {2}\? {2}1\.3\.5 · opus-5\.5 /, header(v, 73, plain)[0]);
+  assert.match(header(v, 72, plain)[0], /^Agent {2}1\.3\.5 · opus-5\.5 /, header(v, 72, plain)[0]);
+});
+
+test('i4: themed, no model yet: the name has more room; the model\'s arrival re-cuts it on row 1, and adds no row', () => {
   const name = 'harness-name-15';
   const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
   const p: Parts = { title: 16, version: 5, model: 0, name: 15, ordinal: 0 };
   const rows = narrow(100, 54, withIdentity(name, '1.3.5', null), theme, p, 'Themed-Title-16c');
-  // By hand: 3 + 17 <= T - 47 keeps the name beside down to 67.
-  assert.equal(firstAt(100, rows, (r) => r.moved), 66);
-  // At 80, between the two tests' thresholds (67 and 90): beside before the model, row 1a with it.
-  assert.ok(header(withIdentity(name, '1.3.5', null), 80, theme)[0].includes(name));
-  assert.equal(header(withIdentity(name, '1.3.5', OPUS), 80, theme)[1].trim(), name);
+  // By hand: whole while 49 + 16 + 15 + 7 <= T, from 87; dropped below 52 + 16 + 7 = 75.
+  assert.equal(firstAt(100, rows, (r) => r.name < 15), 86);
+  assert.equal(firstAt(100, rows, (r) => r.name === 0), 74);
+  // At 80: 8 cells of name before the model, none after it; the row after row 1 is the same.
+  const before = header(withIdentity(name, '1.3.5', null), 80, theme);
+  const after = header(withIdentity(name, '1.3.5', OPUS), 80, theme);
+  assert.match(before[0], /^Themed-Title-16c {2}harness… {2}1\.3\.5 /, before[0]);
+  assert.match(after[0], /^Themed-Title-1… {2}1\.3\.5 · opus-5\.5 /, after[0]);
+  assert.equal(before[1], after[1]);
 });
 
 test('i4: no version: opus-5.5 alone after the gap, gone when the title would fall under 8', () => {
@@ -339,13 +387,15 @@ test('i4: an ordinal reserved, #2 and #10: every step moves by its cells', () =>
   assert.equal(firstAt(100, ten, (r) => !r.version), 60);
 });
 
-test('i4: a nameless agent with a model and a version: `unknown` moves to row 1a below 82 columns', () => {
+test('i4: a nameless agent with a model and a version: `unknown` is cut and dropped by the same rule', () => {
   const v = withIdentity('unknown', '1.3.5', OPUS);
   const p: Parts = { title: 5, version: 5, model: 8, name: 7, ordinal: 0 };
   const rows = narrow(95, 60, v, plain, p, 'Agent');
-  // By hand: 8 + 9 + 7 + 11 <= T - 47 from 82.
-  assert.equal(firstAt(95, rows, (r) => r.moved), 81);
-  assert.match(header(v, 82, plain)[0], /^Agent {2}unknown {2}1\.3\.5 · opus-5\.5 /);
+  // By hand: whole while 49 + 5 + 7 + 7 + 11 <= T, from 79; drawn cut from 52 + 5 + 7 + 11 = 75; gone at 74.
+  assert.equal(firstAt(95, rows, (r) => r.name < 7), 78);
+  assert.equal(firstAt(95, rows, (r) => r.name === 0), 74);
+  assert.match(header(v, 79, plain)[0], /^Agent {2}unknown {2}1\.3\.5 · opus-5\.5 /);
+  assert.match(header(v, 75, plain)[0], /^Agent {2}un… {2}1\.3\.5 · opus-5\.5 /);
 });
 
 test('i4: a long unknown id is drawn whole or not at all, at the widths its cells predict (run #36)', () => {
@@ -357,26 +407,27 @@ test('i4: a long unknown id is drawn whole or not at all, at the widths its cell
   for (let terminal = 98; terminal <= 110; terminal += 1) assert.ok(header(withIdentity('socrates-analyst', '1.3.5', id), terminal, plain)[0].includes(` · ${id}`), `${terminal}: whole`);
 });
 
-test('i4: the band without a version (a stated limit): a short themed name moves with no model drawn', () => {
-  // By hand, a 5-cell name with no version: today's test keeps it beside while 3 + 7 <= T - 47, to 57; the
-  // model fits on a moved row from 8 + 10 <= T - 47, 65. From 57 to 64 the name has moved and no model shows.
+test('i4: no band without a version: a short themed name is cut and dropped on row 1, the model kept by the title\'s rule', () => {
+  // By hand, a 5-cell name with no version and opus: whole while 49 + 16 + 5 + 10 <= T, from 80; drawn cut
+  // from 52 + 16 + 10 = 78; gone at 77. The model then follows the unthemed ladder.
   const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
-  const v = withIdentity('scout', null, OPUS);
-  const rows = narrow(80, 54, v, theme, { title: 16, version: 0, model: 8, name: 5, ordinal: 0 }, 'Themed-Title-16c');
-  const band = rows.map((r, n) => [80 - n, r] as const).filter(([, r]) => r.moved && !r.model).map(([w]) => w);
-  assert.deepEqual([Math.max(...band), Math.min(...band.filter((w) => w >= 57))], [64, 57]);
-  assert.ok(header(withIdentity('scout', null, null), 60, theme)[0].includes('scout'), 'before the model, beside at 60');
+  const rows = narrow(90, 54, withIdentity('scout', null, OPUS), theme, { title: 16, version: 0, model: 8, name: 5, ordinal: 0 }, 'Themed-Title-16c');
+  assert.equal(firstAt(90, rows, (r) => r.name < 5), 79);
+  assert.equal(firstAt(90, rows, (r) => r.name === 0), 77);
 });
 
 test('i4: a version arriving after the model re-cuts row 1 under the same tests', () => {
   const name = 'harness-name-15';
   const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
-  // By hand at 85: with no version 8 + 17 + 10 <= 38, beside; with a 5-cell version 8 + 17 + 7 + 11 > 38, row 1a.
+  // By hand at 85: with no version the name gets 38 - 16 - 2 - 10 = 10 cells; with a 5-cell version,
+  // 38 - 16 - 2 - 7 - 11 = 2, under 3, so it goes. Either way one row 1.
   const before = header(withIdentity(name, null, OPUS), 85, theme);
   const after = header(withIdentity(name, '1.3.5', OPUS), 85, theme);
-  assert.ok(before[0].includes(name) && before[0].includes('opus-5.5'), before.join(' / '));
-  assert.equal(after[1].trim(), name, after.join(' / '));
+  assert.deepEqual(drawn(before, 'Themed-Title-16c', name, '\u0000', 'opus-5.5'), predicted(85, { title: 16, version: 0, model: 8, name: 15, ordinal: 0 }));
   assert.deepEqual(drawn(after, 'Themed-Title-16c', name, '1.3.5', 'opus-5.5'), predicted(85, { title: 16, version: 5, model: 8, name: 15, ordinal: 0 }));
+  assert.equal(drawn(before, 'Themed-Title-16c', name, '\u0000', 'opus-5.5').name, 10);
+  assert.equal(drawn(after, 'Themed-Title-16c', name, '1.3.5', 'opus-5.5').name, 0);
+  assert.equal(before[1], after[1]);
 });
 
 test('i4: roles: the model, the dot and its spaces muted; the gap before the version or a lone model none; no model, no dot', () => {

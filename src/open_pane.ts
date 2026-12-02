@@ -23,7 +23,7 @@ import {
   type ReportNode,
   type TokenNode,
 } from './apply_layout.js';
-import { cells, duration, DURATION_CELLS, fit, fitTail, wrap } from './cells.js';
+import { cells, duration, DURATION_CELLS, fit, wrap } from './cells.js';
 import {
   activityParts,
   BAR_FLOOR,
@@ -59,7 +59,7 @@ import {
   type Surface,
 } from './regions.js';
 import type { SpanRole, StyledLine } from './style.js';
-import { COUNT_WORDS, CUT } from './words.js';
+import { COUNT_WORDS } from './words.js';
 
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export const H_TIER = 'focus';
@@ -149,11 +149,17 @@ function besideSprite(column: readonly Part[], glyph: string | null): StyledLine
   return lines;
 }
 
-/** Row 1, and row 1a when the harness name moves there (§6.5). The parts at the right are reserved at
- *  their widest, so the choices on the left read `W` and the name's width only, never the clock or a
- *  themed word. The title and its `#N` take the accent; the harness's name and the version are muted
- *  (recorder spec §7.6). */
-function identity(header: HeaderNode, width: number, surface: Surface): StyledLine[] {
+/** The fewest cells a themed pane's harness name is cut to on row 1, its `…` included. Narrower, it is
+ *  dropped; a name shorter than this is drawn when it fits whole (recorder spec D286, run #38). */
+const NAME_MIN = 3;
+
+/** Row 1, always one row (D286). The parts at the right are reserved at their widest, so the choices on the
+ *  left read `W` and the parts' widths only, never the clock or a themed word. On a themed pane the harness's
+ *  name gives way first: it is cut from the right and dropped below `NAME_MIN`. Then the title is cut to
+ *  `TITLE_FLOOR` (or its own width) before the model goes, and to `TITLE_MIN` (or its own width) before the
+ *  version goes (D285). The title and its
+ *  `#N` take the accent; the harness's name, the version and the model are muted (recorder spec §7.6). */
+function identity(header: HeaderNode, width: number, surface: Surface): StyledLine {
   const own = header.ordinal === null ? '' : ` #${header.ordinal}`;
   const ordinal = Math.max(cells(own), surface.ordinal === undefined || surface.ordinal === 0 ? 0 : surface.ordinal + 1);
   const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;
@@ -163,12 +169,10 @@ function identity(header: HeaderNode, width: number, surface: Surface): StyledLi
   const after = (gap: string, word: string | null, role: SpanRole): StyledLine => (word === null ? join([]) : join([gap, marked(word, role)], ''));
   const version = after(GAP, header.version, 'muted');
   const model = modelPart(header, GAP);
-  // With no model, the name stays beside while the title keeps its floor, the version dropped (§6.5). With
-  // one, while a fixed TITLE_FLOOR, the version and the model fit beside it, whatever the title's own width,
-  // so a theme value's width never decides rows (D285, D18).
-  const test = header.model === null ? floor : TITLE_FLOOR + cells(version.text) + cells(model.text);
-  const beside = named && test + ordinal + GAP.length + cells(header.name) <= left;
-  const name = after(GAP, named && beside ? header.name : null, 'muted');
+  // The name takes what the whole title, the version and the model leave it, cut from the right as the
+  // unthemed title is, its `…` taking no role (D286, Alex 2026-12-01).
+  const spare = left - ordinal - cells(header.title) - GAP.length - cells(version.text) - cells(model.text);
+  const name = named && spare >= Math.min(NAME_MIN, cells(header.name)) ? join([GAP, fitLine(marked(header.name, 'muted'), spare)], '') : join([]);
   // The title is cut to TITLE_FLOOR (or its own width) before the model goes, then to its floor before the
   // version goes, then gets what they leave (D285).
   const stamped = left - ordinal - cells(name.text) - cells(version.text) - cells(model.text) >= Math.min(cells(header.title), TITLE_FLOOR);
@@ -180,19 +184,7 @@ function identity(header: HeaderNode, width: number, surface: Surface): StyledLi
   const right = `${elapsed(surface)}${GAP}${status}`;
   const at = width - cells(status);
   const top = stated(`${text.text}${' '.repeat(Math.max(GAP.length, width - cells(text.text) - cells(right)))}${right}`, at, status, header);
-  const row1 = { text: top.text, spans: [...text.spans, ...top.spans] };
-  return !named || beside ? [row1] : [row1, nameRow(header.name, width)];
-}
-
-/** Row 1a: the harness's name flush right in `W` less the state cell's reserve and its gap, so no character
- *  of it can reach the state cell's columns, whatever it holds (D232). Cut from the left: its end tells
- *  definitions apart, and the `…` the cut puts first takes no role (recorder spec §7.2). */
-function nameRow(name: string, width: number): StyledLine {
-  const room = width - STATE_RESERVE - GAP.length;
-  const tail = fitTail(name, room);
-  const cut = tail !== name && tail.startsWith(CUT) ? CUT.length : 0;
-  const pad = ' '.repeat(Math.max(0, room - cells(tail)));
-  return join([pad, tail.slice(0, cut), marked(tail.slice(cut), 'muted')], '');
+  return { text: top.text, spans: [...text.spans, ...top.spans] };
 }
 
 /** The counts row: calls and wait under the activity caption, then the files count under its own. Theme
@@ -295,7 +287,7 @@ export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, l
               })()
             : meterHead(meter, width),
         ];
-  const column = [...identity(header, width, surface), ...lead, ...task, ...activity, ...metered];
+  const column = [identity(header, width, surface), ...lead, ...task, ...activity, ...metered];
   const lines = besideSprite(column, header.glyph);
   return { lines, beside: new Set([...regions].filter((r) => tree.regions.some((n) => n.region === r))), barBeside, filesCounted: counts?.files === true };
 }

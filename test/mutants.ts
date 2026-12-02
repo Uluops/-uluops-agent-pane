@@ -3979,11 +3979,9 @@ function count(value: number): string {
   { file: REGIONS, name: `P-d2a: the task marked as muted (e9, D244)`, from: `[styled(header.task)]`, to: `[marked(header.task, 'muted')]` },
   { file: OPEN_PANE, name: `P-d2a, P-d2c: the corner glyph drawn in ink, the open pane's and the card's (e9)`, from: `const head = marked(mark, 'accent');`, to: `const head = join([mark]);` },
   { file: OPEN_PANE, name: `P-d2a: row 1's title drawn in ink (e9)`, from: `fitLine(marked(header.title, 'accent'), Math.max(floor, room))`, to: `fitLine(join([header.title]), Math.max(floor, room))` },
-  { file: OPEN_PANE, name: `P-d2a: row 1's harness name in the accent (e9)`, from: `const name = after(GAP, named && beside ? header.name : null, 'muted');`, to: `const name = after(GAP, named && beside ? header.name : null, 'accent');` },
+  { file: OPEN_PANE, name: `P-d2a: row 1's harness name in the accent (e9)`, from: `fitLine(marked(header.name, 'muted'), spare)`, to: `fitLine(marked(header.name, 'accent'), spare)` },
   { file: OPEN_PANE, name: `P-d2a: row 1's version in the accent (e9)`, from: `const version = after(GAP, header.version, 'muted');`, to: `const version = after(GAP, header.version, 'accent');` },
-  { file: OPEN_PANE, name: `P-d2a: row 1's role spans dropped (e9)`, from: `const row1 = { text: top.text, spans: [...text.spans, ...top.spans] };`, to: `const row1 = top;` },
-  { file: OPEN_PANE, name: `P-d2a: row 1a's … marked (e9)`, from: `const cut = tail !== name && tail.startsWith(CUT) ? CUT.length : 0;`, to: `const cut = 0;` },
-  { file: OPEN_PANE, name: `P-d2a: row 1a's name drawn in ink (e9)`, from: `marked(tail.slice(cut), 'muted')], '');`, to: `tail.slice(cut)], '');` },
+  { file: OPEN_PANE, name: `P-d2a: row 1's role spans dropped (e9)`, from: `return { text: top.text, spans: [...text.spans, ...top.spans] };`, to: `return top;` },
   { file: OPEN_PANE, name: `P-d2a: the H lead drawn plain (e9)`, from: `[fitLine(said, width)]`, to: `[fit(said.text, width)]` },
   { file: PAINT, name: `P-d2a: a row's cache word drawn in ink (e9, D253)`, from: `join([marked('cache', 'muted'), meter.cache.text], ' ')`, to: `join(['cache', meter.cache.text], ' ')` },
   { file: PAINT, name: `P-d2a: a table row's name drawn in ink (e10)`, from: `spans: [...name.spans, {`, to: `spans: [{` },
@@ -7666,7 +7664,7 @@ function count(value: number): string {
   { file: OPEN_PANE, name: `the harness name drawn when it equals the title (d1)`, from: `const named = header.name !== header.title;`, to: `const named = true;` },
   { file: OPEN_PANE, name: `H_FLOOR set to 30 (d1)`, from: `export const H_FLOOR = TITLE_MIN + cells(ORDINAL_AT_FLOOR) + GAP.length + DURATION_CELLS + GAP.length + STATE_RESERVE;`, to: `export const H_FLOOR = 30;` },
   { file: OPEN_PANE, name: `spans left unshifted beside the sprite (d1)`, from: `else lines.push(join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], ''));`, to: `else lines.push({ text: join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], '').text, spans: typeof line === 'string' ? [] : line.spans });` },
-  { file: OPEN_PANE, name: `row 1a decided on the current elapsed width (d2)`, from: `const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;`, to: `const left = width - GAP.length - cells(elapsed(surface)) - GAP.length - STATE_RESERVE;` },
+  { file: OPEN_PANE, name: `row 1's cuts decided on the current elapsed width (d2)`, from: `const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;`, to: `const left = width - GAP.length - cells(elapsed(surface)) - GAP.length - STATE_RESERVE;` },
   { file: OPEN_PANE, name: `the state cell cut before the title (d7)`, from: `const status = stateCell(header);`, to: `const status = fit(stateCell(header), 5);` },
   {
     file: OPEN_PANE,
@@ -7690,9 +7688,6 @@ function count(value: number): string {
     to: `  return aged;`,
     equivalent: `Only \`blocked\`, \`long_tool\` and \`stalled\` carry an age, and all three draw spec words (\`STATE\` gives them one, which wins over a theme's): \`⏸ BLOCKED 1000h\` and \`◌ STALLED 1000h\` are 15 cells, under the 19-cell reserve \`■ SESSION ENDED 23h\` sets. The card's room is never under that reserve (\`CARD_FLOOR\`), so it holds there too. Kept as §6.5's rule for a state that gains an age and a narrower spec word later.`,
   },
-  { file: OPEN_PANE, name: `row 1a reaches the state cell's columns (d7, D232)`, from: `const room = width - STATE_RESERVE - GAP.length;
-  const tail = fitTail(name, room);`, to: `const room = width;
-  const tail = fitTail(name, room);` },
   { file: REGIONS, name: `the error kind quoted as an epigraph (D107)`, from: `return failed ? plain(header.lead) : marked(\`"\${header.lead}"\`, 'muted');`, to: `return marked(\`"\${header.lead}"\`, 'muted');` },
   { file: REGIONS, name: `the epigraph loses its quotes`, from: `return failed ? plain(header.lead) : marked(\`"\${header.lead}"\`, 'muted');`, to: `return failed ? plain(header.lead) : marked(header.lead, 'muted');` },
   { file: OPEN_PANE, name: `a done pane keeps its action row (d1)`, from: `...(live ? [doing(counters, width)] : []),`, to: `doing(counters, width),` },
@@ -7945,14 +7940,23 @@ function count(value: number): string {
   { file: PROJECT, name: `P-g: identity.model left to a spawn record's spread (i6)`, from: `model: agent.model?.id ?? null }`, to: `model: agent.model?.id ?? (identity['model'] as string | undefined) ?? null }` },
   { file: OPEN_PANE, name: `P-g: the model dropped before the title is cut (i4)`, from: `>= Math.min(cells(header.title), TITLE_FLOOR);`, to: `>= cells(header.title);` },
   { file: OPEN_PANE, name: `P-g: the floor at 3 for the model (i4)`, from: `- cells(model.text) >= Math.min(cells(header.title), TITLE_FLOOR);`, to: `- cells(model.text) >= floor;` },
-  { file: OPEN_PANE, name: `P-g: the harness name kept beside before the model goes (i4)`, from: `const test = header.model === null ? floor : TITLE_FLOOR + cells(version.text) + cells(model.text);`, to: `const test = floor;` },
-  { file: OPEN_PANE, name: `P-g: the name's test reads min(title, 8), a theme value's width (i4, D18)`, from: `? floor : TITLE_FLOOR + cells(version.text)`, to: `? floor : Math.min(cells(header.title), TITLE_FLOOR) + cells(version.text)` },
-  { file: OPEN_PANE, name: `P-g: the with-model name test applied with no model (i4)`, from: `const test = header.model === null ? floor : TITLE_FLOOR`, to: `const test = header.model === undefined ? floor : TITLE_FLOOR` },
-  { file: OPEN_PANE, name: `P-g: the name moved only when the model then fits (i4, the band)`, from: `const beside = named && test + ordinal + GAP.length + cells(header.name) <= left;`, to: `const beside = named && (test + ordinal + GAP.length + cells(header.name) <= left || (floor + ordinal + GAP.length + cells(header.name) <= left && left - ordinal - cells(version.text) - cells(model.text) < Math.min(cells(header.title), TITLE_FLOOR)));` },
   { file: REGIONS, name: `P-g: the dot drawn in ink (i4)`, from: `marked(\` · \${header.model}\`, 'muted')`, to: `join([' · ', marked(header.model, 'muted')], '')` },
   { file: REGIONS, name: `P-g: headLines keeps the model whenever it keeps the version (i5)`, from: `const kept = reserved - cells(stamp.text) > TITLE_FLOOR ? stamp : version;`, to: `const kept = stamp;` },
   { file: REGIONS, name: `P-g: headLines tests the model against the live state cell (i5, run #36)`, from: `const kept = reserved - cells(stamp.text) > TITLE_FLOOR ? stamp : version;`, to: `const kept = room - cells(stamp.text) > TITLE_FLOOR ? stamp : version;` },
   { file: REGIONS, name: `P-g: headLines' model test ignores the clock's reserve (i5, run #36)`, from: `const reserved = width - (elapsed === '' ? 0 : DURATION_CELLS + GAP.length) - STATE_RESERVE - GAP.length;`, to: `const reserved = width - STATE_RESERVE - GAP.length;` },
   { file: PREVIEW, name: `P-g: the canned agents name no model (i6)`, from: `const MODEL = 'claude-opus-5-5';`, to: `const MODEL = undefined;` },
   { file: PREVIEW, name: `P-g: the canned agents carry no version (i6)`, from: `versions: new Map([['p_done', VERSION], ['p_work', VERSION]])`, to: `versions: new Map()` },
+  // P-g2: the harness name stays on row 1 (recorder spec §3.11, D286; checks j1-j3). Seven mutants retired with the
+  // code they broke: row 1a's three (its …, its ink, its reach into the state cell's columns) and P-g's four on the
+  // name's beside-test (D285's fixed 8, its min-title form, its no-model form, moving only when the model fits).
+  { file: OPEN_PANE, name: `P-g2: the name cut from the left (j1)`, from: `fitLine(marked(header.name, 'muted'), spare)`, to: `fitLine(marked(cells(header.name) > spare ? '…' + Array.from(header.name).slice(-(spare - 1)).join('') : header.name, 'muted'), spare)` },
+  { file: OPEN_PANE, name: `P-g2: the name kept below NAME_MIN (j1)`, from: `named && spare >= Math.min(NAME_MIN, cells(header.name)) ?`, to: `named && spare >= 1 ?` },
+  { file: OPEN_PANE, name: `P-g2: a short name dropped though it fits whole (j4, run #38)`, from: `named && spare >= Math.min(NAME_MIN, cells(header.name)) ?`, to: `named && spare >= NAME_MIN ?` },
+  { file: OPEN_PANE, name: `P-g2: the name's room ignores the ordinal (j1, run #38)`, from: `const spare = left - ordinal - cells(header.title)`, to: `const spare = left - cells(header.title)` },
+  { file: OPEN_PANE, name: `P-g2: the name's room ignores the gap (j1, run #38)`, from: `cells(header.title) - GAP.length - cells(version.text) - cells(model.text);`, to: `cells(header.title) - cells(version.text) - cells(model.text);` },
+  { file: OPEN_PANE, name: `P-g2: the name's room ignores the model (j1, run #38)`, from: `- GAP.length - cells(version.text) - cells(model.text);
+  const name =`, to: `- GAP.length - cells(version.text);
+  const name =` },
+  { file: OPEN_PANE, name: `P-g2: the title cut to 8 before the name (j1, the order)`, from: `const spare = left - ordinal - cells(header.title) - GAP.length`, to: `const spare = left - ordinal - Math.min(cells(header.title), TITLE_FLOOR) - GAP.length` },
+  { file: OPEN_PANE, name: `P-g2: the name given its whole width, never cut (j3)`, from: `fitLine(marked(header.name, 'muted'), spare)`, to: `marked(header.name, 'muted')` },
 ];

@@ -412,6 +412,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A themed pane's harness name stays on row 1** (recorder spec v0.7.30 P-g2, §3.11, D286; `src/open_pane.ts`).
+  Alex's reading of live panes at i7 (2026-12-01): at 78 columns the themed `Socrates` pane moved
+  `socrates-analyst` to a row of its own under a pane already drawn, while the unthemed
+  `aristotle-analyst` was simply cut on row 1. Now the harness name stays on row 1, gives way first, cut
+  from the right with `…` (no role) to 3 cells and then dropped; then D285's ladder (title to 8, model,
+  title to 3, version). Row 1 is always one row: `nameRow()`, row 1a and D285's fixed-8 name test are
+  removed, and with them both bands where a themed pane had moved its name and drew no model, and the row a
+  themed pane gained at its first response. *What breaks:* a themed pane at narrow widths no longer shows
+  its harness name anywhere on the open pane (§6.5 had said it is never dropped). Harmless while a theme
+  binds by name; to revisit when profile binding (U20) lets one theme title many agents. `headLines`, the
+  card and the table are unchanged. Tests rewritten for row 1a (d2, d7, d13(b), e9, the themed i4 cases,
+  the preview) and a one-row sweep added (j2: themed and unthemed, model and version present or not, 54 to
+  200 columns), each shown failing against the old `open_pane`. Mutants: 7 retired with the code they broke,
+  2 re-anchored, 4 new.
 - **The band, its strips and its waves exist from the agent's first transcript line, not its first tool
   start** (recorder spec v0.7.25 P-f2, §3.9, D281, amending Q8c and §5.1; `src/fold.ts`,
   `src/project.ts`). `fold` keeps `line_t`, the smallest stamp of an `agent_spawned`, `token_delta`,
