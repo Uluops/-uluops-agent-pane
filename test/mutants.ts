@@ -7972,7 +7972,7 @@ function count(value: number): string {
   { file: FOLD, name: `Facts.ends keeps the earliest 64, not the latest (D287)`, from: `return made.length > MAX_ENDS ? made.slice(made.length - MAX_ENDS) : made;`, to: `return made.length > MAX_ENDS ? made.slice(0, MAX_ENDS) : made;` },
   { file: DERIVE, name: `the main thread's later work does not clear the session end (spec 6.2)`, from: `if (mainActive !== null && mainActive > ended.t) return null;`, to: `` },
   { file: DERIVE, name: `a main thread's work at the end clears it (spec 6.2)`, from: `if (mainActive !== null && mainActive > ended.t) return null;`, to: `if (mainActive !== null && mainActive >= ended.t) return null;` },
-  { file: DERIVE, name: `a main call is no main activity (spec 6.2)`, from: `return [...ticks, ...calls.map((c) => c.t)].reduce`, to: `return [...ticks].reduce` },
+  { file: DERIVE, name: `a main call is no main activity (spec 6.2)`, from: `return [...ticks, ...calls.map((c) => c.t)].reduce`, to: `return [...ticks, ...calls.map(() => 0)].reduce` },
   { file: TTY, name: `the view line is given no main activity (spec 6.2)`, from: `mainActive: mainActiveAt(this.ingest.mainThread), clock`, to: `mainActive: null, clock` },
   { file: INGEST, name: `an agent's call times survive its file restarting (D291)`, from: `        this.callStart.delete(agent.id);\n`, to: `` },
   { file: INGEST, name: `the main's call times survive its transcript restarting (D291)`, from: `    this.callStart.delete(null);\n`, to: `` },
