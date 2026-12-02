@@ -347,6 +347,15 @@ test('an agent born after an end is not stopped by it: a block seen first at 500
   assert.equal(endOf({ ...lifeOf([start(1)]), act_t: null, born_t: null }, [{ t: 1, reason: 'x' }, { t: 5, reason: 'y' }])?.t, 1, 'no anchor at all: the first end');
 });
 
+test('past the cap an agent cut at a dropped end stops at the earliest end kept (D287 limit)', () => {
+  const ends = Array.from({ length: 100 }, (_, k) => endedAs(k + 1, `r${k + 1}`));
+  const facts = foldAll(NO_FACTS, [as('a', start(1)), as('a', call(2)), ...ends]);
+  const a = facts.instances.get('a') as AgentFacts;
+  assert.equal(facts.ends.length, 64);
+  assert.equal(endOf(a.life, facts.ends)?.t, 37, 'its own end, 2, is gone: the earliest kept one stops it');
+  assert.equal(stoppedAt(atEnd(a, facts.ends).life), 37);
+});
+
 test('derive gives the same answer for the same facts and now, and leaves them unchanged', () => {
   const agent = agentOf([start(1), call(2), block(3), answer(4)]);
   const before = structuredClone(agent);

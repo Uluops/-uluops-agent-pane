@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
-import { DORMANT_MS, fold, foldAll, NO_FACTS, wakeOf, type AgentFacts, type Facts } from '../src/fold.js';
+import { DORMANT_MS, fold, foldAll, MAX_ENDS, NO_FACTS, wakeOf, type AgentFacts, type Facts } from '../src/fold.js';
 import { Ingest } from '../src/ingest.js';
 import { isSeverity } from '../src/severity.js';
 import { EMPTY_CARRY, normalize, type Carry, type HookRecord, type PaneEvent, type StageRecord } from '../src/normalize.js';
@@ -309,6 +309,27 @@ test('a session end belongs to the session: it makes no instance, and every end 
   assert.equal(facts.instances.size, 0);
   assert.deepEqual(foldAll(facts, [ended(8, 'later')]).ends.map((e) => e.reason), ['older', 'first', 'later']);
   assert.deepEqual(foldAll(NO_FACTS, [ended(3, 'older'), ended(5, 'first')]).ends, facts.ends);
+});
+
+test('two ends at one time are ordered by reason, whichever arrives first (D287)', () => {
+  const ended = (t: number, reason: string) => event('session_ended', t, { reason }, { agent_instance_id: 'session' });
+  const one = foldAll(NO_FACTS, [ended(5, 'exit'), ended(5, 'clear')]).ends;
+  const other = foldAll(NO_FACTS, [ended(5, 'clear'), ended(5, 'exit')]).ends;
+  assert.deepEqual(one, [{ t: 5, reason: 'clear' }, { t: 5, reason: 'exit' }]);
+  assert.deepEqual(other, one, 'same ends list in either arrival order');
+});
+
+test('only the latest MAX_ENDS ends are kept, in order, so a spool of distinct SessionEnds cannot grow the facts without bound', () => {
+  const ended = (t: number) => event('session_ended', t, { reason: `r${t}` }, { agent_instance_id: 'session' });
+  const times = Array.from({ length: 100 }, (_, k) => k + 1);
+  const all = foldAll(NO_FACTS, times.map(ended)).ends;
+  assert.equal(MAX_ENDS, 64);
+  assert.deepEqual(all.map((e) => e.t), times.slice(100 - MAX_ENDS), 'the latest 64, order intact');
+  const reversed = foldAll(NO_FACTS, [...times].reverse().map(ended)).ends;
+  assert.deepEqual(reversed, all, 'arrival order decides nothing, the cap included');
+  const stepwise = times.reduce((facts, t) => foldAll(facts, [ended(t)]), NO_FACTS).ends;
+  assert.deepEqual(stepwise, all, 'one at a time, across calls, gives the same');
+  assert.deepEqual(foldAll(foldAll(NO_FACTS, times.map(ended)), [ended(3)]).ends, all, 'an end older than every kept one is dropped');
 });
 
 test('event data of the wrong type is skipped and counted, never folded (ship run #24)', () => {
