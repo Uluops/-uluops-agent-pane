@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { atEnd, blockSpans, blockState, derive, endOf, failing, finished, mainBlock, standingEnd, stopCause, stoppedAt, unrecordedAnswers, type MainFacts, type Signal } from '../src/derive.js';
-import { foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
+import { foldAll, NO_FACTS, wakeOf, type AgentFacts, type Facts } from '../src/fold.js';
 import { shuffled } from './shuffled.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from '../src/normalize.js';
 
@@ -124,6 +124,15 @@ test('stoppedAt is the stronger stop, or nothing, and a flag\'s mtime never sets
   assert.equal(stoppedAt(lifeOf([stop(9000), flag(1000)])), 9000);
   assert.equal(stoppedAt(lifeOf([flag(1000)])), 1000);
   assert.equal(stoppedAt(lifeOf([start(1)])), null);
+});
+
+test('stoppedAt: a stop at the very time of the last activity stands, whatever flag follows it', () => {
+  assert.equal(stoppedAt(lifeOf([start(1), call(5000), stop(5000), flag(8000)])), 5000, 'done === act_t: >=, not >');
+});
+
+test('stoppedAt: a resumed agent reports its old stop, or an old flag, rather than nothing', () => {
+  assert.equal(stoppedAt(lifeOf([start(1), stop(2000), call(3000), flag(9000)])), 2000, 'done before act, flag later: done wins `done ?? flag`');
+  assert.equal(stoppedAt(lifeOf([start(5000), call(6000), flag(1000)])), 1000, 'no stop at all and a flag that does not count: the flag');
 });
 
 test('a finished agent says what ended it, and a running one says nothing (D127)', () => {
@@ -311,6 +320,19 @@ test('the end stands exactly while nothing is timed after it', () => {
   assert.deepEqual(standingEnd(foldAll(stood, [flag(9)])), { t: 5, reason: 'exit' }, 'a late stop is not a resume');
   assert.deepEqual(standingEnd(foldAll(stood, [call(5, 'z', 'Read')])), { t: 5, reason: 'exit' }, 'at the end is not after it');
   assert.equal(standingEnd(NO_FACTS), null);
+});
+
+test('an agent cut at the first end, woken, cut at the second and woken again: the wave starts at the last wake', () => {
+  const MIN = 60_000;
+  const events = [as('a', start(0)), as('a', tokens(1)), as('a', call(2)), as('a', tokens(45 * MIN)), as('a', call(45 * MIN + 1, 'w1')), as('a', tokens(95 * MIN)), as('a', call(95 * MIN + 1, 'w2'))];
+  const life = foldAll(NO_FACTS, events).instances.get('a')!.life;
+  assert.equal(wakeOf(life, [30 * MIN, 80 * MIN]), 95 * MIN, 'the last wake, after the second end');
+  assert.equal(wakeOf(life, [30 * MIN]), 45 * MIN, 'with the first end alone the earlier wake is the last');
+  assert.equal(wakeOf(life, [80 * MIN]), 95 * MIN);
+  // The second end followed only by a quick reply: the earlier wake stands, which the last end alone would lose.
+  const quick = foldAll(NO_FACTS, [as('a', start(0)), as('a', tokens(1)), as('a', call(2)), as('a', tokens(45 * MIN)), as('a', call(45 * MIN + 1, 'w1')), as('a', tokens(82 * MIN)), as('a', call(82 * MIN + 1, 'w2'))]).instances.get('a')!.life;
+  assert.equal(wakeOf(quick, [30 * MIN, 80 * MIN]), 45 * MIN, 'a two-minute reply is no wake: the first wake stands');
+  assert.equal(wakeOf(quick, [80 * MIN]), null, 'the second end alone has no wake after it');
 });
 
 const endedAs = (t: number, reason: string) => event('session_ended', t, { reason }, { agent_instance_id: 'session' });
