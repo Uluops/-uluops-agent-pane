@@ -167,6 +167,13 @@ test('every signal has its mood, and a theme has no say in it', () => {
   assert.equal(moods([start(1), call(1, 'Bash')], 25_000).signal, 'long_tool');
 });
 
+test('quiet_s: a long call shows how long the oldest call has been open; a stalled agent holding one keeps the quiet time', () => {
+  const long = viewOf([start(1000), call(1000, 'Bash'), call(15_000, 'Read')], {}, 25_000);
+  assert.deepEqual([long.status.signal, long.status.quiet_s], ['long_tool', 24], 'the oldest call, though a second call reset the quiet time to 10');
+  const stalled = viewOf([start(1000), call(1000, 'Bash'), touch(100_000, '/w/a', 'read')], {}, 700_000);
+  assert.deepEqual([stalled.status.signal, stalled.status.quiet_s], ['stalled', 600], 'quiet since 100 s, not open since 1 s (699)');
+});
+
 test('an error kind reaches the lead, and the cause of a stop reaches the header (D107, D127)', () => {
   const failed = viewOf([start(1), event('agent_error', 2, { kind: 'rate_limit' })]);
   assert.equal(failed.status.error_kind, 'rate_limit');
