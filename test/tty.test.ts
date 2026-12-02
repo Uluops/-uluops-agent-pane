@@ -262,7 +262,8 @@ function slowTerminal(room: number) {
 /** Whether written text ends on a whole frame: its last frame has every row, and its last row, drawn after
  *  the erase below, every cell. Frames end on their last row's text, not on an erase (the last column). */
 function endsWhole(text: string, cols = 80, rows = 8): boolean {
-  const frame = text.slice(text.lastIndexOf('\u001b[H'));
+  if (!text.endsWith('\u001b[?2026l')) return false; // A frame still held by the terminal isn't shown.
+  const frame = text.slice(text.lastIndexOf('\u001b[H'), -'\u001b[?2026l'.length);
   const at = frame.lastIndexOf('\u001b[J');
   return at !== -1 && frame.split('\r\n').length === rows && cells(frame.slice(at + 3).replace(/\u001b\[[0-9;]*m/gu, '')) === cols;
 }
@@ -416,7 +417,7 @@ test('live, the screen draws on each arrival and at least once a second; it poll
   const { io, screen, advance, queue } = fakeIo();
   const view = run(io, follower(session()));
   for (let n = 0; n < 5 && queue[0]?.ms === 0; n += 1) advance(0); // finish replay
-  const drawn = () => screen.written.filter((w) => w.startsWith('\u001b[H')).length;
+  const drawn = () => screen.written.filter((w) => w.startsWith('\u001b[?2026h\u001b[H')).length;
   assert.equal(queue[0]?.ms, POLL_MS);
   const settled = drawn();
   advance(POLL_MS);
@@ -434,7 +435,7 @@ test('replaying, the screen draws at most once a second, and polls again at once
   Object.defineProperty(f, 'replaying', { get: () => true });
   f.step = () => ({ ...step(), more: true, changed: true });
   const view = run(io, f);
-  const drawn = () => screen.written.filter((w) => w.startsWith('\u001b[H')).length;
+  const drawn = () => screen.written.filter((w) => w.startsWith('\u001b[?2026h\u001b[H')).length;
   const first = drawn();
   assert.equal(queue[0]?.ms, 0, 'more to read: no wait');
   for (let n = 0; n < 9; n += 1) advance(100);
@@ -454,9 +455,9 @@ test('a failure in a tick gives the terminal back and ends with 1, keeping what 
   assert.equal(screen.written.at(-1), '\u001b[?25h\u001b[?1049l');
 });
 
-test('a frame overwrites the last: home, each row erased then drawn, the rest erased before the last row', () => {
-  assert.equal(paintScreen(['a', 'b']), '\u001b[H\u001b[2Ka\r\n\u001b[Jb');
-  assert.equal(paintScreen([]), '\u001b[H\u001b[J');
+test('a frame overwrites the last: home, each row erased then drawn, the rest erased before the last row, all in one synchronized update', () => {
+  assert.equal(paintScreen(['a', 'b']), '\u001b[?2026h\u001b[H\u001b[2Ka\r\n\u001b[Jb\u001b[?2026l');
+  assert.equal(paintScreen([]), '\u001b[?2026h\u001b[H\u001b[J\u001b[?2026l');
 });
 
 /**
@@ -498,6 +499,33 @@ test('a full-width frame keeps its last column (Alex 2026-11-30: the clock and t
   assert.deepEqual(screenOf(15, 4, before).map((row) => row.at(-1)), [' ', ' ', ' ', ' ']);
 });
 
+/**
+ * Every state a terminal may present while a frame is written, as the screen model reads it. A terminal
+ * can paint between any two bytes, except inside a synchronized update (`ESC[?2026h` to `ESC[?2026l`),
+ * which it holds until the update ends. Cut points are between tokens, so an escape is never split.
+ */
+function presentable(cols: number, rows: number, written: string, before: readonly string[]): string[][] {
+  const tokens = written.match(/\u001b\[[0-9;?]*[@-~]|[^]/gu) ?? [];
+  const states: string[][] = [];
+  let held = false;
+  for (let n = 0; n <= tokens.length; n += 1) {
+    if (!held) states.push(screenOf(cols, rows, tokens.slice(0, n).join(''), before));
+    const token = tokens[n];
+    if (token === '\u001b[?2026h') held = true;
+    if (token === '\u001b[?2026l') held = false;
+  }
+  return states;
+}
+
+test('a redrawn frame never shows a row half-drawn (Alex 2026-12-02: rows flickered at random)', () => {
+  // The same frame drawn over itself: every state the terminal may show must be that frame. Unsynchronized,
+  // each row is blank between its erase and its text, and iTerm2 3.7.7 showed that blank on a random row.
+  const rows = ['view line 08:43', '┌─ pane ──────┐', '│ DONE       │', '└─────────────┘'].map((row) => row.padEnd(15, '·').slice(0, 15));
+  const states = presentable(15, 4, paintScreen(rows), rows);
+  assert.ok(states.length >= 2, 'the states before and after the frame are both presentable');
+  for (const state of states) assert.deepEqual(state, rows);
+});
+
 test('a real frame reads back whole, last column included', () => {
   const rows = replayed(session(), { depth: 'none' }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
   assert.ok(rows.length === 10 && rows.every((row) => [...row].length === 80), 'one cell a code point, so the model can read it');
@@ -510,7 +538,7 @@ test('a frame leaves nothing of the last behind it: a shorter row, and the rows 
   assert.deepEqual(screenOf(10, 4, paintScreen(['ab', 'cd']), stale), ['ab'.padEnd(10), 'cd'.padEnd(10), ' '.repeat(10), ' '.repeat(10)]);
 });
 
-const frames = (written: readonly string[]) => written.filter((w) => w.startsWith('\u001b[H'));
+const frames = (written: readonly string[]) => written.filter((w) => w.startsWith('\u001b[?2026h\u001b[H'));
 const caughtUp = (advance: (ms: number) => unknown, queue: readonly { ms: number }[]) => {
   for (let n = 0; n < 10 && queue[0]?.ms === 0; n += 1) advance(0);
 };
@@ -666,7 +694,7 @@ const SGR = new RegExp(`^\\u001b\\[${FG}(?:;${BG})?m$`);
 // U13b. The only escape codes on screen are the painter's: the screen's own, and SGR from `sgr`: the state
 // table's foreground-and-ground pairs, a grounded pane's pairs, and a lone foreground for the grey and a kept
 // accent on the terminal's background (recorder spec §7.3).
-const SCREEN_CODES = new Set(['\u001b[H', '\u001b[2K', '\u001b[J', '\u001b[0m']);
+const SCREEN_CODES = new Set(['\u001b[?2026h', '\u001b[?2026l', '\u001b[H', '\u001b[2K', '\u001b[J', '\u001b[0m']);
 const escapes = (text: string) => text.match(/\u001b(\[[0-9;?]*[ -/]*[@-~]|.)/gu) ?? [];
 
 function replayed(home: string, options = {}) {
