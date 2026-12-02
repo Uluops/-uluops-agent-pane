@@ -516,7 +516,7 @@ test('i6: event 0.3 takes token_delta with and without model, and refuses one of
 
 test('i6: a view folded from a fixture reaches HeaderNode.model in its short form, and null, not undefined, with none', () => {
   const HEALTH = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
-  const SIGNALS: Signals = { signal: 'working', active: ['working'], block_s: null, age_s: 0 };
+  const SIGNALS: Signals = { signal: 'working', active: ['working'], block_s: null, age_s: 0, tool_s: null };
   const nodeOf = (events: readonly PaneEvent[]): HeaderNode => {
     const view = project(agentOf(events), SIGNALS, HEALTH);
     return applyLayout(layout, view, plain, { tier: 'focus', ordinal: null }).regions.find((r) => r.region === 'header') as HeaderNode;
@@ -533,7 +533,7 @@ test('i6: a view folded from a fixture reaches HeaderNode.model in its short for
 
 test('i6: project always writes identity.model, over one a spawn record\'s spread carried', () => {
   const HEALTH = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
-  const SIGNALS: Signals = { signal: 'working', active: ['working'], block_s: null, age_s: 0 };
+  const SIGNALS: Signals = { signal: 'working', active: ['working'], block_s: null, age_s: 0, tool_s: null };
   const spawn = ev('agent_spawned', 0, { agent: { name: 'scout', model: 'claude-planted-1' } });
   const view = project(agentOf([spawn]), SIGNALS, HEALTH);
   assert.equal(view.identity.model, null);

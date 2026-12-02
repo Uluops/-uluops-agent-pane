@@ -412,6 +412,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Session ends are a list; the in-tool age is the oldest call's** (spec v0.14.0 D287, D136, D290, run #37
+  triage; `src/fold.ts`, `src/derive.ts`, `src/frame.ts`, `src/wave.ts`, `src/tty.ts`, `src/project.ts`).
+  - *D287.* A session that ends more than once under one id (`claude --resume` keeps it, so its spool
+    holds two `SessionEnd`s, measured 2026-12-02) stretched an agent cut at the first end to the second.
+    `Facts.ended` is now `Facts.ends`, every end in time order, and `atEnd` stops an agent at the first end
+    at or after its last activity (`act_t`, the measure `finished` uses). The view line still names the
+    latest end while no agent acts after it. `atEnd`, `member` and `wakeOf` take the list (`wakeOf` its
+    times, each end inside the agent's life a stop).
+    Follow-up (run #40, review of the above; tests in `test/derive.test.ts`, `test/fold.test.ts`,
+    `test/tty.test.ts`, each shown failing first):
+    - An agent with no activity is anchored at its birth (`born_t`), not at the first end: one first seen by a
+      `PermissionRequest` after an end was stopped by an end before it existed, and its open prompt hidden as
+      done. With neither, the first end, as before.
+    - `Facts.ends` keeps the latest `MAX_ENDS` (64), sorted by time then reason (security run #40: a spool of
+      distinct-id `SessionEnd`s grew it without bound, an O(n) insert and a scan per agent per frame). *What
+      breaks:* past 64 ends an agent cut at a dropped end is stopped by a later one, the reading from before
+      D287. A stated limit; a real session ends a handful of times.
+    - The view line's `session ended` notice stands only while neither a subagent nor the main thread acts
+      after the end (spec 6.2). It read only subagents, so after a resume where only the main thread worked
+      it kept saying the session had ended. `standingEnd` takes the main thread's latest request or call
+      (`mainActiveAt`, passed in so `fold` and `derive` stay pure) through `Status.mainActive`.
+  - *D136.* `◷ in tool` showed the time since the last event, so a second call reset it. It now shows how
+    long the oldest open call has been open: `derive` returns `tool_s`, and `status.quiet_s` carries it
+    while `long_tool` shows. A stall keeps the quiet time.
+  - *D290.* `wave.ts` `member` says the signal calls an agent with a call open stalled while the strip
+    keeps it live, because a held call writes nothing. Wording only.
+
 - **A themed pane's harness name stays on row 1** (recorder spec v0.7.30 P-g2, §3.11, D286; `src/open_pane.ts`).
   Alex's reading of live panes at i7 (2026-12-01): at 78 columns the themed `Socrates` pane moved
   `socrates-analyst` to a row of its own under a pane already drawn, while the unthemed
@@ -1443,6 +1470,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   spool line arriving more than 5 s after its answer also reads silent until it lands.
 
 ### Fixed
+
+- **Findings by precedence, no findings from a tail, the silent-hook check by call start** (spec v0.14.0
+  D288, D289, D291, run #37 triage; `src/findings.ts`, `src/ingest.ts`; tests in `test/findings.test.ts`
+  and `test/tty.test.ts`).
+  - *D288.* `findingsOf` took the longest shape, so records beat issues in 139 of 264 two-shape reports
+    by 1,124 items. It now takes the first shape a block carries: `categories[].findings[].issues[]`,
+    `issues[]`, `analysis.records[]`, the top level before `result`. A present empty list is a real zero.
+    A `categories` list with no category carrying a `findings` list is no shape, as before: the next shape
+    is read (Alex ruled keep, 2026-12-02; stated in the `findingsOf` comment).
+  - *D289.* `reportEvents` ignores the block of a `transcript_tail` body: findings read `unavailable`
+    (`not counted`), no items, no verdict. The event still carries the body's bytes and source.
+  - *D291.* `silent()` dated an answer by the answer's line, so a prompt asked before the install and
+    answered after it read as unrecorded. It now dates it by the answered call's own line (`tool_use`
+    id, main and subagent). A call whose line was never read keeps the old rule: the answer's time.
+    Follow-up (run #40): the call times were kept globally by `tool_use` id and never pruned, so one
+    transcript's line could re-date another's call, and the map grew for the life of the view. They are now
+    keyed by who made the call (the main thread or an agent id) as well, and an agent's are dropped when its
+    file restarts and the main's when the main transcript does, as the answers are. A call that begins
+    exactly at the install counts.
+  - Wording only: README (`stalled`, findings order, model switch, canary skip, "same name" for ordinals),
+    and comments in `project.ts`, `apply_layout.ts`, `arrange.ts` and `derive.ts` (`CALL_WINDOW_MS`).
+
+- **`stoppedAt` takes the stronger stop** (run #37 triage, tracker a42ff9a7; `src/derive.ts`). It returned
+  the later of the direct stop and the `meta.json` `finished` flag, so the flag file's mtime, written after
+  the stop, set the stop time. It now takes the order `finished` applies: a direct stop that stands, then a
+  flag that counts.
+
+- **Rows no longer flicker** (`src/tty.ts`, Alex 2026-12-02: a blink on a random row, a different one each
+  frame, from the recorder down to the agent list, in iTerm2 3.7.7). `paintScreen` redraws every row as
+  `ESC[2K` then its text, at least once a second, and a terminal may paint between the two. Each frame is
+  now one synchronized update (`ESC[?2026h` ... `ESC[?2026l`), which the terminal holds and shows whole; a
+  terminal without the mode ignores both. Test: every state presentable while a frame is drawn over itself
+  equals that frame (on the old painter row 0 reads blank mid-frame).
 
 - **Every row's last column is drawn** (`src/tty.ts`, Alex 2026-11-30, from a screenshot: the view line's
   clock read `08:4`, and no pane had its right border or corners). `paintScreen` wrote each row and then

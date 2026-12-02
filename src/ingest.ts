@@ -150,6 +150,12 @@ function parse(text: string): Doc | undefined {
  */
 const ANSWERED: ReadonlySet<unknown> = new Set(['user_temporary']);
 
+/** A person's answer: its line's time, and the call it answers (the first `tool_result`'s id), if it names one. */
+interface Answer {
+  readonly t: number;
+  readonly call: string | null;
+}
+
 export class Ingest {
   private readonly agents = new Map<string, Agent>();
   private readonly folder: string;
@@ -179,7 +185,12 @@ export class Ingest {
   private mainTicks: number[] = [];
   private readonly mainMessages = new Set<string>();
   /** D151: when a person answered a prompt (`permissionDecision.source` starting `user`), by who: null is the main thread. */
-  private readonly answered = new Map<string | null, number[]>();
+  private readonly answered = new Map<string | null, Answer[]>();
+  /** D291: when each call's own line was stamped, by who made it (null is the main thread) and `tool_use` id.
+   *  An answer is dated by its call, so a prompt that stood across the install is not read as one the hooks
+   *  missed. Kept per file, as `answered` is, so one transcript cannot re-date another's call, and dropped
+   *  when its file restarts. */
+  private readonly callStart = new Map<string | null, Map<string, number>>();
   /** The subagents' recorded prompts, by agent id. The main thread's are `mainBlocks`. */
   private readonly agentPrompts = new Map<string, number[]>();
 
@@ -295,6 +306,7 @@ export class Ingest {
       if (read.restarted) {
         this.skippedLines.delete(agent.id); // The same lines are about to count again.
         this.answered.delete(agent.id);
+        this.callStart.delete(agent.id);
         this.blocksLost.delete(agent.id);
         agent.held = []; // And so are the held ones.
       }
@@ -349,14 +361,21 @@ export class Ingest {
     this.mainTicks = [];
     this.mainMessages.clear();
     this.answered.delete(null);
+    this.callStart.delete(null);
   }
 
   /** D151: the follower's witness that a hook ran. A person's answer in a transcript with no prompt
    *  recorded for it, older than the grace: `now` is the view's clock. */
   silent(now: number, since = -Infinity): boolean {
-    // An answer from before the hooks were installed had no hook to record it: only later ones count.
+    // A prompt asked before the hooks were installed had no hook to record it, whenever it was answered
+    // (D291): only an answer whose call began at or after the install counts. A call whose line was never
+    // read has no known start, so its answer's own time stands in, as before D291. Pairing and the grace
+    // still run on the answer's time: the prompt is recorded when asked, the answer comes after.
     const missed = (who: string | null, prompts: readonly number[]): boolean =>
-      unrecordedAnswers((this.answered.get(who) ?? []).filter((t) => t >= since), prompts).some((t) => now - t > SILENT_GRACE_MS);
+      unrecordedAnswers(
+        (this.answered.get(who) ?? []).filter((a) => (a.call === null ? a.t : (this.callStart.get(who)?.get(a.call) ?? a.t)) >= since).map((a) => a.t),
+        prompts,
+      ).some((t) => now - t > SILENT_GRACE_MS);
     if (missed(null, this.mainBlocks)) return true;
     return [...this.answered.keys()].some((who) => who !== null && missed(who, this.agentPrompts.get(who) ?? []));
   }
@@ -364,9 +383,21 @@ export class Ingest {
   private noteAnswer(who: string | null, line: Doc, t: number): void {
     const said = line['permissionDecision'];
     if (!isDoc(said) || !ANSWERED.has(said['source'])) return;
+    const asked = blocksOf(line).find((block) => block['type'] === 'tool_result')?.['tool_use_id'];
     const times = this.answered.get(who) ?? [];
-    times.push(t);
+    times.push({ t, call: typeof asked === 'string' ? asked : null });
     this.answered.set(who, times);
+  }
+
+  /** D291: a call's start is its own line's time, kept by id for the answer that names it. */
+  private noteCalls(who: string | null, line: Doc, t: number): void {
+    if (line['type'] !== 'assistant') return;
+    for (const block of blocksOf(line)) {
+      if (block['type'] !== 'tool_use' || typeof block['id'] !== 'string') continue;
+      const starts = this.callStart.get(who) ?? new Map<string, number>();
+      starts.set(block['id'], t);
+      this.callStart.set(who, starts);
+    }
   }
 
   /** A new message is a new request; a result or an interrupt answers a prompt (D149). Repeat lines
@@ -381,6 +412,7 @@ export class Ingest {
         this.mainTicks.push(t);
       }
     }
+    this.noteCalls(null, line, t);
     // D152: a call is kept by id, with its line's time; the asking call is the one stamped just before its prompt.
     if (line['type'] === 'assistant') {
       for (const block of blocksOf(line)) {
@@ -570,6 +602,7 @@ export class Ingest {
     }
     const time = lineTime(line); // An admitted line has a real one.
     this.newestLineMs = Math.max(this.newestLineMs, time);
+    this.noteCalls(agent.id, line, time);
     if (blocksOf(line).some((block) => block['type'] === 'tool_result')) this.noteAnswer(agent.id, line, time);
     const start = isStart(line);
     if (start && agent.joined === undefined && agent.unnamedStart === undefined) {

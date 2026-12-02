@@ -30,9 +30,9 @@ function memberAt(events: PaneEvent[], id: string, now: number) {
   const facts: Facts = foldAll(NO_FACTS, events);
   const raw = facts.instances.get(id);
   assert.ok(raw !== undefined, id);
-  const agent = atEnd(raw, facts.ended);
+  const agent = atEnd(raw, facts.ends);
   const signals = derive(agent, now);
-  return member(project(agent, signals, HEALTH), signals, raw.life, facts.ended);
+  return member(project(agent, signals, HEALTH), signals, raw.life, facts.ends);
 }
 
 test('c1: a member ends at its stop, at an ended session, or runs to now', () => {
@@ -111,6 +111,16 @@ test('c1: an agent the session\'s end left running, resumed later, starts its wa
   const resumed = T0 + 2 * 60 * MIN;
   const events = [spawn('a', T0), ...turn('a', T0 + 1000), ended(T0 + 5000), ...turn('a', resumed)];
   assert.equal(memberAt(events, 'a', resumed + 5000)?.born, resumed);
+});
+
+test('c1: a member cut at the first end, woken, cut at the second and woken again starts at the last wake (D287)', () => {
+  const [e1, e2] = [T0 + 30 * MIN, T0 + 80 * MIN];
+  const early = [spawn('a', T0), ...turn('a', T0 + 1000), ended(e1), ...turn('a', T0 + 45 * MIN), ended(e2)];
+  const last = T0 + 95 * MIN;
+  assert.equal(memberAt([...early, ...turn('a', last)], 'a', last + 5000)?.born, last, 'the second wake, not the first');
+  // The second end followed only by a two-minute reply: the first wake is the last real one.
+  const quick = T0 + 82 * MIN;
+  assert.equal(memberAt([...early, ...turn('a', quick)], 'a', quick + 5000)?.born, T0 + 45 * MIN, 'a quick reply is no wake; the first wake stands');
 });
 
 const m = (id: string, born: number, end: number, held = false): Member => ({ id, born, end, held });

@@ -927,23 +927,23 @@ export function foldAll(`,
   },
   {
     file: FOLD,
-    name: `the last end stands by arrival`,
-    from: `if (ended === null || t >= ended.t) ended =`,
-    to: `ended =`,
+    name: `the ends are kept by arrival, not by time (D287)`,
+    from: `const at = ends.findIndex(after);`,
+    to: `const at = -1;`,
   },
   {
     file: FOLD,
-    name: `the earliest end stands`,
-    from: `t >= ended.t`,
-    to: `t < ended.t`,
+    name: `the ends are kept latest first (D287)`,
+    from: `const after = (e: SessionEnd) => e.t > end.t ||`,
+    to: `const after = (e: SessionEnd) => e.t < end.t ||`,
   },
   {
     file: FOLD,
     name: `a session end makes an instance`,
-    from: `      if (ended === null || t >= ended.t) ended = { t, reason: typeof reason === 'string' ? reason : 'unknown' };
+    from: `      ends = endsWith(ends, { t, reason: typeof reason === 'string' ? reason : 'unknown' });
       continue;
 `,
-    to: `      if (ended === null || t >= ended.t) ended = { t, reason: typeof reason === 'string' ? reason : 'unknown' };
+    to: `      ends = endsWith(ends, { t, reason: typeof reason === 'string' ? reason : 'unknown' });
 `,
   },
   {
@@ -1273,8 +1273,8 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `a stop at the same moment ignored`,
-    from: `done >= acted`,
-    to: `done > acted`,
+    from: `const direct = done !== null && (acted === null || done >= acted);`,
+    to: `const direct = done !== null && (acted === null || done > acted);`,
   },
   {
     file: DERIVE,
@@ -1291,19 +1291,28 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `flag stop has no time`,
-    from: `const times = [life.done_t, life.flag_t].filter((t) => t !== null);`,
-    to: `const times = [life.done_t].filter((t) => t !== null);`,
+    from: `  if (flag !== null && finished(life)) return flag;
+  return done ?? flag;`,
+    to: `  return done;`,
   },
   {
     file: DERIVE,
-    name: `earlier stop outranks the later`,
-    from: `return times.length > 0 ? Math.max(...times) : null;`,
-    to: `return times.length > 0 ? Math.min(...times) : null;`,
+    name: `stoppedAt ignores a direct stop at the moment of the last activity`,
+    from: `  if (done !== null && (acted === null || done >= acted)) return done;`,
+    to: `  if (done !== null && (acted === null || done > acted)) return done;`,
+  },
+  {
+    file: DERIVE,
+    name: `the flag's time outranks a direct stop that stands (a42ff9a7)`,
+    from: `  if (done !== null && (acted === null || done >= acted)) return done;
+  if (flag !== null && finished(life)) return flag;`,
+    to: `  if (flag !== null && finished(life)) return flag;
+  if (done !== null && (acted === null || done >= acted)) return done;`,
   },
   {
     file: DERIVE,
     name: `session end not applied`,
-    from: `  return { ...agent, life: { ...life, done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t) } };
+    from: `  return { ...agent, life: { ...life, done_t: end.t, end_t: end.t, ticks: inOrder(life.ticks, end.t) } };
 `,
     to: `  return agent;
 `,
@@ -1311,14 +1320,14 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `session end leaves blocks open`,
-    from: `done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
-    to: `done_t: ended.t, end_t: ended.t`,
+    from: `done_t: end.t, end_t: end.t, ticks: inOrder(life.ticks, end.t)`,
+    to: `done_t: end.t, end_t: end.t`,
   },
   {
     file: DERIVE,
     name: `session end stops nothing`,
-    from: `done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
-    to: `end_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
+    from: `done_t: end.t, end_t: end.t, ticks: inOrder(life.ticks, end.t)`,
+    to: `end_t: end.t, ticks: inOrder(life.ticks, end.t)`,
   },
   {
     file: DERIVE,
@@ -1337,8 +1346,8 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `a session end keeps no mark`,
-    from: `done_t: ended.t, end_t: ended.t, ticks`,
-    to: `done_t: ended.t, ticks`,
+    from: `done_t: end.t, end_t: end.t, ticks`,
+    to: `done_t: end.t, ticks`,
   },
   {
     file: DERIVE,
@@ -1397,8 +1406,8 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `session end moves an earlier stop`,
-    from: `if (ended === null || finished(life)) return agent;`,
-    to: `if (ended === null) return agent;`,
+    from: `const end = finished(life) ? null : endOf(life, ends);`,
+    to: `const end = endOf(life, ends);`,
   },
   {
     file: DERIVE,
@@ -1433,20 +1442,20 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `a stopped tool is long`,
-    from: `openTools.length > 0 && !stopped &&`,
-    to: `openTools.length > 0 &&`,
+    from: `oldestTool !== null && !stopped && now - oldestTool`,
+    to: `oldestTool !== null && now - oldestTool`,
   },
   {
     file: DERIVE,
     name: `long_tool from the newest call`,
-    from: `now - Math.min(...openTools) >= LONG_TOOL_MS`,
-    to: `now - Math.max(...openTools) >= LONG_TOOL_MS`,
+    from: `(oldest === null || t < oldest ? t : oldest)`,
+    to: `(oldest === null || t > oldest ? t : oldest)`,
   },
   {
     file: DERIVE,
     name: `long_tool a moment late`,
-    from: `now - Math.min(...openTools) >= LONG_TOOL_MS`,
-    to: `now - Math.min(...openTools) > LONG_TOOL_MS`,
+    from: `now - oldestTool >= LONG_TOOL_MS`,
+    to: `now - oldestTool > LONG_TOOL_MS`,
   },
   {
     file: DERIVE,
@@ -2845,7 +2854,7 @@ function count(value: number): string {
   {
     file: FRAME,
     name: `a session's end is not applied`,
-    from: `const agent = atEnd(raw, facts.ended);`,
+    from: `const agent = atEnd(raw, facts.ends);`,
     to: `const agent = raw;`,
   },
   {
@@ -3304,7 +3313,7 @@ function count(value: number): string {
   {
     file: PROJECT,
     name: `the quiet age is lost`,
-    from: `quiet_s: signals.age_s,`,
+    from: `quiet_s: signals.signal === 'long_tool' ? signals.tool_s : signals.age_s,`,
     to: `quiet_s: null,`,
   },
   {
@@ -4302,8 +4311,8 @@ function count(value: number): string {
   {
     file: FINDINGS,
     name: `keyless block is empty`,
-    from: `return lists.length === 0 ? null : lists.reduce(`,
-    to: `return lists.length === 0 ? [] : lists.reduce(`,
+    from: `return roots.flatMap(shapes)[0] ?? null;`,
+    to: `return roots.flatMap(shapes)[0] ?? [];`,
   },
   {
     file: FINDINGS,
@@ -4414,12 +4423,6 @@ function count(value: number): string {
     return undefined;
   }`,
     to: `  return JSON.parse(last) as unknown;`,
-  },
-  {
-    file: FINDINGS,
-    name: `a tie takes the later shape`,
-    from: `(list.length > best.length ? list : best)`,
-    to: `(list.length >= best.length ? list : best)`,
   },
   {
     file: FINDINGS,
@@ -4619,7 +4622,7 @@ function count(value: number): string {
   {
     file: TTY,
     name: `a running agent’s report is read`,
-    from: `      if (!finished(atEnd(raw, this.facts.ended).life)) continue;
+    from: `      if (!finished(atEnd(raw, this.facts.ends).life)) continue;
 `,
     to: ``,
   },
@@ -5310,8 +5313,13 @@ function count(value: number): string {
 `, to: `` },
   { file: TTY, name: `a terminal read error keeps the view`, from: `    keyboard.on('error', onGone);
 `, to: `` },
-  { file: INGEST, name: `the silent check's pairing ignores the spool`, from: `.filter((t) => t >= since), prompts)`, to: `.filter((t) => t >= since), [])` },
-  { file: INGEST, name: `an answer from before the install counts`, from: `.filter((t) => t >= since)`, to: `.filter(() => true)` },
+  { file: INGEST, name: `the silent check's pairing ignores the spool`, from: `.map((a) => a.t),
+        prompts,`, to: `.map((a) => a.t),
+        [],` },
+  { file: INGEST, name: `an answer from before the install counts`, from: `>= since).map(`, to: `>= -Infinity).map(` },
+  { file: INGEST, name: `an answer is dated by its own line, not its call (D291)`, from: `: (this.callStart.get(who)?.get(a.call) ?? a.t)`, to: `: a.t` },
+  { file: FINDINGS, name: `findings take the longest shape again (D288)`, from: `return roots.flatMap(shapes)[0] ?? null;`, to: `const all = roots.flatMap(shapes); return all.length === 0 ? null : all.reduce((best, list) => (list.length > best.length ? list : best));` },
+  { file: FINDINGS, name: `a transcript tail is read for findings (D289)`, from: `m.source === 'transcript_tail' ? undefined : found`, to: `found` },
   { file: INGEST, name: `any source starting user is an answer`, from: `!ANSWERED.has(said['source'])`, to: `!String(said['source']).startsWith('user')` },
   { file: TTY, name: `the silent check is given no install time`, from: `this.ingest.silent(now, this.hookWatch?.installedAt?.())`, to: `this.ingest.silent(now)` },
   { file: INSTALL, name: `the watch knows no install time`, from: `return this.changedMs;`, to: `return undefined;` },
@@ -6628,14 +6636,14 @@ function count(value: number): string {
   {
     file: FOLD,
     name: `a session end is no stop for the wake`,
-    from: `const inside = ended !== null && life.born_t !== null && ended > life.born_t;`,
-    to: `const inside = false;`,
+    from: `const stops = ends.reduce((held, end) => (life.born_t !== null && end > life.born_t ? inSet(held, end) : held), life.stops);`,
+    to: `const stops = life.stops;`,
   },
   {
     file: FOLD,
     name: `an end before the birth is a stop`,
-    from: `&& ended > life.born_t;`,
-    to: `&& ended >= 0;`,
+    from: `life.born_t !== null && end > life.born_t ? inSet(held, end)`,
+    to: `end >= 0 ? inSet(held, end)`,
   },
   {
     file: FOLD,
@@ -7433,8 +7441,8 @@ function count(value: number): string {
   {
     file: FOLD,
     name: `a session end's reason is taken whatever it is`,
-    from: `reason: typeof reason === 'string' ? reason : 'unknown' };`,
-    to: `reason: reason as string };`,
+    from: `ends = endsWith(ends, { t, reason: typeof reason === 'string' ? reason : 'unknown' });`,
+    to: `ends = endsWith(ends, { t, reason: reason as string });`,
   },
   {
     file: 'src/hook.ts',
@@ -7579,8 +7587,8 @@ function count(value: number): string {
   {
     file: TTY,
     name: `the live view carries no clock`,
-    from: `mainBlocked, clock: clockForms(now) };`,
-    to: `mainBlocked };`,
+    from: `mainBlocked, mainActive: mainActiveAt(this.ingest.mainThread), clock: clockForms(now) };`,
+    to: `mainBlocked, mainActive: mainActiveAt(this.ingest.mainThread) };`,
   },
   {
     file: 'src/clock.ts',
@@ -7885,8 +7893,10 @@ function count(value: number): string {
   { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (tokens <= 0) return [];`, to: `  if (tokens === 0) return [];` },
   // The last column (Alex 2026-11-30): nothing is erased after a row is drawn.
   { file: TTY, name: `each row erased after it is drawn, taking its last cell`, from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`, to: `.map((row) => \`\${row}\\u001b[K\\r\\n\`)` },
-  { file: TTY, name: `the rows below a frame aren't erased`, from: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;`, to: `return \`\\u001b[H\${above}\${rows.at(-1) ?? ''}\`;` },
-  { file: TTY, name: `the screen erased after the last row, taking its last cell`, from: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;`, to: `return \`\\u001b[H\${above}\${rows.at(-1) ?? ''}\\u001b[J\`;` },
+  { file: TTY, name: `the rows below a frame aren't erased`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;` },
+  { file: TTY, name: `the screen erased after the last row, taking its last cell`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\${rows.at(-1) ?? ''}\\u001b[J\${SYNC_OFF}\`;` },
+  { file: TTY, name: `a frame drawn outside a synchronized update, a row blank between its erase and its text`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;` },
+  { file: TTY, name: `a synchronized update never ended, so the terminal shows nothing new`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;` },
   // P-f2, the drawing (recorder spec §3.9, D277, D281; checks h5, h8).
   { file: PROJECT, name: `P-f2: the gate on born_t, so a hook alone has a band (h8)`, from: `if (life.line_t === null) return null;`, to: `if (life.born_t === null) return null;` },
   { file: FOLD, name: `P-f2: spend is not a transcript line (h8)`, from: `const line = type === 'agent_spawned' || type === 'token_delta' || type === 'tool_call'`, to: `const line = type === 'agent_spawned' || type === 'tool_call'` },
@@ -7959,4 +7969,15 @@ function count(value: number): string {
   const name =` },
   { file: OPEN_PANE, name: `P-g2: the title cut to 8 before the name (j1, the order)`, from: `const spare = left - ordinal - cells(header.title) - GAP.length`, to: `const spare = left - ordinal - Math.min(cells(header.title), TITLE_FLOOR) - GAP.length` },
   { file: OPEN_PANE, name: `P-g2: the name given its whole width, never cut (j3)`, from: `fitLine(marked(header.name, 'muted'), spare)`, to: `marked(header.name, 'muted')` },
+  // Run #40 follow-up (D287, D291, spec 6.2): the end's anchor, the cap, the main thread's resume, the call times.
+  { file: DERIVE, name: `an agent with no activity is anchored at no time, so an end before its birth stops it (D287)`, from: `const anchor = life.act_t ?? life.born_t;`, to: `const anchor = life.act_t;` },
+  { file: FOLD, name: `Facts.ends has no cap (D287)`, from: `return made.length > MAX_ENDS ? made.slice(made.length - MAX_ENDS) : made;`, to: `return made;` },
+  { file: FOLD, name: `Facts.ends keeps the earliest 64, not the latest (D287)`, from: `return made.length > MAX_ENDS ? made.slice(made.length - MAX_ENDS) : made;`, to: `return made.length > MAX_ENDS ? made.slice(0, MAX_ENDS) : made;` },
+  { file: DERIVE, name: `the main thread's later work does not clear the session end (spec 6.2)`, from: `if (mainActive !== null && mainActive > ended.t) return null;`, to: `` },
+  { file: DERIVE, name: `a main thread's work at the end clears it (spec 6.2)`, from: `if (mainActive !== null && mainActive > ended.t) return null;`, to: `if (mainActive !== null && mainActive >= ended.t) return null;` },
+  { file: DERIVE, name: `a main call is no main activity (spec 6.2)`, from: `return [...ticks, ...calls.map((c) => c.t)].reduce`, to: `return [...ticks, ...calls.map(() => 0)].reduce` },
+  { file: TTY, name: `the view line is given no main activity (spec 6.2)`, from: `mainActive: mainActiveAt(this.ingest.mainThread), clock`, to: `mainActive: null, clock` },
+  { file: INGEST, name: `an agent's call times survive its file restarting (D291)`, from: `        this.callStart.delete(agent.id);\n`, to: `` },
+  { file: INGEST, name: `the main's call times survive its transcript restarting (D291)`, from: `    this.callStart.delete(null);\n`, to: `` },
+  { file: INGEST, name: `an agent's answer reads the main thread's call times (D291)`, from: `(this.callStart.get(who)?.get(a.call) ?? a.t)`, to: `(this.callStart.get(null)?.get(a.call) ?? a.t)` },
 ];

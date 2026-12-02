@@ -47,7 +47,7 @@ test('the view line counts running and finished by the stop rule', () => {
 
 test('notices reach the view line, and a standing session end speaks for itself', () => {
   assert.ok(draw({ cols: 120, rows: 30 }, { notices: [{ kind: 'skipped', text: '3 records skipped' }] }).rows[0]?.includes('⚠ 3 records skipped'));
-  const ended: Facts = { ...facts, ended: { t: end + 1, reason: 'exit' } };
+  const ended: Facts = { ...facts, ends: [{ t: end + 1, reason: 'exit' }] };
   assert.ok(draw({ cols: 120, rows: 30 }, {}, ended).rows[0]?.includes('session ended: exit'));
   assert.ok(draw({ cols: 120, rows: 30 }, { replaying: true }).rows[0]?.includes('catching up'));
 });
@@ -79,7 +79,7 @@ test('a session end stops every agent idle since, and the counts follow', () => 
   };
   const live = /(\d+) running · (\d+) finished/.exec(draw({ cols: 200, rows: 40 }, {}, running).rows[0] ?? '') ?? [];
   assert.ok(Number(live[1]) > 0, 'running agents, or this proves nothing');
-  const ended: Facts = { ...running, ended: { t: end + 1, reason: 'exit' } };
+  const ended: Facts = { ...running, ends: [{ t: end + 1, reason: 'exit' }] };
   const after = /(\d+) running · (\d+) finished/.exec(draw({ cols: 200, rows: 40 }, {}, ended).rows[0] ?? '') ?? [];
   assert.deepEqual([Number(after[1]), Number(after[2])], [0, facts.instances.size]);
 });

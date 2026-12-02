@@ -124,9 +124,10 @@ Each region names its glyphs on its own header line. All of them:
 | `⏸` `═` `┄` `≈` | recorder, `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
 
 - **The open pane's header.** At its left is a 12 × 6 space kept for the agent's sprite, with the
-  glyph in its corner. Beside it, the first row holds the title, `#2` when agents share a definition,
+  glyph in its corner. Beside it, the first row holds the title, `#2` when agents share a name,
   the name Claude Code reports, the version and the model the agent ran on (`2.5.2 · opus-5.5`, from its
-  first response; an id with no short form is drawn whole), and at its right how long the agent has
+  first response; an id with no short form is drawn whole; an agent that switches model mid-run shows the
+  newer one, unmarked), and at its right how long the agent has
   existed (`10m 41s`: from its spawn to its stop, or to now while it runs) and its state. The first
   row is always one row. As the pane narrows, on a themed pane the harness's name is cut
   first, from the right, and goes when fewer than 3 cells are left for it; then the title is cut to 8
@@ -235,16 +236,23 @@ Each region names its glyphs on its own header line. All of them:
   nothing could record it (a wait, with no hooks).
 - **Findings** read `pending` until the agent's report is read (`findings pending` on a card or a
   row). `not counted` means the report has no JSON block the pane knows, which is true of every
-  built-in agent's report. `reported` says the count is the agent's own claim, read from its
-  report's last JSON block once it stops. `500+` is a report cut at 500.
+  built-in agent's report, and of any report read from the transcript tail: a tail's last block
+  can be a file the agent read, so a tail never counts. `reported` says the count is the agent's own
+  claim, read from its report's last JSON block once it stops. That block counts the first list it
+  carries, in the order `categories[].findings[].issues[]`, `issues[]`, `analysis.records[]`,
+  so issues come before records. `500+` is a report cut at 500. What the hook and `not counted`
+  claims here say was measured on the Claude Code version named beside them, and a later one may differ.
 - **Opening a stopped agent** shows its report under the rule, with its Markdown tables laid out as
   columns that fit the pane, or as a record per row where columns would be too narrow to read. A
   stalled agent with no stop shows its last text, labelled `read with no stop`.
 - **`◷ in tool 3m`** is a tool call open that long. With no hooks, a long build and an agent waiting
   on a prompt look alike.
-- **`◌ stalled 14m`** is an agent with nothing open and no event for that long; it reads stalled from
-  10 minutes.
+- **`◌ stalled 14m`** is an agent with no event for that long and no open block, whether or not a
+  call is open; it reads stalled from 10 minutes. It catches a hook-less session killed mid-call.
+  The strip reads the same silence differently: a stalled agent with a call open keeps running there,
+  because a held call writes nothing and silence can't tell one from a stall.
 - **`■ done`** is a clean stop; `■ interrupted` and `■ session ended` say how one wasn't.
+  A session resumed under its own id that ends again leaves an agent cut at the first end stopped there.
 
 ### The view line
 
@@ -273,7 +281,9 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 
 - `--session <id>` wins.
 - Started from inside a session, `follow` binds to it by the `CLAUDE_CODE_SESSION_ID` that Claude
-  Code sets in every process it starts. The variable is undocumented, so a test checks it.
+  Code sets in every process it starts. The variable is undocumented, so a test checks it, but only
+  inside a Claude Code session: the canary test (`test/binding.test.ts`) skips anywhere else, so
+  `npm run verify` run from a plain terminal does not check it.
 - The variable also lives on in anything that outlasts the session, such as a tmux or screen server
   started inside one, and every pane opened there later carries it. So it counts only when a
   `claude` process is among the follower's ancestors, and a detached server isn't one. Otherwise it

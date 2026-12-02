@@ -7,7 +7,7 @@ import type { Binding, Notice } from './binding.js';
 import { clockForms } from './clock.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
-import { atEnd, derive, finished, mainBlock, stoppedAt } from './derive.js';
+import { atEnd, derive, finished, mainActiveAt, mainBlock, stoppedAt } from './derive.js';
 import { blockOf, reportEvents } from './findings.js';
 import { foldAll, NO_FACTS, type Facts } from './fold.js';
 import { frame, type Frame, type Looks } from './frame.js';
@@ -174,7 +174,7 @@ export class Follower {
     const sessionId = this.binding.sessionId;
     const events: PaneEvent[] = [];
     for (const [id, raw] of this.facts.instances) {
-      if (!finished(atEnd(raw, this.facts.ended).life)) continue;
+      if (!finished(atEnd(raw, this.facts.ends).life)) continue;
       const consumed = this.ingest.consumed(id);
       if (consumed === undefined || this.readAt.get(id) === consumed) continue;
       this.readAt.set(id, consumed);
@@ -188,7 +188,7 @@ export class Follower {
         if (read === undefined || !read.ok) continue;
         const { source, text, lastMs } = read.body;
         const { bytes, sha256 } = measure(text);
-        const t = lastMs ?? stoppedAt(atEnd(raw, this.facts.ended).life) ?? 0;
+        const t = lastMs ?? stoppedAt(atEnd(raw, this.facts.ends).life) ?? 0;
         const report = { t_ms: t, session_id: sessionId, agent: id, report_id: `${id}-${sha256.slice(0, 12)}`, bytes, sha256, locator, source };
         events.push(...reportEvents(report, blockOf(text)));
       } catch {
@@ -212,7 +212,7 @@ export class Follower {
     const id = this.openId();
     const raw = id === undefined ? undefined : this.facts.instances.get(id);
     if (id === undefined || raw === undefined) return new Map();
-    const agent = atEnd(raw, this.facts.ended);
+    const agent = atEnd(raw, this.facts.ends);
     const stopped = finished(agent.life);
     if (!stopped && derive(agent, now).signal !== 'stalled') return new Map();
     const sessionId = this.binding.sessionId;
@@ -283,7 +283,7 @@ export class Follower {
     const now = this.ingest.now(wallMs);
     const since = mainBlock(this.ingest.mainThread);
     const mainBlocked = since === null ? null : age(Math.max(0, Math.floor((now - since) / 1000)));
-    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, clock: clockForms(now) };
+    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, mainActive: mainActiveAt(this.ingest.mainThread), clock: clockForms(now) };
     this.last = frame(this.facts, this.health(), now, viewport, this.ui, status, this.looks, this.bodies(now));
     return screenRows(this.last.canvas, this.depth);
   }
@@ -442,6 +442,10 @@ const LEAVE = '\u001b[?25h\u001b[?1049l';
 const MOUSE_ON = '\u001b[?1000h\u001b[?1006h';
 const MOUSE_OFF = '\u001b[?1006l\u001b[?1000l';
 
+/** Begin and end a synchronized update (DEC mode 2026): the terminal holds the frame and shows it whole. */
+const SYNC_ON = '\u001b[?2026h';
+const SYNC_OFF = '\u001b[?2026l';
+
 /**
  * Draws a frame over the last: home, each row erased and then drawn, and everything from the last row
  * down erased before that row is drawn. Nothing is erased after a row is drawn. A row fills the screen's
@@ -450,10 +454,16 @@ const MOUSE_OFF = '\u001b[?1006l\u001b[?1000l';
  * in xterm, iTerm2 and Ghostty, so it took the last cell of every row: each pane's right border and
  * corners, and the view line's clock's last digit (Alex 2026-11-30). Terminal.app puts the cursor past
  * the end there, which is why it did not show.
+ *
+ * The frame goes inside a synchronized update (`ESC[?2026h` to `ESC[?2026l`), which the terminal holds
+ * and then shows whole. Without it a terminal can paint between a row's erase and its text: iTerm2 3.7.7
+ * showed that blank on a random row, a different one each frame (Alex 2026-12-02). A terminal without
+ * the mode ignores both sequences, and a frame cut short by the end of the view is let go by the
+ * terminal's own timeout.
  */
 export function paintScreen(rows: readonly string[]): string {
   const above = rows.slice(0, -1).map((row) => `\u001b[2K${row}\r\n`).join('');
-  return `\u001b[H${above}\u001b[J${rows.at(-1) ?? ''}`;
+  return `${SYNC_ON}\u001b[H${above}\u001b[J${rows.at(-1) ?? ''}${SYNC_OFF}`;
 }
 
 export interface Running {

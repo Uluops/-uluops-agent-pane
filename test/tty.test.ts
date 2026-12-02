@@ -262,7 +262,8 @@ function slowTerminal(room: number) {
 /** Whether written text ends on a whole frame: its last frame has every row, and its last row, drawn after
  *  the erase below, every cell. Frames end on their last row's text, not on an erase (the last column). */
 function endsWhole(text: string, cols = 80, rows = 8): boolean {
-  const frame = text.slice(text.lastIndexOf('\u001b[H'));
+  if (!text.endsWith('\u001b[?2026l')) return false; // A frame still held by the terminal isn't shown.
+  const frame = text.slice(text.lastIndexOf('\u001b[H'), -'\u001b[?2026l'.length);
   const at = frame.lastIndexOf('\u001b[J');
   return at !== -1 && frame.split('\r\n').length === rows && cells(frame.slice(at + 3).replace(/\u001b\[[0-9;]*m/gu, '')) === cols;
 }
@@ -416,7 +417,7 @@ test('live, the screen draws on each arrival and at least once a second; it poll
   const { io, screen, advance, queue } = fakeIo();
   const view = run(io, follower(session()));
   for (let n = 0; n < 5 && queue[0]?.ms === 0; n += 1) advance(0); // finish replay
-  const drawn = () => screen.written.filter((w) => w.startsWith('\u001b[H')).length;
+  const drawn = () => screen.written.filter((w) => w.startsWith('\u001b[?2026h\u001b[H')).length;
   assert.equal(queue[0]?.ms, POLL_MS);
   const settled = drawn();
   advance(POLL_MS);
@@ -434,7 +435,7 @@ test('replaying, the screen draws at most once a second, and polls again at once
   Object.defineProperty(f, 'replaying', { get: () => true });
   f.step = () => ({ ...step(), more: true, changed: true });
   const view = run(io, f);
-  const drawn = () => screen.written.filter((w) => w.startsWith('\u001b[H')).length;
+  const drawn = () => screen.written.filter((w) => w.startsWith('\u001b[?2026h\u001b[H')).length;
   const first = drawn();
   assert.equal(queue[0]?.ms, 0, 'more to read: no wait');
   for (let n = 0; n < 9; n += 1) advance(100);
@@ -454,9 +455,9 @@ test('a failure in a tick gives the terminal back and ends with 1, keeping what 
   assert.equal(screen.written.at(-1), '\u001b[?25h\u001b[?1049l');
 });
 
-test('a frame overwrites the last: home, each row erased then drawn, the rest erased before the last row', () => {
-  assert.equal(paintScreen(['a', 'b']), '\u001b[H\u001b[2Ka\r\n\u001b[Jb');
-  assert.equal(paintScreen([]), '\u001b[H\u001b[J');
+test('a frame overwrites the last: home, each row erased then drawn, the rest erased before the last row, all in one synchronized update', () => {
+  assert.equal(paintScreen(['a', 'b']), '\u001b[?2026h\u001b[H\u001b[2Ka\r\n\u001b[Jb\u001b[?2026l');
+  assert.equal(paintScreen([]), '\u001b[?2026h\u001b[H\u001b[J\u001b[?2026l');
 });
 
 /**
@@ -498,6 +499,33 @@ test('a full-width frame keeps its last column (Alex 2026-11-30: the clock and t
   assert.deepEqual(screenOf(15, 4, before).map((row) => row.at(-1)), [' ', ' ', ' ', ' ']);
 });
 
+/**
+ * Every state a terminal may present while a frame is written, as the screen model reads it. A terminal
+ * can paint between any two bytes, except inside a synchronized update (`ESC[?2026h` to `ESC[?2026l`),
+ * which it holds until the update ends. Cut points are between tokens, so an escape is never split.
+ */
+function presentable(cols: number, rows: number, written: string, before: readonly string[]): string[][] {
+  const tokens = written.match(/\u001b\[[0-9;?]*[@-~]|[^]/gu) ?? [];
+  const states: string[][] = [];
+  let held = false;
+  for (let n = 0; n <= tokens.length; n += 1) {
+    if (!held) states.push(screenOf(cols, rows, tokens.slice(0, n).join(''), before));
+    const token = tokens[n];
+    if (token === '\u001b[?2026h') held = true;
+    if (token === '\u001b[?2026l') held = false;
+  }
+  return states;
+}
+
+test('a redrawn frame never shows a row half-drawn (Alex 2026-12-02: rows flickered at random)', () => {
+  // The same frame drawn over itself: every state the terminal may show must be that frame. Unsynchronized,
+  // each row is blank between its erase and its text, and iTerm2 3.7.7 showed that blank on a random row.
+  const rows = ['view line 08:43', '┌─ pane ──────┐', '│ DONE       │', '└─────────────┘'].map((row) => row.padEnd(15, '·').slice(0, 15));
+  const states = presentable(15, 4, paintScreen(rows), rows);
+  assert.ok(states.length >= 2, 'the states before and after the frame are both presentable');
+  for (const state of states) assert.deepEqual(state, rows);
+});
+
 test('a real frame reads back whole, last column included', () => {
   const rows = replayed(session(), { depth: 'none' }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
   assert.ok(rows.length === 10 && rows.every((row) => [...row].length === 80), 'one cell a code point, so the model can read it');
@@ -510,7 +538,7 @@ test('a frame leaves nothing of the last behind it: a shorter row, and the rows 
   assert.deepEqual(screenOf(10, 4, paintScreen(['ab', 'cd']), stale), ['ab'.padEnd(10), 'cd'.padEnd(10), ' '.repeat(10), ' '.repeat(10)]);
 });
 
-const frames = (written: readonly string[]) => written.filter((w) => w.startsWith('\u001b[H'));
+const frames = (written: readonly string[]) => written.filter((w) => w.startsWith('\u001b[?2026h\u001b[H'));
 const caughtUp = (advance: (ms: number) => unknown, queue: readonly { ms: number }[]) => {
   for (let n = 0; n < 10 && queue[0]?.ms === 0; n += 1) advance(0);
 };
@@ -666,7 +694,7 @@ const SGR = new RegExp(`^\\u001b\\[${FG}(?:;${BG})?m$`);
 // U13b. The only escape codes on screen are the painter's: the screen's own, and SGR from `sgr`: the state
 // table's foreground-and-ground pairs, a grounded pane's pairs, and a lone foreground for the grey and a kept
 // accent on the terminal's background (recorder spec §7.3).
-const SCREEN_CODES = new Set(['\u001b[H', '\u001b[2K', '\u001b[J', '\u001b[0m']);
+const SCREEN_CODES = new Set(['\u001b[?2026h', '\u001b[?2026l', '\u001b[H', '\u001b[2K', '\u001b[J', '\u001b[0m']);
 const escapes = (text: string) => text.match(/\u001b(\[[0-9;?]*[ -/]*[@-~]|.)/gu) ?? [];
 
 function replayed(home: string, options = {}) {
@@ -1089,8 +1117,8 @@ test('an agent stopped only by the session end reports at the end, not at 0, and
   const spool = spoolOf(home, { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: SID, agent_id: AGENT, tool_name: 'Bash' } }, { event: 'SessionEnd', t_recv: sec(10), payload: { session_id: SID, reason: 'other' } });
   const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
   settle(f);
-  const { facts } = f as unknown as { facts: { instances: Map<string, { life: { born_t: number | null } }>; ended: { t: number } | null } };
-  assert.ok(facts.ended !== null, 'the precondition: the session has ended');
+  const { facts } = f as unknown as { facts: { instances: Map<string, { life: { born_t: number | null } }>; ends: { t: number }[] } };
+  assert.ok(facts.ends.length > 0, 'the precondition: the session has ended');
   const life = facts.instances.get(AGENT)?.life;
   assert.equal(life?.born_t, sec(3) * 1000, 'born at its first event, not folded down to 0');
 });
@@ -1170,6 +1198,25 @@ const mainResult = (s: number, id: string, source?: string) => ({
   message: { content: [{ type: 'tool_result', tool_use_id: id, content: source === undefined ? 'rejected' : 'done', ...(source === undefined ? { is_error: true } : {}) }] },
 });
 const mainInterrupt = (s: number) => ({ type: 'user', uuid: `mi${s}`, timestamp: at(s), message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
+
+test('a resume where only the main thread works clears the session-ended notice; no main work after the end leaves it (spec 6.2)', () => {
+  const ended = { event: 'SessionEnd', t_recv: sec(10), payload: { session_id: SID, reason: 'prompt_input_exit' } };
+  const line = (home: string, say: object[]) => {
+    const spool = spoolOf(home, ended);
+    const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
+    settle(f);
+    mainSays(home, ...say);
+    f.step();
+    return f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 2, 0))[0] ?? '';
+  };
+  assert.ok(line(session(), []).includes('session ended: prompt_input_exit'), 'no main activity after the end: it stands');
+  assert.ok(line(session(), [mainText(5, 'before')]).includes('session ended: prompt_input_exit'), 'main activity before the end: it stands');
+  assert.ok(line(session(), [mainText(10, 'at')]).includes('session ended: prompt_input_exit'), 'at the end is not after it');
+  const after = line(session(), [mainText(70, 'resumed')]);
+  assert.ok(!after.includes('session ended'), `only the main thread acted, a minute after the end: ${after}`);
+  const call = line(session(), [mainCall(70, 'resumed', 'w1')]);
+  assert.ok(!call.includes('session ended'), `a main call after the end resumes it too: ${call}`);
+});
 const mainPrompt = (s: number) => ({ event: 'PermissionRequest', t_recv: sec(s), payload: { session_id: SID, tool_name: 'Write' } });
 const head = (f: Follower, s: number, cols = 160) => f.draw({ cols, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, s))[0] ?? '';
 
@@ -1363,12 +1410,12 @@ test('a subagent prompt blocks its pane and never the main segment', () => {
 const silentText = "hooks silent: a prompt wasn't recorded";
 const silentAt = (f: Follower, s: number) => f.notices(Date.UTC(2026, 10, 7, 0, 0, 0) + s * 1000, Date.UTC(2026, 10, 7, 0, 0, 0) + s * 1000).filter((n) => n.text === silentText);
 /** A subagent's result with a person's source on it, as the agent file holds it. */
-const agentAnswer = (s: number, source?: string) => ({
+const agentAnswer = (s: number, source?: string, id = 't1') => ({
   type: 'user',
   uuid: `aa${s}`,
   timestamp: at(s),
   ...(source === undefined ? {} : { permissionDecision: { decision: 'accept', source } }),
-  message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] },
+  message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] },
 });
 
 test('a main answer with a source and no spool prompt reads silent after 5 s, and not before (D151)', () => {
@@ -1561,4 +1608,81 @@ test('the notice says how long ago the latest failure was, so a fresh loss reads
   const wall = 10_000_000;
   assert.equal(hookNotice({ session: wall - 3 * 60_000, machine: undefined }, wall, wall), 'hooks failed to record 3m ago: a BLOCKED or the end may be missing');
   assert.equal(hookNotice({ session: wall - 3 * 60_000, machine: wall - 2_000 }, wall - 5_000, wall), 'hooks failed to record 2s ago: a BLOCKED or the end may be missing', 'the later of the two');
+});
+
+// --- D291: a prompt counts by when its call began, not when its answer came --------------------------
+const INSTALLED = Date.UTC(2026, 10, 7, 0, 0, 0) + 1800 * 1000; // 30 min in
+const installed = { state: () => 'ok' as const, installedAt: () => INSTALLED };
+const silentFor = (home: string) => {
+  const f = follower(home, { spool: spoolOf(home), plain: true, hooks: installed });
+  settle(f);
+  return f;
+};
+/** Two lines for the agent: a call and a person's answer to it, each named. */
+const agentCall = (s: number, id: string) => ({ type: 'assistant', uuid: `ac${s}${id}`, timestamp: at(s), message: { id: `m${s}${id}`, usage, content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: '/w/a.ts' } }] } });
+
+test('D291: a main call begun before the install and answered after is no sign of a silent hook', () => {
+  const home = session();
+  mainSays(home, mainCall(0, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  assert.equal(silentAt(silentFor(home), 4000).length, 0);
+});
+
+test('D291: a main call begun after the install and answered with no prompt recorded is silent', () => {
+  const home = session();
+  mainSays(home, mainCall(1860, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  assert.equal(silentAt(silentFor(home), 4000).length, 1);
+});
+
+test('D291: a call begun exactly at the install counts, so the boundary is inclusive', () => {
+  const home = session();
+  mainSays(home, mainCall(1800, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  assert.equal(silentAt(silentFor(home), 4000).length, 1);
+  const before = session();
+  mainSays(before, mainCall(1799, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  assert.equal(silentAt(silentFor(before), 4000).length, 0, 'a second before it does not');
+});
+
+test('D291: an answer whose call line was never read is dated by the answer, as before', () => {
+  const home = session();
+  mainSays(home, mainResult(2400, 'w9', 'user_temporary'));
+  assert.equal(silentAt(silentFor(home), 4000).length, 1);
+});
+
+test('D291: a subagent call begun before the install, answered after, is no sign of a silent hook', () => {
+  // `session` already holds the agent's call `t1` at 2 s, which `agentAnswer` answers.
+  assert.equal(silentAt(silentFor(session([agentAnswer(2400, 'user_temporary')])), 4000).length, 0);
+});
+
+test('D291: a subagent call begun after the install, answered with no record, is silent', () => {
+  const home = session([agentCall(1860, 't2'), agentAnswer(2400, 'user_temporary', 't2')]);
+  assert.equal(silentAt(silentFor(home), 4000).length, 1);
+});
+
+test('D291: two agents using one tool_use id keep their own call times; the second\'s line cannot re-date the first\'s call', () => {
+  const home = session([agentAnswer(2400, 'user_temporary')]); // AGENT: call t1 at 2 s, answered at 2400 s
+  const other = join(home, 'projects', '-w', SID, 'subagents', 'agent-b2c5fbf1e4addb06');
+  writeFileSync(`${other}.meta.json`, JSON.stringify({ agentType: 'scout' }));
+  // Sorts after AGENT, so it is read after it. Same id `t1`, begun after the install, never answered.
+  writeFileSync(`${other}.jsonl`, `${JSON.stringify({ type: 'user', uuid: 'bu0', timestamp: at(1850), message: { content: 'go' } })}\n${JSON.stringify(agentCall(1860, 't1'))}\n`);
+  assert.equal(silentAt(silentFor(home), 4000).length, 0, 'the first agent called t1 at 2 s, before the install');
+});
+
+test('D291: an agent file that restarts forgets its call times, so a stale one dates no later answer', () => {
+  const home = session([agentAnswer(2400, 'user_temporary')]);
+  const f = silentFor(home);
+  assert.equal(silentAt(f, 4000).length, 0, 'the call at 2 s is known');
+  // The file starts over holding only the answer: its call line is gone, so the answer's own time decides.
+  writeFileSync(agentFile(home), `${JSON.stringify(agentAnswer(2400, 'user_temporary'))}\n`);
+  f.step();
+  assert.equal(silentAt(f, 4000).length, 1, 'no call line is known after the restart');
+});
+
+test('D291: a main transcript that restarts forgets its call times', () => {
+  const home = session();
+  mainSays(home, mainCall(0, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  const f = silentFor(home);
+  assert.equal(silentAt(f, 4000).length, 0);
+  writeFileSync(mainFile(home), `${JSON.stringify(mainResult(2400, 'w1', 'user_temporary'))}\n`);
+  f.step();
+  assert.equal(silentAt(f, 4000).length, 1);
 });

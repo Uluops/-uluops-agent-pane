@@ -154,15 +154,22 @@ export interface AgentFacts {
   readonly model: { readonly t: number; readonly id: string } | null;
 }
 
+export interface SessionEnd {
+  readonly t: number;
+  readonly reason: string;
+}
+
 export interface Facts {
   readonly seen: ReadonlySet<string>;
   readonly instances: ReadonlyMap<string, AgentFacts>;
-  readonly ended: { readonly t: number; readonly reason: string } | null;
+  /** Every `session_ended`, sorted by time then reason, at most `MAX_ENDS` and the latest (D287): a session
+   *  resumed under its own id ends more than once. */
+  readonly ends: readonly SessionEnd[];
   /** Events that failed here, per agent: a short total, which `health` turns into `~` (D81). */
   readonly skipped: ReadonlyMap<string, number>;
 }
 
-export const NO_FACTS: Facts = { seen: new Set(), instances: new Map(), ended: null, skipped: new Map() };
+export const NO_FACTS: Facts = { seen: new Set(), instances: new Map(), ends: [], skipped: new Map() };
 
 function newAgent(id: string): AgentFacts {
   return {
@@ -562,13 +569,13 @@ function inSet(times: readonly number[], t: number): readonly number[] {
 /**
  * The last wake (recorder spec D213): the first sign of life after a stop that stood `DORMANT_MS` or more,
  * followed by a tool start, or null if the agent never woke. A session's end inside the life counts as a
- * stop, so pass `ended` from the facts. Read from the life before `atEnd`, which writes that end into
- * `done_t` and `ticks`. Scans back from the latest stop: a stop with nothing after it is the agent's end,
+ * stop, so pass every end's time from the facts (D287: each end the session had, not only the agent's own,
+ * because an agent cut at the first end and woken after it has two stops inside its life). Read from the
+ * life before `atEnd`, which writes that end into `done_t` and `ticks`. Scans back from the latest stop: a stop with nothing after it is the agent's end,
  * and a quick reply joins the turns either side of it, so the latest dormant wake is the one that counts.
  */
-export function wakeOf(life: Life, ended: number | null): number | null {
-  const inside = ended !== null && life.born_t !== null && ended > life.born_t;
-  const stops = inside ? inSet(life.stops, ended) : life.stops;
+export function wakeOf(life: Life, ends: readonly number[]): number | null {
+  const stops = ends.reduce((held, end) => (life.born_t !== null && end > life.born_t ? inSet(held, end) : held), life.stops);
   for (let k = stops.length - 1; k >= 0; k -= 1) {
     const stop = stops[k] as number;
     if (life.act_t === null || life.act_t <= stop) continue;
@@ -627,12 +634,28 @@ function lived(life: Life, event: PaneEvent): Life {
  */
 const HELD_WRITES = 4096;
 
+/**
+ * The most session ends `Facts.ends` keeps, the latest ones (security run #40). Each `SessionEnd` is a spool
+ * line with its own event id, so a spool of distinct ids grew the list without bound, with an O(n) insert and
+ * a scan per agent on every frame. A real session ends a handful of times. Past this many, an agent cut at a
+ * dropped end is stopped by a later one instead: the reading from before D287, a stated limit.
+ */
+export const MAX_ENDS = 64;
+
+/** `ends` with one more, kept by time then reason so arrival order decides nothing, and cut to `MAX_ENDS` (D287). */
+function endsWith(ends: readonly SessionEnd[], end: SessionEnd): readonly SessionEnd[] {
+  const after = (e: SessionEnd) => e.t > end.t || (e.t === end.t && e.reason > end.reason);
+  const at = ends.findIndex(after);
+  const made = at === -1 ? [...ends, end] : [...ends.slice(0, at), end, ...ends.slice(at)];
+  return made.length > MAX_ENDS ? made.slice(made.length - MAX_ENDS) : made;
+}
+
 export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
   const seen = new Set(facts.seen);
   const instances = new Map(facts.instances);
   const skipped = new Map(facts.skipped);
   const writes = new Map<string, TraceWrite[]>();
-  let { ended } = facts;
+  let { ends } = facts;
   for (const event of events) {
     if (seen.has(event.event_id)) continue;
     seen.add(event.event_id); // First, so a failed event that comes again counts once.
@@ -641,7 +664,7 @@ export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
       // Outside the per-agent `try`, so read without throwing. A reason that isn't a string is read as
       // `unknown`, as `normalize` reads a missing one: the session still ends (ship run #25, code-auditor).
       const reason = event.data['reason'];
-      if (ended === null || t >= ended.t) ended = { t, reason: typeof reason === 'string' ? reason : 'unknown' };
+      ends = endsWith(ends, { t, reason: typeof reason === 'string' ? reason : 'unknown' });
       continue;
     }
     const agent = instances.get(id) ?? newAgent(id);
@@ -668,7 +691,7 @@ export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
     const agent = instances.get(id) as AgentFacts;
     instances.set(id, { ...agent, trace: written(agent.trace, list) });
   }
-  return { seen, instances, ended, skipped };
+  return { seen, instances, ends, skipped };
 }
 
 export function fold(facts: Facts, event: PaneEvent): Facts {

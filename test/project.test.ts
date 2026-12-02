@@ -47,6 +47,12 @@ test('totals are worked out once, and the cache_read that dwarfs them stays out 
   assert.equal(view.cache_share, 30 / (60 + 20 + 30));
 });
 
+test('an in-tool pane\'s age is the oldest open call\'s, not the quiet since the last event (e564b54c, D136)', () => {
+  const run = [start(0), call(1000, 'Bash', 'old'), call(91_000, 'Bash', 'new')];
+  assert.equal(viewOf(run, {}, 121_000).status.quiet_s, 120);
+  assert.equal(viewOf([start(0)], {}, 121_000).status.quiet_s, 121, 'a stall or a quiet agent keeps the quiet time');
+});
+
 test('no prompt side is a zero share, not a NaN', () => {
   assert.equal(viewOf([start(1)]).tokens.cache_share, 0);
 });
@@ -161,6 +167,13 @@ test('every signal has its mood, and a theme has no say in it', () => {
   assert.equal(moods([start(1), call(1, 'Bash')], 25_000).signal, 'long_tool');
 });
 
+test('quiet_s: a long call shows how long the oldest call has been open; a stalled agent holding one keeps the quiet time', () => {
+  const long = viewOf([start(1000), call(1000, 'Bash'), call(15_000, 'Read')], {}, 25_000);
+  assert.deepEqual([long.status.signal, long.status.quiet_s], ['long_tool', 24], 'the oldest call, though a second call reset the quiet time to 10');
+  const stalled = viewOf([start(1000), call(1000, 'Bash'), touch(100_000, '/w/a', 'read')], {}, 700_000);
+  assert.deepEqual([stalled.status.signal, stalled.status.quiet_s], ['stalled', 600], 'quiet since 100 s, not open since 1 s (699)');
+});
+
 test('an error kind reaches the lead, and the cause of a stop reaches the header (D107, D127)', () => {
   const failed = viewOf([start(1), event('agent_error', 2, { kind: 'rate_limit' })]);
   assert.equal(failed.status.error_kind, 'rate_limit');
@@ -169,7 +182,7 @@ test('an error kind reaches the lead, and the cause of a stop reaches the header
   assert.equal(viewOf([start(1), stop(2)]).status.stop, 'handback');
   assert.equal(viewOf([start(1)]).status.stop, null);
   const facts = foldAll(NO_FACTS, [start(1), event('session_ended', 5, { reason: 'clear' }, { agent_instance_id: 'session' })]);
-  const ended = atEnd(facts.instances.get('a') as AgentFacts, facts.ended);
+  const ended = atEnd(facts.instances.get('a') as AgentFacts, facts.ends);
   assert.equal(project(ended, derive(ended, 9), HEALTHY).status.stop, 'session');
 });
 
