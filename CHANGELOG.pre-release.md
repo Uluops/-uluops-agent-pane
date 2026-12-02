@@ -420,6 +420,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     at or after its last activity (`act_t`, the measure `finished` uses). The view line still names the
     latest end while no agent acts after it. `atEnd`, `member` and `wakeOf` take the list (`wakeOf` its
     times, each end inside the agent's life a stop).
+    Follow-up (run #40, review of the above; tests in `test/derive.test.ts`, `test/fold.test.ts`,
+    `test/tty.test.ts`, each shown failing first):
+    - An agent with no activity is anchored at its birth (`born_t`), not at the first end: one first seen by a
+      `PermissionRequest` after an end was stopped by an end before it existed, and its open prompt hidden as
+      done. With neither, the first end, as before.
+    - `Facts.ends` keeps the latest `MAX_ENDS` (64), sorted by time then reason (security run #40: a spool of
+      distinct-id `SessionEnd`s grew it without bound, an O(n) insert and a scan per agent per frame). *What
+      breaks:* past 64 ends an agent cut at a dropped end is stopped by a later one, the reading from before
+      D287. A stated limit; a real session ends a handful of times.
+    - The view line's `session ended` notice stands only while neither a subagent nor the main thread acts
+      after the end (spec 6.2). It read only subagents, so after a resume where only the main thread worked
+      it kept saying the session had ended. `standingEnd` takes the main thread's latest request or call
+      (`mainActiveAt`, passed in so `fold` and `derive` stay pure) through `Status.mainActive`.
   - *D136.* `◷ in tool` showed the time since the last event, so a second call reset it. It now shows how
     long the oldest open call has been open: `derive` returns `tool_s`, and `status.quiet_s` carries it
     while `long_tool` shows. A stall keeps the quiet time.
@@ -1464,12 +1477,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - *D288.* `findingsOf` took the longest shape, so records beat issues in 139 of 264 two-shape reports
     by 1,124 items. It now takes the first shape a block carries: `categories[].findings[].issues[]`,
     `issues[]`, `analysis.records[]`, the top level before `result`. A present empty list is a real zero.
-    A `categories` list with no category carrying a `findings` list is no shape, as before.
+    A `categories` list with no category carrying a `findings` list is no shape, as before: the next shape
+    is read (Alex ruled keep, 2026-12-02; stated in the `findingsOf` comment).
   - *D289.* `reportEvents` ignores the block of a `transcript_tail` body: findings read `unavailable`
     (`not counted`), no items, no verdict. The event still carries the body's bytes and source.
   - *D291.* `silent()` dated an answer by the answer's line, so a prompt asked before the install and
     answered after it read as unrecorded. It now dates it by the answered call's own line (`tool_use`
     id, main and subagent). A call whose line was never read keeps the old rule: the answer's time.
+    Follow-up (run #40): the call times were kept globally by `tool_use` id and never pruned, so one
+    transcript's line could re-date another's call, and the map grew for the life of the view. They are now
+    keyed by who made the call (the main thread or an agent id) as well, and an agent's are dropped when its
+    file restarts and the main's when the main transcript does, as the answers are. A call that begins
+    exactly at the install counts.
   - Wording only: README (`stalled`, findings order, model switch, canary skip, "same name" for ordinals),
     and comments in `project.ts`, `apply_layout.ts`, `arrange.ts` and `derive.ts` (`CALL_WINDOW_MS`).
 

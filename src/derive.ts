@@ -266,12 +266,13 @@ export function standingEnd({ ends, instances }: Facts, mainActive: number | nul
 export function derive(agent: AgentFacts, now: number): Signals {
   const { life, tools } = agent;
   const quiet = now - (life.last_t as number); // An agent exists because an event set it.
-  const openTools = [...tools.open.values()].map((call) => call.t);
+  // The oldest open call, found once: a reduce, since a spread of a large set can overflow the stack.
+  const oldestTool = [...tools.open.values()].reduce<number | null>((oldest, { t }) => (oldest === null || t < oldest ? t : oldest), null);
   const openBlocks = blockState(agent).open.map((block) => block.t);
   const stopped = finished(life);
   const blocked = openBlocks.length > 0;
   const stalled = !stopped && !blocked && quiet >= STALLED_MS;
-  const longTool = openTools.length > 0 && !stopped && now - Math.min(...openTools) >= LONG_TOOL_MS;
+  const longTool = oldestTool !== null && !stopped && now - oldestTool >= LONG_TOOL_MS;
   const holds: Readonly<Record<Signal, boolean>> = {
     error: failing(life),
     blocked,
@@ -285,7 +286,7 @@ export function derive(agent: AgentFacts, now: number): Signals {
     signal: active[0] as Signal, // `working` or one of the states that excludes it always holds.
     active,
     age_s: quiet >= AGE_SHOWN_MS && !stopped ? Math.floor(quiet / 1000) : null,
-    tool_s: openTools.length > 0 && !stopped ? Math.floor((now - Math.min(...openTools)) / 1000) : null,
+    tool_s: oldestTool !== null && !stopped ? Math.floor((now - oldestTool) / 1000) : null,
     block_s: blocked ? Math.floor((now - Math.min(...openBlocks)) / 1000) : null,
   };
 }

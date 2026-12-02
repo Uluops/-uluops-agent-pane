@@ -442,6 +442,10 @@ const LEAVE = '\u001b[?25h\u001b[?1049l';
 const MOUSE_ON = '\u001b[?1000h\u001b[?1006h';
 const MOUSE_OFF = '\u001b[?1006l\u001b[?1000l';
 
+/** Begin and end a synchronized update (DEC mode 2026): the terminal holds the frame and shows it whole. */
+const SYNC_ON = '\u001b[?2026h';
+const SYNC_OFF = '\u001b[?2026l';
+
 /**
  * Draws a frame over the last: home, each row erased and then drawn, and everything from the last row
  * down erased before that row is drawn. Nothing is erased after a row is drawn. A row fills the screen's
@@ -461,9 +465,6 @@ export function paintScreen(rows: readonly string[]): string {
   const above = rows.slice(0, -1).map((row) => `\u001b[2K${row}\r\n`).join('');
   return `${SYNC_ON}\u001b[H${above}\u001b[J${rows.at(-1) ?? ''}${SYNC_OFF}`;
 }
-
-const SYNC_ON = '\u001b[?2026h';
-const SYNC_OFF = '\u001b[?2026l';
 
 export interface Running {
   /** Settles with the exit code once the view ends, whatever ended it. */
