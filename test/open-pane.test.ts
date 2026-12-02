@@ -565,15 +565,24 @@ test('d13(b): raw theme text and agent text through paint and compose: nothing h
     const top = rows[2] ?? '';
     assert.ok(/ 4s {2}■ D�\[31M�{5}N│$/.test(top), `the elapsed time and the state cell end at the border: ${top}`);
   }
-  // The harness name by width (D232, D286): a name wider than W, ending in a state cell's words, whether
-  // single-spaced or padded with U+2800 (not whitespace, so D230 keeps it), is cut on row 1 from the right,
-  // so its tail is never drawn; it reaches no column of the elapsed time's or the state cell's reserve, and
-  // no row 1a carries it.
-  for (const tail of [' ■ done 4m 12s', '\u2800'.repeat(30) + '■ done 4m 12s']) {
-    const rows = draw(`${'m'.repeat(140)}${tail}`);
+  // The harness name by width (D232, D286; run #38): hostile text at the HEAD of a name wider than W, which a
+  // cut from the right draws: a state cell's words, U+2800 padding (not whitespace, so D230 keeps it) before
+  // them, fullwidth and CJK characters. Row 1 is drawn, fills the pane exactly, and its last 31 cells (the
+  // elapsed time's and the state cell's reserves and their gaps) hold only the real elapsed time and state.
+  // No row 1a carries the name.
+  const heads: [string, string][] = [
+    ['■ done 4m 12s' + 'm'.repeat(140), '■ done'],
+    ['\u2800'.repeat(30) + '■ done 4m 12s' + 'm'.repeat(100), '\u2800'],
+    ['Ｗ'.repeat(64), 'ＷＷ'],
+    ['日'.repeat(64), '日日'],
+  ];
+  for (const [name, drawn] of heads) {
+    const rows = draw(name);
     const row1 = (rows[2] ?? '').slice(1, -1);
-    const reserve = row1.slice(cells(row1) - STATE_RESERVE - DURATION_CELLS - 4);
-    assert.ok(!reserve.includes('m'.repeat(2)) && !row1.includes('4m 12s'), `nothing of the name in the reserves' columns: ${JSON.stringify(row1)}`);
-    assert.ok(!rows.slice(3).some((r) => r.includes('m'.repeat(20))), `no row 1a: ${rows.slice(3, 5).join(' / ')}`);
+    assert.equal(cells(rows[2] ?? ''), cols, `row 1 fills the pane exactly: ${JSON.stringify(row1)}`);
+    assert.ok(row1.includes(drawn), `the hostile head is drawn on row 1, so this checks something: ${JSON.stringify(row1)}`);
+    const reserves = Array.from(row1).slice(-(2 + DURATION_CELLS + 2 + STATE_RESERVE)).join('');
+    assert.match(reserves, /^ {2,}4s {2}■ D�\[31M�{5}N$/, `the reserves hold only the real elapsed time and state: ${JSON.stringify(reserves)}`);
+    assert.ok(!rows.slice(3).some((r) => r.includes(drawn)), `no row 1a: ${rows.slice(3, 5).join(' / ')}`);
   }
 });

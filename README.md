@@ -128,7 +128,7 @@ Each region names its glyphs on its own header line. All of them:
   the name Claude Code reports, the version and the model the agent ran on (`2.5.2 · opus-5.5`, from its
   first response; an id with no short form is drawn whole), and at its right how long the agent has
   existed (`10m 41s`: from its spawn to its stop, or to now while it runs) and its state. The first
-  row is always one row. As the pane narrows, on a themed pane the name Claude Code reports is cut
+  row is always one row. As the pane narrows, on a themed pane the harness's name is cut
   first, from the right, and goes when fewer than 3 cells are left for it; then the title is cut to 8
   cells before the model goes, and to 3 before the version goes. Then the
   epigraph, or on `error` what went wrong; the task; the counts (`ACTIVITY 29 tools  0.0s waited

@@ -7664,7 +7664,7 @@ function count(value: number): string {
   { file: OPEN_PANE, name: `the harness name drawn when it equals the title (d1)`, from: `const named = header.name !== header.title;`, to: `const named = true;` },
   { file: OPEN_PANE, name: `H_FLOOR set to 30 (d1)`, from: `export const H_FLOOR = TITLE_MIN + cells(ORDINAL_AT_FLOOR) + GAP.length + DURATION_CELLS + GAP.length + STATE_RESERVE;`, to: `export const H_FLOOR = 30;` },
   { file: OPEN_PANE, name: `spans left unshifted beside the sprite (d1)`, from: `else lines.push(join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], ''));`, to: `else lines.push({ text: join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], '').text, spans: typeof line === 'string' ? [] : line.spans });` },
-  { file: OPEN_PANE, name: `row 1a decided on the current elapsed width (d2)`, from: `const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;`, to: `const left = width - GAP.length - cells(elapsed(surface)) - GAP.length - STATE_RESERVE;` },
+  { file: OPEN_PANE, name: `row 1's cuts decided on the current elapsed width (d2)`, from: `const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;`, to: `const left = width - GAP.length - cells(elapsed(surface)) - GAP.length - STATE_RESERVE;` },
   { file: OPEN_PANE, name: `the state cell cut before the title (d7)`, from: `const status = stateCell(header);`, to: `const status = fit(stateCell(header), 5);` },
   {
     file: OPEN_PANE,
@@ -7950,7 +7950,13 @@ function count(value: number): string {
   // code they broke: row 1a's three (its …, its ink, its reach into the state cell's columns) and P-g's four on the
   // name's beside-test (D285's fixed 8, its min-title form, its no-model form, moving only when the model fits).
   { file: OPEN_PANE, name: `P-g2: the name cut from the left (j1)`, from: `fitLine(marked(header.name, 'muted'), spare)`, to: `fitLine(marked(cells(header.name) > spare ? '…' + Array.from(header.name).slice(-(spare - 1)).join('') : header.name, 'muted'), spare)` },
-  { file: OPEN_PANE, name: `P-g2: the name kept below NAME_MIN (j1)`, from: `named && spare >= NAME_MIN ?`, to: `named && spare >= 1 ?` },
+  { file: OPEN_PANE, name: `P-g2: the name kept below NAME_MIN (j1)`, from: `named && spare >= Math.min(NAME_MIN, cells(header.name)) ?`, to: `named && spare >= 1 ?` },
+  { file: OPEN_PANE, name: `P-g2: a short name dropped though it fits whole (j4, run #38)`, from: `named && spare >= Math.min(NAME_MIN, cells(header.name)) ?`, to: `named && spare >= NAME_MIN ?` },
+  { file: OPEN_PANE, name: `P-g2: the name's room ignores the ordinal (j1, run #38)`, from: `const spare = left - ordinal - cells(header.title)`, to: `const spare = left - cells(header.title)` },
+  { file: OPEN_PANE, name: `P-g2: the name's room ignores the gap (j1, run #38)`, from: `cells(header.title) - GAP.length - cells(version.text) - cells(model.text);`, to: `cells(header.title) - cells(version.text) - cells(model.text);` },
+  { file: OPEN_PANE, name: `P-g2: the name's room ignores the model (j1, run #38)`, from: `- GAP.length - cells(version.text) - cells(model.text);
+  const name =`, to: `- GAP.length - cells(version.text);
+  const name =` },
   { file: OPEN_PANE, name: `P-g2: the title cut to 8 before the name (j1, the order)`, from: `const spare = left - ordinal - cells(header.title) - GAP.length`, to: `const spare = left - ordinal - Math.min(cells(header.title), TITLE_FLOOR) - GAP.length` },
   { file: OPEN_PANE, name: `P-g2: the name given its whole width, never cut (j3)`, from: `fitLine(marked(header.name, 'muted'), spare)`, to: `marked(header.name, 'muted')` },
 ];

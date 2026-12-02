@@ -186,13 +186,13 @@ interface Row {
  *  statement of D285's and D286's rules, not the build's code. `name` is null on an unthemed pane. The
  *  version's part is its gap and word; the model's is ` · ` and its word, or the gap and its word with no
  *  version. The harness name gives way first: it takes what the whole title, a gap, the version and the
- *  model leave, and is dropped below 3 cells (D286). */
+ *  model leave, and is dropped below 3 cells, or below its own width when shorter (D286, run #38). */
 function predicted(terminal: number, p: Parts): Row {
   const left = leftOf(terminal);
   const V = p.version === 0 ? 0 : 2 + p.version;
   const M = p.model === 0 ? 0 : (p.version === 0 ? 2 : 3) + p.model;
   const spare = left - p.ordinal - p.title - 2 - V - M;
-  const name = p.name !== null && spare >= 3 ? Math.min(p.name, spare) : 0;
+  const name = p.name !== null && spare >= Math.min(3, p.name) ? Math.min(p.name, spare) : 0;
   const n = name === 0 ? 0 : 2 + name;
   const floor3 = Math.min(p.title, 3);
   const floor8 = Math.min(p.title, 8);
@@ -301,9 +301,46 @@ test('i4 (j2): one row 1 at every width, themed or not, with or without a model 
       for (const model of [OPUS, null]) {
         const p: Parts = { title: 16 - (th === plain ? 1 : 0), version: version === null ? 0 : 5, model: model === null ? 0 : 8, name: nm, ordinal: 0 };
         narrow(200, 54, withIdentity('harness-name-15', version, model), th, p, title);
+        // The row after row 1 is the task at every width, themed or not (run #38: oneRow alone was vacuous
+        // on an unthemed pane, where there is no name to look for).
+        for (let terminal = 54; terminal <= 200; terminal += 1) {
+          assert.equal(header(withIdentity('harness-name-15', version, model), terminal, th)[1].trim(), 'Examine the auth design', `${title} ${String(version)} ${String(model)} at ${terminal}`);
+        }
       }
     }
   }
+});
+
+test('i4 (j1): a themed pane with ` #2` and ` #10` reserved: the name\'s steps move by their cells (run #38)', () => {
+  const name = 'harness-name-15';
+  const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
+  const v = withIdentity(name, '1.3.5', OPUS);
+  const two = narrow(110, 57, v, theme, { title: 16, version: 5, model: 8, name: 15, ordinal: 3 }, 'Themed-Title-16c', 2, 2);
+  const ten = narrow(110, 58, v, theme, { title: 16, version: 5, model: 8, name: 15, ordinal: 4 }, 'Themed-Title-16c', 10, 3);
+  // By hand: 98 and 85 with no ordinal; 3 and 4 more.
+  assert.equal(firstAt(110, two, (r) => r.name < 15), 100);
+  assert.equal(firstAt(110, two, (r) => r.name === 0), 88);
+  assert.equal(firstAt(110, ten, (r) => r.name < 15), 101);
+  assert.equal(firstAt(110, ten, (r) => r.name === 0), 89);
+});
+
+test('i4 (j1): a wide-character name is cut by cells, a 2-cell character that would cross the limit left out (run #38)', () => {
+  const theme: Theme = { theme_id: 't', display: { title: 'Themed-Title-16c' } };
+  const v = withIdentity('日本語の名前', '1.3.5', OPUS);
+  // By hand: the name gets T - 47 - 16 - 2 - 7 - 11 = T - 83 cells. At 87, 4: `日` (2) and `…` (1), since `本`
+  // would make 5. At 88, 5: `日本…`. At 85, 2: under 3, dropped. Whole (12 cells) from 95.
+  const row = (t: number) => header(v, t, theme)[0];
+  assert.match(row(87), /^Themed-Title-16c {2}日… {2}1\.3\.5 /, row(87));
+  assert.match(row(88), /^Themed-Title-16c {2}日本… {2}1\.3\.5 /, row(88));
+  assert.match(row(85), /^Themed-Title-16c {2}1\.3\.5 /, row(85));
+  assert.match(row(95), /^Themed-Title-16c {2}日本語の名前 {2}1\.3\.5 /, row(95));
+});
+
+test('i4 (j4): a name shorter than NAME_MIN is drawn when it fits whole, and dropped only when it does not (run #38)', () => {
+  // `?` under `Agent` (nameless): 1 cell. By hand the room is T - 47 - 5 - 2 - 7 - 11 = T - 72: drawn from 73.
+  const v = withIdentity('?', '1.3.5', OPUS);
+  assert.match(header(v, 73, plain)[0], /^Agent {2}\? {2}1\.3\.5 · opus-5\.5 /, header(v, 73, plain)[0]);
+  assert.match(header(v, 72, plain)[0], /^Agent {2}1\.3\.5 · opus-5\.5 /, header(v, 72, plain)[0]);
 });
 
 test('i4: themed, no model yet: the name has more room; the model\'s arrival re-cuts it on row 1, and adds no row', () => {

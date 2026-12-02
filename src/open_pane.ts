@@ -149,14 +149,15 @@ function besideSprite(column: readonly Part[], glyph: string | null): StyledLine
   return lines;
 }
 
-/** The fewest cells a themed pane's harness name is drawn in on row 1, its `…` included. Narrower, it is
- *  dropped (recorder spec D286). */
+/** The fewest cells a themed pane's harness name is cut to on row 1, its `…` included. Narrower, it is
+ *  dropped; a name shorter than this is drawn when it fits whole (recorder spec D286, run #38). */
 const NAME_MIN = 3;
 
 /** Row 1, always one row (D286). The parts at the right are reserved at their widest, so the choices on the
  *  left read `W` and the parts' widths only, never the clock or a themed word. On a themed pane the harness's
  *  name gives way first: it is cut from the right and dropped below `NAME_MIN`. Then the title is cut to
- *  `TITLE_FLOOR` before the model goes, and to its floor before the version goes (D285). The title and its
+ *  `TITLE_FLOOR` (or its own width) before the model goes, and to `TITLE_MIN` (or its own width) before the
+ *  version goes (D285). The title and its
  *  `#N` take the accent; the harness's name, the version and the model are muted (recorder spec §7.6). */
 function identity(header: HeaderNode, width: number, surface: Surface): StyledLine {
   const own = header.ordinal === null ? '' : ` #${header.ordinal}`;
@@ -171,7 +172,7 @@ function identity(header: HeaderNode, width: number, surface: Surface): StyledLi
   // The name takes what the whole title, the version and the model leave it, cut from the right as the
   // unthemed title is, its `…` taking no role (D286, Alex 2026-12-01).
   const spare = left - ordinal - cells(header.title) - GAP.length - cells(version.text) - cells(model.text);
-  const name = named && spare >= NAME_MIN ? join([GAP, fitLine(marked(header.name, 'muted'), spare)], '') : join([]);
+  const name = named && spare >= Math.min(NAME_MIN, cells(header.name)) ? join([GAP, fitLine(marked(header.name, 'muted'), spare)], '') : join([]);
   // The title is cut to TITLE_FLOOR (or its own width) before the model goes, then to its floor before the
   // version goes, then gets what they leave (D285).
   const stamped = left - ordinal - cells(name.text) - cells(version.text) - cells(model.text) >= Math.min(cells(header.title), TITLE_FLOOR);
