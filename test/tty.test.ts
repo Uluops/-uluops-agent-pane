@@ -498,6 +498,33 @@ test('a full-width frame keeps its last column (Alex 2026-11-30: the clock and t
   assert.deepEqual(screenOf(15, 4, before).map((row) => row.at(-1)), [' ', ' ', ' ', ' ']);
 });
 
+/**
+ * Every state a terminal may present while a frame is written, as the screen model reads it. A terminal
+ * can paint between any two bytes, except inside a synchronized update (`ESC[?2026h` to `ESC[?2026l`),
+ * which it holds until the update ends. Cut points are between tokens, so an escape is never split.
+ */
+function presentable(cols: number, rows: number, written: string, before: readonly string[]): string[][] {
+  const tokens = written.match(/\u001b\[[0-9;?]*[@-~]|[^]/gu) ?? [];
+  const states: string[][] = [];
+  let held = false;
+  for (let n = 0; n <= tokens.length; n += 1) {
+    if (!held) states.push(screenOf(cols, rows, tokens.slice(0, n).join(''), before));
+    const token = tokens[n];
+    if (token === '\u001b[?2026h') held = true;
+    if (token === '\u001b[?2026l') held = false;
+  }
+  return states;
+}
+
+test('a redrawn frame never shows a row half-drawn (Alex 2026-12-02: rows flickered at random)', () => {
+  // The same frame drawn over itself: every state the terminal may show must be that frame. Unsynchronized,
+  // each row is blank between its erase and its text, and iTerm2 3.7.7 showed that blank on a random row.
+  const rows = ['view line 08:43', '┌─ pane ──────┐', '│ DONE       │', '└─────────────┘'].map((row) => row.padEnd(15, '·').slice(0, 15));
+  const states = presentable(15, 4, paintScreen(rows), rows);
+  assert.ok(states.length >= 2, 'the states before and after the frame are both presentable');
+  for (const state of states) assert.deepEqual(state, rows);
+});
+
 test('a real frame reads back whole, last column included', () => {
   const rows = replayed(session(), { depth: 'none' }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
   assert.ok(rows.length === 10 && rows.every((row) => [...row].length === 80), 'one cell a code point, so the model can read it');
