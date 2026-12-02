@@ -186,9 +186,11 @@ export class Ingest {
   private readonly mainMessages = new Set<string>();
   /** D151: when a person answered a prompt (`permissionDecision.source` starting `user`), by who: null is the main thread. */
   private readonly answered = new Map<string | null, Answer[]>();
-  /** D291: when each call's own line was stamped, by `tool_use` id (ids are unique per session). An answer is
-   *  dated by its call, so a prompt that stood across the install is not read as one the hooks missed. */
-  private readonly callStart = new Map<string, number>();
+  /** D291: when each call's own line was stamped, by who made it (null is the main thread) and `tool_use` id.
+   *  An answer is dated by its call, so a prompt that stood across the install is not read as one the hooks
+   *  missed. Kept per file, as `answered` is, so one transcript cannot re-date another's call, and dropped
+   *  when its file restarts. */
+  private readonly callStart = new Map<string | null, Map<string, number>>();
   /** The subagents' recorded prompts, by agent id. The main thread's are `mainBlocks`. */
   private readonly agentPrompts = new Map<string, number[]>();
 
@@ -304,6 +306,7 @@ export class Ingest {
       if (read.restarted) {
         this.skippedLines.delete(agent.id); // The same lines are about to count again.
         this.answered.delete(agent.id);
+        this.callStart.delete(agent.id);
         this.blocksLost.delete(agent.id);
         agent.held = []; // And so are the held ones.
       }
@@ -358,6 +361,7 @@ export class Ingest {
     this.mainTicks = [];
     this.mainMessages.clear();
     this.answered.delete(null);
+    this.callStart.delete(null);
   }
 
   /** D151: the follower's witness that a hook ran. A person's answer in a transcript with no prompt
@@ -369,7 +373,7 @@ export class Ingest {
     // still run on the answer's time: the prompt is recorded when asked, the answer comes after.
     const missed = (who: string | null, prompts: readonly number[]): boolean =>
       unrecordedAnswers(
-        (this.answered.get(who) ?? []).filter((a) => (a.call === null ? a.t : (this.callStart.get(a.call) ?? a.t)) >= since).map((a) => a.t),
+        (this.answered.get(who) ?? []).filter((a) => (a.call === null ? a.t : (this.callStart.get(who)?.get(a.call) ?? a.t)) >= since).map((a) => a.t),
         prompts,
       ).some((t) => now - t > SILENT_GRACE_MS);
     if (missed(null, this.mainBlocks)) return true;
@@ -386,10 +390,13 @@ export class Ingest {
   }
 
   /** D291: a call's start is its own line's time, kept by id for the answer that names it. */
-  private noteCalls(line: Doc, t: number): void {
+  private noteCalls(who: string | null, line: Doc, t: number): void {
     if (line['type'] !== 'assistant') return;
     for (const block of blocksOf(line)) {
-      if (block['type'] === 'tool_use' && typeof block['id'] === 'string') this.callStart.set(block['id'], t);
+      if (block['type'] !== 'tool_use' || typeof block['id'] !== 'string') continue;
+      const starts = this.callStart.get(who) ?? new Map<string, number>();
+      starts.set(block['id'], t);
+      this.callStart.set(who, starts);
     }
   }
 
@@ -405,7 +412,7 @@ export class Ingest {
         this.mainTicks.push(t);
       }
     }
-    this.noteCalls(line, t);
+    this.noteCalls(null, line, t);
     // D152: a call is kept by id, with its line's time; the asking call is the one stamped just before its prompt.
     if (line['type'] === 'assistant') {
       for (const block of blocksOf(line)) {
@@ -595,7 +602,7 @@ export class Ingest {
     }
     const time = lineTime(line); // An admitted line has a real one.
     this.newestLineMs = Math.max(this.newestLineMs, time);
-    this.noteCalls(line, time);
+    this.noteCalls(agent.id, line, time);
     if (blocksOf(line).some((block) => block['type'] === 'tool_result')) this.noteAnswer(agent.id, line, time);
     const start = isStart(line);
     if (start && agent.joined === undefined && agent.unnamedStart === undefined) {
