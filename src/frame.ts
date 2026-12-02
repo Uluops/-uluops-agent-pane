@@ -26,6 +26,8 @@ export interface Status {
   readonly turn?: number;
   /** The main thread's open prompt, by age (D147). */
   readonly mainBlocked?: string | null;
+  /** When the main thread last acted, in ms (`mainActiveAt`): a session end it works after no longer stands (spec 6.2). */
+  readonly mainActive?: number | null;
   /** False where no key works, as in `preview`'s printed frame (D170). */
   readonly keys?: boolean;
   /** The view line's clock, its forms widest first, formatted by the shell from `now` (`clockForms`). Absent, none. */
@@ -229,7 +231,7 @@ export function frame(
     hinted = false;
   }
   const stopped = [...seen.values()].filter(({ agent }) => finished(agent.life)).length;
-  const gone = standingEnd(facts);
+  const gone = standingEnd(facts, status.mainActive ?? null);
   const notices = [...status.notices, ...(gone === null ? [] : [{ kind: 'ended', text: `session ended: ${gone.reason}` }])];
   const line = viewLine(
     {

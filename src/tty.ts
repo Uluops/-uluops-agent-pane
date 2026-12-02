@@ -7,7 +7,7 @@ import type { Binding, Notice } from './binding.js';
 import { clockForms } from './clock.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
-import { atEnd, derive, finished, mainBlock, stoppedAt } from './derive.js';
+import { atEnd, derive, finished, mainActiveAt, mainBlock, stoppedAt } from './derive.js';
 import { blockOf, reportEvents } from './findings.js';
 import { foldAll, NO_FACTS, type Facts } from './fold.js';
 import { frame, type Frame, type Looks } from './frame.js';
@@ -283,7 +283,7 @@ export class Follower {
     const now = this.ingest.now(wallMs);
     const since = mainBlock(this.ingest.mainThread);
     const mainBlocked = since === null ? null : age(Math.max(0, Math.floor((now - since) / 1000)));
-    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, clock: clockForms(now) };
+    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, mainActive: mainActiveAt(this.ingest.mainThread), clock: clockForms(now) };
     this.last = frame(this.facts, this.health(), now, viewport, this.ui, status, this.looks, this.bodies(now));
     return screenRows(this.last.canvas, this.depth);
   }
@@ -442,6 +442,10 @@ const LEAVE = '\u001b[?25h\u001b[?1049l';
 const MOUSE_ON = '\u001b[?1000h\u001b[?1006h';
 const MOUSE_OFF = '\u001b[?1006l\u001b[?1000l';
 
+/** Begin and end a synchronized update (DEC mode 2026): the terminal holds the frame and shows it whole. */
+const SYNC_ON = '\u001b[?2026h';
+const SYNC_OFF = '\u001b[?2026l';
+
 /**
  * Draws a frame over the last: home, each row erased and then drawn, and everything from the last row
  * down erased before that row is drawn. Nothing is erased after a row is drawn. A row fills the screen's
@@ -461,9 +465,6 @@ export function paintScreen(rows: readonly string[]): string {
   const above = rows.slice(0, -1).map((row) => `\u001b[2K${row}\r\n`).join('');
   return `${SYNC_ON}\u001b[H${above}\u001b[J${rows.at(-1) ?? ''}${SYNC_OFF}`;
 }
-
-const SYNC_ON = '\u001b[?2026h';
-const SYNC_OFF = '\u001b[?2026l';
 
 export interface Running {
   /** Settles with the exit code once the view ends, whatever ended it. */

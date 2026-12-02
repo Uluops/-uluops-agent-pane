@@ -39,8 +39,9 @@ test('the first shape a block carries wins, in the order categories, issues, rec
   assert.deepEqual(findingsOf({ ...nested, issues, analysis: { records } })?.map((x) => x['title']), ['c1'], 'categories first, though shortest');
   assert.equal(findingsOf({ issues: [], analysis: { records } })?.length, 0, 'a present empty list is a real zero and is not passed over');
   assert.equal(findingsOf({ categories: [{ findings: [] }], analysis: { records } })?.length, 0, 'an empty findings list in a category is present');
-  // A category with no findings list carries no shape, so the next shape is read (D288 leaves this open; the existing presence rule stands).
+  // A category with no findings list carries no shape, so the next shape is read (Alex ruled keep, 2026-12-02).
   assert.equal(findingsOf({ categories: [], analysis: { records } })?.length, 5, 'categories: [] carries no shape');
+  assert.equal(findingsOf({ categories: [{ name: 'x' }], analysis: { records } })?.length, 5, 'no category carrying findings is no shape either');
   // Top level before `result`: the root's own shapes come first.
   assert.deepEqual(findingsOf({ analysis: { records: [{ title: 'top' }] }, result: { issues } })?.map((x) => x['title']), ['top']);
 });

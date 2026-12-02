@@ -42,8 +42,10 @@ function shapes(root: Doc): Doc[][] {
 
 /** What a block lists: the first shape it carries, in the order categories, issues, records (D288), at the
  *  top and then under `result`. A longest-of rule let a second list inflate `n`: records won 139 of 264
- *  two-shape reports by 1,124 items. A present list, even an empty one, is the answer. Null means no
- *  recognised key, which is not an empty list: only an empty list can print a zero (§5.2.4). */
+ *  two-shape reports by 1,124 items. A present list, even an empty one, is the answer. `categories: []`, or
+ *  categories none of which carries a `findings` list, is no shape, so the next shape is read (Alex,
+ *  2026-12-02). Null means no recognised key, which is not an empty list: only an empty list can print a
+ *  zero (§5.2.4). */
 export function findingsOf(block: unknown): Doc[] | null {
   if (!isDoc(block)) return null;
   const roots = [block, ...(isDoc(block['result']) ? [block['result']] : [])];

@@ -1198,6 +1198,25 @@ const mainResult = (s: number, id: string, source?: string) => ({
   message: { content: [{ type: 'tool_result', tool_use_id: id, content: source === undefined ? 'rejected' : 'done', ...(source === undefined ? { is_error: true } : {}) }] },
 });
 const mainInterrupt = (s: number) => ({ type: 'user', uuid: `mi${s}`, timestamp: at(s), message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
+
+test('a resume where only the main thread works clears the session-ended notice; no main work after the end leaves it (spec 6.2)', () => {
+  const ended = { event: 'SessionEnd', t_recv: sec(10), payload: { session_id: SID, reason: 'prompt_input_exit' } };
+  const line = (home: string, say: object[]) => {
+    const spool = spoolOf(home, ended);
+    const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
+    settle(f);
+    mainSays(home, ...say);
+    f.step();
+    return f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 2, 0))[0] ?? '';
+  };
+  assert.ok(line(session(), []).includes('session ended: prompt_input_exit'), 'no main activity after the end: it stands');
+  assert.ok(line(session(), [mainText(5, 'before')]).includes('session ended: prompt_input_exit'), 'main activity before the end: it stands');
+  assert.ok(line(session(), [mainText(10, 'at')]).includes('session ended: prompt_input_exit'), 'at the end is not after it');
+  const after = line(session(), [mainText(70, 'resumed')]);
+  assert.ok(!after.includes('session ended'), `only the main thread acted, a minute after the end: ${after}`);
+  const call = line(session(), [mainCall(70, 'resumed', 'w1')]);
+  assert.ok(!call.includes('session ended'), `a main call after the end resumes it too: ${call}`);
+});
 const mainPrompt = (s: number) => ({ event: 'PermissionRequest', t_recv: sec(s), payload: { session_id: SID, tool_name: 'Write' } });
 const head = (f: Follower, s: number, cols = 160) => f.draw({ cols, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, s))[0] ?? '';
 
@@ -1391,12 +1410,12 @@ test('a subagent prompt blocks its pane and never the main segment', () => {
 const silentText = "hooks silent: a prompt wasn't recorded";
 const silentAt = (f: Follower, s: number) => f.notices(Date.UTC(2026, 10, 7, 0, 0, 0) + s * 1000, Date.UTC(2026, 10, 7, 0, 0, 0) + s * 1000).filter((n) => n.text === silentText);
 /** A subagent's result with a person's source on it, as the agent file holds it. */
-const agentAnswer = (s: number, source?: string) => ({
+const agentAnswer = (s: number, source?: string, id = 't1') => ({
   type: 'user',
   uuid: `aa${s}`,
   timestamp: at(s),
   ...(source === undefined ? {} : { permissionDecision: { decision: 'accept', source } }),
-  message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] },
+  message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] },
 });
 
 test('a main answer with a source and no spool prompt reads silent after 5 s, and not before (D151)', () => {
@@ -1592,31 +1611,78 @@ test('the notice says how long ago the latest failure was, so a fresh loss reads
 });
 
 // --- D291: a prompt counts by when its call began, not when its answer came --------------------------
-test('an answer to a call begun before the install is no sign of a silent hook; one begun after still is (D291)', () => {
-  const installed = Date.UTC(2026, 10, 7, 0, 0, 0) + 1800 * 1000; // 30 min in
-  const hooks = { state: () => 'ok' as const, installedAt: () => installed };
-  // Call at 0, install at 1800, answer at 2400, no PermissionRequest: the prompt stood before any hook.
+const INSTALLED = Date.UTC(2026, 10, 7, 0, 0, 0) + 1800 * 1000; // 30 min in
+const installed = { state: () => 'ok' as const, installedAt: () => INSTALLED };
+const silentFor = (home: string) => {
+  const f = follower(home, { spool: spoolOf(home), plain: true, hooks: installed });
+  settle(f);
+  return f;
+};
+/** Two lines for the agent: a call and a person's answer to it, each named. */
+const agentCall = (s: number, id: string) => ({ type: 'assistant', uuid: `ac${s}${id}`, timestamp: at(s), message: { id: `m${s}${id}`, usage, content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: '/w/a.ts' } }] } });
+
+test('D291: a main call begun before the install and answered after is no sign of a silent hook', () => {
+  const home = session();
+  mainSays(home, mainCall(0, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  assert.equal(silentAt(silentFor(home), 4000).length, 0);
+});
+
+test('D291: a main call begun after the install and answered with no prompt recorded is silent', () => {
+  const home = session();
+  mainSays(home, mainCall(1860, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  assert.equal(silentAt(silentFor(home), 4000).length, 1);
+});
+
+test('D291: a call begun exactly at the install counts, so the boundary is inclusive', () => {
+  const home = session();
+  mainSays(home, mainCall(1800, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  assert.equal(silentAt(silentFor(home), 4000).length, 1);
   const before = session();
-  mainSays(before, mainCall(0, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
-  const f1 = follower(before, { spool: spoolOf(before), plain: true, hooks });
-  settle(f1);
-  assert.equal(silentAt(f1, 4000).length, 0, 'asked before the install, answered after');
-  // Call at 1860 (after the install), answer at 2400, nothing recorded: silent.
-  const after = session();
-  mainSays(after, mainCall(1860, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
-  const f2 = follower(after, { spool: spoolOf(after), plain: true, hooks });
-  settle(f2);
-  assert.equal(silentAt(f2, 4000).length, 1, 'asked after the install');
-  // The call's line was never read: today's behaviour, the answer's own time decides.
-  const unknown = session();
-  mainSays(unknown, mainResult(2400, 'w9', 'user_temporary'));
-  const f3 = follower(unknown, { spool: spoolOf(unknown), plain: true, hooks });
-  settle(f3);
-  assert.equal(silentAt(f3, 4000).length, 1, 'call start unknown: the answer time decides');
-  // A subagent's call, begun before the install.
-  // (`session` already holds the agent's call `t1` at 2 s, which `agentAnswer` answers.)
-  const agent = session([agentAnswer(2400, 'user_temporary')]);
-  const f4 = follower(agent, { spool: spoolOf(agent), plain: true, hooks });
-  settle(f4);
-  assert.equal(silentAt(f4, 4000).length, 0, 'a subagent call begun before the install');
+  mainSays(before, mainCall(1799, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  assert.equal(silentAt(silentFor(before), 4000).length, 0, 'a second before it does not');
+});
+
+test('D291: an answer whose call line was never read is dated by the answer, as before', () => {
+  const home = session();
+  mainSays(home, mainResult(2400, 'w9', 'user_temporary'));
+  assert.equal(silentAt(silentFor(home), 4000).length, 1);
+});
+
+test('D291: a subagent call begun before the install, answered after, is no sign of a silent hook', () => {
+  // `session` already holds the agent's call `t1` at 2 s, which `agentAnswer` answers.
+  assert.equal(silentAt(silentFor(session([agentAnswer(2400, 'user_temporary')])), 4000).length, 0);
+});
+
+test('D291: a subagent call begun after the install, answered with no record, is silent', () => {
+  const home = session([agentCall(1860, 't2'), agentAnswer(2400, 'user_temporary', 't2')]);
+  assert.equal(silentAt(silentFor(home), 4000).length, 1);
+});
+
+test('D291: two agents using one tool_use id keep their own call times; the second\'s line cannot re-date the first\'s call', () => {
+  const home = session([agentAnswer(2400, 'user_temporary')]); // AGENT: call t1 at 2 s, answered at 2400 s
+  const other = join(home, 'projects', '-w', SID, 'subagents', 'agent-b2c5fbf1e4addb06');
+  writeFileSync(`${other}.meta.json`, JSON.stringify({ agentType: 'scout' }));
+  // Sorts after AGENT, so it is read after it. Same id `t1`, begun after the install, never answered.
+  writeFileSync(`${other}.jsonl`, `${JSON.stringify({ type: 'user', uuid: 'bu0', timestamp: at(1850), message: { content: 'go' } })}\n${JSON.stringify(agentCall(1860, 't1'))}\n`);
+  assert.equal(silentAt(silentFor(home), 4000).length, 0, 'the first agent called t1 at 2 s, before the install');
+});
+
+test('D291: an agent file that restarts forgets its call times, so a stale one dates no later answer', () => {
+  const home = session([agentAnswer(2400, 'user_temporary')]);
+  const f = silentFor(home);
+  assert.equal(silentAt(f, 4000).length, 0, 'the call at 2 s is known');
+  // The file starts over holding only the answer: its call line is gone, so the answer's own time decides.
+  writeFileSync(agentFile(home), `${JSON.stringify(agentAnswer(2400, 'user_temporary'))}\n`);
+  f.step();
+  assert.equal(silentAt(f, 4000).length, 1, 'no call line is known after the restart');
+});
+
+test('D291: a main transcript that restarts forgets its call times', () => {
+  const home = session();
+  mainSays(home, mainCall(0, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  const f = silentFor(home);
+  assert.equal(silentAt(f, 4000).length, 0);
+  writeFileSync(mainFile(home), `${JSON.stringify(mainResult(2400, 'w1', 'user_temporary'))}\n`);
+  f.step();
+  assert.equal(silentAt(f, 4000).length, 1);
 });

@@ -162,7 +162,8 @@ export interface SessionEnd {
 export interface Facts {
   readonly seen: ReadonlySet<string>;
   readonly instances: ReadonlyMap<string, AgentFacts>;
-  /** Every `session_ended`, by time then reason (D287): a session resumed under its own id ends more than once. */
+  /** Every `session_ended`, sorted by time then reason, at most `MAX_ENDS` and the latest (D287): a session
+   *  resumed under its own id ends more than once. */
   readonly ends: readonly SessionEnd[];
   /** Events that failed here, per agent: a short total, which `health` turns into `~` (D81). */
   readonly skipped: ReadonlyMap<string, number>;
@@ -633,11 +634,20 @@ function lived(life: Life, event: PaneEvent): Life {
  */
 const HELD_WRITES = 4096;
 
-/** `ends` with one more, kept by time then reason so arrival order decides nothing (D287). */
+/**
+ * The most session ends `Facts.ends` keeps, the latest ones (security run #40). Each `SessionEnd` is a spool
+ * line with its own event id, so a spool of distinct ids grew the list without bound, with an O(n) insert and
+ * a scan per agent on every frame. A real session ends a handful of times. Past this many, an agent cut at a
+ * dropped end is stopped by a later one instead: the reading from before D287, a stated limit.
+ */
+export const MAX_ENDS = 64;
+
+/** `ends` with one more, kept by time then reason so arrival order decides nothing, and cut to `MAX_ENDS` (D287). */
 function endsWith(ends: readonly SessionEnd[], end: SessionEnd): readonly SessionEnd[] {
   const after = (e: SessionEnd) => e.t > end.t || (e.t === end.t && e.reason > end.reason);
   const at = ends.findIndex(after);
-  return at === -1 ? [...ends, end] : [...ends.slice(0, at), end, ...ends.slice(at)];
+  const made = at === -1 ? [...ends, end] : [...ends.slice(0, at), end, ...ends.slice(at)];
+  return made.length > MAX_ENDS ? made.slice(made.length - MAX_ENDS) : made;
 }
 
 export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {

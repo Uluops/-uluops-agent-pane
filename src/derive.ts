@@ -223,11 +223,14 @@ export function unrecordedAnswers(answers: readonly number[], prompts: readonly 
 /**
  * The end that stops an agent, or null: the first end at or after its last activity (D287), so an agent cut
  * off by an early end keeps that stop through a later resume and end. "Last activity" is `act_t`, the
- * measure `finished` uses (a start or a tool start, never a handback or a block); an agent with none is
- * stopped by the first end. An end exactly at `act_t` stops it, as `standingEnd` reads it.
+ * measure `finished` uses (a start or a tool start, never a handback or a block). An agent with none is
+ * anchored at its birth, so one first seen by a prompt after an end is not stopped by an end before it
+ * existed; one with neither is stopped by the first end. An end exactly at the anchor stops it, as
+ * `standingEnd` reads it.
  */
 export function endOf(life: Life, ends: Facts['ends']): SessionEnd | null {
-  return ends.find((e) => life.act_t === null || e.t >= life.act_t) ?? null;
+  const anchor = life.act_t ?? life.born_t;
+  return ends.find((e) => anchor === null || e.t >= anchor) ?? null;
 }
 
 /**
@@ -242,10 +245,20 @@ export function atEnd(agent: AgentFacts, ends: Facts['ends']): AgentFacts {
   return { ...agent, life: { ...life, done_t: end.t, end_t: end.t, ticks: inOrder(life.ticks, end.t) } };
 }
 
-/** The session's latest end while it still stands: a resumed agent keeps its session id, so later activity outranks it. */
-export function standingEnd({ ends, instances }: Facts): SessionEnd | null {
+/** When the main thread last acted: its newest request or call, or null if it hasn't (spec 6.2). */
+export function mainActiveAt({ ticks, calls }: MainFacts): number | null {
+  return [...ticks, ...calls.map((c) => c.t)].reduce<number | null>((latest, t) => (latest === null || t > latest ? t : latest), null);
+}
+
+/**
+ * The session's latest end while it still stands: it stands only while neither a subagent nor the main
+ * thread acts after it (spec 6.2). A resumed session keeps its id, so later activity outranks the end.
+ * `mainActive` is `mainActiveAt` of the main thread, passed in so this stays a function of its arguments.
+ */
+export function standingEnd({ ends, instances }: Facts, mainActive: number | null = null): SessionEnd | null {
   const ended = ends[ends.length - 1];
   if (ended === undefined) return null;
+  if (mainActive !== null && mainActive > ended.t) return null;
   const resumed = [...instances.values()].some(({ life }) => life.act_t !== null && life.act_t > ended.t);
   return resumed ? null : ended;
 }
@@ -253,12 +266,13 @@ export function standingEnd({ ends, instances }: Facts): SessionEnd | null {
 export function derive(agent: AgentFacts, now: number): Signals {
   const { life, tools } = agent;
   const quiet = now - (life.last_t as number); // An agent exists because an event set it.
-  const openTools = [...tools.open.values()].map((call) => call.t);
+  // The oldest open call, found once: a reduce, since a spread of a large set can overflow the stack.
+  const oldestTool = [...tools.open.values()].reduce<number | null>((oldest, { t }) => (oldest === null || t < oldest ? t : oldest), null);
   const openBlocks = blockState(agent).open.map((block) => block.t);
   const stopped = finished(life);
   const blocked = openBlocks.length > 0;
   const stalled = !stopped && !blocked && quiet >= STALLED_MS;
-  const longTool = openTools.length > 0 && !stopped && now - Math.min(...openTools) >= LONG_TOOL_MS;
+  const longTool = oldestTool !== null && !stopped && now - oldestTool >= LONG_TOOL_MS;
   const holds: Readonly<Record<Signal, boolean>> = {
     error: failing(life),
     blocked,
@@ -272,7 +286,7 @@ export function derive(agent: AgentFacts, now: number): Signals {
     signal: active[0] as Signal, // `working` or one of the states that excludes it always holds.
     active,
     age_s: quiet >= AGE_SHOWN_MS && !stopped ? Math.floor(quiet / 1000) : null,
-    tool_s: openTools.length > 0 && !stopped ? Math.floor((now - Math.min(...openTools)) / 1000) : null,
+    tool_s: oldestTool !== null && !stopped ? Math.floor((now - oldestTool) / 1000) : null,
     block_s: blocked ? Math.floor((now - Math.min(...openBlocks)) / 1000) : null,
   };
 }
