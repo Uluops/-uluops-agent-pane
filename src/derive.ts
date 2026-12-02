@@ -245,10 +245,20 @@ export function atEnd(agent: AgentFacts, ends: Facts['ends']): AgentFacts {
   return { ...agent, life: { ...life, done_t: end.t, end_t: end.t, ticks: inOrder(life.ticks, end.t) } };
 }
 
-/** The session's latest end while it still stands: a resumed agent keeps its session id, so later activity outranks it. */
-export function standingEnd({ ends, instances }: Facts): SessionEnd | null {
+/** When the main thread last acted: its newest request or call, or null if it hasn't (spec 6.2). */
+export function mainActiveAt({ ticks, calls }: MainFacts): number | null {
+  return [...ticks, ...calls.map((c) => c.t)].reduce<number | null>((latest, t) => (latest === null || t > latest ? t : latest), null);
+}
+
+/**
+ * The session's latest end while it still stands: it stands only while neither a subagent nor the main
+ * thread acts after it (spec 6.2). A resumed session keeps its id, so later activity outranks the end.
+ * `mainActive` is `mainActiveAt` of the main thread, passed in so this stays a function of its arguments.
+ */
+export function standingEnd({ ends, instances }: Facts, mainActive: number | null = null): SessionEnd | null {
   const ended = ends[ends.length - 1];
   if (ended === undefined) return null;
+  if (mainActive !== null && mainActive > ended.t) return null;
   const resumed = [...instances.values()].some(({ life }) => life.act_t !== null && life.act_t > ended.t);
   return resumed ? null : ended;
 }

@@ -7,7 +7,7 @@ import type { Binding, Notice } from './binding.js';
 import { clockForms } from './clock.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
-import { atEnd, derive, finished, mainBlock, stoppedAt } from './derive.js';
+import { atEnd, derive, finished, mainActiveAt, mainBlock, stoppedAt } from './derive.js';
 import { blockOf, reportEvents } from './findings.js';
 import { foldAll, NO_FACTS, type Facts } from './fold.js';
 import { frame, type Frame, type Looks } from './frame.js';
@@ -283,7 +283,7 @@ export class Follower {
     const now = this.ingest.now(wallMs);
     const since = mainBlock(this.ingest.mainThread);
     const mainBlocked = since === null ? null : age(Math.max(0, Math.floor((now - since) / 1000)));
-    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, clock: clockForms(now) };
+    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, mainActive: mainActiveAt(this.ingest.mainThread), clock: clockForms(now) };
     this.last = frame(this.facts, this.health(), now, viewport, this.ui, status, this.looks, this.bodies(now));
     return screenRows(this.last.canvas, this.depth);
   }
