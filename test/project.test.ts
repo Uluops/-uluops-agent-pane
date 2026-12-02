@@ -47,6 +47,12 @@ test('totals are worked out once, and the cache_read that dwarfs them stays out 
   assert.equal(view.cache_share, 30 / (60 + 20 + 30));
 });
 
+test('an in-tool pane\'s age is the oldest open call\'s, not the quiet since the last event (e564b54c, D136)', () => {
+  const run = [start(0), call(1000, 'Bash', 'old'), call(91_000, 'Bash', 'new')];
+  assert.equal(viewOf(run, {}, 121_000).status.quiet_s, 120);
+  assert.equal(viewOf([start(0)], {}, 121_000).status.quiet_s, 121, 'a stall or a quiet agent keeps the quiet time');
+});
+
 test('no prompt side is a zero share, not a NaN', () => {
   assert.equal(viewOf([start(1)]).tokens.cache_share, 0);
 });

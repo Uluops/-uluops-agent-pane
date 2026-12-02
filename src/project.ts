@@ -72,7 +72,7 @@ export interface PaneView {
     readonly block_s: number | null;
     readonly error_kind: string | null;
     readonly stop: StopCause | null;
-    /** Seconds since the agent's last event; with a call open, how long it has been open (D136). */
+    /** Seconds since the agent's last event; while `long_tool` shows, how long the oldest open call has been open (D136). */
     readonly quiet_s: number | null;
   };
   readonly tokens: {
@@ -174,7 +174,9 @@ export function project(agent: AgentFacts, signals: Signals, health: ViewHealth)
       block_s: signals.block_s,
       error_kind: agent.error_kind,
       stop: stopCause(life),
-      quiet_s: signals.age_s,
+      // The `in tool` age is the oldest open call's, not the quiet time: a second call's event resets quiet,
+      // and D136 says a call open that long (e564b54c). A stall keeps the quiet time.
+      quiet_s: signals.signal === 'long_tool' ? signals.tool_s : signals.age_s,
     },
     tokens: {
       available: health.tokens,

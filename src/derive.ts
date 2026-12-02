@@ -19,6 +19,8 @@ export interface Signals {
   readonly active: readonly Signal[];
   /** Seconds since anything happened, once that's worth showing on an agent still running. */
   readonly age_s: number | null;
+  /** Seconds the oldest open tool call has been open, while the agent runs (D136: "a tool call open that long"). */
+  readonly tool_s: number | null;
   /** Seconds the oldest open block has waited. */
   readonly block_s: number | null;
 }
@@ -58,8 +60,12 @@ export function stopCause(life: Life): StopCause | null {
 
 /** When the agent last stopped, by either kind of stop, so flag-only panes can still be ordered. */
 export function stoppedAt(life: Life): number | null {
-  const times = [life.done_t, life.flag_t].filter((t) => t !== null);
-  return times.length > 0 ? Math.max(...times) : null;
+  const { act_t: acted, done_t: done, flag_t: flag } = life;
+  // The stronger stop, in `finished`'s order: a direct stop that stands, then a flag that counts. The flag's
+  // time is a file's mtime, written after the stop, so a max would let it set the stop time (a42ff9a7).
+  if (done !== null && (acted === null || done >= acted)) return done;
+  if (flag !== null && finished(life)) return flag;
+  return done ?? flag;
 }
 
 /** An error holds until the agent does something later, so a retried request clears it. */
@@ -265,6 +271,7 @@ export function derive(agent: AgentFacts, now: number): Signals {
     signal: active[0] as Signal, // `working` or one of the states that excludes it always holds.
     active,
     age_s: quiet >= AGE_SHOWN_MS && !stopped ? Math.floor(quiet / 1000) : null,
+    tool_s: openTools.length > 0 && !stopped ? Math.floor((now - Math.min(...openTools)) / 1000) : null,
     block_s: blocked ? Math.floor((now - Math.min(...openBlocks)) / 1000) : null,
   };
 }

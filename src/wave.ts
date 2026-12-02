@@ -29,6 +29,10 @@ export interface Member {
  *    `LIVE_CAP_MS` whatever it holds;
  * 3. otherwise `null`: it runs to now. A call or a prompt held open writes nothing, so silence alone
  *    can't tell either from a stall, and a held prompt is the wait a person must act on.
+ * So the signal and the strip read one silence for two purposes (D290): `derive` calls an agent with a
+ * call open `stalled` after 10 minutes, which catches a session killed mid-call (D100), while this keeps
+ * it live to now, because a held call writes nothing. The signal names the silence; the strip doesn't end
+ * a span on it. `ends` is every session end (D287): each one inside the agent's life is a stop for its wake.
  * Its start is its last wake where it has one, so a dormant past cannot chain the agents between into one
  * wave (the collapse D196 fixed).
  */
