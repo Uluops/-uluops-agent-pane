@@ -1198,6 +1198,25 @@ const mainResult = (s: number, id: string, source?: string) => ({
   message: { content: [{ type: 'tool_result', tool_use_id: id, content: source === undefined ? 'rejected' : 'done', ...(source === undefined ? { is_error: true } : {}) }] },
 });
 const mainInterrupt = (s: number) => ({ type: 'user', uuid: `mi${s}`, timestamp: at(s), message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
+
+test('a resume where only the main thread works clears the session-ended notice; no main work after the end leaves it (spec 6.2)', () => {
+  const ended = { event: 'SessionEnd', t_recv: sec(10), payload: { session_id: SID, reason: 'prompt_input_exit' } };
+  const line = (home: string, say: object[]) => {
+    const spool = spoolOf(home, ended);
+    const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
+    settle(f);
+    mainSays(home, ...say);
+    f.step();
+    return f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 2, 0))[0] ?? '';
+  };
+  assert.ok(line(session(), []).includes('session ended: prompt_input_exit'), 'no main activity after the end: it stands');
+  assert.ok(line(session(), [mainText(5, 'before')]).includes('session ended: prompt_input_exit'), 'main activity before the end: it stands');
+  assert.ok(line(session(), [mainText(10, 'at')]).includes('session ended: prompt_input_exit'), 'at the end is not after it');
+  const after = line(session(), [mainText(70, 'resumed')]);
+  assert.ok(!after.includes('session ended'), `only the main thread acted, a minute after the end: ${after}`);
+  const call = line(session(), [mainCall(70, 'resumed', 'w1')]);
+  assert.ok(!call.includes('session ended'), `a main call after the end resumes it too: ${call}`);
+});
 const mainPrompt = (s: number) => ({ event: 'PermissionRequest', t_recv: sec(s), payload: { session_id: SID, tool_name: 'Write' } });
 const head = (f: Follower, s: number, cols = 160) => f.draw({ cols, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, s))[0] ?? '';
 
