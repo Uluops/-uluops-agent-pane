@@ -30,10 +30,19 @@ test('every shape the census found, and no key is not an empty list', () => {
   assert.equal(findingsOf([1]), null);
 });
 
-test('the longest shape wins, and a tie keeps the first', () => {
-  const block = { issues: [{ title: 'i1' }], analysis: { records: [{ title: 'r1' }, { title: 'r2' }] } };
-  assert.deepEqual(findingsOf(block)?.map((x) => x['title']), ['r1', 'r2']);
-  assert.deepEqual(findingsOf({ issues: [{ title: 'i' }], analysis: { records: [{ title: 'r' }] } })?.map((x) => x['title']), ['i']);
+test('the first shape a block carries wins, in the order categories, issues, records (D288)', () => {
+  const issues = [{ title: 'i1' }, { title: 'i2' }];
+  const records = Array.from({ length: 5 }, (_, k) => ({ title: `r${k}` }));
+  assert.deepEqual(findingsOf({ issues, analysis: { records } })?.map((x) => x['title']), ['i1', 'i2'], 'issues of 2 beat records of 5');
+  assert.deepEqual(findingsOf({ analysis: { records } })?.length, 5, 'records alone still count');
+  const nested = { categories: [{ findings: [{ issues: [{ title: 'c1' }] }] }] };
+  assert.deepEqual(findingsOf({ ...nested, issues, analysis: { records } })?.map((x) => x['title']), ['c1'], 'categories first, though shortest');
+  assert.equal(findingsOf({ issues: [], analysis: { records } })?.length, 0, 'a present empty list is a real zero and is not passed over');
+  assert.equal(findingsOf({ categories: [{ findings: [] }], analysis: { records } })?.length, 0, 'an empty findings list in a category is present');
+  // A category with no findings list carries no shape, so the next shape is read (D288 leaves this open; the existing presence rule stands).
+  assert.equal(findingsOf({ categories: [], analysis: { records } })?.length, 5, 'categories: [] carries no shape');
+  // Top level before `result`: the root's own shapes come first.
+  assert.deepEqual(findingsOf({ analysis: { records: [{ title: 'top' }] }, result: { issues } })?.map((x) => x['title']), ['top']);
 });
 
 test('recommendations[] is no shape (D104): a report of them is unavailable', () => {
@@ -112,14 +121,14 @@ test('the verdict and the findings ride on one report_ready, every string cleane
 });
 
 test('the event carries the read’s measurements and its source, as the schema says', () => {
-  const [event] = reportEvents({ ...m, source: 'transcript_tail' }, { issues: [] });
+  const [event] = reportEvents({ ...m, source: 'handback' }, { issues: [] });
   assert.equal(event?.type, 'report_ready');
   assert.equal(event?.event_id, 'report:r1');
   assert.equal(event?.t_ms, 5);
   assert.equal(event?.agent_instance_id, 'agent-0001');
   assert.deepEqual(
     { ...event?.data, items: undefined },
-    { report_id: 'r1', bytes: 9, sha256: '0'.repeat(64), store: 'transcript', locator: m.locator, source: 'transcript_tail', findings: 'known', items: undefined },
+    { report_id: 'r1', bytes: 9, sha256: '0'.repeat(64), store: 'transcript', locator: m.locator, source: 'handback', findings: 'known', items: undefined },
   );
 });
 
@@ -145,4 +154,17 @@ test('blockOf: the last fenced block, tagged or not, parsed; none or broken is u
   assert.equal(blockOf('```json\n{bad\n```'), undefined);
   assert.equal(blockOf('```json {"inline":1}```'), undefined, 'a fence needs its own lines');
   assert.deepEqual(blockOf('```json\n{"a":1}\n```\n```json\n{bad\n```'), undefined, 'the last block decides, broken or not');
+});
+
+test('a transcript tail yields no findings and no verdict, though its last fenced block parses (D289)', () => {
+  // The tail collects tool results, so its last fenced block can be a file the agent read: someone else's list.
+  const body = ['assistant: looked', 'tool_result:', '```json', JSON.stringify({ decision: 'PASS', summary: 'not mine', issues: [{ title: 'a' }, { title: 'b' }] }), '```'].join('\n');
+  const [event] = reportEvents({ ...m, source: 'transcript_tail' }, blockOf(body));
+  const data = event?.data as Record<string, unknown>;
+  assert.equal(data['findings'], 'unavailable');
+  assert.ok(!('items' in data) && !('verdict_summary' in data), JSON.stringify(data));
+  assert.equal(data['source'], 'transcript_tail', 'the event still says what was read');
+  assert.equal(data['bytes'], m.bytes);
+  const [real] = reportEvents({ ...m, source: 'final_text' }, blockOf(body));
+  assert.equal((real?.data as Record<string, unknown>)['findings'], 'known', 'the same body from a real report still counts');
 });

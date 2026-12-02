@@ -28,7 +28,7 @@ function members(value: unknown): Doc[] {
   return Array.isArray(value) ? value.filter(isDoc) : [];
 }
 
-/** Each recognised shape a root carries (D104 dropped `recommendations[]`: 0 reports, and it inflated n). */
+/** Each recognised shape a root carries, in precedence order (D288; D104 dropped `recommendations[]`: 0 reports, and it inflated n). */
 function shapes(root: Doc): Doc[][] {
   const found: Doc[][] = [];
   const categories = root['categories'];
@@ -40,13 +40,14 @@ function shapes(root: Doc): Doc[][] {
   return found;
 }
 
-/** What a block lists: the longest shape, at the top or under `result`. Null means no recognised key,
- *  which is not an empty list: only an empty list can print a zero (§5.2.4). */
+/** What a block lists: the first shape it carries, in the order categories, issues, records (D288), at the
+ *  top and then under `result`. A longest-of rule let a second list inflate `n`: records won 139 of 264
+ *  two-shape reports by 1,124 items. A present list, even an empty one, is the answer. Null means no
+ *  recognised key, which is not an empty list: only an empty list can print a zero (§5.2.4). */
 export function findingsOf(block: unknown): Doc[] | null {
   if (!isDoc(block)) return null;
   const roots = [block, ...(isDoc(block['result']) ? [block['result']] : [])];
-  const lists = roots.flatMap(shapes);
-  return lists.length === 0 ? null : lists.reduce((best, list) => (list.length > best.length ? list : best));
+  return roots.flatMap(shapes)[0] ?? null;
 }
 
 /** The body's last fenced block, parsed. Undefined when there is none or it doesn't parse. */
@@ -87,7 +88,10 @@ function severityOf(item: Doc): string | undefined {
 }
 
 /** Report facts for one read: one `report_ready`, carrying what the block lists. */
-export function reportEvents(m: ReportRead, block: unknown): PaneEvent[] {
+export function reportEvents(m: ReportRead, found: unknown): PaneEvent[] {
+  // D289: a tail is not a report. It collects tool results, so its last fenced block can be a file the agent
+  // read; counting it would mark someone else's list as the agent's claim. No block, so no findings, no verdict.
+  const block = m.source === 'transcript_tail' ? undefined : found;
   const items = findingsOf(block);
   const shown = (items ?? []).slice(0, FINDINGS_CAP).map((item) => {
     // Only a string is a title: a number or an object would print as its repr.

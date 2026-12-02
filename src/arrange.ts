@@ -146,7 +146,7 @@ export function spawnOrder(instances: ReadonlyMap<string, AgentFacts>): string[]
   return [...instances.keys()].sort((a, b) => born(a) - born(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** `#2`, `#3` for agents sharing a definition, in spawn order, so two rows can be told apart. */
+/** `#2`, `#3` for agents sharing a name, in spawn order, so two rows can be told apart (a look proves a name, not a definition). */
 export function ordinals(instances: ReadonlyMap<string, AgentFacts>): ReadonlyMap<string, number | null> {
   const seen = new Map<unknown, number>();
   const out = new Map<string, number | null>();

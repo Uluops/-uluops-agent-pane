@@ -1562,3 +1562,33 @@ test('the notice says how long ago the latest failure was, so a fresh loss reads
   assert.equal(hookNotice({ session: wall - 3 * 60_000, machine: undefined }, wall, wall), 'hooks failed to record 3m ago: a BLOCKED or the end may be missing');
   assert.equal(hookNotice({ session: wall - 3 * 60_000, machine: wall - 2_000 }, wall - 5_000, wall), 'hooks failed to record 2s ago: a BLOCKED or the end may be missing', 'the later of the two');
 });
+
+// --- D291: a prompt counts by when its call began, not when its answer came --------------------------
+test('an answer to a call begun before the install is no sign of a silent hook; one begun after still is (D291)', () => {
+  const installed = Date.UTC(2026, 10, 7, 0, 0, 0) + 1800 * 1000; // 30 min in
+  const hooks = { state: () => 'ok' as const, installedAt: () => installed };
+  // Call at 0, install at 1800, answer at 2400, no PermissionRequest: the prompt stood before any hook.
+  const before = session();
+  mainSays(before, mainCall(0, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  const f1 = follower(before, { spool: spoolOf(before), plain: true, hooks });
+  settle(f1);
+  assert.equal(silentAt(f1, 4000).length, 0, 'asked before the install, answered after');
+  // Call at 1860 (after the install), answer at 2400, nothing recorded: silent.
+  const after = session();
+  mainSays(after, mainCall(1860, 'mA', 'w1'), mainResult(2400, 'w1', 'user_temporary'));
+  const f2 = follower(after, { spool: spoolOf(after), plain: true, hooks });
+  settle(f2);
+  assert.equal(silentAt(f2, 4000).length, 1, 'asked after the install');
+  // The call's line was never read: today's behaviour, the answer's own time decides.
+  const unknown = session();
+  mainSays(unknown, mainResult(2400, 'w9', 'user_temporary'));
+  const f3 = follower(unknown, { spool: spoolOf(unknown), plain: true, hooks });
+  settle(f3);
+  assert.equal(silentAt(f3, 4000).length, 1, 'call start unknown: the answer time decides');
+  // A subagent's call, begun before the install.
+  // (`session` already holds the agent's call `t1` at 2 s, which `agentAnswer` answers.)
+  const agent = session([agentAnswer(2400, 'user_temporary')]);
+  const f4 = follower(agent, { spool: spoolOf(agent), plain: true, hooks });
+  settle(f4);
+  assert.equal(silentAt(f4, 4000).length, 0, 'a subagent call begun before the install');
+});

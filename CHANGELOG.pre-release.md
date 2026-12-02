@@ -1444,6 +1444,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Findings by precedence, no findings from a tail, the silent-hook check by call start** (spec v0.14.0
+  D288, D289, D291, run #37 triage; `src/findings.ts`, `src/ingest.ts`; tests in `test/findings.test.ts`
+  and `test/tty.test.ts`).
+  - *D288.* `findingsOf` took the longest shape, so records beat issues in 139 of 264 two-shape reports
+    by 1,124 items. It now takes the first shape a block carries: `categories[].findings[].issues[]`,
+    `issues[]`, `analysis.records[]`, the top level before `result`. A present empty list is a real zero.
+    A `categories` list with no category carrying a `findings` list is no shape, as before.
+  - *D289.* `reportEvents` ignores the block of a `transcript_tail` body: findings read `unavailable`
+    (`not counted`), no items, no verdict. The event still carries the body's bytes and source.
+  - *D291.* `silent()` dated an answer by the answer's line, so a prompt asked before the install and
+    answered after it read as unrecorded. It now dates it by the answered call's own line (`tool_use`
+    id, main and subagent). A call whose line was never read keeps the old rule: the answer's time.
+  - Wording only: README (`stalled`, findings order, model switch, canary skip, "same name" for ordinals),
+    and comments in `project.ts`, `apply_layout.ts`, `arrange.ts` and `derive.ts` (`CALL_WINDOW_MS`).
+
 - **Every row's last column is drawn** (`src/tty.ts`, Alex 2026-11-30, from a screenshot: the view line's
   clock read `08:4`, and no pane had its right border or corners). `paintScreen` wrote each row and then
   `ESC[K`, and the frame then `ESC[J`. Every row fills the screen's width, and after a character lands in
