@@ -344,7 +344,7 @@ test('an agent born after an end is not stopped by it: a block seen first at 500
   assert.equal(read.life.done_t, 9000);
   assert.equal(derive(atEnd(a, [{ t: 1000, reason: 'early' }]), 6000).signal, 'blocked', 'only the earlier end: still blocked');
   assert.equal(blockState(atEnd(a, [{ t: 1000, reason: 'early' }])).open.length, 1, 'its open prompt is not hidden as done');
-  assert.equal(endOf(lifeOf([tokens(3)]), [{ t: 1, reason: 'x' }, { t: 5, reason: 'y' }])?.t, 1, 'no anchor at all: the first end');
+  assert.equal(endOf({ ...lifeOf([start(1)]), act_t: null, born_t: null }, [{ t: 1, reason: 'x' }, { t: 5, reason: 'y' }])?.t, 1, 'no anchor at all: the first end');
 });
 
 test('derive gives the same answer for the same facts and now, and leaves them unchanged', () => {

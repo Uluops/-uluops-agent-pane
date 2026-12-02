@@ -223,11 +223,14 @@ export function unrecordedAnswers(answers: readonly number[], prompts: readonly 
 /**
  * The end that stops an agent, or null: the first end at or after its last activity (D287), so an agent cut
  * off by an early end keeps that stop through a later resume and end. "Last activity" is `act_t`, the
- * measure `finished` uses (a start or a tool start, never a handback or a block); an agent with none is
- * stopped by the first end. An end exactly at `act_t` stops it, as `standingEnd` reads it.
+ * measure `finished` uses (a start or a tool start, never a handback or a block). An agent with none is
+ * anchored at its birth, so one first seen by a prompt after an end is not stopped by an end before it
+ * existed; one with neither is stopped by the first end. An end exactly at the anchor stops it, as
+ * `standingEnd` reads it.
  */
 export function endOf(life: Life, ends: Facts['ends']): SessionEnd | null {
-  return ends.find((e) => life.act_t === null || e.t >= life.act_t) ?? null;
+  const anchor = life.act_t ?? life.born_t;
+  return ends.find((e) => anchor === null || e.t >= anchor) ?? null;
 }
 
 /**
