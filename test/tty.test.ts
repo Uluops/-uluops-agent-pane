@@ -1089,8 +1089,8 @@ test('an agent stopped only by the session end reports at the end, not at 0, and
   const spool = spoolOf(home, { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: SID, agent_id: AGENT, tool_name: 'Bash' } }, { event: 'SessionEnd', t_recv: sec(10), payload: { session_id: SID, reason: 'other' } });
   const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
   settle(f);
-  const { facts } = f as unknown as { facts: { instances: Map<string, { life: { born_t: number | null } }>; ended: { t: number } | null } };
-  assert.ok(facts.ended !== null, 'the precondition: the session has ended');
+  const { facts } = f as unknown as { facts: { instances: Map<string, { life: { born_t: number | null } }>; ends: { t: number }[] } };
+  assert.ok(facts.ends.length > 0, 'the precondition: the session has ended');
   const life = facts.instances.get(AGENT)?.life;
   assert.equal(life?.born_t, sec(3) * 1000, 'born at its first event, not folded down to 0');
 });

@@ -2845,7 +2845,7 @@ function count(value: number): string {
   {
     file: FRAME,
     name: `a session's end is not applied`,
-    from: `const agent = atEnd(raw, facts.ended);`,
+    from: `const agent = atEnd(raw, facts.ends);`,
     to: `const agent = raw;`,
   },
   {
@@ -4619,7 +4619,7 @@ function count(value: number): string {
   {
     file: TTY,
     name: `a running agent’s report is read`,
-    from: `      if (!finished(atEnd(raw, this.facts.ended).life)) continue;
+    from: `      if (!finished(atEnd(raw, this.facts.ends).life)) continue;
 `,
     to: ``,
   },
