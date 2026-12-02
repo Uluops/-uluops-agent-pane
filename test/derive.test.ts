@@ -141,9 +141,9 @@ test('a session\'s end is the cause only where it did the stopping', () => {
   const facts = foldAll(NO_FACTS, [start(1), call(2), ended(9)]);
   const agent = facts.instances.get('a') as AgentFacts;
   assert.equal(stopCause(agent.life), null, 'until atEnd has run');
-  assert.equal(stopCause(atEnd(agent, facts.ended).life), 'session');
+  assert.equal(stopCause(atEnd(agent, facts.ends).life), 'session');
   const before = foldAll(NO_FACTS, [start(1), stop(3), ended(9)]);
-  assert.equal(stopCause(atEnd(before.instances.get('a') as AgentFacts, before.ended).life), 'handback');
+  assert.equal(stopCause(atEnd(before.instances.get('a') as AgentFacts, before.ends).life), 'handback');
 });
 
 test('an error holds until the agent does something later, and outranks every state', () => {
@@ -273,7 +273,7 @@ test('a session\'s end stops what it left open and ends its blocks, in any arriv
   const held = [start(1), call(2), block(3), tokens(2)];
   for (const events of orders([...held, ended(9)])) {
     const facts = foldAll(NO_FACTS, events);
-    const agent = atEnd(facts.instances.get('a') as AgentFacts, facts.ended);
+    const agent = atEnd(facts.instances.get('a') as AgentFacts, facts.ends);
     assert.equal(finished(agent.life), true);
     assert.deepEqual([blockState(agent).open.length, blockState(agent).waited_ms], [0, 6]);
     assert.deepEqual(agent.life.ticks, [2, 9]);
@@ -282,14 +282,14 @@ test('a session\'s end stops what it left open and ends its blocks, in any arriv
 
 test('a session\'s end leaves a resumed agent running, and an earlier stop or flag where it is', () => {
   const resumed = foldAll(NO_FACTS, [start(1), ended(5), call(9, 'z', 'Read')]);
-  assert.equal(finished(atEnd(resumed.instances.get('a') as AgentFacts, resumed.ended).life), false);
+  assert.equal(finished(atEnd(resumed.instances.get('a') as AgentFacts, resumed.ends).life), false);
   for (const events of [[start(1), stop(3), ended(5)], [start(1), flag(3), ended(5)]]) {
     const facts = foldAll(NO_FACTS, events);
     const agent = facts.instances.get('a') as AgentFacts;
-    assert.equal(atEnd(agent, facts.ended), agent);
+    assert.equal(atEnd(agent, facts.ends), agent);
   }
   const none = agentOf([start(1)]);
-  assert.equal(atEnd(none, null), none);
+  assert.equal(atEnd(none, []), none);
 });
 
 test('the end stands exactly while nothing is timed after it', () => {
@@ -306,7 +306,7 @@ test('derive gives the same answer for the same facts and now, and leaves them u
   const before = structuredClone(agent);
   assert.deepEqual(derive(agent, 100), derive(agent, 100));
   blockState(agent);
-  atEnd(agent, { t: 50, reason: 'exit' });
+  atEnd(agent, [{ t: 50, reason: 'exit' }]);
   assert.deepEqual(agent, before);
 });
 

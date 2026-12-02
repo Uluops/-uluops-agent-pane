@@ -30,9 +30,9 @@ function memberAt(events: PaneEvent[], id: string, now: number) {
   const facts: Facts = foldAll(NO_FACTS, events);
   const raw = facts.instances.get(id);
   assert.ok(raw !== undefined, id);
-  const agent = atEnd(raw, facts.ended);
+  const agent = atEnd(raw, facts.ends);
   const signals = derive(agent, now);
-  return member(project(agent, signals, HEALTH), signals, raw.life, facts.ended);
+  return member(project(agent, signals, HEALTH), signals, raw.life, facts.ends);
 }
 
 test('c1: a member ends at its stop, at an ended session, or runs to now', () => {

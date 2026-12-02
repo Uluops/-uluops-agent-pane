@@ -79,7 +79,7 @@ test('fold leaves what it was given unchanged, and NO_FACTS stays empty', () => 
   fold(whole, event('session_ended', 9e12, { reason: 'x' }));
   fold(whole, event('nonsense', 9e12, {}, { agent_instance_id: 'new' }));
   assert.deepEqual(whole, before);
-  assert.deepEqual(NO_FACTS, { seen: new Set(), instances: new Map(), ended: null, skipped: new Map() });
+  assert.deepEqual(NO_FACTS, { seen: new Set(), instances: new Map(), ends: [], skipped: new Map() });
 });
 
 test('which source arrives first decides nothing, in any fact', () => {
@@ -118,31 +118,31 @@ test('stops are every direct stop, in time order, once each; a flag is not one',
 test('a wake is the first sign of life after a stop that stood ten minutes, followed by a tool start', () => {
   const at = 20 * MIN;
   const woken = agentOf([start(0), ...turn(1), done(MIN), ...turn(at)]);
-  assert.equal(wakeOf(woken.life, null), at);
+  assert.equal(wakeOf(woken.life, []), at);
   // A quick reply is no wake.
   const quick = agentOf([start(0), ...turn(1), done(MIN), ...turn(MIN + 2 * MIN)]);
-  assert.equal(wakeOf(quick.life, null), null);
+  assert.equal(wakeOf(quick.life, []), null);
   // Exactly the threshold counts; a request with no tool start after the stop does not.
-  assert.equal(wakeOf(agentOf([start(0), done(MIN), ...turn(MIN + DORMANT_MS)]).life, null), MIN + DORMANT_MS);
-  assert.equal(wakeOf(agentOf([start(0), call(1, 'Read'), done(MIN), tokens(at)]).life, null), null);
+  assert.equal(wakeOf(agentOf([start(0), done(MIN), ...turn(MIN + DORMANT_MS)]).life, []), MIN + DORMANT_MS);
+  assert.equal(wakeOf(agentOf([start(0), call(1, 'Read'), done(MIN), tokens(at)]).life, []), null);
   // Never stopped, or stopped for good.
-  assert.equal(wakeOf(agentOf([start(0), ...turn(1)]).life, null), null);
-  assert.equal(wakeOf(agentOf([start(0), ...turn(1), done(MIN)]).life, null), null);
+  assert.equal(wakeOf(agentOf([start(0), ...turn(1)]).life, []), null);
+  assert.equal(wakeOf(agentOf([start(0), ...turn(1), done(MIN)]).life, []), null);
 });
 
 test('a wake holds through a later stop, and a quick reply does not hide it', () => {
   const wake = 3 * 60 * MIN;
   const events = [start(0), ...turn(1), done(MIN), ...turn(wake), done(wake + MIN), ...turn(wake + 2 * MIN), done(wake + 3 * MIN)];
-  assert.equal(wakeOf(agentOf(events).life, null), wake);
+  assert.equal(wakeOf(agentOf(events).life, []), wake);
 });
 
 test('a session end inside the life counts as a stop for the wake', () => {
   const ended = 30 * MIN;
   const { life } = agentOf([start(0), ...turn(1), ...turn(ended + 15 * MIN)]);
-  assert.equal(wakeOf(life, ended), ended + 15 * MIN);
-  assert.equal(wakeOf(life, null), null);
+  assert.equal(wakeOf(life, [ended]), ended + 15 * MIN);
+  assert.equal(wakeOf(life, []), null);
   // An end before the agent was born is not its stop.
-  assert.equal(wakeOf(agentOf([start(ended), ...turn(ended + 15 * MIN)]).life, 0), null);
+  assert.equal(wakeOf(agentOf([start(ended), ...turn(ended + 15 * MIN)]).life, [0]), null);
 });
 
 test('which source says a stop first changes no wake', () => {
@@ -151,7 +151,7 @@ test('which source says a stop first changes no wake', () => {
   const one = foldAll(NO_FACTS, [...hooks, ...lines]).instances.get('a') as AgentFacts;
   const two = foldAll(NO_FACTS, [...lines, ...hooks]).instances.get('a') as AgentFacts;
   assert.deepEqual(one.life, two.life);
-  assert.equal(wakeOf(one.life, null), 40 * MIN);
+  assert.equal(wakeOf(one.life, []), 40 * MIN);
 });
 
 test('a line stop and a flag are kept apart', () => {
@@ -302,13 +302,13 @@ test('a report keeps its source when it is one of ours, and none otherwise (reco
   assert.equal(agentOf([{ ...e, data: { ...e.data, source: 'forged' } }]).findings.length, 1);
 });
 
-test('a session end belongs to the session: it makes no instance, and the latest end stands', () => {
+test('a session end belongs to the session: it makes no instance, and every end is kept in time order (D287)', () => {
   const ended = (t: number, reason: string) => event('session_ended', t, { reason }, { agent_instance_id: 'session' });
   const facts = foldAll(NO_FACTS, [ended(5, 'first'), ended(3, 'older')]);
-  assert.deepEqual(facts.ended, { t: 5, reason: 'first' });
+  assert.deepEqual(facts.ends, [{ t: 3, reason: 'older' }, { t: 5, reason: 'first' }]);
   assert.equal(facts.instances.size, 0);
-  assert.equal(foldAll(facts, [ended(8, 'later')]).ended?.reason, 'later');
-  assert.equal(foldAll(NO_FACTS, [ended(3, 'older'), ended(5, 'first')]).ended?.reason, 'first');
+  assert.equal(foldAll(facts, [ended(8, 'later')]).ends.map((e) => e.reason), ['older', 'first', 'later']);
+  assert.equal(foldAll(NO_FACTS, [ended(3, 'older'), ended(5, 'first')]).ends, facts.ends);
 });
 
 test('event data of the wrong type is skipped and counted, never folded (ship run #24)', () => {
@@ -368,9 +368,9 @@ test('a finding with no severity keeps none; one in the contract keeps it', () =
 test('a session end whose reason is not a string still ends the session, as unknown', () => {
   // As normalize reads a missing reason: losing the end over its label would hide a finished session.
   const facts = foldAll(NO_FACTS, [event('session_ended', 5, { reason: 7 }, { agent_instance_id: 'session' })]);
-  assert.deepEqual(facts.ended, { t: 5, reason: 'unknown' });
+  assert.deepEqual(facts.ends, [{ t: 5, reason: 'unknown' }]);
   assert.equal(facts.skipped.size, 0);
-  assert.deepEqual(foldAll(NO_FACTS, [event('session_ended', 5, { reason: 'exit' }, { agent_instance_id: 'session' })]).ended, { t: 5, reason: 'exit' });
+  assert.deepEqual(foldAll(NO_FACTS, [event('session_ended', 5, { reason: 'exit' }, { agent_instance_id: 'session' })]).ends, [{ t: 5, reason: 'exit' }]);
 });
 
 test('an event that fails is skipped and counted once, half-done work is dropped, and the run goes on', () => {
@@ -507,7 +507,7 @@ test('spool first or transcripts first, through normalize, the facts agree', () 
   assert.deepEqual(spoolFirst, run([...lines, ...hooks]));
   assert.deepEqual(spoolFirst, run([...lines.slice(0, 3), hooks[0] as HookRecord, ...lines.slice(3), hooks[1] as HookRecord]));
   assert.equal(spoolFirst.instances.get(AGENT)?.blocks.size, 1);
-  assert.equal(spoolFirst.ended?.t, T0 + 70);
+  assert.equal(spoolFirst.ends[0]?.t, T0 + 70);
 });
 
 test('a start sent again for a late name is the one id a restart does not repeat, and no fact moves', () => {

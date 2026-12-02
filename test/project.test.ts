@@ -169,7 +169,7 @@ test('an error kind reaches the lead, and the cause of a stop reaches the header
   assert.equal(viewOf([start(1), stop(2)]).status.stop, 'handback');
   assert.equal(viewOf([start(1)]).status.stop, null);
   const facts = foldAll(NO_FACTS, [start(1), event('session_ended', 5, { reason: 'clear' }, { agent_instance_id: 'session' })]);
-  const ended = atEnd(facts.instances.get('a') as AgentFacts, facts.ended);
+  const ended = atEnd(facts.instances.get('a') as AgentFacts, facts.ends);
   assert.equal(project(ended, derive(ended, 9), HEALTHY).status.stop, 'session');
 });
 

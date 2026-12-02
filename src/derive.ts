@@ -1,7 +1,7 @@
 // Stage 3: the facts' timing slice and `now` in, signals out (spec §6.1, §6.2). The first stage that
 // knows the time, and the only one that takes `now`. Everything here compares times `fold` recorded,
 // so which source arrived first decides nothing.
-import { inOrder, type AgentFacts, type BlockFact, type Facts, type Life } from './fold.js';
+import { inOrder, type AgentFacts, type BlockFact, type Facts, type Life, type SessionEnd } from './fold.js';
 
 const LONG_TOOL_MS = 20000;
 const STALLED_MS = 600000;
@@ -214,19 +214,31 @@ export function unrecordedAnswers(answers: readonly number[], prompts: readonly 
 }
 
 /**
+ * The end that stops an agent, or null: the first end at or after its last activity (D287), so an agent cut
+ * off by an early end keeps that stop through a later resume and end. "Last activity" is `act_t`, the
+ * measure `finished` uses (a start or a tool start, never a handback or a block); an agent with none is
+ * stopped by the first end. An end exactly at `act_t` stops it, as `standingEnd` reads it.
+ */
+export function endOf(life: Life, ends: Facts['ends']): SessionEnd | null {
+  return ends.find((e) => life.act_t === null || e.t >= life.act_t) ?? null;
+}
+
+/**
  * A session's end stops whatever it left open and ends its blocks. Applied when reading, not folded in,
  * so it covers every agent however it was found, in any arrival order. An agent resumed afterwards
  * stays running, because its later activity outranks this stop.
  */
-export function atEnd(agent: AgentFacts, ended: Facts['ended']): AgentFacts {
+export function atEnd(agent: AgentFacts, ends: Facts['ends']): AgentFacts {
   const { life } = agent;
-  if (ended === null || finished(life)) return agent;
-  return { ...agent, life: { ...life, done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t) } };
+  const end = finished(life) ? null : endOf(life, ends);
+  if (end === null) return agent;
+  return { ...agent, life: { ...life, done_t: end.t, end_t: end.t, ticks: inOrder(life.ticks, end.t) } };
 }
 
-/** The session's end while it still stands: a resumed agent keeps its session id, so later activity outranks it. */
-export function standingEnd({ ended, instances }: Facts): Facts['ended'] {
-  if (ended === null) return null;
+/** The session's latest end while it still stands: a resumed agent keeps its session id, so later activity outranks it. */
+export function standingEnd({ ends, instances }: Facts): SessionEnd | null {
+  const ended = ends[ends.length - 1];
+  if (ended === undefined) return null;
   const resumed = [...instances.values()].some(({ life }) => life.act_t !== null && life.act_t > ended.t);
   return resumed ? null : ended;
 }

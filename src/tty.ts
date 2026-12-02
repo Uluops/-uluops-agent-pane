@@ -174,7 +174,7 @@ export class Follower {
     const sessionId = this.binding.sessionId;
     const events: PaneEvent[] = [];
     for (const [id, raw] of this.facts.instances) {
-      if (!finished(atEnd(raw, this.facts.ended).life)) continue;
+      if (!finished(atEnd(raw, this.facts.ends).life)) continue;
       const consumed = this.ingest.consumed(id);
       if (consumed === undefined || this.readAt.get(id) === consumed) continue;
       this.readAt.set(id, consumed);
@@ -188,7 +188,7 @@ export class Follower {
         if (read === undefined || !read.ok) continue;
         const { source, text, lastMs } = read.body;
         const { bytes, sha256 } = measure(text);
-        const t = lastMs ?? stoppedAt(atEnd(raw, this.facts.ended).life) ?? 0;
+        const t = lastMs ?? stoppedAt(atEnd(raw, this.facts.ends).life) ?? 0;
         const report = { t_ms: t, session_id: sessionId, agent: id, report_id: `${id}-${sha256.slice(0, 12)}`, bytes, sha256, locator, source };
         events.push(...reportEvents(report, blockOf(text)));
       } catch {
@@ -212,7 +212,7 @@ export class Follower {
     const id = this.openId();
     const raw = id === undefined ? undefined : this.facts.instances.get(id);
     if (id === undefined || raw === undefined) return new Map();
-    const agent = atEnd(raw, this.facts.ended);
+    const agent = atEnd(raw, this.facts.ends);
     const stopped = finished(agent.life);
     if (!stopped && derive(agent, now).signal !== 'stalled') return new Map();
     const sessionId = this.binding.sessionId;

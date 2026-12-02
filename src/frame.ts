@@ -96,7 +96,7 @@ export function frame(
 ): Frame {
   const seen = new Map<string, Seen>(
     [...facts.instances].map(([id, raw]) => {
-      const agent = atEnd(raw, facts.ended);
+      const agent = atEnd(raw, facts.ends);
       const signals = derive(agent, now);
       return [id, { agent, signals, view: project(agent, signals, health) }];
     }),
@@ -125,7 +125,7 @@ export function frame(
   const members: Member[] = [...seen].flatMap(([id, { view, signals }]) => {
     try {
       const raw = (facts.instances.get(id) as AgentFacts).life;
-      const end = member(view, signals, raw, facts.ended);
+      const end = member(view, signals, raw, facts.ends);
       return end === null ? [] : [{ id, born: end.born, end: end.end ?? now, held: end.end === null }];
     } catch {
       return [];
