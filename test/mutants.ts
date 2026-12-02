@@ -7885,8 +7885,10 @@ function count(value: number): string {
   { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (tokens <= 0) return [];`, to: `  if (tokens === 0) return [];` },
   // The last column (Alex 2026-11-30): nothing is erased after a row is drawn.
   { file: TTY, name: `each row erased after it is drawn, taking its last cell`, from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`, to: `.map((row) => \`\${row}\\u001b[K\\r\\n\`)` },
-  { file: TTY, name: `the rows below a frame aren't erased`, from: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;`, to: `return \`\\u001b[H\${above}\${rows.at(-1) ?? ''}\`;` },
-  { file: TTY, name: `the screen erased after the last row, taking its last cell`, from: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;`, to: `return \`\\u001b[H\${above}\${rows.at(-1) ?? ''}\\u001b[J\`;` },
+  { file: TTY, name: `the rows below a frame aren't erased`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;` },
+  { file: TTY, name: `the screen erased after the last row, taking its last cell`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\${rows.at(-1) ?? ''}\\u001b[J\${SYNC_OFF}\`;` },
+  { file: TTY, name: `a frame drawn outside a synchronized update, a row blank between its erase and its text`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;` },
+  { file: TTY, name: `a synchronized update never ended, so the terminal shows nothing new`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;` },
   // P-f2, the drawing (recorder spec §3.9, D277, D281; checks h5, h8).
   { file: PROJECT, name: `P-f2: the gate on born_t, so a hook alone has a band (h8)`, from: `if (life.line_t === null) return null;`, to: `if (life.born_t === null) return null;` },
   { file: FOLD, name: `P-f2: spend is not a transcript line (h8)`, from: `const line = type === 'agent_spawned' || type === 'token_delta' || type === 'tool_call'`, to: `const line = type === 'agent_spawned' || type === 'tool_call'` },

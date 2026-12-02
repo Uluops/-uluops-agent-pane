@@ -450,11 +450,20 @@ const MOUSE_OFF = '\u001b[?1006l\u001b[?1000l';
  * in xterm, iTerm2 and Ghostty, so it took the last cell of every row: each pane's right border and
  * corners, and the view line's clock's last digit (Alex 2026-11-30). Terminal.app puts the cursor past
  * the end there, which is why it did not show.
+ *
+ * The frame goes inside a synchronized update (`ESC[?2026h` to `ESC[?2026l`), which the terminal holds
+ * and then shows whole. Without it a terminal can paint between a row's erase and its text: iTerm2 3.7.7
+ * showed that blank on a random row, a different one each frame (Alex 2026-12-02). A terminal without
+ * the mode ignores both sequences, and a frame cut short by the end of the view is let go by the
+ * terminal's own timeout.
  */
 export function paintScreen(rows: readonly string[]): string {
   const above = rows.slice(0, -1).map((row) => `\u001b[2K${row}\r\n`).join('');
-  return `\u001b[H${above}\u001b[J${rows.at(-1) ?? ''}`;
+  return `${SYNC_ON}\u001b[H${above}\u001b[J${rows.at(-1) ?? ''}${SYNC_OFF}`;
 }
+
+const SYNC_ON = '\u001b[?2026h';
+const SYNC_OFF = '\u001b[?2026l';
 
 export interface Running {
   /** Settles with the exit code once the view ends, whatever ended it. */
