@@ -335,6 +335,18 @@ test('an agent with no end after its last activity is untouched, and one with no
   assert.equal(endOf(lifeOf([start(5)]), facts.ends)?.t, 5, 'an end at the last activity stops it');
 });
 
+test('an agent born after an end is not stopped by it: a block seen first at 5000 outlives an end at 1000 (D287)', () => {
+  const facts = foldAll(NO_FACTS, [as('a', block(5000)), endedAs(1000, 'early'), endedAs(9000, 'late')]);
+  const a = facts.instances.get('a') as AgentFacts;
+  assert.deepEqual([a.life.act_t, a.life.born_t], [null, 5000], 'seen first by its prompt: no activity, born at the prompt');
+  assert.equal(endOf(a.life, facts.ends)?.t, 9000, 'the end before its birth is not its end');
+  const read = atEnd(a, facts.ends);
+  assert.equal(read.life.done_t, 9000);
+  assert.equal(derive(atEnd(a, [{ t: 1000, reason: 'early' }]), 6000).signal, 'blocked', 'only the earlier end: still blocked');
+  assert.equal(blockState(atEnd(a, [{ t: 1000, reason: 'early' }])).open.length, 1, 'its open prompt is not hidden as done');
+  assert.equal(endOf(lifeOf([tokens(3)]), [{ t: 1, reason: 'x' }, { t: 5, reason: 'y' }])?.t, 1, 'no anchor at all: the first end');
+});
+
 test('derive gives the same answer for the same facts and now, and leaves them unchanged', () => {
   const agent = agentOf([start(1), call(2), block(3), answer(4)]);
   const before = structuredClone(agent);
