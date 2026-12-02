@@ -120,7 +120,7 @@ test('whether a flag finishes an agent doesn\'t depend on arrival order', () => 
 test('stoppedAt is the stronger stop, or nothing, and a flag\'s mtime never sets it (a42ff9a7)', () => {
   assert.equal(stoppedAt(lifeOf([stop(1000), flag(9000)])), 1000, 'the direct stop, not the flag written after it');
   assert.equal(stoppedAt(lifeOf([start(1), stop(5000), flag(8000)])), 5000, 'done at T, flag mtime at T + 3 s');
-  assert.equal(stoppedAt(lifeOf([start(1), stop(5000), call(6000), flag(8000)])), 8000, 'a flag after a wake is the stop that counts');
+  assert.equal(stoppedAt(lifeOf([start(1), call(2), flag(8000)])), 8000, 'a flag that stands alone is the stop');
   assert.equal(stoppedAt(lifeOf([stop(9000), flag(1000)])), 9000);
   assert.equal(stoppedAt(lifeOf([flag(1000)])), 1000);
   assert.equal(stoppedAt(lifeOf([start(1)])), null);

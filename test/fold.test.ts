@@ -307,8 +307,8 @@ test('a session end belongs to the session: it makes no instance, and every end 
   const facts = foldAll(NO_FACTS, [ended(5, 'first'), ended(3, 'older')]);
   assert.deepEqual(facts.ends, [{ t: 3, reason: 'older' }, { t: 5, reason: 'first' }]);
   assert.equal(facts.instances.size, 0);
-  assert.equal(foldAll(facts, [ended(8, 'later')]).ends.map((e) => e.reason), ['older', 'first', 'later']);
-  assert.equal(foldAll(NO_FACTS, [ended(3, 'older'), ended(5, 'first')]).ends, facts.ends);
+  assert.deepEqual(foldAll(facts, [ended(8, 'later')]).ends.map((e) => e.reason), ['older', 'first', 'later']);
+  assert.deepEqual(foldAll(NO_FACTS, [ended(3, 'older'), ended(5, 'first')]).ends, facts.ends);
 });
 
 test('event data of the wrong type is skipped and counted, never folded (ship run #24)', () => {

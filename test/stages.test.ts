@@ -140,7 +140,7 @@ test('facts and signals keep their shape: a new key has to be argued for here', 
     { ...(eventsOf(EVERY_KIND)[0] as PaneEvent), event_id: 'r', type: 'report_ready', data: report },
   ];
   const facts = foldAll(NO_FACTS, events);
-  assert.deepEqual(Object.keys(facts).sort(), ['ended', 'instances', 'seen', 'skipped']);
+  assert.deepEqual(Object.keys(facts).sort(), ['ends', 'instances', 'seen', 'skipped']);
   const agent = facts.instances.get('a') as AgentFacts;
   const keys = (doc: object) => Object.keys(doc).sort();
   assert.deepEqual(keys(agent), [
@@ -165,7 +165,7 @@ test('facts and signals keep their shape: a new key has to be argued for here', 
     // prefix and the body's label are one value, so the fact has to keep it.
     'bytes', 'cut', 'findings', 'ready', 'ref', 'sha256_prefix', 'source', 'store', 'verdict_summary',
   ]);
-  assert.deepEqual(keys(derive(agent, 1e13)), ['active', 'age_s', 'block_s', 'signal']);
+  assert.deepEqual(keys(derive(agent, 1e13)), ['active', 'age_s', 'block_s', 'signal', 'tool_s']);
 });
 
 test('derive reads only the timing slice of the facts', () => {
