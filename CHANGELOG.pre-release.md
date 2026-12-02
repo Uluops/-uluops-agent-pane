@@ -1478,6 +1478,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the stop, set the stop time. It now takes the order `finished` applies: a direct stop that stands, then a
   flag that counts.
 
+- **Rows no longer flicker** (`src/tty.ts`, Alex 2026-12-02: a blink on a random row, a different one each
+  frame, from the recorder down to the agent list, in iTerm2 3.7.7). `paintScreen` redraws every row as
+  `ESC[2K` then its text, at least once a second, and a terminal may paint between the two. Each frame is
+  now one synchronized update (`ESC[?2026h` ... `ESC[?2026l`), which the terminal holds and shows whole; a
+  terminal without the mode ignores both. Test: every state presentable while a frame is drawn over itself
+  equals that frame (on the old painter row 0 reads blank mid-frame).
+
 - **Every row's last column is drawn** (`src/tty.ts`, Alex 2026-11-30, from a screenshot: the view line's
   clock read `08:4`, and no pane had its right border or corners). `paintScreen` wrote each row and then
   `ESC[K`, and the frame then `ESC[J`. Every row fills the screen's width, and after a character lands in
