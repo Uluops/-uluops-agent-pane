@@ -1,5 +1,6 @@
 // Stage 7: a pane's view in, what it shows at its tier out (layout spec §2). Pure, and takes no width:
-// the tier decides content, so a title's length can't decide whether a fact shows. The tree's shape is
+// the tier decides content, so a title's length can't decide whether a fact is in the tree. Width and
+// name length do decide what is drawn of it (D285). The tree's shape is
 // what a painter may truncate by (D83): `status` never clips, `tally` prints whole or not at all, and
 // every other text may clip. Each region function sees only its own slice of the view, but for `band`
 // and, for the card's verdict, `findings` (D228); only the header sees the profile, so no theme text
@@ -41,7 +42,7 @@ export interface Layout {
 
 export interface PaneContext {
   readonly tier: string;
-  /** `2`, `3` … when agents share a definition, from `ordinals`. */
+  /** `2`, `3` … when agents share a name, from `ordinals` (a look proves a name, not a definition). */
   readonly ordinal?: number | null;
 }
 

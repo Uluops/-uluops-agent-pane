@@ -1,6 +1,7 @@
-// Stage 5: facts and signals in, the pane's view out (pipeline §1). The one input the layout reads:
-// totals are worked out here, once, and the sprite's mood is read off the signal. Pure, and takes no
-// `now`: time reached it through `derive`.
+// Stage 5: facts and signals in, the pane's view out (pipeline §1). The layout's main input, not its only
+// one: the wave and life spans read the raw `Life` beside `PaneView`, for time across agents. Totals are
+// worked out here, once, and the sprite's mood is read off the signal. Pure, and takes no `now`: time
+// reached it through `derive`.
 //
 // `atEnd` runs first, so a session's end shows here as the stop it is.
 import { blockSpans, blockState, finished, stopCause, stoppedAt, type BlockEnd, type Signal, type Signals, type StopCause } from './derive.js';

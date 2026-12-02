@@ -132,8 +132,9 @@ export interface MainResult {
   readonly t: number;
 }
 
-/** How long before its prompt the asking call's line may be stamped (D152): the hook's own start-up
- *  under load, which dependency-archaeologist D1 measured at 35 to 46 ms idle. */
+/** How long before its prompt the asking call's line may be stamped (D152): the hook's own start-up.
+ *  The 5 s bound is a margin over the 35 to 46 ms dependency-archaeologist D1 measured idle; it was
+ *  not tested under load. */
 export const CALL_WINDOW_MS = 5000;
 
 /** What the main transcript and the spool say of the main thread's prompts (D147, D149, D152). Times in ms. */
