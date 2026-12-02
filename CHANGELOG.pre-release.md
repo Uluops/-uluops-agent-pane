@@ -412,6 +412,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Session ends are a list; the in-tool age is the oldest call's** (spec v0.14.0 D287, D136, D290, run #37
+  triage; `src/fold.ts`, `src/derive.ts`, `src/frame.ts`, `src/wave.ts`, `src/tty.ts`, `src/project.ts`).
+  - *D287.* A session that ends more than once under one id (`claude --resume` keeps it, so its spool
+    holds two `SessionEnd`s, measured 2026-12-02) stretched an agent cut at the first end to the second.
+    `Facts.ended` is now `Facts.ends`, every end in time order, and `atEnd` stops an agent at the first end
+    at or after its last activity (`act_t`, the measure `finished` uses). The view line still names the
+    latest end while no agent acts after it. `atEnd`, `member` and `wakeOf` take the list (`wakeOf` its
+    times, each end inside the agent's life a stop).
+  - *D136.* `◷ in tool` showed the time since the last event, so a second call reset it. It now shows how
+    long the oldest open call has been open: `derive` returns `tool_s`, and `status.quiet_s` carries it
+    while `long_tool` shows. A stall keeps the quiet time.
+  - *D290.* `wave.ts` `member` says the signal calls an agent with a call open stalled while the strip
+    keeps it live, because a held call writes nothing. Wording only.
+
 - **A themed pane's harness name stays on row 1** (recorder spec v0.7.30 P-g2, §3.11, D286; `src/open_pane.ts`).
   Alex's reading of live panes at i7 (2026-12-01): at 78 columns the themed `Socrates` pane moved
   `socrates-analyst` to a row of its own under a pane already drawn, while the unthemed
@@ -1458,6 +1472,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     id, main and subagent). A call whose line was never read keeps the old rule: the answer's time.
   - Wording only: README (`stalled`, findings order, model switch, canary skip, "same name" for ordinals),
     and comments in `project.ts`, `apply_layout.ts`, `arrange.ts` and `derive.ts` (`CALL_WINDOW_MS`).
+
+- **`stoppedAt` takes the stronger stop** (run #37 triage, tracker a42ff9a7; `src/derive.ts`). It returned
+  the later of the direct stop and the `meta.json` `finished` flag, so the flag file's mtime, written after
+  the stop, set the stop time. It now takes the order `finished` applies: a direct stop that stands, then a
+  flag that counts.
 
 - **Every row's last column is drawn** (`src/tty.ts`, Alex 2026-11-30, from a screenshot: the view line's
   clock read `08:4`, and no pane had its right border or corners). `paintScreen` wrote each row and then
