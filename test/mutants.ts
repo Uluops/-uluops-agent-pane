@@ -927,23 +927,23 @@ export function foldAll(`,
   },
   {
     file: FOLD,
-    name: `the last end stands by arrival`,
-    from: `if (ended === null || t >= ended.t) ended =`,
-    to: `ended =`,
+    name: `the ends are kept by arrival, not by time (D287)`,
+    from: `const at = ends.findIndex(after);`,
+    to: `const at = -1;`,
   },
   {
     file: FOLD,
-    name: `the earliest end stands`,
-    from: `t >= ended.t`,
-    to: `t < ended.t`,
+    name: `the ends are kept latest first (D287)`,
+    from: `const after = (e: SessionEnd) => e.t > end.t ||`,
+    to: `const after = (e: SessionEnd) => e.t < end.t ||`,
   },
   {
     file: FOLD,
     name: `a session end makes an instance`,
-    from: `      if (ended === null || t >= ended.t) ended = { t, reason: typeof reason === 'string' ? reason : 'unknown' };
+    from: `      ends = endsWith(ends, { t, reason: typeof reason === 'string' ? reason : 'unknown' });
       continue;
 `,
-    to: `      if (ended === null || t >= ended.t) ended = { t, reason: typeof reason === 'string' ? reason : 'unknown' };
+    to: `      ends = endsWith(ends, { t, reason: typeof reason === 'string' ? reason : 'unknown' });
 `,
   },
   {
@@ -1273,8 +1273,8 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `a stop at the same moment ignored`,
-    from: `done >= acted`,
-    to: `done > acted`,
+    from: `const direct = done !== null && (acted === null || done >= acted);`,
+    to: `const direct = done !== null && (acted === null || done > acted);`,
   },
   {
     file: DERIVE,
@@ -1291,19 +1291,28 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `flag stop has no time`,
-    from: `const times = [life.done_t, life.flag_t].filter((t) => t !== null);`,
-    to: `const times = [life.done_t].filter((t) => t !== null);`,
+    from: `  if (flag !== null && finished(life)) return flag;
+  return done ?? flag;`,
+    to: `  return done;`,
   },
   {
     file: DERIVE,
-    name: `earlier stop outranks the later`,
-    from: `return times.length > 0 ? Math.max(...times) : null;`,
-    to: `return times.length > 0 ? Math.min(...times) : null;`,
+    name: `stoppedAt ignores a direct stop at the moment of the last activity`,
+    from: `  if (done !== null && (acted === null || done >= acted)) return done;`,
+    to: `  if (done !== null && (acted === null || done > acted)) return done;`,
+  },
+  {
+    file: DERIVE,
+    name: `the flag's time outranks a direct stop that stands (a42ff9a7)`,
+    from: `  if (done !== null && (acted === null || done >= acted)) return done;
+  if (flag !== null && finished(life)) return flag;`,
+    to: `  if (flag !== null && finished(life)) return flag;
+  if (done !== null && (acted === null || done >= acted)) return done;`,
   },
   {
     file: DERIVE,
     name: `session end not applied`,
-    from: `  return { ...agent, life: { ...life, done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t) } };
+    from: `  return { ...agent, life: { ...life, done_t: end.t, end_t: end.t, ticks: inOrder(life.ticks, end.t) } };
 `,
     to: `  return agent;
 `,
@@ -1311,14 +1320,14 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `session end leaves blocks open`,
-    from: `done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
-    to: `done_t: ended.t, end_t: ended.t`,
+    from: `done_t: end.t, end_t: end.t, ticks: inOrder(life.ticks, end.t)`,
+    to: `done_t: end.t, end_t: end.t`,
   },
   {
     file: DERIVE,
     name: `session end stops nothing`,
-    from: `done_t: ended.t, end_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
-    to: `end_t: ended.t, ticks: inOrder(life.ticks, ended.t)`,
+    from: `done_t: end.t, end_t: end.t, ticks: inOrder(life.ticks, end.t)`,
+    to: `end_t: end.t, ticks: inOrder(life.ticks, end.t)`,
   },
   {
     file: DERIVE,
@@ -1337,8 +1346,8 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `a session end keeps no mark`,
-    from: `done_t: ended.t, end_t: ended.t, ticks`,
-    to: `done_t: ended.t, ticks`,
+    from: `done_t: end.t, end_t: end.t, ticks`,
+    to: `done_t: end.t, ticks`,
   },
   {
     file: DERIVE,
@@ -1397,8 +1406,8 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `session end moves an earlier stop`,
-    from: `if (ended === null || finished(life)) return agent;`,
-    to: `if (ended === null) return agent;`,
+    from: `const end = finished(life) ? null : endOf(life, ends);`,
+    to: `const end = endOf(life, ends);`,
   },
   {
     file: DERIVE,
@@ -3304,7 +3313,7 @@ function count(value: number): string {
   {
     file: PROJECT,
     name: `the quiet age is lost`,
-    from: `quiet_s: signals.age_s,`,
+    from: `quiet_s: signals.signal === 'long_tool' ? signals.tool_s : signals.age_s,`,
     to: `quiet_s: null,`,
   },
   {
@@ -4302,8 +4311,8 @@ function count(value: number): string {
   {
     file: FINDINGS,
     name: `keyless block is empty`,
-    from: `return lists.length === 0 ? null : lists.reduce(`,
-    to: `return lists.length === 0 ? [] : lists.reduce(`,
+    from: `return roots.flatMap(shapes)[0] ?? null;`,
+    to: `return roots.flatMap(shapes)[0] ?? [];`,
   },
   {
     file: FINDINGS,
@@ -4414,12 +4423,6 @@ function count(value: number): string {
     return undefined;
   }`,
     to: `  return JSON.parse(last) as unknown;`,
-  },
-  {
-    file: FINDINGS,
-    name: `a tie takes the later shape`,
-    from: `(list.length > best.length ? list : best)`,
-    to: `(list.length >= best.length ? list : best)`,
   },
   {
     file: FINDINGS,
@@ -6633,14 +6636,14 @@ function count(value: number): string {
   {
     file: FOLD,
     name: `a session end is no stop for the wake`,
-    from: `const inside = ended !== null && life.born_t !== null && ended > life.born_t;`,
-    to: `const inside = false;`,
+    from: `const stops = ends.reduce((held, end) => (life.born_t !== null && end > life.born_t ? inSet(held, end) : held), life.stops);`,
+    to: `const stops = life.stops;`,
   },
   {
     file: FOLD,
     name: `an end before the birth is a stop`,
-    from: `&& ended > life.born_t;`,
-    to: `&& ended >= 0;`,
+    from: `life.born_t !== null && end > life.born_t ? inSet(held, end)`,
+    to: `end >= 0 ? inSet(held, end)`,
   },
   {
     file: FOLD,
@@ -7438,8 +7441,8 @@ function count(value: number): string {
   {
     file: FOLD,
     name: `a session end's reason is taken whatever it is`,
-    from: `reason: typeof reason === 'string' ? reason : 'unknown' };`,
-    to: `reason: reason as string };`,
+    from: `ends = endsWith(ends, { t, reason: typeof reason === 'string' ? reason : 'unknown' });`,
+    to: `ends = endsWith(ends, { t, reason: reason as string });`,
   },
   {
     file: 'src/hook.ts',
