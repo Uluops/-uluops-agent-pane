@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atEnd, blockSpans, blockState, derive, endOf, failing, finished, mainBlock, standingEnd, stopCause, stoppedAt, unrecordedAnswers, type MainFacts, type Signal } from '../src/derive.js';
+import { atEnd, blockSpans, blockState, derive, endOf, failing, finished, mainActiveAt, mainBlock, standingEnd, stopCause, stoppedAt, unrecordedAnswers, type MainFacts, type Signal } from '../src/derive.js';
 import { foldAll, NO_FACTS, wakeOf, type AgentFacts, type Facts } from '../src/fold.js';
 import { shuffled } from './shuffled.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from '../src/normalize.js';
@@ -333,6 +333,18 @@ test('an agent cut at the first end, woken, cut at the second and woken again: t
   const quick = foldAll(NO_FACTS, [as('a', start(0)), as('a', tokens(1)), as('a', call(2)), as('a', tokens(45 * MIN)), as('a', call(45 * MIN + 1, 'w1')), as('a', tokens(82 * MIN)), as('a', call(82 * MIN + 1, 'w2'))]).instances.get('a')!.life;
   assert.equal(wakeOf(quick, [30 * MIN, 80 * MIN]), 45 * MIN, 'a two-minute reply is no wake: the first wake stands');
   assert.equal(wakeOf(quick, [80 * MIN]), null, 'the second end alone has no wake after it');
+});
+
+test('the end stands only while neither a subagent nor the main thread acts after it (spec 6.2)', () => {
+  const stood: Facts = foldAll(NO_FACTS, [start(1), ended(5)]);
+  const main = (t: number): MainFacts => ({ blocks: [], calls: [], results: [], interrupts: [], ticks: [t], ended: null });
+  assert.equal(mainActiveAt(main(65)), 65);
+  assert.equal(mainActiveAt({ ...main(1), ticks: [3, 9], calls: [{ id: 'c', t: 12 }] }), 12, 'the latest of requests and calls');
+  assert.equal(mainActiveAt({ ...main(1), ticks: [] }), null);
+  assert.deepEqual(standingEnd(stood, null), { t: 5, reason: 'exit' }, 'no main activity: it stands');
+  assert.deepEqual(standingEnd(stood, 5), { t: 5, reason: 'exit' }, 'at the end is not after it');
+  assert.equal(standingEnd(stood, 65), null, 'the main thread worked after it');
+  assert.equal(standingEnd(foldAll(stood, [call(9, 'z', 'Read')]), 3), null, 'a subagent resume still clears it');
 });
 
 const endedAs = (t: number, reason: string) => event('session_ended', t, { reason }, { agent_instance_id: 'session' });
