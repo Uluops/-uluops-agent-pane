@@ -176,7 +176,7 @@ const SPEC_STATE = phrase(SPEC_WORDS);
  * outside that set, but for two: the states' glyphs, severity, `—` unknown, `›` the latest action, `↓` and
  * `…` are not ASCII, and `~` is "estimated", while `#` (the ordinal, `Confucius #2`) and `+` (a floor or an
  * overflow) are ASCII and admitted. A glyph is drawn in the sprite's corner, apart from both, so Confucius's
- * `#` draws once (Alex 2026-11-22). The glyph is not checked against `PANE_MARKS`. A base and a combining
+ * `#` draws once (Alex 2026-11-22). The recorder's class letters `R W B M A O` lie inside the set too (D194): they are drawn only on the recorder's rows and named in its key, never in a glyph cell. The glyph is not checked against `PANE_MARKS`. A base and a combining
  * mark are two characters, so they fail here too.
  */
 const GLYPH = /^[\p{L}!-/:-}]$/u;

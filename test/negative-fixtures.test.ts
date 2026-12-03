@@ -1,5 +1,6 @@
-// P1: the negative fixtures kept as files. Each must differ from its base in exactly one place, so it
-// isolates one rule, and that rule must refuse it. The base must pass, or a refusal proves nothing.
+// P1: the negative fixtures kept as files. Each differs from its base in one change (a renamed key shows
+// as two paths), and exactly the rules named for it must refuse it: one change can break more than one
+// rule, and the test pins the whole set. The base must pass, or a refusal proves nothing.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -56,5 +57,19 @@ test('the negative event changes one thing from the fleet fixture, and event 0.3
     assert.deepEqual(differences(base, event), change, `${file}: one change only`);
     assert.equal(validate(event), false, file);
     assert.ok(validate.errors?.some((e) => e.keyword === 'additionalProperties'), JSON.stringify(validate.errors));
+  }
+});
+
+test('the README table names, for each theme fixture, the same rules this test expects', () => {
+  const rows = readFileSync(new URL('test/fixtures/negative/README.md', root), 'utf8')
+    .split('\n')
+    .map((line) => line.split('|').map((c) => c.trim()))
+    .filter((cells) => /^`[^`]+\.theme\.json`$/.test(cells[1] ?? ''));
+  assert.ok(rows.length > 0, 'the README table parsed');
+  assert.equal(rows.length, Object.keys(THEMES).length, 'one row per theme fixture');
+  for (const cells of rows) {
+    const file = (cells[1] as string).slice(1, -1);
+    const named = [...new Set([...(cells[cells.length - 2] as string).matchAll(/`([^`]+)`/g)].map((m) => m[1] as string))].sort();
+    assert.deepEqual(named, [...(THEMES[file]?.rules ?? [])].sort(), file);
   }
 });

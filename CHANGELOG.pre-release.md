@@ -412,6 +412,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Theme schema descriptions corrected; validation unchanged** (`schemas/theme-0.3.schema.json`,
+  `src/validate.ts`, `src/recorder.ts`, tests). The schema is served at its public `$id`, so its text
+  is an artifact: the top-level description pointed at `src/validate.ts`, which the tarball does not
+  ship (now the `./validate` export, `validateTheme`), listed "one static frame" and "reads with no
+  sprite" as checked by the validator when they hold by construction (only the contrast check is), and
+  now says a file that passes the schema alone can still be skipped at load. The `sprite.glyph`
+  description and the `GLYPH` comment name the D194 exception: the recorder's class letters `R W B M A O`
+  lie inside the glyph set and are never drawn in a glyph cell. The `GLYPH` regex is unchanged (D194
+  ruled against narrowing it); with every `description` stripped the schema is deep-equal to before.
+  `KeyPart`'s comment says "glyph", as its field does. The negative-fixture README row for
+  `theme-status-word-blocked` lists `fence` as well as `status word`, and a parity test now reads the
+  table against the test's expectations.
+
 - **Session ends are a list; the in-tool age is the oldest call's** (spec v0.14.0 D287, D136, D290, run #37
   triage; `src/fold.ts`, `src/derive.ts`, `src/frame.ts`, `src/wave.ts`, `src/tty.ts`, `src/project.ts`).
   - *D287.* A session that ends more than once under one id (`claude --resume` keeps it, so its spool
