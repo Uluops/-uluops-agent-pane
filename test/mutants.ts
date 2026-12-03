@@ -302,6 +302,12 @@ function put`,
     to: `level < 1 && here !== undefined`,
   },
   {
+    file: COMPOSE,
+    name: `compose draws a canvas character without cleaning it (1bc93aaa)`,
+    from: `for (const char of clean(text, row.length)) {`,
+    to: `for (const char of Array.from(text).slice(0, row.length)) {`,
+  },
+  {
     file: NORMALIZE,
     name: `interruption unseen`,
     from: `if (interrupted(blocks)) {`,

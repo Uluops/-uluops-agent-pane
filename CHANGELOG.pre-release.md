@@ -13,6 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The escape audit covers every string a frame can draw** (`test/tty.test.ts`, `test/mutants.ts`; issue
+  1bc93aaa). The old check poisoned one field, `agentType`. The new one poisons each string leaf of seven
+  scenes, driven through the real follower: a grid and an open pane of running agents, a stopped agent's
+  handback report, an API error line, a subagent's `PermissionRequest` and the session's end, a theme
+  refused for what it holds (its file name draws), `--label` and a version from agent-metrics' record. Each
+  leaf is `tag + hostile + tag` (CSI, OSC 0, OSC 8, OSC 52, C1, NEL, bidi, zero-width, U+2028), at four
+  colour depths and plain. A frame may hold only the painter's own codes and none of the hidden
+  characters, listed in the test and not read from the code's set. A committed table lists the 43 fields
+  that reach a frame, so a field that starts or stops drawing fails until the table is read; the keys that
+  say how a record is read are poisoned one at a time; and a frame composed with hostile text in a pane
+  and the view line, no source in the way, is the one test that kills a compose `put` that stops cleaning.
+  The audit is shown to fail on a frame with a raw row. It does not reach the spool's `agent_type`, which
+  nothing draws.
 - **The model on the name line** (recorder spec v0.7.29 P-g, §3.10, D282-D285; `src/normalize.ts`,
   `src/fold.ts`, `src/project.ts`, `src/apply_layout.ts`, `src/open_pane.ts`, `src/regions.ts`,
   `src/preview.ts`, `schemas/event-0.3.schema.json`). Row 1 of the open pane's header, and `headLines`,
