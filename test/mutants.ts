@@ -1992,6 +1992,18 @@ export function project(`,
   },
   {
     file: ARRANGE,
+    name: `a grid pane carries a scroll`,
+    from: `y: Math.floor(k / wide) * h, w, h }`,
+    to: `y: Math.floor(k / wide) * h, w, h, ...(tier.id === (tiers.at(-1) as Tier).id ? { scroll: 0 } : {}) }`,
+  },
+  {
+    file: ARRANGE,
+    name: `a strip row carries a scroll`,
+    from: `x: 0, y: y + n, w: cols, h: 1 }`,
+    to: `x: 0, y: y + n, w: cols, h: 1, scroll: 0 }`,
+  },
+  {
+    file: ARRANGE,
     name: `narrow columns`,
     from: `const wide = Math.ceil(n / down);`,
     to: `const wide = Math.min(across, n);`,

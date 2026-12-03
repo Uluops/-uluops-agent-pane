@@ -1522,6 +1522,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Only the open pane carries a scroll, now asserted** (`test/arrange.test.ts`, `test/mutants.ts`; issue
+  b6376668). The sweep checked that a selected pane leads and takes the top tier, not that no other
+  placement is given a `scroll`. It now asserts, for every viewport, count, mix and selection, that the
+  placements with a `scroll` are exactly the selected pane or the lone agent. Two mutants, a grid pane and a
+  strip row that take `scroll: 0`, each fail it. Test-only: nothing in `src/` changes.
+
 - **`spread` gives no pairs for a `tokens` that is not a whole number** (`src/spread.ts`,
   `test/spread.test.ts`, `test/mutants.ts`; issue 17d4da8c). NaN, a fraction and Infinity were spread as
   they came (`[[5, NaN]]`, `[[0, 2]]`, `[[0, Infinity]]`), so a cell could hold a number the integer-token
