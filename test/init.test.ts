@@ -75,8 +75,9 @@ test('a bad name touches nothing; a folder that is a file is unwritable', () => 
 });
 
 /** Replaces one `node:fs` function for the length of `run`, reaching init.ts's named import too. */
-function withFs<K extends 'writeSync' | 'closeSync'>(name: K, fake: (typeof fs)[K], run: () => void): void {
+function withFs<K extends 'writeSync' | 'closeSync' | 'unlinkSync'>(name: K, fake: (typeof fs)[K], run: () => void, also?: { unlinkSync: (typeof fs)['unlinkSync'] }): void {
   mock.method(fs, name, fake);
+  if (also) mock.method(fs, 'unlinkSync', also.unlinkSync);
   syncBuiltinESMExports();
   try {
     run();
@@ -94,6 +95,21 @@ test('a write that fails leaves no starter behind, so the next init is not told 
   }) as typeof fs.writeSync, () => assert.equal(initTheme(dir, 'scout'), 'unwritable'));
   assert.ok(!existsSync(join(dir, 'scout.theme.json')), 'the empty file O_EXCL made is gone');
   assert.equal(initTheme(dir, 'scout'), 'written');
+});
+
+test('a write that fails and a file that will not go: left_partial, and the next init calls it what it is', () => {
+  const dir = home();
+  const full = Object.assign(new Error('no space'), { code: 'ENOSPC' });
+  const denied = Object.assign(new Error('denied'), { code: 'EACCES' });
+  withFs('writeSync', (() => {
+    throw full;
+  }) as typeof fs.writeSync, () => assert.equal(initTheme(dir, 'scout'), 'left_partial'), {
+    unlinkSync: (() => {
+      throw denied;
+    }) as typeof fs.unlinkSync,
+  });
+  assert.ok(existsSync(join(dir, 'scout.theme.json')), 'the partial file is still there');
+  assert.equal(initTheme(dir, 'scout'), 'exists');
 });
 
 test('a close that fails is a result, not a throw, and removes the file it may have cut short', () => {

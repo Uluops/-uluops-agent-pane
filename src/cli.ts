@@ -86,6 +86,7 @@ const INIT_REFUSED = {
   bad_name: 'a theme name is lower-case letters, digits, _ and -, starting with a letter or digit, at most 64 characters (it names the agent too)',
   exists: 'a theme by that name is already there; nothing was written',
   unwritable: 'the theme could not be written; check that ~/.uluops/panes is a folder and yours',
+  left_partial: 'the theme could not be written, and the partial file it made could not be removed: delete it from ~/.uluops/panes before running init again',
 } as const;
 
 async function init(args: readonly string[]): Promise<number> {

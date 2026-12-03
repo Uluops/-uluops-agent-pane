@@ -44,7 +44,7 @@ export function starterTheme(name: string): Record<string, unknown> {
   };
 }
 
-export type InitResult = 'written' | 'bad_name' | 'exists' | 'unwritable';
+export type InitResult = 'written' | 'bad_name' | 'exists' | 'unwritable' | 'left_partial';
 
 /** Writes `<folder>/<name>.theme.json`, making the folder 0700 if it is missing. Never overwrites. */
 export function initTheme(folder: string, name: string): InitResult {
@@ -84,7 +84,8 @@ export function initTheme(folder: string, name: string): InitResult {
   try {
     unlinkSync(path);
   } catch {
-    // Nothing more to do: the result already says nothing usable was written.
+    // The partial stays, and the next `init` would call it the person's own ('exists'): say so now.
+    return 'left_partial';
   }
   return 'unwritable';
 }

@@ -1522,6 +1522,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`init` says so when it cannot remove the partial theme it made** (`src/init.ts`, `src/cli.ts`,
+  `test/init.test.ts`; issue 487f7ce1). A write that failed and then an `unlink` that failed was reported
+  as `unwritable`, and the next `init` found the partial file and called it the person's own (`exists`).
+  A new result, `left_partial`, exits 2 with a fixed message to delete the file from `~/.uluops/panes`.
+  `unwritable` is now only the case where the file is gone.
+
 - **`normalize`'s per-message maps no longer cost N squared** (`src/normalize.ts`,
   `test/normalize-carry.test.ts`, `test/mutants.ts`; issue 642a7df1). The carry's `usage`, `starts` and
   `handbacks` were `Map`s and a `Set` copied whole for every new message id, to keep `normalize` pure
