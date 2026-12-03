@@ -7942,6 +7942,7 @@ function count(value: number): string {
   { file: FOLD, name: `P-f1: a run of held writes applied and then lost (run #34 F1)`, from: `          instances.set(id, { ...folded, trace: written(folded.trace, list) });
 `, to: `` },
   { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (tokens <= 0) return [];`, to: `  if (tokens === 0) return [];` },
+  { file: SPREAD, name: `P-f1: a spend that is not a whole number written`, from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];`, to: `  if (tokens <= 0) return [];` },
   // The last column (Alex 2026-11-30): nothing is erased after a row is drawn.
   { file: TTY, name: `each row erased after it is drawn, taking its last cell`, from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`, to: `.map((row) => \`\${row}\\u001b[K\\r\\n\`)` },
   { file: TTY, name: `the rows below a frame aren't erased`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;` },

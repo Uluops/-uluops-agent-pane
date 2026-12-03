@@ -1522,6 +1522,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`spread` gives no pairs for a `tokens` that is not a whole number** (`src/spread.ts`,
+  `test/spread.test.ts`, `test/mutants.ts`; issue 17d4da8c). NaN, a fraction and Infinity were spread as
+  they came (`[[5, NaN]]`, `[[0, 2]]`, `[[0, Infinity]]`), so a cell could hold a number the integer-token
+  invariant forbids. They now give `[]`, as a spend at or below 0 does. No stage emits one, because usage is
+  gate-checked; this is the guard for a foreign stream.
+
 - **Three missing mutant anchors** (`test/mutants.ts`; issue 0f5f936f). `parseCommand`'s pin-argument check
   (`pinned !== pin`, removed and inverted) and `apply_layout`'s "a recorder region with no recorder view"
   throw (inverted) were guarded by tests and by no mutant. Filtered run: 3 killed, 0 bad.
