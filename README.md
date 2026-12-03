@@ -16,7 +16,7 @@ restricted and unlicensed until it is polished. Claude Code on macOS and Linux o
 
 ## Install
 
-Needs Node 22 or later and Claude Code.
+Needs Node 22 or later and Claude Code (the hooks were measured on 2.1.316).
 
 The package is not on npm yet. Until it is, build it from the repository and install the tarball
 globally, so `agent-pane` is on your `PATH` and is a real global install (the hooks refuse anything
