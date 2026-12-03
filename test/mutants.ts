@@ -195,14 +195,14 @@ export const MUTANTS: readonly Mutant[] = [
   {
     file: NORMALIZE,
     name: `a lower line takes tokens back`,
-    from: `new Map(state.usage).set(id, {
+    from: `state.usage.set(id, {
             input: Math.max(now.input, seen.input),
             cache_creation: Math.max(now.cache_creation, seen.cache_creation),
             cache_read: Math.max(now.cache_read, seen.cache_read),
             output: Math.max(now.output, seen.output),
             thinking: Math.max(now.thinking, seen.thinking),
           })`,
-    to: `new Map(state.usage).set(id, now)`,
+    to: `state.usage.set(id, now)`,
   },
   {
     file: NORMALIZE,
@@ -268,8 +268,38 @@ export const MUTANTS: readonly Mutant[] = [
   {
     file: NORMALIZE,
     name: `handback call not remembered`,
-    from: `next = { ...next, handbacks: new Set(next.handbacks).add(block['id'] as string) };`,
+    from: `next = { ...next, handbacks: next.handbacks.set(block['id'] as string, true) };`,
     to: ``,
+  },
+  {
+    file: NORMALIZE,
+    name: `a persistent map's leaf is set in place, not copied (642a7df1)`,
+    from: `copy[at] = new Map(copy[at] as ReadonlyMap<string, V> | undefined).set(id, value);`,
+    to: `copy[at] = ((copy[at] as Map<string, V> | undefined) ?? new Map<string, V>()).set(id, value);`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a persistent map's branch is set in place, not copied (642a7df1)`,
+    from: `branch === undefined ? new Array<Slot<V>>(FANOUT).fill(undefined) : branch.slice();`,
+    to: `branch === undefined ? new Array<Slot<V>>(FANOUT).fill(undefined) : (branch as Slot<V>[]);`,
+  },
+  {
+    file: NORMALIZE,
+    name: `every id hashes to one bucket, so a leaf is the whole map (642a7df1)`,
+    from: `  return h >>> 0;
+}
+
+function put`,
+    to: `  return 0;
+}
+
+function put`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a persistent map reads only the first level (642a7df1)`,
+    from: `level < LEVELS && here !== undefined`,
+    to: `level < 1 && here !== undefined`,
   },
   {
     file: NORMALIZE,
@@ -7880,7 +7910,7 @@ function count(value: number): string {
   { file: FOLD, name: `P-f1: from_ms alone spread to t_ms (h7)`, from: `if (given === undefined) return [t, t];`, to: `if (given === undefined) return from === undefined ? [t, t] : [Math.min(from, t), t];` },
   { file: FOLD, name: `P-f1: a time that is not whole is read as one (h7)`, from: `if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw new Error(\`\${key}: not a time\`);`, to: `if (typeof value !== 'number') throw new Error(\`\${key}: not a time\`);` },
   { file: NORMALIZE, name: `P-f1: the start not pinned, so a result inside the message moves it (h6)`, from: `const data = { ...gain, accuracy, ...spanOf(state.starts.get(id), to),`, to: `const data = { ...gain, accuracy, ...spanOf(state.user_t, to),` },
-  { file: NORMALIZE, name: `P-f1: the start taken at the message's first line (h6, h2)`, from: `starts: new Map(state.starts).set(id, state.user_t) };`, to: `starts: new Map(state.starts).set(id, lineTime(line)) };` },
+  { file: NORMALIZE, name: `P-f1: the start taken at the message's first line (h6, h2)`, from: `starts: state.starts.set(id, state.user_t) };`, to: `starts: state.starts.set(id, lineTime(line)) };` },
   { file: NORMALIZE, name: `P-f1: a cut start given from_ms 0 (h6)`, from: `return start === null || start === undefined ? { to_ms: to } :`, to: `return start === null || start === undefined ? { from_ms: 0, to_ms: to } :` },
   { file: NORMALIZE, name: `P-f1: the message's last stamp dropped (h4, h6)`, from: `const tokens = tokenEvent(line, agent, t, pinned(line, state), record.message_last_ms);`, to: `const tokens = tokenEvent(line, agent, t, pinned(line, state), undefined);` },
   { file: NORMALIZE, name: `P-f1: the newest user stamp, not the largest (h6)`, from: `state.user_t !== null && state.user_t >= t ? state`, to: `state.user_t === t ? state` },

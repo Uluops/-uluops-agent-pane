@@ -1507,6 +1507,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`normalize`'s per-message maps no longer cost N squared** (`src/normalize.ts`,
+  `test/normalize-carry.test.ts`, `test/mutants.ts`; issue 642a7df1). The carry's `usage`, `starts` and
+  `handbacks` were `Map`s and a `Set` copied whole for every new message id, to keep `normalize` pure
+  (it never changes what it is given, D81's skip path keeps the carry it had). An agent of 16,000 messages
+  took 9.7 s and one of 35,000 took 51 s; they now take 81 ms and 178 ms. They are one persistent map
+  inside `normalize.ts`: four levels of sixteen picked by a FNV-1a hash of the id, a `set` copying one
+  path and one small leaf, a `get` walking four levels. Nothing iterates them, no bound or eviction was
+  added, and the events are unchanged: a seeded stream of 6,953 events hashes the same before and after
+  (the test commits the hash, taken at the old code), and the real store gives the prototype's events as
+  before (331 of 334 sessions, the same three fork sessions). The scaling test fails on the old code
+  (16k over 2k: x94, where linear is 8); a persistence test keeps 5,000 earlier versions whole; four
+  mutants copy nothing, copy only the branch, hash every id alike, or read one level.
 - **A report whose read was refused is read again** (`src/tty.ts`, `test/tty.test.ts`, `test/mutants.ts`;
   issue ce06b9a4). `readReports` marked a stopped agent's transcript read before reading it, so a read
   refused when the stop landed (a link at the path, a file gone for a moment: `gone`) was not tried again
