@@ -6,7 +6,6 @@ import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Refusal } from './binding.js';
 import type { ProvenanceRefusal } from './install.js';
 
 const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain] [--no-mouse]
@@ -47,19 +46,6 @@ function version(): string {
 
 /** How much of an internal failure is printed. */
 const FAILURE_CAP = 400;
-
-/** Fixed text: nothing from outside is echoed (§7.4). */
-const REFUSED: Readonly<Record<Refusal, string>> = {
-  invalid_id: 'that is not a session id',
-  invalid_path: 'the engine named a path that is not a session transcript',
-  outside_root: 'the session folder resolves outside the projects root',
-  not_a_file: 'the session transcript is not a regular file',
-  not_found: 'no session matches that id; `agent-pane sessions` lists them',
-  ambiguous: 'more than one session matches that prefix; give more of it',
-  no_session: 'no session found under this folder; pass --session <id>',
-  engine_invalid: 'CLAUDE_CODE_SESSION_ID is not a session id; pass --session <id>',
-  engine_not_found: 'the session this was started from has no transcript yet; pass --session <id>',
-};
 
 /** Said beside a refusal when the session variable was set but no `claude` process started this one (D146). */
 const ENGINE_IGNORED_TEXT = 'CLAUDE_CODE_SESSION_ID was ignored: this was not started by that session (a tmux or screen server can carry it on)';
@@ -261,7 +247,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions] =
+  const [{ bind, bindingNotices, REFUSAL_TEXT }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions] =
     await Promise.all([
       import('./binding.js'),
       import('./sanitize.js'),
@@ -286,7 +272,7 @@ async function follow(args: readonly string[]): Promise<number> {
   });
   if (!result.ok) {
     const ignored = result.engineIgnored === true ? `\nagent-pane: ${ENGINE_IGNORED_TEXT}` : '';
-    process.stderr.write(`agent-pane: ${REFUSED[result.refusal]}${ignored}\n`);
+    process.stderr.write(`agent-pane: ${REFUSAL_TEXT[result.refusal]}${ignored}\n`);
     return 2;
   }
   const label = given.get('--label');

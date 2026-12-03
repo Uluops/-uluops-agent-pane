@@ -42,6 +42,19 @@ export type Refusal =
   | 'engine_not_found' // CLAUDE_CODE_SESSION_ID names no transcript yet
   | 'no_session'; // nothing under `cwd`
 
+/** Fixed text: nothing from outside is echoed (§7.4). */
+export const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
+  invalid_id: 'a session id, or a prefix of one, is 8 to 64 letters, digits, _ or -; `agent-pane sessions` lists them',
+  invalid_path: 'the engine named a path that is not a session transcript',
+  outside_root: 'the session folder resolves outside the projects root',
+  not_a_file: 'the session transcript is not a regular file',
+  not_found: 'no session matches that id; `agent-pane sessions` lists them',
+  ambiguous: 'more than one session matches that prefix; give more of it',
+  no_session: 'no session found under this folder; pass --session <id>',
+  engine_invalid: 'CLAUDE_CODE_SESSION_ID is not a session id; pass --session <id>',
+  engine_not_found: 'the session this was started from has no transcript yet; pass --session <id>',
+};
+
 export type BindResult = (
   | { readonly ok: true; readonly binding: Binding }
   | { readonly ok: false; readonly refusal: Refusal }

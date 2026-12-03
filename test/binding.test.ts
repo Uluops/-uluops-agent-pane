@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { startedBySession } from '../src/ancestry.js';
-import { bind, bindingNotices, ENGINE_IGNORED, type BindResult } from '../src/binding.js';
+import { bind, bindingNotices, ENGINE_IGNORED, REFUSAL_TEXT, type BindResult } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -241,4 +241,10 @@ test('canary: inside Claude Code, CLAUDE_CODE_SESSION_ID names a transcript', { 
   assert.equal(engineVouched, true, 'no claude process found among this test run\'s ancestors');
   const result = bind({ roots, cwd: process.cwd(), engineSession: process.env['CLAUDE_CODE_SESSION_ID'], engineVouched });
   assert.equal(bound(result).source, 'engine');
+});
+
+test('a refused --session id says what an id is and where to find one', () => {
+  assert.match(REFUSAL_TEXT.invalid_id, /`agent-pane sessions`/);
+  assert.match(REFUSAL_TEXT.invalid_id, /\b8\b/);
+  for (const [key, text] of Object.entries(REFUSAL_TEXT)) assert.ok(text.length > 0, key);
 });

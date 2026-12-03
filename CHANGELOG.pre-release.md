@@ -412,6 +412,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`--session` with a malformed id says what an id is** (`src/binding.ts`, `src/cli.ts`,
+  `test/binding.test.ts`). `invalid_id` read "that is not a session id" and gave no next step; it now
+  says an id, or a prefix of one, is 8 to 64 letters, digits, `_` or `-`, and points to
+  `agent-pane sessions`. The refusal text moved from `cli.ts` to `binding.ts` as `REFUSAL_TEXT`, which
+  `follow` already loads dynamically, so the hook path still loads only the spool. Other texts are
+  unchanged. The text is fixed and echoes no input.
+- **README claims corrected** (`README.md`). Hook install no longer claims to reach running sessions:
+  a session already running may not get the hooks until it restarts, and the one measured case (a
+  `PostToolUse` hook in `settings.local.json`, print mode, Claude Code 2.1.316) is named with what
+  wasn't tried. The main-thread `BLOCKED` paragraph names the version its ordering was measured on and
+  says what happens if a later one writes the call when it is made. The size paragraph says an agent
+  that stopped on an error keeps its space (layout spec §5, main spec §7.5).
+- **Negative-fixture guards enforce what they say** (`test/negative-fixtures.test.ts`). "One change
+  only" is now checked: one path, or two that are a same-parent key rename keeping its value. The
+  completeness check lists every file in the folder but the README, so a non-`.json` fixture needs an
+  expectation too.
 - **Theme schema descriptions corrected; validation unchanged** (`schemas/theme-0.3.schema.json`,
   `src/validate.ts`, `src/recorder.ts`, tests). The schema is served at its public `$id`, so its text
   is an artifact: the top-level description pointed at `src/validate.ts`, which the tarball does not

@@ -228,7 +228,8 @@ Each region names its glyphs on its own header line. All of them:
     the 16-colour grey as their background, where a grey word would vanish.
 - **The cursor** is on one pane: the one `→` `←` move between and `⏎` opens, drawn with a `━` border.
 - **Size.** Panes take the largest tier at which they all fit: rows, tiles, cards, standard panes or
-  `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier, and
+  `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier (one
+  that stopped on an error keeps its space, because it needs attention), and
   an open pane is always drawn at `focus`. A pane's size follows its width and height, never what it
   says.
 - **Totals.** `~` marks a value the pane could not count exactly: records were skipped, a counter
@@ -335,8 +336,11 @@ appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's nam
 name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool input, no path. Install
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
-account or API key is needed. Spools untouched for seven days go when a follower starts. Installed
-hooks reach sessions already running.
+account or API key is needed. Spools untouched for seven days go when a follower starts. A session
+already running when you install may not get the hooks until it restarts, and if it doesn't, its first
+answered prompt shows `hooks silent`. A hook added mid-session to a project's `settings.local.json` did
+take effect at once (a `PostToolUse` hook, print mode, Claude Code 2.1.316), but
+`~/.claude/settings.json`, these two hooks and an interactive session weren't tried.
 
 A hook that can't record a line it was due (a payload cut short, one naming no event or no valid
 session, a spool write that failed) leaves a marker the view reads: `hook-failed` in that session's
@@ -362,7 +366,8 @@ before the prompt with no result yet is taken for the asking one, and any result
 already matched to one is taken for its answer, so either can clear a prompt early: a call still
 running from an earlier message, or one made in parallel with the asking call in the same message, or
 such a call's result. The hook can't tell them apart: Claude Code's `PermissionRequest` payload
-carries no call id.
+carries no call id. That the asking call's line lands after the answer was measured on Claude Code
+2.1.316; if a later one writes the call when it is made, main prompts clear at once and nothing says so.
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
 entry runs:
