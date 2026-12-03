@@ -1522,6 +1522,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Three missing mutant anchors** (`test/mutants.ts`; issue 0f5f936f). `parseCommand`'s pin-argument check
+  (`pinned !== pin`, removed and inverted) and `apply_layout`'s "a recorder region with no recorder view"
+  throw (inverted) were guarded by tests and by no mutant. Filtered run: 3 killed, 0 bad.
+
 - **The layout schema's `tiers` description says what the open pane gets** (`schemas/layout-0.2.schema.json`,
   `test/schemas.test.ts`; issue ea385abf). The open pane (a selected pane, or a lone agent) always takes
   the last tier at full width, however small the space, and scrolls (layout spec §5). Description only:

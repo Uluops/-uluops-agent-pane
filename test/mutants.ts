@@ -5373,6 +5373,8 @@ function count(value: number): string {
   { file: TTY, name: `the silent check is given no install time`, from: `this.ingest.silent(now, this.hookWatch?.installedAt?.())`, to: `this.ingest.silent(now)` },
   { file: INSTALL, name: `the watch knows no install time`, from: `return this.changedMs;`, to: `return undefined;` },
   { file: INSTALL, name: `a /1 entry reads as drift`, from: `if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.`, to: `if (this.entries.some((e) => e.legacy === true)) return 'drift';` },
+  { file: INSTALL, name: `parseCommand trusts a pin argument that is not the pin recorded`, from: `  if (pinned !== pin) return undefined; // The pin argument is the pin recorded.`, to: `` },
+  { file: INSTALL, name: `parseCommand accepts only a pin argument that is not the pin recorded`, from: `if (pinned !== pin)`, to: `if (pinned === pin)` },
   { file: FRAME, name: `frame drops the main prompt`, from: `mainBlocked: status.mainBlocked ?? null,`, to: `mainBlocked: null,` },
   // U18: the validator (D157), the loader (§8.4.2) and the version label (D74).
   { file: VALIDATE, name: `lengths count UTF-16 units`, from: `const length = (text: string): number => Array.from(text).length;`, to: `const length = (text: string): number => text.length;` },
@@ -7996,6 +7998,7 @@ function count(value: number): string {
   { file: LAYOUT, name: `P-g: the short form without its ^ anchor (i3)`, from: `= /^claude-`, to: `= /claude-` },
   { file: LAYOUT, name: `P-g: the short form without its $ anchor (i3)`, from: `(?:-\\d{8})?$/;`, to: `(?:-\\d{8})?/;` },
   { file: LAYOUT, name: `P-g: HeaderNode.model copied raw from the view (i6)`, from: `model: typeof identity.model === 'string' ? shortModel(identity.model) : null,`, to: `model: identity.model,` },
+  { file: LAYOUT, name: `a recorder region with a recorder view throws`, from: `if (recorder === null) throw new Error('a recorder region with no recorder view');`, to: `if (recorder !== null) throw new Error('a recorder region with no recorder view');` },
   { file: PROJECT, name: `P-g: identity.model left to a spawn record's spread (i6)`, from: `model: agent.model?.id ?? null }`, to: `model: agent.model?.id ?? (identity['model'] as string | undefined) ?? null }` },
   { file: OPEN_PANE, name: `P-g: the model dropped before the title is cut (i4)`, from: `>= Math.min(cells(header.title), TITLE_FLOOR);`, to: `>= cells(header.title);` },
   { file: OPEN_PANE, name: `P-g: the floor at 3 for the model (i4)`, from: `- cells(model.text) >= Math.min(cells(header.title), TITLE_FLOOR);`, to: `- cells(model.text) >= floor;` },
