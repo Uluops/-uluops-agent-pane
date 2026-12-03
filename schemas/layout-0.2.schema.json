@@ -64,7 +64,7 @@
       "type": "array",
       "minItems": 2,
       "maxItems": 8,
-      "description": "Ordered smallest to largest. arrange picks a tier from the space a pane gets; apply_layout fills it.",
+      "description": "Ordered smallest to largest. arrange picks a tier from the space a pane gets; apply_layout fills it. The open pane (a selected pane, or a lone agent) always takes the last tier at full width, however small the space, and scrolls (layout spec §5).",
       "items": {
         "$ref": "#/$defs/tier"
       }

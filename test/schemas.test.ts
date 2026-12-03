@@ -153,3 +153,10 @@ test('event 0.3 states a sensitivity class on every open field, matching spec §
   assert.deepEqual(found, want);
   assert.match(String(schema['description']), /content \(prompts, tool input and output, report bodies, Bash commands\), never appears/);
 });
+
+test("the layout schema's tiers description says what the open pane gets (layout spec §5)", () => {
+  const tiers = ((json('schemas/layout-0.2.schema.json')['properties'] as Doc)['tiers'] as { description: string }).description;
+  assert.match(tiers, /open pane/);
+  assert.match(tiers, /last tier/);
+  assert.match(tiers, /scrolls/);
+});

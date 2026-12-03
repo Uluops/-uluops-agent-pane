@@ -1522,6 +1522,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The layout schema's `tiers` description says what the open pane gets** (`schemas/layout-0.2.schema.json`,
+  `test/schemas.test.ts`; issue ea385abf). The open pane (a selected pane, or a lone agent) always takes
+  the last tier at full width, however small the space, and scrolls (layout spec §5). Description only:
+  `$id` and shape are unchanged, checked by a description-stripped deep-equal before and after.
+
 - **The README names the Claude Code version the hooks were measured on** (`README.md`,
   `test/hooks.test.ts`; issue ea63a8c3). "Needs Claude Code" now says 2.1.316, the version every hook claim
   below it was measured on. A test pins the property that makes the installed entry unable to decide a
