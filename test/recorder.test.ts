@@ -111,7 +111,7 @@ test('b7: the highest op takes a cell, and spend rises on a square root', () => 
   const texts = (ops: Part['ops'] & object) => lane(band(node({ trace: traceOf({ 0: { ops } }) }), live(5)), 'texts')[0];
   assert.equal(texts({ read: 3, write: 1 }), '█');
   assert.equal(texts({ glob: 1, edit: 1 }), '▪');
-  assert.equal(texts({ search: 1, glob: 1 }), '∗');
+  assert.equal(texts({ search: 1, glob: 1 }), '✻');
   assert.equal(texts({ read: 1, search: 1 }), '∘');
   assert.equal(texts({ read: 1 }), '·');
   const spend = lane(band(node({ trace: traceOf({ 0: { spend: 100 }, 1: { spend: 50 }, 2: { spend: 10 }, 3: { spend: 1 } }) }), live(5)), 'spend');
@@ -189,7 +189,7 @@ test('b3: the band shares a glyph with the pane only where it means the same thi
   ]);
   // Each glyph the band shares with the pane, and what it means in both places.
   const shared = [...marks].filter((g) => theirs.has(g)).sort();
-  assert.deepEqual(shared, ['·', '■', '▪', '▲', '∗', '∘', '█', '⏸'].sort(), [...marks].join(''));
+  assert.deepEqual(shared, ['·', '■', '▪', '▲', '✻', '∘', '█', '⏸'].sort(), [...marks].join(''));
   // ■ is the stop on the band and `done` (stopped) in the header; ⏸ a block here and BLOCKED there; the
   // tape's marks are the file ledger's; ▲ the findings region's. Each the same thing in both places.
   // Two are older than the band and recorded, not fixed (b3): `●` a medium finding and the header's

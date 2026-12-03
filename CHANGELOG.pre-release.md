@@ -425,6 +425,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The glob mark is `✻`, not `∗`** (`src/words.ts`, the tests that pin the tape's marks, README key). Ghostty's default font draws U+2217 ASTERISK OPERATOR below the line `·` and `∘` sit on, so on the tape and in the key glob read as a stray low mark; iTerm2 centred it. U+273B TEARDROP-SPOKED ASTERISK sits centred in both (checked by eye, 2026-12-02), is one cell wide (East Asian Width N, no emoji presentation) and is used by no other mark. `⋆` also centred but draws close to `·`'s size, which would blur read and glob on the tape. A font decides the vertical position; the pane can only pick the code point, so another font may still differ. Recorder spec v0.7.30's mark tables amended to match.
+
 - **Usage errors name the mistake and stop** (`src/cli.ts`, `test/cli.test.ts`; issue 6ab5db6b). Every
   refusal that printed "unknown arguments" and the 20-line usage now prints one fixed line that says what
   that command takes: an unknown command, `hooks` without `install` or `uninstall`, `init` without

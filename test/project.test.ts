@@ -132,7 +132,7 @@ test('a report with no usable block reads unavailable, never as zero findings', 
 test('files tape their ops in time order, cap the tape, and count an agent\'s reads and writes by path', () => {
   const run = [touch(1, 'a', 'read'), touch(2, 'a', 'edit'), touch(3, 'b', 'write'), touch(4, 'c', 'search'), touch(5, 'd', 'glob')];
   const view = viewOf(run);
-  assert.deepEqual(view.files.map((f) => [f.path, f.tape]), [['d', '∗'], ['c', '∘'], ['b', '█'], ['a', '·▪']]);
+  assert.deepEqual(view.files.map((f) => [f.path, f.tape]), [['d', '✻'], ['c', '∘'], ['b', '█'], ['a', '·▪']]);
   assert.deepEqual([view.activity.files, view.activity.reads, view.activity.writes], [4, 3, 2]);
   assert.equal(viewOf([touch(1, 'a', 'read'), touch(2, 'a', 'read')]).activity.reads, 1, 'a path counts once, however often');
   const long = Array.from({ length: 20 }, (_, n) => touch(n, 'x', n < 4 ? 'edit' : 'read'));
