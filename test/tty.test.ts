@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
@@ -949,6 +949,28 @@ test('a report is read again when the file grows after the stop, and the new one
   // The facts, not only the view: the open pane reads its body fresh, so this checks the new report_ready.
   assert.ok(text.includes('1 reported') && !text.includes('2 reported'), text);
   assert.ok(text.includes('PASS') && !text.includes('REVISE'), text);
+});
+
+test('a report whose read was refused is read once the file can be read, nothing new written (ce06b9a4)', () => {
+  const home = session([say(3, { type: 'text', text: REPORT })]);
+  const f = replayed(home);
+  const file = agentFile(home);
+  const aside = `${file}.aside`;
+  // The stop lands while the transcript's path is a link: O_NOFOLLOW refuses it (a refusal, 'gone'), as root too.
+  renameSync(file, aside);
+  symlinkSync(aside, file);
+  const meta = join(home, 'projects', '-w', SID, 'subagents', `agent-${AGENT}.meta.json`);
+  writeFileSync(meta, JSON.stringify({ agentType: 'scout', finished: true }));
+  utimesSync(meta, sec(4), sec(4));
+  for (let k = 0; k < 3; k += 1) f.step();
+  const pending = f.draw(bigView, WALL + 60_000).join('\n');
+  assert.ok(/FINDINGS\s+pending/.test(pending) && !pending.includes('reported'), pending);
+  // The file can be read again and nothing was written to it: the next idle polls read the report.
+  unlinkSync(file);
+  renameSync(aside, file);
+  for (let k = 0; k < 3; k += 1) f.step();
+  const text = f.draw(bigView, WALL + 61_000).join('\n');
+  assert.ok(text.includes('2 reported') && text.includes('REVISE: two gaps'), text);
 });
 
 test('a report String() would throw on is still read, and the follower never throws (ship run #23)', () => {

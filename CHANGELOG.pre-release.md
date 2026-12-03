@@ -1507,6 +1507,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A report whose read was refused is read again** (`src/tty.ts`, `test/tty.test.ts`, `test/mutants.ts`;
+  issue ce06b9a4). `readReports` marked a stopped agent's transcript read before reading it, so a read
+  refused when the stop landed (a link at the path, a file gone for a moment: `gone`) was not tried again
+  until the file grew, and the findings stayed pending with nothing new to write. It now marks the file read
+  once the read reached a verdict about it: it read, it changed shape, it has no path, or it threw (a
+  throwing report counts once per file size, not once per poll). Only `gone` leaves it unmarked, so the next
+  idle poll tries again. A changed shape is still read once per size: marking only after a good read would
+  re-read it every poll.
 - **Findings by precedence, no findings from a tail, the silent-hook check by call start** (spec v0.14.0
   D288, D289, D291, run #37 triage; `src/findings.ts`, `src/ingest.ts`; tests in `test/findings.test.ts`
   and `test/tty.test.ts`).

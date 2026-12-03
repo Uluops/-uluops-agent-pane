@@ -4634,6 +4634,19 @@ function count(value: number): string {
   },
   {
     file: TTY,
+    name: `a refused read marks the report read`,
+    from: `if (read === undefined || read.ok || read.reason !== 'gone') this.readAt.set(id, consumed);`,
+    to: `this.readAt.set(id, consumed);`,
+  },
+  {
+    file: TTY,
+    name: `a changed-shape read is retried every poll`,
+    from: `if (read === undefined || read.ok || read.reason !== 'gone') this.readAt.set(id, consumed);`,
+    to: `if (read !== undefined && read.ok) this.readAt.set(id, consumed);`,
+    equivalent: `A changed-shape file read again at every poll is refused the same way each time and makes no fact, so the frames are the same at more reads. A cost, which tests don't measure, not a behaviour.`,
+  },
+  {
+    file: TTY,
     name: `a running pane reads its text`,
     from: `    if (!stopped && derive(agent, now).signal !== 'stalled') return new Map();
 `,
