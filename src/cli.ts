@@ -91,7 +91,13 @@ const INIT_REFUSED = {
 async function init(args: readonly string[]): Promise<number> {
   const [what, name] = args;
   if (args.length !== 2 || what !== 'theme' || name === undefined) {
-    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    const text =
+      what !== 'theme'
+        ? 'init makes a theme: agent-pane init theme <name>'
+        : name === undefined
+          ? 'init theme needs a name: agent-pane init theme <name>'
+          : 'init theme takes one name';
+    process.stderr.write(`agent-pane: ${text}\n`);
     return 2;
   }
   const [{ initTheme }, { panesRoot }, { clean }] = await Promise.all([import('./init.js'), import('./spool.js'), import('./sanitize.js')]);
@@ -108,9 +114,15 @@ async function init(args: readonly string[]): Promise<number> {
 }
 
 /** `validate` and `preview` take one file, checked the same way. */
-async function checked(args: readonly string[]): Promise<import('./check.js').CheckReport | undefined> {
+async function checked(command: 'validate' | 'preview', args: readonly string[]): Promise<import('./check.js').CheckReport | undefined> {
   if (args.length !== 1 || (args[0] as string).startsWith('-')) {
-    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    const text =
+      args.length === 0
+        ? `${command} needs a theme file: agent-pane ${command} <file>`
+        : args.length > 1
+          ? `${command} takes one file`
+          : `${command} takes a file, not a flag; a file whose name starts with - is ./-name`;
+    process.stderr.write(`agent-pane: ${text}\n`);
     return undefined;
   }
   const [{ checkTheme }, { panesRoot }, { realpathOrSelf }] = await Promise.all([import('./check.js'), import('./spool.js'), import('./sessions.js')]);
@@ -118,14 +130,14 @@ async function checked(args: readonly string[]): Promise<import('./check.js').Ch
 }
 
 async function validate(args: readonly string[]): Promise<number> {
-  const report = await checked(args);
+  const report = await checked('validate', args);
   if (report === undefined) return 2;
   process.stdout.write(`${report.lines.join('\n')}\n`);
   return report.loads ? 0 : 2;
 }
 
 async function preview(args: readonly string[]): Promise<number> {
-  const report = await checked(args);
+  const report = await checked('preview', args);
   if (report === undefined) return 2;
   const { loadedTheme } = await import('./check.js');
   const theme = loadedTheme(report);
@@ -169,7 +181,7 @@ async function hooksCommand(args: readonly string[]): Promise<number> {
 async function hooksRun(args: readonly string[]): Promise<number> {
   const [what] = args;
   if (args.length !== 1 || (what !== 'install' && what !== 'uninstall')) {
-    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    process.stderr.write('agent-pane: hooks takes install or uninstall\n');
     return 2;
   }
   const install = await import('./install.js');
@@ -240,7 +252,7 @@ async function follow(args: readonly string[]): Promise<number> {
   }
   const given = flags(args, ['--session', '--label'], ['--plain', '--no-mouse']);
   if (given === undefined) {
-    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    process.stderr.write("agent-pane: follow takes --session <id>, --label <name>, --plain and --no-mouse, each at most once; a value can't start with --\n");
     return 2;
   }
   if (!process.stdout.isTTY || !process.stdin.isTTY) {
@@ -329,7 +341,7 @@ async function follow(args: readonly string[]): Promise<number> {
 async function sessions(args: readonly string[]): Promise<number> {
   const given = flags(args, ['--since', '--folder'], ['--all']);
   if (given === undefined) {
-    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once; a value can't start with --\n");
     return 2;
   }
   const { folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN } = await import('./sessions.js');
@@ -375,7 +387,7 @@ function main(args: readonly string[]): number | Promise<number> {
   if (first === 'preview') return preview(args.slice(1));
   if (first === 'sessions') return sessions(args.slice(1));
   // The argument is not echoed: nothing here needs it, and fixed text needs no `clean` (§7.4).
-  process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+  process.stderr.write('agent-pane: no such command; agent-pane --help lists them\n');
   return 2;
 }
 

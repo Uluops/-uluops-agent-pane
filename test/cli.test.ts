@@ -72,7 +72,8 @@ test('a flag where a value belongs is a usage error, not a value', () => {
   for (const args of [['--label', '--plain'], ['--session', '--plain']]) {
     const r = run('follow', ...args);
     assert.equal(r.status, 2, args.join(' '));
-    assert.match(r.stderr, /unknown arguments/);
+    assert.match(r.stderr, /follow takes --session/);
+    assert.doesNotMatch(r.stderr, /^Usage:/m);
   }
 });
 
@@ -80,9 +81,9 @@ test('follow takes --no-mouse (D177): off a terminal it refuses as any follow do
   const r = run('follow', '--no-mouse');
   assert.equal(r.status, 2);
   assert.match(r.stderr, /draws to a terminal/);
-  assert.doesNotMatch(r.stderr, /unknown arguments/);
+  assert.doesNotMatch(r.stderr, /follow takes --session/);
   assert.match(run('follow', '--help').stdout, /--no-mouse/);
-  assert.match(run('follow', '--label', '--no-mouse').stderr, /unknown arguments/, 'and is a flag, not a value');
+  assert.match(run('follow', '--label', '--no-mouse').stderr, /follow takes --session/, 'and is a flag, not a value');
 });
 
 // U19: init, validate and preview, spawned, against a home of the test's own.
@@ -182,13 +183,38 @@ test('validate names a dropped accent and a light ground under loads, and exits 
   for (const name of ['socrates', 'nietzsche']) assert.equal(out[name], `${name}.theme.json: loads\nnot in a folder follow reads; checked alone\n`);
 });
 
-test('validate takes one file; a flag-like or missing argument is a usage error', () => {
+// ab 6ab5db6b: each usage error names its own mistake in one line, never dumps USAGE, never echoes the argument.
+test('every usage error is one fixed line that names the mistake, exits 2, and prints no usage', () => {
   const home = tempDir('agent-pane-cli-validate-');
-  for (const args of [['validate'], ['validate', '-x'], ['validate', 'a', 'b'], ['preview']]) {
+  const cases: [string[], RegExp][] = [
+    [['validate'], /validate needs a theme file/],
+    [['validate', '-x'], /takes a file, not a flag/],
+    [['validate', 'a', 'b'], /validate takes one file/],
+    [['preview'], /preview needs a theme file/],
+    [['preview', '-x'], /preview takes a file, not a flag/],
+    [['preview', 'a', 'b'], /preview takes one file/],
+    [['init'], /init makes a theme/],
+    [['init', 'nosuch', 'x'], /init makes a theme/],
+    [['init', 'theme'], /init theme needs a name/],
+    [['init', 'theme', 'a', 'b'], /init theme takes one name/],
+    [['hooks'], /hooks takes install or uninstall/],
+    [['hooks', 'nosuch'], /hooks takes install or uninstall/],
+    [['nosuch'], /no such command/],
+    [['hook', 'extra'], /no such command/],
+    [['follow', '--nosuch'], /follow takes --session/],
+    [['sessions', '--nosuch'], /sessions takes --since/],
+    [['sessions', 'extra'], /sessions takes --since/],
+  ];
+  for (const [args, expected] of cases) {
     const r = runIn(home, ...args);
-    assert.equal(r.status, 2, args.join(' '));
-    assert.match(r.stderr, /unknown arguments/);
+    const label = args.join(' ');
+    assert.equal(r.status, 2, label);
+    assert.match(r.stderr, expected, label);
+    assert.doesNotMatch(r.stderr, /^Usage:/m, label);
+    assert.equal(r.stderr.trimEnd().split('\n').length, 1, label);
+    assert.equal(r.stdout, '', label);
   }
+  assert.doesNotMatch(run('nosuch\u001b[31m').stderr, /nosuch/, 'the argument is not echoed');
 });
 
 test('preview prints one plain frame to a pipe, whatever the colour variables say, and refuses a bad theme', () => {

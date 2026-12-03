@@ -412,6 +412,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Usage errors name the mistake and stop** (`src/cli.ts`, `test/cli.test.ts`; issue 6ab5db6b). Every
+  refusal that printed "unknown arguments" and the 20-line usage now prints one fixed line that says what
+  that command takes: an unknown command, `hooks` without `install` or `uninstall`, `init` without
+  `theme <name>` or with extra operands, `validate` and `preview` with no file, a flag, or more than one
+  operand, and `follow` and `sessions` with a flag set they don't accept. Exit stays 2 and no argument is
+  echoed. `--help` and bare `agent-pane` still print the full usage. The test asserts one line, no
+  `Usage:`, and no echo at every site.
 - **`--session` with a malformed id says what an id is** (`src/binding.ts`, `src/cli.ts`,
   `test/binding.test.ts`). `invalid_id` read "that is not a session id" and gave no next step; it now
   says an id, or a prefix of one, is 8 to 64 letters, digits, `_` or `-`, and points to
