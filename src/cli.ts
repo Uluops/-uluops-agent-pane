@@ -6,7 +6,7 @@ import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ProvenanceRefusal } from './install.js';
+import type { OwnerMember, OwnerRefusal, ProvenanceRefusal } from './install.js';
 
 const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain] [--no-mouse]
                               a pane per subagent of one session; q quits; the wheel scrolls
@@ -51,7 +51,7 @@ const FAILURE_CAP = 400;
 const ENGINE_IGNORED_TEXT = 'CLAUDE_CODE_SESSION_ID was ignored: this was not started by that session (a tmux or screen server can carry it on)';
 
 /** Fixed text. Paths aren't echoed for a refusal: the one that failed may hold anything. */
-const NOT_INSTALLED: Readonly<Record<ProvenanceRefusal, string>> = {
+const NOT_INSTALLED: Readonly<Record<Exclude<ProvenanceRefusal, OwnerRefusal>, string>> = {
   node_unresolved: 'the running node cannot be resolved',
   node_layout: 'the running node is not <prefix>/bin/node',
   not_global: "this copy is not the running node's own global install; install the package with that node's npm (npm install -g), then run that copy",
@@ -60,6 +60,29 @@ const NOT_INSTALLED: Readonly<Record<ProvenanceRefusal, string>> = {
   in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org)',
   unsafe_path: 'the install path holds a shell metacharacter',
 };
+
+/**
+ * Fixed text (D295), one per refusal and per thing that failed, since each is fixed differently. The
+ * commands compute the path themselves, so none is echoed (D148). A group-writable install is the usual
+ * result of umask 002 (Linux user-private groups), where installing again writes the same modes, so that
+ * text says `chmod`, not reinstall (review run #44: the old single text sent the person round that loop).
+ */
+const OWNER_REFUSED: Readonly<Record<OwnerRefusal, Readonly<Record<OwnerMember, string>>>> = {
+  foreign_owner: {
+    node: 'node is owned by another user, neither you nor root; use a node installed by you or by root (nvm, nodejs.org, Homebrew)',
+    package: 'this package is owned by another user, neither you nor root; install it again with npm install -g, as yourself or as root',
+  },
+  shared_writable: {
+    node: 'node can be written by its group or by others (usual under umask 002); run chmod go-w "$(realpath "$(command -v node)")", then install the hooks again',
+    package:
+      'this package can be written by its group or by others (usual under umask 002); run chmod -R go-w "$(npm root -g)/@uluops/agent-pane", then install the hooks again',
+  },
+};
+
+function notInstalled(refused: { readonly refusal: ProvenanceRefusal; readonly member?: OwnerMember }): string {
+  const { refusal } = refused;
+  return refusal === 'foreign_owner' || refusal === 'shared_writable' ? OWNER_REFUSED[refusal][refused.member ?? 'package'] : NOT_INSTALLED[refusal];
+}
 
 /** Fixed text (D150): the entry's pin differs and its version doesn't, so something changed the code without a release. */
 // Ship run #27 (anxiety F1): this said "reinstall the package", which cannot help after a new build of
@@ -206,12 +229,20 @@ async function hooksRun(args: readonly string[]): Promise<number> {
   }
   const checked = install.provenance(process.execPath, PACKAGE_DIR, process.cwd());
   if (!checked.ok) {
-    process.stderr.write(`agent-pane: not installed: ${NOT_INSTALLED[checked.refusal]}\n`);
+    process.stderr.write(`agent-pane: not installed: ${notInstalled(checked)}\n`);
     return 2;
   }
   // Signing hashes `node` (~119 MB), so settings are read after it: an edit made meanwhile is read,
-  // not overwritten. What is left is the gap writeSettings re-checks.
-  const signature = install.signatureOf(checked.target);
+  // not overwritten. What is left is the gap writeSettings re-checks. The guard re-applies D295 to each
+  // file through the fd it hashes, so a file swapped in after `provenance` can't be pinned (run #44, M1).
+  let signature: ReturnType<typeof install.signatureOf>;
+  try {
+    signature = install.signatureOf(checked.target, install.ownerGuard);
+  } catch (error) {
+    if (!(error instanceof install.OwnerRefused)) throw error;
+    process.stderr.write(`agent-pane: not installed: ${notInstalled(error)}\n`);
+    return 2;
+  }
   const command = install.commandOf(checked.target, signature);
   const read = install.readSettings(path);
   if (!read.ok) return refuseRead(read);

@@ -4890,6 +4890,72 @@ function count(value: number): string {
   },
   {
     file: INSTALL,
+    name: `D295: another user's node or package installs (the owner test removed)`,
+    from: `  if (owner !== undefined) return { ok: false, refusal: owner.refusal, member: owner.member };\n`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `D295: a root-owned global install is refused`,
+    from: `if (s.uid !== uid && s.uid !== 0) return 'foreign_owner';`,
+    to: `if (s.uid !== uid) return 'foreign_owner';`,
+  },
+  {
+    file: INSTALL,
+    name: `D295: a group-writable file passes (mask narrowed to others)`,
+    from: `if ((s.mode & 0o022) !== 0) return 'shared_writable';`,
+    to: `if ((s.mode & 0o002) !== 0) return 'shared_writable';`,
+  },
+  {
+    file: INSTALL,
+    name: `D295: an other-writable file passes (mask narrowed to group)`,
+    from: `if ((s.mode & 0o022) !== 0) return 'shared_writable';`,
+    to: `if ((s.mode & 0o020) !== 0) return 'shared_writable';`,
+  },
+  {
+    file: INSTALL,
+    name: `D295: package.json is not walked`,
+    from: `[node, pkg, join(pkg, 'package.json'), dist]`,
+    to: `[node, pkg, dist]`,
+  },
+  {
+    file: INSTALL,
+    name: `D295: only the folders are walked, not dist/*.js`,
+    from: `if (name.endsWith('.js')) paths.push([join(dist, name), 'package']);`,
+    to: `if (name.endsWith('.js')) void name;`,
+  },
+  {
+    file: INSTALL,
+    name: `D295: every dist file is walked, not only .js`,
+    from: `if (name.endsWith('.js')) paths.push([join(dist, name), 'package']);`,
+    to: `paths.push([join(dist, name), 'package']);`,
+  },
+  {
+    file: INSTALL,
+    name: `D295: a writable bit outranks a foreign owner`,
+    from: `return found.find((f) => f.refusal === 'foreign_owner') ?? found[0];`,
+    to: `return found[0];`,
+  },
+  {
+    file: INSTALL,
+    name: `D295: node is named as the package`,
+    from: `path === node ? 'node' : 'package'`,
+    to: `'package'`,
+  },
+  {
+    file: INSTALL,
+    name: `D295 M1: signing does not check the package files it hashes`,
+    from: `      guard?.(fd, 'package');\n`,
+    to: ``,
+  },
+  {
+    file: INSTALL,
+    name: `D295 M1: signing does not check node through the fd it hashes`,
+    from: `node: fileDigest(target.node, guard && ((fd) => guard(fd, 'node'))),`,
+    to: `node: fileDigest(target.node),`,
+  },
+  {
+    file: INSTALL,
     name: `the watch ignores a refused settings file`,
     from: `    if (this.refused) return 'drift';
 `,
@@ -4940,6 +5006,7 @@ function count(value: number): string {
     name: `a recorded file is read by path, not by the open fd`,
     from: `  const fd = openRegular(path);
   try {
+    onFd?.(fd);
     hash.update(readFileSync(fd));
   } finally {
     closeQuietly(fd);

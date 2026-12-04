@@ -50,7 +50,8 @@ export type ProvenanceRefusal =
   | 'not_global' // the package isn't that node's own global install, by real path
   | 'prefix_mismatch' // it is a global install, under another prefix than node's (a distro node with npm's /usr/local)
   | 'in_work_tree' // node or package sits under the work tree holding cwd, or under any work tree but nvm's own (D155)
-  | 'unsafe_path'; // a path holds a shell metacharacter
+  | 'unsafe_path' // a path holds a shell metacharacter
+  | OwnerRefusal; // D295: node or the package is owned by neither the user nor root, or group- or other-writable
 
 export interface Target {
   readonly node: string;
@@ -58,7 +59,9 @@ export interface Target {
   readonly packageDir: string;
 }
 
-export type Provenance = { readonly ok: true; readonly target: Target } | { readonly ok: false; readonly refusal: ProvenanceRefusal };
+export type Provenance =
+  | { readonly ok: true; readonly target: Target }
+  | { readonly ok: false; readonly refusal: ProvenanceRefusal; readonly member?: OwnerMember };
 
 function real(path: string): string | undefined {
   try {
@@ -93,12 +96,86 @@ function isNvmClone(tree: string): boolean {
   }
 }
 
+/** What D295's owner test reads of a path. A parameter so a test can name another owner without root. */
+export type OwnerStat = (path: string) => { readonly uid: number; readonly mode: number };
+/** D295: another user owns it, or its group or others can write it. Two refusals, since each has its own way out. */
+export type OwnerRefusal = 'foreign_owner' | 'shared_writable';
+/** Which of the two things the hook runs failed: the text names it, since each is fixed differently. */
+export type OwnerMember = 'node' | 'package';
+
+/**
+ * D295's rule on one stat: owned by the user or by root, and writable by neither its group nor others. The
+ * spool's own rule (`spool.ts`), with root added: Debian and the Linux leg install globals as root. An owner
+ * outside those two comes first, since `chmod` can't help with a file someone else owns.
+ */
+export function ownerRefusal(s: { readonly uid: number; readonly mode: number }): OwnerRefusal | undefined {
+  const uid = process.getuid?.();
+  if (s.uid !== uid && s.uid !== 0) return 'foreign_owner';
+  if ((s.mode & 0o022) !== 0) return 'shared_writable';
+  return undefined;
+}
+
+/** Thrown by `ownerGuard` while signing: the file just hashed fails D295's rule. */
+export class OwnerRefused extends Error {
+  constructor(
+    readonly refusal: OwnerRefusal,
+    readonly member: OwnerMember,
+  ) {
+    super(refusal);
+    this.name = 'OwnerRefused';
+  }
+}
+
+/**
+ * What signing calls on each file it hashes, through the fd it hashed (review run #44, M1). `provenance`
+ * checks by path and signing opens the paths again, so a tree renamed into place between the two would be
+ * pinned with its planter's uid. Checking the fd that was read closes that for files; folders stay checked
+ * by path. Passed by `hooks install` only: the watch signs too, and reports drift, not refusals.
+ */
+export type SignGuard = (fd: number, member: OwnerMember) => void;
+export const ownerGuard: SignGuard = (fd, member) => {
+  const refusal = ownerRefusal(fstatSync(fd));
+  if (refusal !== undefined) throw new OwnerRefused(refusal, member);
+};
+
+/**
+ * D295: every path the hook runs, `node` and the package's `package.json` and `dist/*.js` with the folders
+ * that hold them, passes `ownerRefusal`. This is not §5.2's rejected "writable by a sandboxed agent": that
+ * writer is the same uid, which mode bits can't tell apart; another uid is exactly what they express. No
+ * parent folder is walked: only root can give a file to another user, so whatever another user plants is
+ * theirs and fails here. A package swapped in after install no longer matches D150's pin; a swapped `node`
+ * runs before any check, and only the watch's node signature reports it, as drift. A path that can't be
+ * stat'd is left to signing, which reads each one again and refuses it (`hooks not changed`, exit 2);
+ * past `PACKAGE_ENTRY_CAP` entries, so is `dist`.
+ */
+function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly refusal: OwnerRefusal; readonly member: OwnerMember } | undefined {
+  const dist = join(pkg, 'dist');
+  const paths: [string, OwnerMember][] = [node, pkg, join(pkg, 'package.json'), dist].map((path) => [path, path === node ? 'node' : 'package']);
+  try {
+    const names = readdirSync(dist);
+    if (names.length <= PACKAGE_ENTRY_CAP) for (const name of names) if (name.endsWith('.js')) paths.push([join(dist, name), 'package']);
+  } catch {
+    // AUDIT-OK(no_empty_catch): signing reads `dist` again (`pinOf`) and refuses what it can't.
+  }
+  const found: { readonly refusal: OwnerRefusal; readonly member: OwnerMember }[] = [];
+  for (const [path, member] of paths) {
+    let refusal: OwnerRefusal | undefined;
+    try {
+      refusal = ownerRefusal(stat(path));
+    } catch {
+      continue; // Left to signing, as above.
+    }
+    if (refusal !== undefined) found.push({ refusal, member });
+  }
+  return found.find((f) => f.refusal === 'foreign_owner') ?? found[0];
+}
+
 /**
  * D80/D99/D112. `execPath` is `process.execPath`; `packageDir` is where the running code lives. Both
  * are taken by real path, and the package must be exactly `<prefix>/lib/node_modules/@uluops/agent-pane`
- * where node is `<prefix>/bin/node`.
+ * where node is `<prefix>/bin/node`. Then D295: no other user can change what the hook will run.
  */
-export function provenance(execPath: string, packageDir: string, cwd: string): Provenance {
+export function provenance(execPath: string, packageDir: string, cwd: string, stat: OwnerStat = statSync): Provenance {
   const refuse = (refusal: ProvenanceRefusal): Provenance => ({ ok: false, refusal });
   const node = real(execPath);
   if (node === undefined) return refuse('node_unresolved');
@@ -125,6 +202,8 @@ export function provenance(execPath: string, packageDir: string, cwd: string): P
     if (own !== undefined && !isNvmClone(own)) return refuse('in_work_tree');
   }
   if (!SAFE_PATH.test(node) || !SAFE_PATH.test(script)) return refuse('unsafe_path');
+  const owner = ownedSafely(node, pkg, stat);
+  if (owner !== undefined) return { ok: false, refusal: owner.refusal, member: owner.member };
   return { ok: true, target: { node, script, packageDir: pkg } };
 }
 
@@ -140,9 +219,10 @@ function openRegular(path: string): number {
   throw new Refused(opened.refusal);
 }
 
-function hashFile(hash: ReturnType<typeof createHash>, path: string): void {
+function hashFile(hash: ReturnType<typeof createHash>, path: string, onFd?: (fd: number) => void): void {
   const fd = openRegular(path);
   try {
+    onFd?.(fd);
     hash.update(readFileSync(fd));
   } finally {
     closeQuietly(fd);
@@ -168,11 +248,12 @@ function statRegular(path: string): Stats {
  * while the old digest read `ok` (falsification H4a). The inline `CHECK` below recomputes exactly this;
  * a test runs the real entry against it. Read through `safeOpen`, so a link or a FIFO is `Refused`.
  */
-export function pinOf(packageDir: string): string {
+export function pinOf(packageDir: string, guard?: SignGuard): string {
   const hash = createHash('sha256');
   const add = (name: string, path: string): void => {
     const fd = openRegular(path);
     try {
+      guard?.(fd, 'package');
       const bytes = readFileSync(fd);
       hash.update(`${name}\0${bytes.length}\0`);
       hash.update(bytes);
@@ -202,9 +283,9 @@ export function versionOf(packageDir: string): string {
   return version;
 }
 
-export function fileDigest(path: string): string {
+export function fileDigest(path: string, onFd?: (fd: number) => void): string {
   const hash = createHash('sha256');
-  hashFile(hash, path);
+  hashFile(hash, path, onFd);
   return hash.digest('hex');
 }
 
@@ -219,11 +300,12 @@ export interface Signature {
 
 const mode = (stat: Stats) => stat.mode & 0o7777;
 
-export function signatureOf(target: Target): Signature {
+/** `guard` is `ownerGuard` from `hooks install` (D295, M1); the watch signs without one. */
+export function signatureOf(target: Target, guard?: SignGuard): Signature {
   const script = statRegular(target.script);
   return {
-    pin: pinOf(target.packageDir),
-    node: fileDigest(target.node),
+    pin: pinOf(target.packageDir, guard),
+    node: fileDigest(target.node, guard && ((fd) => guard(fd, 'node'))),
     uid: script.uid,
     smode: mode(script),
     nmode: mode(statRegular(target.node)),

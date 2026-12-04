@@ -51,7 +51,8 @@ refuses. A `node` from nvm, nodejs.org or Homebrew works. Once the package is pu
 ### Upgrade
 
 Install the new tarball the same way. If you installed the hooks, run `agent-pane hooks install`
-again after every upgrade. An entry pins the code it was installed with, and an upgraded package
+again after every upgrade. Under umask 002, install with `umask 022` first, or the hooks install
+refuses the group-writable copy (it prints the `chmod` that fixes it). An entry pins the code it was installed with, and an upgraded package
 doesn't match it, so the hooks do nothing until you do. The same goes after `brew upgrade node`, or
 after removing the nvm version they were installed with.
 
@@ -273,7 +274,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `n themes overridden` | see [Themes](#themes) |
 | `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
 | `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, so the hooks do nothing. Expected after an upgrade (see [Upgrade](#upgrade)); otherwise find out what changed it |
-| `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file |
+| `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file. The hooks still run that `node` on every prompt until you act: after `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
 | `⚠ hooks silent: a prompt wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
 | `⚠ hooks failed to record 3m ago: a BLOCKED or the end may be missing` | a hook could not write a line it was due, this long ago (see [Hooks](#hooks)). This session's failures show whatever their age; one that named no session shows only when newer than the view |
 | `bound by guess: …`, `session env ignored` | see [Which session](#which-session) |
@@ -390,7 +391,11 @@ as that `node`'s because the prefix's own `bin/node` leads to it. `brew upgrade 
 folder, so after one the view shows `no hooks` until you install again. Install also refuses when
 `node` or the package sits inside a git work tree, judged from their real paths, whichever folder
 you run it from: a `node` inside a project is one a sandboxed Bash can rewrite. nvm's own clone, a
-work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out of git.
+work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out of git. Install also
+refuses a `node` or package that another user could change: owned by someone other than you or root,
+or writable by its group or by others. The second is what umask 002 (common on Linux, with a group of
+your own) gives an npm install; the refusal prints the `chmod go-w` that fixes it, since installing
+again under the same umask writes the same modes.
 
 Running install again over our entry re-pins only when the package's version changed since the last
 pin. The same version with different code is refused, since re-pinning would bless whatever changed

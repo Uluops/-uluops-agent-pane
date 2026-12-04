@@ -13,6 +13,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Install refuses a `node` or package another user could change** (`src/install.ts`, `src/cli.ts`;
+  spec D295, remediation 620498, issue 27661ecb, merged 4be44017 and 624a9da6). `provenance()` proved a
+  layout but never asked who can write what it accepted. It now checks `node`, the package folder,
+  `dist`, each `dist/*.js` and `package.json`: owned by the user or root (Debian and the Linux leg install
+  globals as root), and writable by neither group nor others, the spool's own rule. Two refusals, each
+  naming `node` or the package: `foreign_owner` (another user owns it; install it as yourself or root)
+  and `shared_writable` (its group or others can write it; the text gives the `chmod go-w` command, which
+  computes the path, so none is printed, D148). D150's pin stops a write after install, not one before
+  it, and the hook runs that code as the user on every prompt. No parent folder is walked (Alex
+  2026-12-03): only root can give a file to another user, so a planted file is the planter's.
+  Signing checks the same rule again through each file descriptor it hashes, so a file swapped in between
+  the check and the hash can't be pinned; the watch signs without that check. A path that can't be
+  stat'd is left to signing, which reads it again and refuses (`hooks not changed`, exit 2). Every earlier
+  refusal keeps its reason; this one runs last.
+  - *Why two refusals (review run #44, Alex 2026-12-03).* The first draft had one text, "reinstall it".
+    npm extracts files at `0o666`/`0o777` masked only by the umask (pacote `fetcher.js`), so under umask
+    002 a person's own install is group-writable and reinstalling writes it again: the text sent them
+    round the loop D148 and the re-pin text were corrected for. The README's Upgrade says to install
+    under `umask 022`.
+  - The `hooks changed since install` row in the README now names the next step for `node`.
+  - Test fixtures strip group and other write from the package tree they build, so the suite no longer
+    depends on the umask it runs under.
+
 - **The escape audit covers every string a frame can draw** (`test/tty.test.ts`, `test/mutants.ts`; issue
   1bc93aaa). The old check poisoned one field, `agentType`. The new one poisons each string leaf of seven
   scenes, driven through the real follower: a grid and an open pane of running agents, a stopped agent's
