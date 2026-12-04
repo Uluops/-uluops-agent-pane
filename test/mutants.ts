@@ -6385,9 +6385,10 @@ function count(value: number): string {
   {
     file: SPREAD,
     name: `a zero spend makes a bucket`,
-    from: `  if (tokens <= 0) return [];
+    from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];
 `,
-    to: ``,
+    to: `  if (!Number.isSafeInteger(tokens)) return [];
+`,
   },
   {
     file: FOLD,
@@ -7448,6 +7449,8 @@ function count(value: number): string {
     file: TTY,
     name: `one report that throws ends the follower`,
     from: `      } catch {
+        // A throwing report counts once per file size, not once per poll.
+        this.readAt.set(id, consumed);
         this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
       }`,
     to: `      } catch (error) {
@@ -7953,7 +7956,7 @@ function count(value: number): string {
   { file: FOLD, name: `P-f1: held writes kept to the batch's end (run #34 F1, the 256 MB heap test)`, from: `if (list.length >= HELD_WRITES) {`, to: `if (false) {` },
   { file: FOLD, name: `P-f1: a run of held writes applied and then lost (run #34 F1)`, from: `          instances.set(id, { ...folded, trace: written(folded.trace, list) });
 `, to: `` },
-  { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (tokens <= 0) return [];`, to: `  if (tokens === 0) return [];` },
+  { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];`, to: `  if (!Number.isSafeInteger(tokens) || tokens === 0) return [];` },
   { file: SPREAD, name: `P-f1: a spend that is not a whole number written`, from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];`, to: `  if (tokens <= 0) return [];` },
   // The last column (Alex 2026-11-30): nothing is erased after a row is drawn.
   { file: TTY, name: `each row erased after it is drawn, taking its last cell`, from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`, to: `.map((row) => \`\${row}\\u001b[K\\r\\n\`)` },
