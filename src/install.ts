@@ -529,7 +529,7 @@ function currentText(path: string): string | undefined | null {
 /**
  * Writes `next` unless it serializes to what is there; an absent file is created `0600`. Just before
  * the rename the target is read again and compared with what `read` saw: an edit made in between (a
- * session writing its own permissions while install hashed `node`, ~119 MB) is not overwritten, it
+ * session writing its own permissions while install hashed `node`, up to ~119 MB on a static node) is not overwritten, it
  * is refused as `conflict`. That narrows the window to the gap between this read and the rename; it
  * does not close it, since a rename cannot be made conditional on the old bytes.
  */

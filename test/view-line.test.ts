@@ -157,6 +157,39 @@ test('a label rides beside the id, its end kept, and can\'t cost the notice (D11
   assert.ok(cells(/^abcdef01 (\S+) ·/.exec(viewLine({ ...view, label: slug }, 80))?.[1] ?? '') <= 20, 'a quarter of the line');
 });
 
+test('the label yields to the counts and the off-screen count, and goes under 8 cells (D294)', () => {
+  const slug = '-Users-aself-uluops-packages--uluops-agent-pane';
+  const hooks = { kind: 'hooks', text: 'no hooks' };
+  const labelOf = (line: string) => /^abcdef01 (\S+) ·/.exec(line)?.[1] ?? '';
+  // 9 + 20 (a quarter) + ` · no hooks` + the counts + ` · +37 off screen` came to 83 cells: the counts went.
+  const crowded = viewLine({ ...view, label: slug, notices: [hooks] }, 80);
+  assert.ok(crowded.includes('3 running · 40 finished · +37 off screen'), crowded);
+  assert.equal(cells(labelOf(crowded)), 17, 'the label takes what the rest leaves');
+  assert.ok(labelOf(crowded).endsWith('agent-pane'), 'its end, as before');
+  const more = viewLine({ ...view, running: 12, label: slug, notices: [hooks] }, 80);
+  assert.equal(cells(labelOf(more)), 16, 'one more cell of counts, one less of label');
+  assert.ok(more.includes('12 running · 40 finished · +37 off screen'), more);
+  // The floor: exactly 8 cells of room keeps an 8-cell tail; 7 leaves the label out, not a stub.
+  assert.equal(cells(labelOf(viewLine({ ...view, label: slug, notices: [hooks] }, 71))), 8);
+  const narrow = viewLine({ ...view, label: slug, notices: [hooks] }, 70);
+  assert.ok(narrow.startsWith('abcdef01 · no hooks · '), narrow);
+  // Two pieces of information taking turns: the line with no label is exactly 80 cells, so no label.
+  const turns = viewLine({ ...view, label: slug, notices: [hooks, { kind: 'overridden', text: '63 themes overridden' }], turn: 1 }, 80);
+  assert.ok(turns.startsWith('abcdef01 · 63 themes overridden (2/2) · '), turns);
+  assert.ok(turns.includes('3 running · 40 finished · +37 off screen'), turns);
+  // Room to spare: a short label is whole, and a slug keeps its quarter.
+  assert.ok(viewLine({ ...view, label: 'demo', notices: [hooks] }, 80).startsWith('abcdef01 demo · no hooks · '));
+  assert.equal(cells(labelOf(viewLine({ ...view, label: slug, notices: [hooks] }, 200))), 24);
+});
+
+test('while a fault holds the slot the label keeps its quarter and the counts give way (D294, D135)', () => {
+  const slug = '-Users-aself-uluops-packages--uluops-agent-pane';
+  const line = viewLine({ ...view, label: slug, notices: [note] }, 80);
+  assert.equal(cells(/^abcdef01 (\S+) ·/.exec(line)?.[1] ?? ''), 20, 'a quarter, as before');
+  assert.ok(line.includes('agent-pane · ⚠ token meter'), line);
+  assert.ok(!line.includes('+37 off screen'), 'the fault outranks the counts');
+});
+
 test('catching up shows while replaying, after the notice, and is not one', () => {
   const line = viewLine({ ...view, replaying: true, notices: [note] }, 200);
   assert.ok(line.includes('(usage') === false && line.includes('2.1.320 · catching up · 3 running'), line);
