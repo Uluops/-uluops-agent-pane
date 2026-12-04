@@ -5006,6 +5006,7 @@ function count(value: number): string {
     name: `a recorded file is read by path, not by the open fd`,
     from: `  const fd = openRegular(path);
   try {
+    onFd?.(fd);
     hash.update(readFileSync(fd));
   } finally {
     closeQuietly(fd);
