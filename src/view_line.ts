@@ -15,6 +15,8 @@ const KEYS = ['   ←→ pane  ⏎ open  esc back  q quit', '   q quit'];
  *  long form, and comes back short where the long form does not fit. */
 const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0] as string, '   ? key  q quit', KEYS[1] as string];
 const LABEL_CELLS = 24;
+/** Below this the label is left out, not cut: a few cells of a slug's tail tell no two apart (D294). */
+const LABEL_FLOOR = 8;
 
 export interface ViewNotice {
   readonly kind?: string;
@@ -55,9 +57,7 @@ function rank({ kind }: ViewNotice): number {
 
 export function viewLine(view: ViewState, cols: number): string {
   const notes = [...view.notices].sort((a, b) => rank(a) - rank(b));
-  // A label gets a quarter of the line at most: it must not cost the notice D114 keeps it for.
-  const label = fitTail(view.label, Math.min(LABEL_CELLS, Math.floor(cols / 4)));
-  const parts = [label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`];
+  const parts: string[] = [];
   // Before the notice: a prompt standing open now is what to act on, it is short, and it shows only
   // while it stands. A guess notice can run past a line on its own (D147).
   if (view.mainBlocked !== undefined && view.mainBlocked !== null) parts.push(`main ⏸ BLOCKED ${view.mainBlocked}`);
@@ -72,6 +72,16 @@ export function viewLine(view: ViewState, cols: number): string {
   if (view.replaying) parts.push('catching up');
   parts.push(`${view.running} running · ${view.finished} finished`);
   if (view.hidden > 0) parts.push(`+${view.hidden} off screen`);
+  // The session comes first, sized last. A label gets a quarter of the line at most: it must not cost the
+  // notice D114 keeps it for. Nor may it cost the counts or `+n off screen` (D294, D132): it takes only
+  // what everything after it leaves, and under LABEL_FLOOR cells it goes. While a fault holds the slot it
+  // keeps its quarter and the counts give way to the fault, as they do without a label (D135). The keys
+  // and the clock yield to everything before them, so they leave it no less.
+  const quarter = Math.min(LABEL_CELLS, Math.floor(cols / 4));
+  const room = cols - cells(view.session.slice(0, 8)) - 1 - cells(` · ${parts.join(' · ')}`);
+  const budget = faults.length > 0 ? quarter : Math.min(quarter, room);
+  const label = budget < LABEL_FLOOR ? '' : fitTail(view.label, budget);
+  parts.unshift(label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`);
   const text = parts.join(' · ');
   const offers = view.keyHint === true ? HINTED : KEYS;
   const pick = (room: number) => (view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= room) ?? ''));

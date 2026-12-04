@@ -232,7 +232,7 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     process.stderr.write(`agent-pane: not installed: ${notInstalled(checked)}\n`);
     return 2;
   }
-  // Signing hashes `node` (~119 MB), so settings are read after it: an edit made meanwhile is read,
+  // Signing hashes `node` (up to ~119 MB on a static node), so settings are read after it: an edit made meanwhile is read,
   // not overwritten. What is left is the gap writeSettings re-checks. The guard re-applies D295 to each
   // file through the fd it hashes, so a file swapped in after `provenance` can't be pinned (run #44, M1).
   let signature: ReturnType<typeof install.signatureOf>;

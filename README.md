@@ -381,7 +381,10 @@ entry runs:
   `package.json` and every `.js` under `dist`, and runs `dist/cli.js` only when the hash is the one
   install recorded. A write to the global install makes the hook do nothing, and the view says so.
   A removed package does nothing too, and exits 0.
-- It records a digest of `node` (about 119 MB, so checked by the view, not at every prompt).
+- It records a digest of the `node` file that ran install, checked by the view, not at every prompt.
+  On a node built with a shared library, as Homebrew's is, that file is a small launcher and the
+  library that holds the runtime isn't covered: the deny rule under [Hardening](#hardening-optional),
+  written for your node's prefix (`//opt/homebrew/**` for Homebrew), is what protects it.
 
 Install refuses, and says why, unless the package is that `node`'s own global install, by real path:
 not `npx`, a linked checkout, or a project's `node_modules`. Debian's `/usr/bin/node` is refused too,

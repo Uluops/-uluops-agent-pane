@@ -448,6 +448,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **README: the node digest on a shared-library node** (spec D301, issue 8e750ac8). On Homebrew's node,
+  the file install digests is a ~130 KB launcher and the runtime is `libnode` beside it, which nothing
+  digests or watches; the README's Hooks bullet says so and points at the Hardening deny rule for the
+  prefix. The "~119 MB" in two code comments now says "on a static node".
+- **Theme schema: text caps count code points** (`schemas/theme-0.3.schema.json`, descriptions only; spec
+  D302, issue 7b8c7f2a). `maxLength` bounds storage in code points; the pane cuts by terminal cells, so a
+  wide title clips sooner. The schema now says so before the 0.3 freeze. Stripped of descriptions it is
+  unchanged.
 - **The glob mark is `✻`, not `∗`** (`src/words.ts`, the tests that pin the tape's marks, README key). Ghostty's default font draws U+2217 ASTERISK OPERATOR below the line `·` and `∘` sit on, so on the tape and in the key glob read as a stray low mark; iTerm2 centred it. U+273B TEARDROP-SPOKED ASTERISK sits centred in both (checked by eye, 2026-12-02), is one cell wide (East Asian Width N, no emoji presentation) and is used by no other mark. `⋆` also centred but draws close to `·`'s size, which would blur read and glob on the tape. A font decides the vertical position; the pane can only pick the code point, so another font may still differ. Recorder spec v0.7.30's mark tables amended to match.
 
 - **Usage errors name the mistake and stop** (`src/cli.ts`, `test/cli.test.ts`; issue 6ab5db6b). Every
@@ -1545,6 +1553,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The session label yields to the counts** (`src/view_line.ts`; spec D294, remediation 620498, issue
+  eb29b5ce). At 80 columns the default label (the launch-cwd slug, 20 cells), `no hooks`, the counts and
+  `+37 off screen` came to 83 cells, so the counts and the off-screen count were cut: the defect D132 was
+  ruled to end, back through the label, which D132's test never carried. The label now takes at most 24
+  cells or a quarter of the line, and no more than what the main prompt, the notice, `catching up`, the
+  counts and `+n off screen` leave; with less than 8 cells of room it is left out, not cut to a stub (Alex
+  2026-12-03). While a fault holds the slot the label keeps its quarter and the counts give way, as before
+  (D135). Cost, stated: two pieces of information taking turns at 80 columns leave no room, so no label.
 - **Only the open pane carries a scroll, now asserted** (`test/arrange.test.ts`, `test/mutants.ts`; issue
   b6376668). The sweep checked that a selected pane leads and takes the top tier, not that no other
   placement is given a `scroll`. It now asserts, for every viewport, count, mix and selection, that the
