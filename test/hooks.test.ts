@@ -863,6 +863,13 @@ test('withOurs twice: one group per event, after theirs, theirs untouched; witho
   assert.deepEqual(withoutOurs(withOurs({}, command)), {}, 'what we emptied goes');
 });
 
+test('the entry discards its output and exits 0, so it cannot decide a permission, async or not', () => {
+  // By construction, not by the hook's `async` flag: nothing the check prints reaches Claude Code, and its status is 0.
+  const decides = (command: string): boolean => !command.includes(' >/dev/null 2>&1; exit 0');
+  assert.equal(decides(commandOf(target, sig)), false);
+  assert.equal(decides(commandOf(target, sig).replace(' >/dev/null 2>&1; exit 0', '')), true, 'an entry without the redirect is caught');
+});
+
 test('the command reads back, and its guard exits 0 with the script gone', () => {
   const command = commandOf(target, sig);
   assert.deepEqual(parseCommand(command), { node: target.node, script: target.script, signature: sig });

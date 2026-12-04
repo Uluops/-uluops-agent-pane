@@ -6,7 +6,6 @@ import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Refusal } from './binding.js';
 import type { ProvenanceRefusal } from './install.js';
 
 const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain] [--no-mouse]
@@ -48,19 +47,6 @@ function version(): string {
 /** How much of an internal failure is printed. */
 const FAILURE_CAP = 400;
 
-/** Fixed text: nothing from outside is echoed (§7.4). */
-const REFUSED: Readonly<Record<Refusal, string>> = {
-  invalid_id: 'that is not a session id',
-  invalid_path: 'the engine named a path that is not a session transcript',
-  outside_root: 'the session folder resolves outside the projects root',
-  not_a_file: 'the session transcript is not a regular file',
-  not_found: 'no session matches that id; `agent-pane sessions` lists them',
-  ambiguous: 'more than one session matches that prefix; give more of it',
-  no_session: 'no session found under this folder; pass --session <id>',
-  engine_invalid: 'CLAUDE_CODE_SESSION_ID is not a session id; pass --session <id>',
-  engine_not_found: 'the session this was started from has no transcript yet; pass --session <id>',
-};
-
 /** Said beside a refusal when the session variable was set but no `claude` process started this one (D146). */
 const ENGINE_IGNORED_TEXT = 'CLAUDE_CODE_SESSION_ID was ignored: this was not started by that session (a tmux or screen server can carry it on)';
 
@@ -100,12 +86,19 @@ const INIT_REFUSED = {
   bad_name: 'a theme name is lower-case letters, digits, _ and -, starting with a letter or digit, at most 64 characters (it names the agent too)',
   exists: 'a theme by that name is already there; nothing was written',
   unwritable: 'the theme could not be written; check that ~/.uluops/panes is a folder and yours',
+  left_partial: 'the theme could not be written, and the partial file it made could not be removed: delete it from ~/.uluops/panes before running init again',
 } as const;
 
 async function init(args: readonly string[]): Promise<number> {
   const [what, name] = args;
   if (args.length !== 2 || what !== 'theme' || name === undefined) {
-    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    const text =
+      what !== 'theme'
+        ? 'init makes a theme: agent-pane init theme <name>'
+        : name === undefined
+          ? 'init theme needs a name: agent-pane init theme <name>'
+          : 'init theme takes one name';
+    process.stderr.write(`agent-pane: ${text}\n`);
     return 2;
   }
   const [{ initTheme }, { panesRoot }, { clean }] = await Promise.all([import('./init.js'), import('./spool.js'), import('./sanitize.js')]);
@@ -122,9 +115,15 @@ async function init(args: readonly string[]): Promise<number> {
 }
 
 /** `validate` and `preview` take one file, checked the same way. */
-async function checked(args: readonly string[]): Promise<import('./check.js').CheckReport | undefined> {
+async function checked(command: 'validate' | 'preview', args: readonly string[]): Promise<import('./check.js').CheckReport | undefined> {
   if (args.length !== 1 || (args[0] as string).startsWith('-')) {
-    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    const text =
+      args.length === 0
+        ? `${command} needs a theme file: agent-pane ${command} <file>`
+        : args.length > 1
+          ? `${command} takes one file`
+          : `${command} takes a file, not a flag; a file whose name starts with - is ./-name`;
+    process.stderr.write(`agent-pane: ${text}\n`);
     return undefined;
   }
   const [{ checkTheme }, { panesRoot }, { realpathOrSelf }] = await Promise.all([import('./check.js'), import('./spool.js'), import('./sessions.js')]);
@@ -132,14 +131,14 @@ async function checked(args: readonly string[]): Promise<import('./check.js').Ch
 }
 
 async function validate(args: readonly string[]): Promise<number> {
-  const report = await checked(args);
+  const report = await checked('validate', args);
   if (report === undefined) return 2;
   process.stdout.write(`${report.lines.join('\n')}\n`);
   return report.loads ? 0 : 2;
 }
 
 async function preview(args: readonly string[]): Promise<number> {
-  const report = await checked(args);
+  const report = await checked('preview', args);
   if (report === undefined) return 2;
   const { loadedTheme } = await import('./check.js');
   const theme = loadedTheme(report);
@@ -183,7 +182,7 @@ async function hooksCommand(args: readonly string[]): Promise<number> {
 async function hooksRun(args: readonly string[]): Promise<number> {
   const [what] = args;
   if (args.length !== 1 || (what !== 'install' && what !== 'uninstall')) {
-    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    process.stderr.write('agent-pane: hooks takes install or uninstall\n');
     return 2;
   }
   const install = await import('./install.js');
@@ -254,14 +253,14 @@ async function follow(args: readonly string[]): Promise<number> {
   }
   const given = flags(args, ['--session', '--label'], ['--plain', '--no-mouse']);
   if (given === undefined) {
-    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    process.stderr.write("agent-pane: follow takes --session <id>, --label <name>, --plain and --no-mouse, each at most once; a value can't start with --\n");
     return 2;
   }
   if (!process.stdout.isTTY || !process.stdin.isTTY) {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions] =
+  const [{ bind, bindingNotices, REFUSAL_TEXT }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions] =
     await Promise.all([
       import('./binding.js'),
       import('./sanitize.js'),
@@ -286,7 +285,7 @@ async function follow(args: readonly string[]): Promise<number> {
   });
   if (!result.ok) {
     const ignored = result.engineIgnored === true ? `\nagent-pane: ${ENGINE_IGNORED_TEXT}` : '';
-    process.stderr.write(`agent-pane: ${REFUSED[result.refusal]}${ignored}\n`);
+    process.stderr.write(`agent-pane: ${REFUSAL_TEXT[result.refusal]}${ignored}\n`);
     return 2;
   }
   const label = given.get('--label');
@@ -343,7 +342,7 @@ async function follow(args: readonly string[]): Promise<number> {
 async function sessions(args: readonly string[]): Promise<number> {
   const given = flags(args, ['--since', '--folder'], ['--all']);
   if (given === undefined) {
-    process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+    process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once; a value can't start with --\n");
     return 2;
   }
   const { folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN } = await import('./sessions.js');
@@ -389,7 +388,7 @@ function main(args: readonly string[]): number | Promise<number> {
   if (first === 'preview') return preview(args.slice(1));
   if (first === 'sessions') return sessions(args.slice(1));
   // The argument is not echoed: nothing here needs it, and fixed text needs no `clean` (§7.4).
-  process.stderr.write(`agent-pane: unknown arguments\n${USAGE}`);
+  process.stderr.write('agent-pane: no such command; agent-pane --help lists them\n');
   return 2;
 }
 

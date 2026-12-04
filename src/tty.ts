@@ -168,8 +168,8 @@ export class Follower {
     return { more, changed: records.length > 0 };
   }
 
-  /** A report is read after a stop has landed, and again if the file grows after it (D93, §5.2.5).
-   *  A running agent's text is never read as one. */
+  /** A report is read after a stop has landed, and again if the file grows after it, or if the last read
+   *  was refused (D93, §5.2.5). A running agent's text is never read as one. */
   private readReports(): void {
     const sessionId = this.binding.sessionId;
     const events: PaneEvent[] = [];
@@ -177,13 +177,15 @@ export class Follower {
       if (!finished(atEnd(raw, this.facts.ends).life)) continue;
       const consumed = this.ingest.consumed(id);
       if (consumed === undefined || this.readAt.get(id) === consumed) continue;
-      this.readAt.set(id, consumed);
       // A report is agent-written: one that breaks its read is counted against its agent, and the
       // others are still read. Unguarded, one bad report ended `follow` on every replay of the session.
       try {
         const locator = `${sessionId}/${id}`;
         const path = locatorPath(this.folder, sessionId, locator);
         const read = path === undefined ? undefined : readBody(path);
+        // Marked read once the read reached a verdict about the file. A refused one ('gone') is not a verdict
+        // about its content: the next idle poll tries again, where a changed shape is read once per size.
+        if (read === undefined || read.ok || read.reason !== 'gone') this.readAt.set(id, consumed);
         // Nothing readable makes no report: findings stay pending, and opening the pane says why.
         if (read === undefined || !read.ok) continue;
         const { source, text, lastMs } = read.body;
@@ -192,6 +194,8 @@ export class Follower {
         const report = { t_ms: t, session_id: sessionId, agent: id, report_id: `${id}-${sha256.slice(0, 12)}`, bytes, sha256, locator, source };
         events.push(...reportEvents(report, blockOf(text)));
       } catch {
+        // A throwing report counts once per file size, not once per poll.
+        this.readAt.set(id, consumed);
         this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
       }
     }

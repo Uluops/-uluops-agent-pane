@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { bind, bindingNotices } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
 import type { Action } from '../src/interact.js';
 import { cells } from '../src/cells.js';
+import { compose, type PaintedPane } from '../src/compose.js';
+import { loadThemes, noticesOf } from '../src/themes.js';
+import { agentsRoot, spawnsPath, SpawnVersions } from '../src/versions.js';
 import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, paintScreen, POLL_MS, run, terminalGone, viewOf, type Io } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
@@ -951,6 +954,28 @@ test('a report is read again when the file grows after the stop, and the new one
   assert.ok(text.includes('PASS') && !text.includes('REVISE'), text);
 });
 
+test('a report whose read was refused is read once the file can be read, nothing new written (ce06b9a4)', () => {
+  const home = session([say(3, { type: 'text', text: REPORT })]);
+  const f = replayed(home);
+  const file = agentFile(home);
+  const aside = `${file}.aside`;
+  // The stop lands while the transcript's path is a link: O_NOFOLLOW refuses it (a refusal, 'gone'), as root too.
+  renameSync(file, aside);
+  symlinkSync(aside, file);
+  const meta = join(home, 'projects', '-w', SID, 'subagents', `agent-${AGENT}.meta.json`);
+  writeFileSync(meta, JSON.stringify({ agentType: 'scout', finished: true }));
+  utimesSync(meta, sec(4), sec(4));
+  for (let k = 0; k < 3; k += 1) f.step();
+  const pending = f.draw(bigView, WALL + 60_000).join('\n');
+  assert.ok(/FINDINGS\s+pending/.test(pending) && !pending.includes('reported'), pending);
+  // The file can be read again and nothing was written to it: the next idle polls read the report.
+  unlinkSync(file);
+  renameSync(aside, file);
+  for (let k = 0; k < 3; k += 1) f.step();
+  const text = f.draw(bigView, WALL + 61_000).join('\n');
+  assert.ok(text.includes('2 reported') && text.includes('REVISE: two gaps'), text);
+});
+
 test('a report String() would throw on is still read, and the follower never throws (ship run #23)', () => {
   const poisoned = 'Done.\n\n```json\n{"issues":[{"title":"odd one","severity":{"toString":1}}]}\n```';
   const f = replayed(session(handedBack(3, poisoned)));
@@ -1685,4 +1710,315 @@ test('D291: a main transcript that restarts forgets its call times', () => {
   writeFileSync(mainFile(home), `${JSON.stringify(mainResult(2400, 'w1', 'user_temporary'))}\n`);
   f.step();
   assert.equal(silentAt(f, 4000).length, 1);
+});
+
+// --- The escape audit (issue 1bc93aaa) ----------------------------------------------------------------
+// Every string a source can hand the screen is poisoned in turn, and no frame may carry anything but the
+// painter's own codes. It replaces a check that poisoned one field (`agentType`): that held for the field it
+// named and said nothing of the rest, and a table of the fields that draw is what makes a new one fail here
+// until someone has looked at it.
+
+/** CSI clear, OSC 0 ending BEL, an OSC 8 link, OSC 52, C1 CSI, a C1 DCS, NEL, bidi overrides, zero-width marks, U+2028. */
+const HOSTILE =
+  '\u001b[2J\u001b]0;pwn\u0007\u001b]8;;http:evil\u0007link\u001b]8;;\u0007\u001b]52;c;cHdu\u0007\u009b31m\u0090dcs\u009c\u0085\u202e\u2066\u200b\ufeff\u2028';
+
+// Listed literally, not read from the code's own set (`HIDDEN`): an audit that borrowed it would pass when it lost a member.
+const FORBIDDEN = /[\u0007\u0080-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/gu;
+
+/** What on a frame is neither the painter's code nor in the clear: stray escapes, then hidden characters. */
+function strays(out: string): string[] {
+  const codes = escapes(out).filter((code) => !SCREEN_CODES.has(code) && !SGR.test(code));
+  const hidden = [...out.matchAll(FORBIDDEN)].map((m) => `U+${(m[0].codePointAt(0) as number).toString(16).padStart(4, '0')}`);
+  return [...codes.map((code) => JSON.stringify(code)), ...hidden];
+}
+
+/** Keys whose value is how a record is read, not a thing drawn. Poisoned alone, one at a time, in the structural pass. */
+const STRUCTURAL = new Set(['type', 'uuid', 'timestamp', 'id', 'tool_use_id', 'session_id', 'agent_id', 'hook_event_name', 'event', 'source']);
+/** A tool's name picks what the tool is; these two values select a path the poisoned names can't reach. */
+const SELECTORS = new Set(['Read', 'SubagentHandback']);
+
+class Raw {
+  constructor(readonly value: unknown) {}
+}
+const raw = (value: unknown) => new Raw(value);
+
+/** Replaces string leaves with `tag + HOSTILE + tag`, so a cap that keeps the head or the tail (a label keeps its tail) still shows one, and remembers which path each tag stands for. */
+class Poison {
+  readonly tags = new Map<string, string>();
+  readonly structural = new Set<string>();
+  /** `only` poisons the structural key of that name and nothing else; absent, every other string. */
+  constructor(readonly only?: string) {}
+
+  str(path: string, value: string): string {
+    const key = path.split('.').at(-1) as string;
+    const selector = key === 'name' && SELECTORS.has(value);
+    const label = selector ? 'name(selector)' : STRUCTURAL.has(key) ? key : undefined;
+    if (label !== undefined) this.structural.add(label);
+    if (this.only === undefined ? label !== undefined : label !== this.only) return value;
+    const tag = `~${this.tags.size.toString(36)}~`;
+    this.tags.set(tag, path);
+    return `${tag}${HOSTILE}${tag}`;
+  }
+
+  deep<T>(path: string, doc: T): T {
+    if (doc instanceof Raw) return doc.value as T;
+    if (typeof doc === 'string') return this.str(path, doc) as T;
+    if (Array.isArray(doc)) return doc.map((item, n) => this.deep(`${path}.${n}`, item)) as T;
+    if (typeof doc === 'object' && doc !== null) return Object.fromEntries(Object.entries(doc).map(([key, item]) => [key, this.deep(`${path}.${key}`, item)])) as T;
+    return doc;
+  }
+
+  /** The paths whose tag shows in these rows. */
+  seen(rows: readonly string[]): string[] {
+    return [...new Set([...rows.join('\n').matchAll(/~[0-9a-z]+~/g)].flatMap((m) => this.tags.get(m[0]) ?? []))];
+  }
+}
+
+interface Variant {
+  readonly depth: 'truecolor' | 'ansi256' | 'ansi16' | 'none';
+  readonly plain: boolean;
+}
+const VARIANTS: readonly Variant[] = [
+  { depth: 'truecolor', plain: false },
+  { depth: 'ansi256', plain: false },
+  { depth: 'ansi16', plain: false },
+  { depth: 'none', plain: false },
+  { depth: 'ansi16', plain: true },
+];
+const AUDIT_SIZE = { cols: 140, rows: 40 };
+const AUDIT_NOW = WALL + 60_000;
+const AGENT_B = 'a16c5fbf1e4addb07';
+
+interface LabAgent {
+  readonly id: string;
+  readonly meta: object;
+  readonly lines: object[];
+}
+
+/** A session of its own with these agents, every string in it poisoned as `p` says. */
+function lab(p: Poison, scene: string, agents: readonly LabAgent[], main: object[] = [{ type: 'user', uuid: 'm0', timestamp: at(0), message: { content: 'go' } }]): string {
+  const home = realpathSync(tempDir('agent-pane-audit-'));
+  const folder = join(home, 'projects', '-w');
+  const dir = join(folder, SID, 'subagents');
+  mkdirSync(dir, { recursive: true });
+  const write = (file: string, lines: object[]) => writeFileSync(file, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+  write(join(folder, `${SID}.jsonl`), p.deep(`${scene}.main`, main));
+  for (const [n, agent] of agents.entries()) {
+    writeFileSync(join(dir, `agent-${agent.id}.meta.json`), JSON.stringify(p.deep(`${scene}.meta.${n}`, agent.meta)));
+    write(join(dir, `agent-${agent.id}.jsonl`), p.deep(`${scene}.agent.${n}`, agent.lines));
+  }
+  return home;
+}
+
+const prompt = (s: number) => ({ type: 'user', uuid: `u${s}`, timestamp: at(s), message: { content: 'look around' } });
+const working = (s: number) => ({
+  type: 'assistant',
+  uuid: `a${s}`,
+  timestamp: at(s),
+  cwd: '/w',
+  message: {
+    id: `m${s}`,
+    model: 'claude-opus-5',
+    usage,
+    content: [
+      { type: 'text', text: 'thinking aloud' },
+      { type: 'tool_use', id: `r${s}`, name: 'Read', input: { file_path: '/w/a.ts' } },
+      { type: 'tool_use', id: `b${s}`, name: 'Bash', input: { command: 'ls /w', description: 'list it' } },
+    ],
+  },
+});
+
+/** A person answered the Read call (`permissionDecision.source`, D151), and the result carries what the tool said. */
+const answered = (s: number) => ({
+  type: 'user',
+  uuid: `x${s}`,
+  timestamp: at(s),
+  permissionDecision: { decision: 'accept', source: 'user_temporary' },
+  message: { content: [{ type: 'tool_result', tool_use_id: `r${s - 1}`, content: 'file contents' }] },
+});
+
+/** One scene: builds its sources under `p`, drives the real follower, returns every frame it drew. */
+type Scene = (p: Poison, v: Variant) => (readonly string[])[];
+
+const SCENES: Readonly<Record<string, Scene>> = {
+  // (a) a grid of two running agents, then one open
+  running: (p, v) => {
+    const home = lab(p, 'running', [
+      { id: AGENT, meta: { agentType: 'scout', description: 'survey the tree' }, lines: [prompt(1), working(2), answered(3)] },
+      { id: AGENT_B, meta: { agentType: 'mapper', description: 'draw the map' }, lines: [prompt(1), working(2)] },
+    ]);
+    const f = replayed(home, v);
+    const grid = f.draw(AUDIT_SIZE, AUDIT_NOW);
+    f.press('open');
+    return [grid, f.draw(AUDIT_SIZE, AUDIT_NOW)];
+  },
+  // (b) a stopped agent's handback: titles, verdict and body
+  handback: (p, v) => {
+    const report = p.deep('handback.report', {
+      prose: 'All checked.',
+      result: { decision: 'REVISE', summary: 'two gaps' },
+      issues: [{ title: 'first gap', severity: 'high' }, { title: 'second gap' }],
+    });
+    const message = `${report.prose}\n\n\`\`\`json\n${JSON.stringify({ result: report.result, issues: report.issues })}\n\`\`\``;
+    const home = lab(p, 'handback', [
+      {
+        id: AGENT,
+        meta: { agentType: 'scout' },
+        lines: [
+          prompt(1),
+          working(2),
+          { type: 'assistant', uuid: 'h3', timestamp: at(3), message: { id: 'mh', usage, content: [{ type: 'tool_use', id: 'hb', name: 'SubagentHandback', input: raw({ message }) }] } },
+          { type: 'user', uuid: 'h4', timestamp: at(4), message: { content: [{ type: 'tool_result', tool_use_id: 'hb', content: 'ok' }] } },
+        ],
+      },
+    ]);
+    return [replayed(home, v).draw(AUDIT_SIZE, AUDIT_NOW)];
+  },
+  // (c) an API error line
+  error: (p, v) => {
+    const home = lab(p, 'error', [
+      {
+        id: AGENT,
+        meta: { agentType: 'scout' },
+        lines: [prompt(1), working(2), { type: 'assistant', uuid: 'e3', timestamp: at(3), isApiErrorMessage: true, error: 'rate_limit', message: { id: 'me', usage, content: [{ type: 'text', text: 'API Error: overloaded' }] } }],
+      },
+    ]);
+    return [replayed(home, v).draw(AUDIT_SIZE, AUDIT_NOW)];
+  },
+  // (d) a subagent's PermissionRequest, then the session's end
+  spool: (p, v) => {
+    const home = lab(p, 'spool', [{ id: AGENT, meta: { agentType: 'scout' }, lines: [prompt(1), working(2)] }]);
+    const blocked = p.deep('spool.0', { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: SID, agent_id: AGENT, hook_event_name: 'PermissionRequest', agent_type: 'scout', tool_name: 'Bash' } });
+    const spool = spoolOf(home, blocked);
+    const f = replayed(home, { ...v, spool, hooks: hooksAre('ok') });
+    const first = f.draw(AUDIT_SIZE, AUDIT_NOW);
+    appendFileSync(spool, `${JSON.stringify(p.deep('spool.1', { event: 'SessionEnd', t_recv: sec(10), payload: { session_id: SID, hook_event_name: 'SessionEnd', reason: 'other' } }))}\n`);
+    f.step();
+    return [first, f.draw(AUDIT_SIZE, AUDIT_NOW + 5000)];
+  },
+  // (e) a theme bound by name, hostile in its name and in everything it holds
+  theme: (p, v) => {
+    const home = lab(p, 'theme', [{ id: AGENT, meta: { agentType: 'scout' }, lines: [prompt(1), working(2)] }]);
+    const folder = join(home, 'themes');
+    mkdirSync(folder);
+    const socrates = JSON.parse(readFileSync(new URL('../../test/fixtures/socrates.theme.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const body = p.deep('theme.body', { ...socrates, agent: { name: 'scout' } });
+    writeFileSync(join(folder, `${p.str('theme.file', 'x')}.theme.json`), JSON.stringify(body));
+    const loaded = loadThemes(folder, { source: 'user', uid: process.getuid?.() ?? -1 });
+    const f = replayed(home, { ...v, themes: loaded.themes, themeNotices: noticesOf([loaded]) });
+    return [f.draw(AUDIT_SIZE, AUDIT_NOW)];
+  },
+  // (f) --label
+  label: (p, v) => {
+    const home = lab(p, 'label', [{ id: AGENT, meta: { agentType: 'scout' }, lines: [prompt(1), working(2)] }]);
+    return [replayed(home, { ...v, label: p.str('label', 'my view') }).draw(AUDIT_SIZE, AUDIT_NOW)];
+  },
+  // (g) a version from agent-metrics' spawn record, resolved the way `follow` resolves it
+  version: (p, v) => {
+    const home = lab(p, 'version', [{ id: AGENT, meta: { agentType: 'scout' }, lines: [prompt(1), working(2)] }]);
+    mkdirSync(agentsRoot(home), { recursive: true });
+    writeFileSync(join(agentsRoot(home), 'scout.md'), 'definition');
+    const record = p.deep('version.spawn', { agent_id: AGENT, definition: { path: raw(join(agentsRoot(home), 'scout.md')), version: '1.2.0' } });
+    mkdirSync(dirname(spawnsPath(home)), { recursive: true });
+    writeFileSync(spawnsPath(home), `${JSON.stringify(record)}\n`);
+    return [replayed(home, { ...v, versions: new SpawnVersions(spawnsPath(home), agentsRoot(home)) }).draw(AUDIT_SIZE, AUDIT_NOW)];
+  },
+};
+
+/** Fields the scenes draw, as `scene.source.path`: the table that makes a field start or stop rendering a decision. */
+const RENDERED_FIELDS: readonly string[] = [
+  'error.agent.0.1.message.content.1.input.file_path',
+  'error.agent.0.1.message.content.2.name',
+  'error.agent.0.1.message.model',
+  'error.agent.0.2.error',
+  'error.meta.0.agentType',
+  'handback.agent.0.1.message.content.1.input.file_path',
+  'handback.agent.0.1.message.model',
+  'handback.meta.0.agentType',
+  'handback.report.issues.0.severity',
+  'handback.report.issues.0.title',
+  'handback.report.issues.1.title',
+  'handback.report.prose',
+  'handback.report.result.decision',
+  'handback.report.result.summary',
+  'label',
+  'label.agent.0.1.message.content.1.input.file_path',
+  'label.agent.0.1.message.content.2.name',
+  'label.agent.0.1.message.model',
+  'label.meta.0.agentType',
+  'running.agent.0.1.message.content.1.input.file_path',
+  'running.agent.0.1.message.content.2.name',
+  'running.agent.0.1.message.model',
+  'running.agent.1.1.message.content.1.input.file_path',
+  'running.agent.1.1.message.content.2.name',
+  'running.meta.0.agentType',
+  'running.meta.0.description',
+  'running.meta.1.agentType',
+  'running.meta.1.description',
+  'spool.0.payload.tool_name',
+  'spool.1.payload.reason',
+  'spool.agent.0.1.message.content.0.text',
+  'spool.agent.0.1.message.content.1.input.file_path',
+  'spool.agent.0.1.message.model',
+  'spool.meta.0.agentType',
+  'theme.agent.0.1.message.content.1.input.file_path',
+  'theme.agent.0.1.message.content.2.name',
+  'theme.agent.0.1.message.model',
+  'theme.file',
+  'theme.meta.0.agentType',
+  'version.agent.0.1.message.content.1.input.file_path',
+  'version.agent.0.1.message.content.2.name',
+  'version.meta.0.agentType',
+  'version.spawn.definition.version',
+];
+
+test('no frame carries an escape or a hidden character, whichever string an agent, a spool line, a theme or a flag poisoned (1bc93aaa)', () => {
+  for (const [name, scene] of Object.entries(SCENES)) {
+    for (const v of VARIANTS) {
+      const frames = scene(new Poison(), v);
+      assert.ok(frames.length > 0 && frames.every((rows) => rows.length > 0), name);
+      for (const rows of frames) assert.deepEqual(strays(paintScreen(rows)), [], `${name} ${v.depth}${v.plain ? ' plain' : ''}`);
+    }
+  }
+});
+
+test('the fields that reach a frame are the fields the table lists (1bc93aaa)', () => {
+  const seen = new Set<string>();
+  for (const scene of Object.values(SCENES)) {
+    const p = new Poison();
+    for (const rows of scene(p, { depth: 'none', plain: false })) for (const path of p.seen(rows)) seen.add(path);
+  }
+  assert.ok(seen.size > 0, 'the census sees something');
+  assert.deepEqual([...seen].sort(), [...RENDERED_FIELDS].sort());
+});
+
+test('a structural key poisoned alone breaks nothing and leaves nothing on a frame (1bc93aaa)', () => {
+  const keys = new Set<string>();
+  for (const scene of Object.values(SCENES)) {
+    const probe = new Poison();
+    scene(probe, VARIANTS[0] as Variant);
+    for (const key of probe.structural) keys.add(key);
+  }
+  for (const key of ['type', 'uuid', 'timestamp', 'id', 'tool_use_id', 'session_id', 'agent_id', 'hook_event_name', 'event', 'source', 'name(selector)']) assert.ok(keys.has(key), `${key} is met by some scene`);
+  for (const key of keys) {
+    for (const [name, scene] of Object.entries(SCENES)) {
+      for (const rows of scene(new Poison(key), VARIANTS[0] as Variant)) assert.deepEqual(strays(paintScreen(rows)), [], `${name} with ${key} poisoned`);
+    }
+  }
+});
+
+test('compose clears what a pane and the view line carry, with every source bypassed (1bc93aaa)', () => {
+  const pane: PaintedPane = { id: 'a', tier: 'tile', x: 0, y: 0, w: 70, h: 5, lines: [HOSTILE, `ok ${HOSTILE} ok`] };
+  const rows = compose([pane], `view ${HOSTILE}`, { cols: 80, rows: 8 });
+  assert.ok(rows.some((row) => row.includes('ok')), 'the frame drew the pane');
+  assert.deepEqual(strays(paintScreen(rows)), []);
+});
+
+test('the audit can fail: it names everything a frame with a raw row carries (1bc93aaa)', () => {
+  const rows = replayed(session(), { depth: 'none' }).draw({ cols: 80, rows: 10 }, WALL);
+  assert.deepEqual(strays(paintScreen(rows)), [], 'the clean frame has none');
+  const found = strays(paintScreen([...rows, `x${HOSTILE}`]));
+  // Codes the screen has no use for, then each hidden character the hostile string holds.
+  const expected = ['"\\u001b[2J"', '"\\u001b]"', 'U+0007', 'U+0085', 'U+009b', 'U+0090', 'U+009c', 'U+202e', 'U+2066', 'U+200b', 'U+feff', 'U+2028'];
+  for (const stray of expected) assert.ok(found.includes(stray), `${stray} in ${found.join(' ')}`);
 });

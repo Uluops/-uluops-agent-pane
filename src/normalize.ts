@@ -52,6 +52,56 @@ interface Tokens {
   readonly thinking: number;
 }
 
+/**
+ * A string-keyed map that is never changed: `set` returns a new map and leaves this one as it was, which is
+ * what a carry that "never changes what it is given" needs (issue 642a7df1). A `Map` copied whole for each
+ * new id made an agent of N messages cost N squared (16,000 ids: 9.7 s). This copies one path, root to leaf:
+ * four levels of sixteen, picked by four bits each of the id's 32-bit FNV-1a hash, so a `set` costs a few
+ * sixty-four-slot arrays and one leaf, and a `get` walks four levels. A leaf is a small `Map` of the ids that
+ * share a bucket (exactly equal ids, and the rare collision), copied on write and never changed after.
+ * Nothing iterates it: the carry only asks for an id, so no order is promised.
+ */
+type Slot<V> = Branch<V> | ReadonlyMap<string, V> | undefined;
+interface Branch<V> extends ReadonlyArray<Slot<V>> {}
+
+const FANOUT = 16;
+const LEVELS = 4;
+
+function hashOf(id: string): number {
+  let h = 0x811c9dc5;
+  for (let n = 0; n < id.length; n += 1) h = Math.imul(h ^ id.charCodeAt(n), 0x01000193);
+  return h >>> 0;
+}
+
+function put<V>(branch: Branch<V> | undefined, hash: number, level: number, id: string, value: V): Branch<V> {
+  const copy: Slot<V>[] = branch === undefined ? new Array<Slot<V>>(FANOUT).fill(undefined) : branch.slice();
+  const at = (hash >>> (4 * level)) & (FANOUT - 1);
+  if (level === LEVELS - 1) copy[at] = new Map(copy[at] as ReadonlyMap<string, V> | undefined).set(id, value);
+  else copy[at] = put(copy[at] as Branch<V> | undefined, hash, level + 1, id, value);
+  return Object.freeze(copy);
+}
+
+export class PersistentMap<V> {
+  private constructor(private readonly root: Branch<V> | undefined) {}
+
+  static readonly EMPTY: PersistentMap<never> = new PersistentMap<never>(undefined);
+
+  get(id: string): V | undefined {
+    const hash = hashOf(id);
+    let here: Slot<V> = this.root;
+    for (let level = 0; level < LEVELS && here !== undefined; level += 1) here = (here as Branch<V>)[(hash >>> (4 * level)) & (FANOUT - 1)];
+    return (here as ReadonlyMap<string, V> | undefined)?.get(id);
+  }
+
+  has(id: string): boolean {
+    return this.get(id) !== undefined;
+  }
+
+  set(id: string, value: V): PersistentMap<V> {
+    return new PersistentMap<V>(put(this.root, hashOf(id), 0, id, value));
+  }
+}
+
 /** What the canary needs of an agent's output counts, without keeping them. */
 interface OutputRun {
   readonly count: number;
@@ -61,14 +111,14 @@ interface OutputRun {
 
 interface AgentCarry {
   /** Each message's running maximum: its lines repeat and can fall, and a total can't go back. */
-  readonly usage: ReadonlyMap<string, Tokens>;
+  readonly usage: PersistentMap<Tokens>;
   readonly outputs: OutputRun;
-  readonly handbacks: ReadonlySet<string>;
+  readonly handbacks: PersistentMap<true>;
   /** The largest stamp of this agent's `user` lines so far: a prompt, or a result a request answers. */
   readonly user_t: number | null;
   /** Each message's start (recorder spec D276), pinned at its first line: `user_t` then, so a result
    *  interleaved inside the message never moves it. Null when no `user` line came before (a cut start). */
-  readonly starts: ReadonlyMap<string, number | null>;
+  readonly starts: PersistentMap<number | null>;
 }
 
 export type Carry = ReadonlyMap<string, AgentCarry>;
@@ -76,11 +126,11 @@ export type Carry = ReadonlyMap<string, AgentCarry>;
 export const EMPTY_CARRY: Carry = new Map();
 
 const FRESH: AgentCarry = {
-  usage: new Map(),
+  usage: PersistentMap.EMPTY,
   outputs: { count: 0, last: 0, rising: true },
-  handbacks: new Set(),
+  handbacks: PersistentMap.EMPTY,
   user_t: null,
-  starts: new Map(),
+  starts: PersistentMap.EMPTY,
 };
 
 interface Made {
@@ -199,7 +249,7 @@ function tokenEvent(line: Doc, agent: string, t: number, state: AgentCarry, to: 
     outputs: run,
     usage:
       moved || high === undefined
-        ? new Map(state.usage).set(id, {
+        ? state.usage.set(id, {
             input: Math.max(now.input, seen.input),
             cache_creation: Math.max(now.cache_creation, seen.cache_creation),
             cache_read: Math.max(now.cache_read, seen.cache_read),
@@ -236,7 +286,7 @@ function pinned(line: Doc, state: AgentCarry): AgentCarry {
   const message = line['message'];
   const id = isDoc(message) ? message['id'] : undefined;
   if (typeof id !== 'string' || id === '' || state.starts.has(id)) return state;
-  return { ...state, starts: new Map(state.starts).set(id, state.user_t) };
+  return { ...state, starts: state.starts.set(id, state.user_t) };
 }
 
 function assistantEvents(record: LineRecord, t: number, state: AgentCarry): { state: AgentCarry; made: Made[] } {
@@ -248,7 +298,7 @@ function assistantEvents(record: LineRecord, t: number, state: AgentCarry): { st
     if (block['type'] !== 'tool_use') continue;
     // Its result line is the stop. The carry holds only the ids this one transcript has called.
     if (block['name'] === HANDBACK) {
-      next = { ...next, handbacks: new Set(next.handbacks).add(block['id'] as string) };
+      next = { ...next, handbacks: next.handbacks.set(block['id'] as string, true) };
     }
     made.push(...toolEvents(line, block, agent, t));
   }

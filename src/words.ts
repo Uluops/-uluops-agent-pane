@@ -63,7 +63,7 @@ export const COUNT_WORDS = {
 export const SEVERITY_MARKS = { critical: '▲', high: '▲', medium: '●', low: '○', info: '○', unrated: '○' } as const;
 
 /** A file row's tape: a mark per operation, keyed by the word the files header names it with (D175). */
-export const TAPE: Readonly<Record<string, string>> = { read: '·', search: '∘', glob: '∗', edit: '▪', write: '█' };
+export const TAPE: Readonly<Record<string, string>> = { read: '·', search: '∘', glob: '✻', edit: '▪', write: '█' };
 
 /** The band's marks (`recorder.ts`): the spend sparkline, an open call, the stop, a held prompt, and a
  *  request still open (D277). `⋯` is U+22EF, neutral width; `CUT`'s `…` ends cut text and never sits on a

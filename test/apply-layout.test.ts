@@ -379,7 +379,7 @@ test('findings are counted by severity over every finding, not the rows shown (D
 test('the ledger keys the marks its shown rows use, in tape order, and thrashing when shown (D175)', () => {
   const key = (files: PaneView['files']) => region<FilesNode>(tree({ ...view, files }, 'standard'), 'file_ledger').key.map(({ glyph, word }) => `${glyph} ${word}`);
   const row = (tape: string, thrashing = false) => ({ path: 'p', tape, thrashing });
-  assert.deepEqual(key([row('█▪'), row('∗·∘')]), ['· read', '∘ search', '∗ glob', '▪ edit', '█ write']);
+  assert.deepEqual(key([row('█▪'), row('✻·∘')]), ['· read', '∘ search', '✻ glob', '▪ edit', '█ write']);
   assert.deepEqual(key([row('··'), row('·', true)]), ['· read', '⚠ thrashing']);
   const hidden = [...Array.from({ length: 5 }, () => row('·')), row('█', true)];
   assert.deepEqual(key(hidden), ['· read'], 'a row past the limit keys nothing');

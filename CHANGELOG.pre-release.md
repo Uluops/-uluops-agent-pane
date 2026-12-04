@@ -13,6 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The escape audit covers every string a frame can draw** (`test/tty.test.ts`, `test/mutants.ts`; issue
+  1bc93aaa). The old check poisoned one field, `agentType`. The new one poisons each string leaf of seven
+  scenes, driven through the real follower: a grid and an open pane of running agents, a stopped agent's
+  handback report, an API error line, a subagent's `PermissionRequest` and the session's end, a theme
+  refused for what it holds (its file name draws), `--label` and a version from agent-metrics' record. Each
+  leaf is `tag + hostile + tag` (CSI, OSC 0, OSC 8, OSC 52, C1, NEL, bidi, zero-width, U+2028), at four
+  colour depths and plain. A frame may hold only the painter's own codes and none of the hidden
+  characters, listed in the test and not read from the code's set. A committed table lists the 43 fields
+  that reach a frame, so a field that starts or stops drawing fails until the table is read; the keys that
+  say how a record is read are poisoned one at a time; and a frame composed with hostile text in a pane
+  and the view line, no source in the way, is the one test that kills a compose `put` that stops cleaning.
+  The audit is shown to fail on a frame with a raw row. It does not reach the spool's `agent_type`, which
+  nothing draws.
 - **The model on the name line** (recorder spec v0.7.29 P-g, §3.10, D282-D285; `src/normalize.ts`,
   `src/fold.ts`, `src/project.ts`, `src/apply_layout.ts`, `src/open_pane.ts`, `src/regions.ts`,
   `src/preview.ts`, `schemas/event-0.3.schema.json`). Row 1 of the open pane's header, and `headLines`,
@@ -411,6 +424,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test lists it; consumers of `Life` gain a key.
 
 ### Changed
+
+- **The glob mark is `✻`, not `∗`** (`src/words.ts`, the tests that pin the tape's marks, README key). Ghostty's default font draws U+2217 ASTERISK OPERATOR below the line `·` and `∘` sit on, so on the tape and in the key glob read as a stray low mark; iTerm2 centred it. U+273B TEARDROP-SPOKED ASTERISK sits centred in both (checked by eye, 2026-12-02), is one cell wide (East Asian Width N, no emoji presentation) and is used by no other mark. `⋆` also centred but draws close to `·`'s size, which would blur read and glob on the tape. A font decides the vertical position; the pane can only pick the code point, so another font may still differ. Recorder spec v0.7.30's mark tables amended to match.
+
+- **Usage errors name the mistake and stop** (`src/cli.ts`, `test/cli.test.ts`; issue 6ab5db6b). Every
+  refusal that printed "unknown arguments" and the 20-line usage now prints one fixed line that says what
+  that command takes: an unknown command, `hooks` without `install` or `uninstall`, `init` without
+  `theme <name>` or with extra operands, `validate` and `preview` with no file, a flag, or more than one
+  operand, and `follow` and `sessions` with a flag set they don't accept. Exit stays 2 and no argument is
+  echoed. `--help` and bare `agent-pane` still print the full usage. The test asserts one line, no
+  `Usage:`, and no echo at every site.
+- **`--session` with a malformed id says what an id is** (`src/binding.ts`, `src/cli.ts`,
+  `test/binding.test.ts`). `invalid_id` read "that is not a session id" and gave no next step; it now
+  says an id, or a prefix of one, is 8 to 64 letters, digits, `_` or `-`, and points to
+  `agent-pane sessions`. The refusal text moved from `cli.ts` to `binding.ts` as `REFUSAL_TEXT`, which
+  `follow` already loads dynamically, so the hook path still loads only the spool. Other texts are
+  unchanged. The text is fixed and echoes no input.
+- **README claims corrected** (`README.md`). Hook install no longer claims to reach running sessions:
+  a session already running may not get the hooks until it restarts, and the one measured case (a
+  `PostToolUse` hook in `settings.local.json`, print mode, Claude Code 2.1.316) is named with what
+  wasn't tried. The main-thread `BLOCKED` paragraph names the version its ordering was measured on and
+  says what happens if a later one writes the call when it is made. The size paragraph says an agent
+  that stopped on an error keeps its space (layout spec §5, main spec §7.5).
+- **Negative-fixture guards enforce what they say** (`test/negative-fixtures.test.ts`). "One change
+  only" is now checked: one path, or two that are a same-parent key rename keeping its value. The
+  completeness check lists every file in the folder but the README, so a non-`.json` fixture needs an
+  expectation too.
+- **Theme schema descriptions corrected; validation unchanged** (`schemas/theme-0.3.schema.json`,
+  `src/validate.ts`, `src/recorder.ts`, tests). The schema is served at its public `$id`, so its text
+  is an artifact: the top-level description pointed at `src/validate.ts`, which the tarball does not
+  ship (now the `./validate` export, `validateTheme`), listed "one static frame" and "reads with no
+  sprite" as checked by the validator when they hold by construction (only the contrast check is), and
+  now says a file that passes the schema alone can still be skipped at load. The `sprite.glyph`
+  description and the `GLYPH` comment name the D194 exception: the recorder's class letters `R W B M A O`
+  lie inside the glyph set and are never drawn in a glyph cell. The `GLYPH` regex is unchanged (D194
+  ruled against narrowing it); with every `description` stripped the schema is deep-equal to before.
+  `KeyPart`'s comment says "glyph", as its field does. The negative-fixture README row for
+  `theme-status-word-blocked` lists `fence` as well as `status word`, and a parity test now reads the
+  table against the test's expectations.
 
 - **Session ends are a list; the in-tool age is the oldest call's** (spec v0.14.0 D287, D136, D290, run #37
   triage; `src/fold.ts`, `src/derive.ts`, `src/frame.ts`, `src/wave.ts`, `src/tty.ts`, `src/project.ts`).
@@ -1471,6 +1522,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Only the open pane carries a scroll, now asserted** (`test/arrange.test.ts`, `test/mutants.ts`; issue
+  b6376668). The sweep checked that a selected pane leads and takes the top tier, not that no other
+  placement is given a `scroll`. It now asserts, for every viewport, count, mix and selection, that the
+  placements with a `scroll` are exactly the selected pane or the lone agent. Two mutants, a grid pane and a
+  strip row that take `scroll: 0`, each fail it. Test-only: nothing in `src/` changes.
+
+- **`spread` gives no pairs for a `tokens` that is not a whole number** (`src/spread.ts`,
+  `test/spread.test.ts`, `test/mutants.ts`; issue 17d4da8c). NaN, a fraction and Infinity were spread as
+  they came (`[[5, NaN]]`, `[[0, 2]]`, `[[0, Infinity]]`), so a cell could hold a number the integer-token
+  invariant forbids. They now give `[]`, as a spend at or below 0 does. No stage emits one, because usage is
+  gate-checked; this is the guard for a foreign stream.
+
+- **Three missing mutant anchors** (`test/mutants.ts`; issue 0f5f936f). `parseCommand`'s pin-argument check
+  (`pinned !== pin`, removed and inverted) and `apply_layout`'s "a recorder region with no recorder view"
+  throw (inverted) were guarded by tests and by no mutant. Filtered run: 3 killed, 0 bad.
+
+- **The layout schema's `tiers` description says what the open pane gets** (`schemas/layout-0.2.schema.json`,
+  `test/schemas.test.ts`; issue ea385abf). The open pane (a selected pane, or a lone agent) always takes
+  the last tier at full width, however small the space, and scrolls (layout spec §5). Description only:
+  `$id` and shape are unchanged, checked by a description-stripped deep-equal before and after.
+
+- **The README names the Claude Code version the hooks were measured on** (`README.md`,
+  `test/hooks.test.ts`; issue ea63a8c3). "Needs Claude Code" now says 2.1.316, the version every hook claim
+  below it was measured on. A test pins the property that makes the installed entry unable to decide a
+  permission, async or not: it discards its output and exits 0.
+
+- **`init` says so when it cannot remove the partial theme it made** (`src/init.ts`, `src/cli.ts`,
+  `test/init.test.ts`; issue 487f7ce1). A write that failed and then an `unlink` that failed was reported
+  as `unwritable`, and the next `init` found the partial file and called it the person's own (`exists`).
+  A new result, `left_partial`, exits 2 with a fixed message to delete the file from `~/.uluops/panes`.
+  `unwritable` is now only the case where the file is gone.
+
+- **`normalize`'s per-message maps no longer cost N squared** (`src/normalize.ts`,
+  `test/normalize-carry.test.ts`, `test/mutants.ts`; issue 642a7df1). The carry's `usage`, `starts` and
+  `handbacks` were `Map`s and a `Set` copied whole for every new message id, to keep `normalize` pure
+  (it never changes what it is given, D81's skip path keeps the carry it had). An agent of 16,000 messages
+  took 9.7 s and one of 35,000 took 51 s; they now take 81 ms and 178 ms. They are one persistent map
+  inside `normalize.ts`: four levels of sixteen picked by a FNV-1a hash of the id, a `set` copying one
+  path and one small leaf, a `get` walking four levels. Nothing iterates them, no bound or eviction was
+  added, and the events are unchanged: a seeded stream of 6,953 events hashes the same before and after
+  (the test commits the hash, taken at the old code), and the real store gives the prototype's events as
+  before (331 of 334 sessions, the same three fork sessions). The scaling test fails on the old code
+  (16k over 2k: x94, where linear is 8); a persistence test keeps 5,000 earlier versions whole; four
+  mutants copy nothing, copy only the branch, hash every id alike, or read one level.
+- **A report whose read was refused is read again** (`src/tty.ts`, `test/tty.test.ts`, `test/mutants.ts`;
+  issue ce06b9a4). `readReports` marked a stopped agent's transcript read before reading it, so a read
+  refused when the stop landed (a link at the path, a file gone for a moment: `gone`) was not tried again
+  until the file grew, and the findings stayed pending with nothing new to write. It now marks the file read
+  once the read reached a verdict about it: it read, it changed shape, it has no path, or it threw (a
+  throwing report counts once per file size, not once per poll). Only `gone` leaves it unmarked, so the next
+  idle poll tries again. A changed shape is still read once per size: marking only after a good read would
+  re-read it every poll.
 - **Findings by precedence, no findings from a tail, the silent-hook check by call start** (spec v0.14.0
   D288, D289, D291, run #37 triage; `src/findings.ts`, `src/ingest.ts`; tests in `test/findings.test.ts`
   and `test/tty.test.ts`).

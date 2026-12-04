@@ -46,7 +46,7 @@ export interface StripRows {
  *  (D277), which only the band draws. */
 export type Rank = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
-/** One mark the key names (D214): `R read`, `▲ finding`, `▇ 120/s`. `glyph` is what `frame` merges by;
+/** One glyph the key names (D214): `R read`, `▲ finding`, `▇ 120/s`. `glyph` is what `frame` merges by;
  *  a part with none (`no hooks`) is text alone and merges by text. `rank` is D206's, `order` its place
  *  within the rank. */
 export interface KeyPart {

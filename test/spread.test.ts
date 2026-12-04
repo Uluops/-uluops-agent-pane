@@ -390,3 +390,9 @@ test('one batch of 10,000 900 s spreads folds within a 256 MB heap (security F1)
   assert.equal(run.status, 0, `exit ${String(run.status)} ${run.signal ?? ''} ${run.stderr.slice(-300)}`);
   assert.equal(run.stdout, String(10_000 * 943), 'every token lands');
 });
+
+test('a tokens that is not a safe integer gives no pairs (NaN, a fraction, Infinity)', () => {
+  assert.deepEqual(spread(Number.NaN, 5000, 5000), []);
+  assert.deepEqual(spread(1.5, 0, 1000), []);
+  assert.deepEqual(spread(Number.POSITIVE_INFINITY, 0, 0), []);
+});

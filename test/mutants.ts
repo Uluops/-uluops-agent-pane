@@ -195,14 +195,14 @@ export const MUTANTS: readonly Mutant[] = [
   {
     file: NORMALIZE,
     name: `a lower line takes tokens back`,
-    from: `new Map(state.usage).set(id, {
+    from: `state.usage.set(id, {
             input: Math.max(now.input, seen.input),
             cache_creation: Math.max(now.cache_creation, seen.cache_creation),
             cache_read: Math.max(now.cache_read, seen.cache_read),
             output: Math.max(now.output, seen.output),
             thinking: Math.max(now.thinking, seen.thinking),
           })`,
-    to: `new Map(state.usage).set(id, now)`,
+    to: `state.usage.set(id, now)`,
   },
   {
     file: NORMALIZE,
@@ -268,8 +268,44 @@ export const MUTANTS: readonly Mutant[] = [
   {
     file: NORMALIZE,
     name: `handback call not remembered`,
-    from: `next = { ...next, handbacks: new Set(next.handbacks).add(block['id'] as string) };`,
+    from: `next = { ...next, handbacks: next.handbacks.set(block['id'] as string, true) };`,
     to: ``,
+  },
+  {
+    file: NORMALIZE,
+    name: `a persistent map's leaf is set in place, not copied (642a7df1)`,
+    from: `copy[at] = new Map(copy[at] as ReadonlyMap<string, V> | undefined).set(id, value);`,
+    to: `copy[at] = ((copy[at] as Map<string, V> | undefined) ?? new Map<string, V>()).set(id, value);`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a persistent map's branch is set in place, not copied (642a7df1)`,
+    from: `branch === undefined ? new Array<Slot<V>>(FANOUT).fill(undefined) : branch.slice();`,
+    to: `branch === undefined ? new Array<Slot<V>>(FANOUT).fill(undefined) : (branch as Slot<V>[]);`,
+  },
+  {
+    file: NORMALIZE,
+    name: `every id hashes to one bucket, so a leaf is the whole map (642a7df1)`,
+    from: `  return h >>> 0;
+}
+
+function put`,
+    to: `  return 0;
+}
+
+function put`,
+  },
+  {
+    file: NORMALIZE,
+    name: `a persistent map reads only the first level (642a7df1)`,
+    from: `level < LEVELS && here !== undefined`,
+    to: `level < 1 && here !== undefined`,
+  },
+  {
+    file: COMPOSE,
+    name: `compose draws a canvas character without cleaning it (1bc93aaa)`,
+    from: `for (const char of clean(text, row.length)) {`,
+    to: `for (const char of Array.from(text).slice(0, row.length)) {`,
   },
   {
     file: NORMALIZE,
@@ -1953,6 +1989,18 @@ export function project(`,
     name: `panes overlap`,
     from: `y: Math.floor(k / wide) * h, w, h }`,
     to: `y: 0, w, h }`,
+  },
+  {
+    file: ARRANGE,
+    name: `a grid pane carries a scroll`,
+    from: `y: Math.floor(k / wide) * h, w, h }`,
+    to: `y: Math.floor(k / wide) * h, w, h, ...(tier.id === (tiers.at(-1) as Tier).id ? { scroll: 0 } : {}) }`,
+  },
+  {
+    file: ARRANGE,
+    name: `a strip row carries a scroll`,
+    from: `x: 0, y: y + n, w: cols, h: 1 }`,
+    to: `x: 0, y: y + n, w: cols, h: 1, scroll: 0 }`,
   },
   {
     file: ARRANGE,
@@ -4634,6 +4682,19 @@ function count(value: number): string {
   },
   {
     file: TTY,
+    name: `a refused read marks the report read`,
+    from: `if (read === undefined || read.ok || read.reason !== 'gone') this.readAt.set(id, consumed);`,
+    to: `this.readAt.set(id, consumed);`,
+  },
+  {
+    file: TTY,
+    name: `a changed-shape read is retried every poll`,
+    from: `if (read === undefined || read.ok || read.reason !== 'gone') this.readAt.set(id, consumed);`,
+    to: `if (read !== undefined && read.ok) this.readAt.set(id, consumed);`,
+    equivalent: `A changed-shape file read again at every poll is refused the same way each time and makes no fact, so the frames are the same at more reads. A cost, which tests don't measure, not a behaviour.`,
+  },
+  {
+    file: TTY,
     name: `a running pane reads its text`,
     from: `    if (!stopped && derive(agent, now).signal !== 'stalled') return new Map();
 `,
@@ -5324,6 +5385,8 @@ function count(value: number): string {
   { file: TTY, name: `the silent check is given no install time`, from: `this.ingest.silent(now, this.hookWatch?.installedAt?.())`, to: `this.ingest.silent(now)` },
   { file: INSTALL, name: `the watch knows no install time`, from: `return this.changedMs;`, to: `return undefined;` },
   { file: INSTALL, name: `a /1 entry reads as drift`, from: `if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.`, to: `if (this.entries.some((e) => e.legacy === true)) return 'drift';` },
+  { file: INSTALL, name: `parseCommand trusts a pin argument that is not the pin recorded`, from: `  if (pinned !== pin) return undefined; // The pin argument is the pin recorded.`, to: `` },
+  { file: INSTALL, name: `parseCommand accepts only a pin argument that is not the pin recorded`, from: `if (pinned !== pin)`, to: `if (pinned === pin)` },
   { file: FRAME, name: `frame drops the main prompt`, from: `mainBlocked: status.mainBlocked ?? null,`, to: `mainBlocked: null,` },
   // U18: the validator (D157), the loader (§8.4.2) and the version label (D74).
   { file: VALIDATE, name: `lengths count UTF-16 units`, from: `const length = (text: string): number => Array.from(text).length;`, to: `const length = (text: string): number => text.length;` },
@@ -6322,9 +6385,10 @@ function count(value: number): string {
   {
     file: SPREAD,
     name: `a zero spend makes a bucket`,
-    from: `  if (tokens <= 0) return [];
+    from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];
 `,
-    to: ``,
+    to: `  if (!Number.isSafeInteger(tokens)) return [];
+`,
   },
   {
     file: FOLD,
@@ -7385,6 +7449,8 @@ function count(value: number): string {
     file: TTY,
     name: `one report that throws ends the follower`,
     from: `      } catch {
+        // A throwing report counts once per file size, not once per poll.
+        this.readAt.set(id, consumed);
         this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
       }`,
     to: `      } catch (error) {
@@ -7867,7 +7933,7 @@ function count(value: number): string {
   { file: FOLD, name: `P-f1: from_ms alone spread to t_ms (h7)`, from: `if (given === undefined) return [t, t];`, to: `if (given === undefined) return from === undefined ? [t, t] : [Math.min(from, t), t];` },
   { file: FOLD, name: `P-f1: a time that is not whole is read as one (h7)`, from: `if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw new Error(\`\${key}: not a time\`);`, to: `if (typeof value !== 'number') throw new Error(\`\${key}: not a time\`);` },
   { file: NORMALIZE, name: `P-f1: the start not pinned, so a result inside the message moves it (h6)`, from: `const data = { ...gain, accuracy, ...spanOf(state.starts.get(id), to),`, to: `const data = { ...gain, accuracy, ...spanOf(state.user_t, to),` },
-  { file: NORMALIZE, name: `P-f1: the start taken at the message's first line (h6, h2)`, from: `starts: new Map(state.starts).set(id, state.user_t) };`, to: `starts: new Map(state.starts).set(id, lineTime(line)) };` },
+  { file: NORMALIZE, name: `P-f1: the start taken at the message's first line (h6, h2)`, from: `starts: state.starts.set(id, state.user_t) };`, to: `starts: state.starts.set(id, lineTime(line)) };` },
   { file: NORMALIZE, name: `P-f1: a cut start given from_ms 0 (h6)`, from: `return start === null || start === undefined ? { to_ms: to } :`, to: `return start === null || start === undefined ? { from_ms: 0, to_ms: to } :` },
   { file: NORMALIZE, name: `P-f1: the message's last stamp dropped (h4, h6)`, from: `const tokens = tokenEvent(line, agent, t, pinned(line, state), record.message_last_ms);`, to: `const tokens = tokenEvent(line, agent, t, pinned(line, state), undefined);` },
   { file: NORMALIZE, name: `P-f1: the newest user stamp, not the largest (h6)`, from: `state.user_t !== null && state.user_t >= t ? state`, to: `state.user_t === t ? state` },
@@ -7890,7 +7956,8 @@ function count(value: number): string {
   { file: FOLD, name: `P-f1: held writes kept to the batch's end (run #34 F1, the 256 MB heap test)`, from: `if (list.length >= HELD_WRITES) {`, to: `if (false) {` },
   { file: FOLD, name: `P-f1: a run of held writes applied and then lost (run #34 F1)`, from: `          instances.set(id, { ...folded, trace: written(folded.trace, list) });
 `, to: `` },
-  { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (tokens <= 0) return [];`, to: `  if (tokens === 0) return [];` },
+  { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];`, to: `  if (!Number.isSafeInteger(tokens) || tokens === 0) return [];` },
+  { file: SPREAD, name: `P-f1: a spend that is not a whole number written`, from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];`, to: `  if (tokens <= 0) return [];` },
   // The last column (Alex 2026-11-30): nothing is erased after a row is drawn.
   { file: TTY, name: `each row erased after it is drawn, taking its last cell`, from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`, to: `.map((row) => \`\${row}\\u001b[K\\r\\n\`)` },
   { file: TTY, name: `the rows below a frame aren't erased`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;` },
@@ -7947,6 +8014,7 @@ function count(value: number): string {
   { file: LAYOUT, name: `P-g: the short form without its ^ anchor (i3)`, from: `= /^claude-`, to: `= /claude-` },
   { file: LAYOUT, name: `P-g: the short form without its $ anchor (i3)`, from: `(?:-\\d{8})?$/;`, to: `(?:-\\d{8})?/;` },
   { file: LAYOUT, name: `P-g: HeaderNode.model copied raw from the view (i6)`, from: `model: typeof identity.model === 'string' ? shortModel(identity.model) : null,`, to: `model: identity.model,` },
+  { file: LAYOUT, name: `a recorder region with a recorder view throws`, from: `if (recorder === null) throw new Error('a recorder region with no recorder view');`, to: `if (recorder !== null) throw new Error('a recorder region with no recorder view');` },
   { file: PROJECT, name: `P-g: identity.model left to a spawn record's spread (i6)`, from: `model: agent.model?.id ?? null }`, to: `model: agent.model?.id ?? (identity['model'] as string | undefined) ?? null }` },
   { file: OPEN_PANE, name: `P-g: the model dropped before the title is cut (i4)`, from: `>= Math.min(cells(header.title), TITLE_FLOOR);`, to: `>= cells(header.title);` },
   { file: OPEN_PANE, name: `P-g: the floor at 3 for the model (i4)`, from: `- cells(model.text) >= Math.min(cells(header.title), TITLE_FLOOR);`, to: `- cells(model.text) >= floor;` },

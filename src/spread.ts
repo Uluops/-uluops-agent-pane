@@ -18,10 +18,12 @@ const KEY_MS = 1000;
  * below 0 is no pairs: a spend that is not positive writes nothing (before P-f1 a negative one wrote its
  * negative). In this package a spend cannot be negative: gains are clamped at 0 and no stage emits
  * `cached_input` (review run #34, code-auditor); a foreign event-0.3 stream could carry one.
+ * A `tokens` that is not a safe integer (fractional, NaN, ±Infinity) gives no pairs; no stage emits one, because
+ * usage is gate-checked.
  */
 export function spread(tokens: number, from: number, to: number): [number, number][] {
   const length = to - from;
-  if (tokens <= 0) return [];
+  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];
   if (length <= 0 || length > SPREAD_CAP_MS || tokens * length >= 2 ** 53) return [[Math.floor(to / KEY_MS), tokens]];
   const first = Math.floor(from / KEY_MS);
   const last = Math.floor(to / KEY_MS);

@@ -51,6 +51,8 @@ test('across every viewport, count and mix, nothing is lost, doubled, off screen
               }
             }
           }
+          // Only the open pane carries a scroll: the selected one, or the lone agent.
+          assert.deepEqual(placements.filter((p) => p.scroll !== undefined).map((p) => p.id), n === 1 || 'selected' in ui ? ['a0'] : [], `scroll ${tag}`);
           if (overflow > 0 && mix === 'blocked') {
             assert.ok(placements.some((p) => p.id === `a${n - 1}`), `a blocked pane went off screen ${tag}`);
           }

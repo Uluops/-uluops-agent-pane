@@ -253,3 +253,19 @@ test('./validate still carries the maths that moved to style.ts, as the same val
   // What did not move onto the subpath stays off it.
   for (const name of ['paletteOf', 'luminance', 'TERMINAL', 'GREY', 'LIGHT']) assert.ok(!(name in subpath), name);
 });
+
+test('the schema says the recorder letters lie inside the glyph set (D194), and the validator admits them', () => {
+  const schema = read('schemas/theme-0.3.schema.json') as { description: string; properties: { sprite: { properties: { glyph: { description: string } } } } };
+  assert.match(schema.properties.sprite.properties.glyph.description, /D194/);
+  for (const letter of ['R', 'W', 'B', 'M', 'A', 'O']) {
+    const problems = validateTheme(at(SOCRATES, ['sprite', 'glyph'], letter)).filter((p) => p.rule === 'glyph');
+    assert.deepEqual(problems, [], letter);
+  }
+});
+
+test('the schema description points at the shipped export, not a source path, and says the schema alone is not enough', () => {
+  const { description } = read('schemas/theme-0.3.schema.json') as { description: string };
+  assert.ok(!description.includes('src/'), 'the tarball ships dist only');
+  assert.ok(description.includes('./validate'));
+  assert.match(description, /alone is not enough/);
+});

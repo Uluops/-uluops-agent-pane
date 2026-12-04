@@ -16,7 +16,7 @@ restricted and unlicensed until it is polished. Claude Code on macOS and Linux o
 
 ## Install
 
-Needs Node 22 or later and Claude Code.
+Needs Node 22 or later and Claude Code (the hooks were measured on 2.1.316).
 
 The package is not on npm yet. Until it is, build it from the repository and install the tarball
 globally, so `agent-pane` is on your `PATH` and is a real global install (the hooks refuse anything
@@ -113,12 +113,12 @@ Each region names its glyphs on its own header line. All of them:
 |---|---|---|
 | `█` `▓` `▒` `▚` | token bar | input, cache write, output, thinking; `cache read 93%` beside the total is the share of the prompt read from cache |
 | `▲` `●` `○` | findings | critical or high, medium, low or info or unrated; rows run most severe first, and the header counts each severity over every finding |
-| `·` `∘` `∗` `▪` `█` | a file's tape | read, search, glob, edit, write, oldest first; `⚠` is eight or more edits and writes to one file |
+| `·` `∘` `✻` `▪` `█` | a file's tape | read, search, glob, edit, write, oldest first; `⚠` is eight or more edits and writes to one file |
 | `●` `◷` `■` `⏸` `◌` `✖` | state | working, in a long tool call, done, blocked, stalled, error |
 | `R` `W` `B` `M` `A` `O` | recorder, `tools` | a call of this class started here: read, write, bash, MCP, agent, the rest; a cell shows the highest of them, write first |
 | `▬` | recorder, `tools` | a call was open here; one still open runs to `now`, or to the stop |
 | `▲` `●` `○` `■` | recorder, `tools` | the worst finding, once the agent has stopped and its findings are read, then `■`, the stop |
-| `·` `∘` `∗` `▪` `█` | recorder, `texts` | the tape's marks, the highest op in the cell |
+| `·` `∘` `✻` `▪` `█` | recorder, `texts` | the tape's marks, the highest op in the cell |
 | `▁`…`▇` | recorder, `spend` | tokens spent in the cell, per second of it, on a square-root scale. A message's tokens are spread over the time it was being generated, from the prompt or tool result it answers to its last line, so a long report draws as a plateau across its writing rather than a spike where it starts; a message whose start was not read draws at its last line. The key's rate (`▇ 9.8k/s`) is the full height: the fastest spend in one of the record's buckets, one scale for every band on screen. A burst that shares its cell with quieter time draws below it; `—` across the lane when the meter is stopped |
 | `⋯` | recorder, `spend` | the open pane's band only, while the agent runs with the meter on: a request is open, from the prompt or tool result it answers to `now`, with no call open. It is read from the absence of lines (Claude Code writes none while it waits on a response), so it says a request is open, not that tokens are flowing; spend takes its cells back once the message lands, and an API error ends it |
 | `⏸` `═` `┄` `≈` | recorder, `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
@@ -228,7 +228,8 @@ Each region names its glyphs on its own header line. All of them:
     the 16-colour grey as their background, where a grey word would vanish.
 - **The cursor** is on one pane: the one `→` `←` move between and `⏎` opens, drawn with a `━` border.
 - **Size.** Panes take the largest tier at which they all fit: rows, tiles, cards, standard panes or
-  `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier, and
+  `focus` panes. Finished agents drop to rows below when that gives the live ones a larger tier (one
+  that stopped on an error keeps its space, because it needs attention), and
   an open pane is always drawn at `focus`. A pane's size follows its width and height, never what it
   says.
 - **Totals.** `~` marks a value the pane could not count exactly: records were skipped, a counter
@@ -335,8 +336,11 @@ appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's nam
 name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool input, no path. Install
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
-account or API key is needed. Spools untouched for seven days go when a follower starts. Installed
-hooks reach sessions already running.
+account or API key is needed. Spools untouched for seven days go when a follower starts. A session
+already running when you install may not get the hooks until it restarts, and if it doesn't, its first
+answered prompt shows `hooks silent`. A hook added mid-session to a project's `settings.local.json` did
+take effect at once (a `PostToolUse` hook, print mode, Claude Code 2.1.316), but
+`~/.claude/settings.json`, these two hooks and an interactive session weren't tried.
 
 A hook that can't record a line it was due (a payload cut short, one naming no event or no valid
 session, a spool write that failed) leaves a marker the view reads: `hook-failed` in that session's
@@ -362,7 +366,8 @@ before the prompt with no result yet is taken for the asking one, and any result
 already matched to one is taken for its answer, so either can clear a prompt early: a call still
 running from an earlier message, or one made in parallel with the asking call in the same message, or
 such a call's result. The hook can't tell them apart: Claude Code's `PermissionRequest` payload
-carries no call id.
+carries no call id. That the asking call's line lands after the answer was measured on Claude Code
+2.1.316; if a later one writes the call when it is made, main prompts clear at once and nothing says so.
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
 entry runs:
