@@ -33,7 +33,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { hook, readAll, takePayload } from '../src/hook.js';
-import { CHECK, commandOf, repinRefused, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, provenance, readSettings, Refused, serialize, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
+import { CHECK, commandOf, ownerGuard, OwnerRefused, repinRefused, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, provenance, readSettings, Refused, serialize, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
 import { appendSpool, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
 import { cells } from '../src/cells.js';
 
@@ -325,6 +325,14 @@ function globalInstall(root: string) {
   }
   cpSync(join(BUILT, 'dist'), join(pkg, 'dist'), { recursive: true });
   copyFileSync(join(BUILT, 'package.json'), join(pkg, 'package.json'));
+  // D295 refuses a group- or other-writable package, so the fixture can't take its modes from the umask
+  // or the build: strip those bits from what it made (run #44). `node` is a hard link to the real binary
+  // and is never chmodded.
+  for (const path of [join(prefix, 'lib'), join(prefix, 'lib', 'node_modules'), join(prefix, 'lib', 'node_modules', '@uluops'), pkg]) chmodSync(path, statSync(path).mode & 0o7755);
+  for (const name of readdirSync(pkg, { recursive: true })) {
+    const path = join(pkg, String(name));
+    chmodSync(path, statSync(path).mode & 0o7755);
+  }
   return { prefix, node, pkg, cli: join(pkg, 'dist', 'cli.js') };
 }
 
@@ -631,6 +639,92 @@ test('install refuses from inside the work tree that holds the install (D112, as
   const r = w.run(['hooks', 'install'], inside);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /inside a git work tree; use a node installed outside any project \(nvm, nodejs\.org\)/);
+  assert.equal(existsSync(w.settings), false);
+});
+
+test('provenance: D295 refuses foreign_owner and shared_writable, naming node or the package', () => {
+  const g = globalInstall(tmp('owner'));
+  const away = tmp('cwd');
+  const uid = process.getuid!();
+  const node = realpathSync(g.node);
+  const sibling = readdirSync(join(g.pkg, 'dist')).find((name) => name.endsWith('.js') && name !== 'cli.js')!;
+  // An injected stat that changes the named paths and reads the rest as they are. `node` is a hard link to
+  // the running node, so it is never chmodded here: that would change the real binary.
+  const faking = (fakes: Record<string, { uid?: number; mode?: number }>) => (path: string) => {
+    const s = statSync(path);
+    const fake = fakes[path];
+    return fake === undefined ? { uid: s.uid, mode: s.mode } : { uid: fake.uid ?? s.uid, mode: fake.mode ?? s.mode };
+  };
+  const outcome = (stat?: Parameters<typeof provenance>[3], pkg = g.pkg) => {
+    const p = provenance(g.node, pkg, away, stat);
+    return p.ok ? 'ok' : `${p.refusal}${p.member === undefined ? '' : `/${p.member}`}`;
+  };
+  assert.equal(outcome(), 'ok', 'the layout as built passes');
+  // A real chmod: group-writable only (0o664) kills a mask narrowed to 0o002.
+  chmodSync(g.cli, 0o664);
+  try {
+    assert.equal(outcome(), 'shared_writable/package');
+  } finally {
+    chmodSync(g.cli, 0o644);
+  }
+  assert.equal(outcome(faking({ [g.cli]: { mode: 0o100646 } })), 'shared_writable/package', 'others-only write: kills a mask narrowed to 0o020');
+  assert.equal(outcome(faking({ [g.cli]: { uid: uid + 1 } })), 'foreign_owner/package', 'another user owns dist/cli.js');
+  assert.equal(outcome(faking({ [node]: { mode: 0o100775 } })), 'shared_writable/node', 'node is group-writable');
+  assert.equal(outcome(faking({ [node]: { uid: uid + 1 } })), 'foreign_owner/node');
+  assert.equal(outcome(faking({ [join(g.pkg, 'package.json')]: { uid: uid + 1 } })), 'foreign_owner/package', 'package.json is walked');
+  assert.equal(outcome(faking({ [join(g.pkg, 'dist')]: { mode: 0o040777 } })), 'shared_writable/package', 'dist itself is walked');
+  assert.equal(outcome(faking({ [g.pkg]: { uid: uid + 1 } })), 'foreign_owner/package', 'the package folder is walked');
+  assert.equal(outcome(faking({ [join(g.pkg, 'dist', sibling)]: { uid: uid + 1 } })), 'foreign_owner/package', 'every dist/*.js, not only cli.js');
+  // A foreign owner anywhere outranks a writable bit earlier in the walk: chmod can't help with someone else's file.
+  assert.equal(outcome(faking({ [node]: { mode: 0o100775 }, [g.cli]: { uid: uid + 1 } })), 'foreign_owner/package');
+  // A file that is not `.js` in dist is not what the hook runs.
+  writeFileSync(join(g.pkg, 'dist', 'cli.js.map'), '{}');
+  assert.equal(outcome(faking({ [join(g.pkg, 'dist', 'cli.js.map')]: { uid: uid + 1, mode: 0o100666 } })), 'ok', 'a .map is not walked');
+  // A path that can't be stat'd is left to signing.
+  assert.equal(outcome((path) => (path === g.cli ? (() => { throw new Error('EACCES'); })() : statSync(path))), 'ok');
+  // Controls that must stay ok: root's own file, and the user's at 0o644.
+  assert.equal(outcome(faking({ [g.cli]: { uid: 0, mode: 0o100755 } })), 'ok', 'root owns it: a root-owned global install (Debian, the Linux leg)');
+  assert.equal(outcome(faking({ [g.cli]: { uid, mode: 0o100644 } })), 'ok');
+  // The owner test runs last. `node` is stat'd whatever the package, so a foreign node would show if it ran
+  // first; with the package elsewhere the earlier refusal keeps its reason. Control: the same fake, right package.
+  const foreignNode = faking({ [node]: { uid: uid + 1 } });
+  assert.equal(outcome(foreignNode, tmp('elsewhere')), 'not_global');
+  assert.equal(outcome(foreignNode), 'foreign_owner/node');
+});
+
+test('signing with ownerGuard refuses a file that fails D295 through the fd it hashed; the watch signs without it (run #44, M1)', () => {
+  const g = globalInstall(tmp('guard'));
+  const target = { node: realpathSync(g.node), script: g.cli, packageDir: g.pkg };
+  assert.doesNotThrow(() => signatureOf(target, ownerGuard));
+  chmodSync(g.cli, 0o664);
+  try {
+    assert.throws(
+      () => signatureOf(target, ownerGuard),
+      (error: unknown) => error instanceof OwnerRefused && error.refusal === 'shared_writable' && error.member === 'package',
+    );
+    assert.doesNotThrow(() => signatureOf(target), 'without the guard (the watch) it signs, and the pin reads drift as before');
+  } finally {
+    chmodSync(g.cli, 0o644);
+  }
+  // The node branch, on a stand-in file: the real node is never chmodded.
+  const standIn = join(tmp('guard-node'), 'node');
+  writeFileSync(standIn, '#!/bin/sh\n', { mode: 0o775 });
+  chmodSync(standIn, 0o775);
+  assert.throws(
+    () => signatureOf({ ...target, node: standIn }, ownerGuard),
+    (error: unknown) => error instanceof OwnerRefused && error.refusal === 'shared_writable' && error.member === 'node',
+  );
+});
+
+test('hooks install refuses a group-writable package with the chmod route, writing nothing (D295)', () => {
+  const w = world();
+  chmodSync(w.cli, 0o664);
+  const r = w.run(['hooks', 'install']);
+  assert.equal(r.status, 2);
+  assert.equal(
+    r.stderr,
+    'agent-pane: not installed: this package can be written by its group or by others (usual under umask 002); run chmod -R go-w "$(npm root -g)/@uluops/agent-pane", then install the hooks again\n',
+  );
   assert.equal(existsSync(w.settings), false);
 });
 
