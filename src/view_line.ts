@@ -15,7 +15,8 @@ const KEYS = ['   ←→ pane  ⏎ open  esc back  q quit', '   q quit'];
  *  long form, and comes back short where the long form does not fit. */
 const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0] as string, '   ? key  q quit', KEYS[1] as string];
 const LABEL_CELLS = 24;
-/** Below this the label is left out, not cut: a few cells of a slug's tail tell no two apart (D294). */
+/** Below this a label that would be cut is left out: a few cells of a slug's tail tell no two apart (D294).
+ *  A label that fits whole is not a stub, and stays at any room (D310). */
 const LABEL_FLOOR = 8;
 
 export interface ViewNotice {
@@ -74,13 +75,14 @@ export function viewLine(view: ViewState, cols: number): string {
   if (view.hidden > 0) parts.push(`+${view.hidden} off screen`);
   // The session comes first, sized last. A label gets a quarter of the line at most: it must not cost the
   // notice D114 keeps it for. Nor may it cost the counts or `+n off screen` (D294, D132): it takes only
-  // what everything after it leaves, and under LABEL_FLOOR cells it goes. While a fault holds the slot it
+  // what everything after it leaves. Cut under LABEL_FLOOR cells it would be a stub, so it goes; whole, it
+  // stays, however little room is left (D310). While a fault holds the slot it
   // keeps its quarter and the counts give way to the fault, as they do without a label (D135). The keys
   // and the clock yield to everything before them, so they leave it no less.
   const quarter = Math.min(LABEL_CELLS, Math.floor(cols / 4));
   const room = cols - cells(view.session.slice(0, 8)) - 1 - cells(` · ${parts.join(' · ')}`);
   const budget = faults.length > 0 ? quarter : Math.min(quarter, room);
-  const label = budget < LABEL_FLOOR ? '' : fitTail(view.label, budget);
+  const label = cells(view.label) <= budget ? view.label : budget < LABEL_FLOOR ? '' : fitTail(view.label, budget);
   parts.unshift(label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`);
   const text = parts.join(' · ');
   const offers = view.keyHint === true ? HINTED : KEYS;
