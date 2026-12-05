@@ -182,6 +182,23 @@ test('the label yields to the counts and the off-screen count, and goes under 8 
   assert.equal(cells(labelOf(viewLine({ ...view, label: slug, notices: [hooks] }, 200))), 24);
 });
 
+test('the floor drops only a label that would be cut: one that fits whole stays under 8 cells of room (D310)', () => {
+  const hooks = { kind: 'hooks', text: 'no hooks' };
+  const labelOf = (line: string) => /^abcdef01 (\S+) ·/.exec(line)?.[1] ?? '';
+  // At 70 columns the room is 7 cells (D294's test). A 3-cell label fits whole, so it stays.
+  const short = viewLine({ ...view, label: 'web', notices: [hooks] }, 70);
+  assert.ok(short.startsWith('abcdef01 web · no hooks · '), short);
+  assert.ok(short.includes('3 running · 40 finished · +37 off screen'), 'the counts still whole');
+  // Exactly the room: a 7-cell label is whole at 7.
+  assert.equal(labelOf(viewLine({ ...view, label: 'uluops7', notices: [hooks] }, 70)), 'uluops7');
+  // One cell over the room, under the floor: left out, not cut to a 7-cell stub.
+  assert.ok(viewLine({ ...view, label: 'uluops-8', notices: [hooks] }, 70).startsWith('abcdef01 · no hooks · '));
+  // At 66 the room is 3: still whole. At 65 it is 2: left out, not `…b`.
+  assert.equal(labelOf(viewLine({ ...view, label: 'web', notices: [hooks] }, 66)), 'web');
+  const tight = viewLine({ ...view, label: 'web', notices: [hooks] }, 65);
+  assert.ok(tight.startsWith('abcdef01 · no hooks · '), tight);
+});
+
 test('while a fault holds the slot the label keeps its quarter and the counts give way (D294, D135)', () => {
   const slug = '-Users-aself-uluops-packages--uluops-agent-pane';
   const line = viewLine({ ...view, label: slug, notices: [note] }, 80);

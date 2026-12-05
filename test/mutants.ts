@@ -3574,7 +3574,7 @@ function count(value: number): string {
   {
     file: VIEW_LINE,
     name: `a label has no cap`,
-    from: `const label = budget < LABEL_FLOOR ? '' : fitTail(view.label, budget);`,
+    from: `const label = cells(view.label) <= budget ? view.label : budget < LABEL_FLOOR ? '' : fitTail(view.label, budget);`,
     to: `const label = view.label;`,
   },
   {
@@ -3592,8 +3592,20 @@ function count(value: number): string {
   {
     file: VIEW_LINE,
     name: `D294: a stub of a label is drawn`,
-    from: `const label = budget < LABEL_FLOOR ? '' : fitTail(view.label, budget);`,
-    to: `const label = budget < 0 ? '' : fitTail(view.label, Math.max(budget, 0));`,
+    from: `const label = cells(view.label) <= budget ? view.label : budget < LABEL_FLOOR ? '' : fitTail(view.label, budget);`,
+    to: `const label = cells(view.label) <= budget ? view.label : budget < 0 ? '' : fitTail(view.label, Math.max(budget, 0));`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `D310: a whole label under the floor goes`,
+    from: `const label = cells(view.label) <= budget ? view.label : budget`,
+    to: `const label = budget`,
+  },
+  {
+    file: VIEW_LINE,
+    name: `D310: a label one cell over the room counts as whole`,
+    from: `const label = cells(view.label) <= budget ? view.label`,
+    to: `const label = cells(view.label) <= budget + 1 ? view.label`,
   },
   {
     file: VIEW_LINE,

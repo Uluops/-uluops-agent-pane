@@ -1553,6 +1553,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A short label that fits whole is no longer dropped under the 8-cell floor** (`src/view_line.ts`; spec
+  D310, Alex 2026-12-05). D294's floor was built literally: with under 8 cells of room the label went even
+  when it fit whole, so a short `--label web` vanished exactly where the line was crowded. The floor exists
+  to stop a slug cut to a stub that tells no two apart, and a whole label is not one. It now drops only a
+  label that would be cut. The counts and `+n off screen` already take their room before the label is
+  sized, so nothing else on the line moves.
 - **The session label yields to the counts** (`src/view_line.ts`; spec D294, remediation 620498, issue
   eb29b5ce). At 80 columns the default label (the launch-cwd slug, 20 cells), `no hooks`, the counts and
   `+37 off screen` came to 83 cells, so the counts and the off-screen count were cut: the defect D132 was
