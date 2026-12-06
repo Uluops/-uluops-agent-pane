@@ -1,24 +1,22 @@
 // The shell for a terminal (pipeline §1.1): the one module that reads the clock, the keyboard and the
-// screen. `Follower` holds what a view knows and touches no terminal; `run` drives one. Each key is
+// screen. `Follower` holds what a view knows and touches no terminal; `run` drives any `View`, and a
+// session's read is a `Pipeline` the view is handed (dashboard spec §3). Each key is
 // read whole and folded by `interact` against the frame last drawn (U14, D82). Colour is drawn at the depth the CLI read from the environment
 // (recorder spec §7.3), and `--plain` does not change it (D251); `none` draws plain text.
 import { age } from './apply_layout.js';
-import type { Binding, Notice } from './binding.js';
+import type { Notice } from './binding.js';
 import { clockForms } from './clock.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
-import { atEnd, derive, finished, mainActiveAt, mainBlock, stoppedAt } from './derive.js';
-import { blockOf, reportEvents } from './findings.js';
-import { foldAll, NO_FACTS, type Facts } from './fold.js';
+import { atEnd, derive, finished, mainActiveAt, mainBlock } from './derive.js';
 import { frame, type Frame, type Looks } from './frame.js';
-import { Ingest } from './ingest.js';
 import type { HookState } from './install.js';
 import type { HookFailures } from './spool.js';
 import { interact, keys, type Action, type Ui } from './interact.js';
-import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
 import type { ReportView } from './paint.js';
+import type { Pipeline } from './pipeline.js';
 import type { ViewHealth } from './project.js';
-import { locatorPath, measure, readBody, type BodyRead } from './report.js';
+import { locatorPath, readBody, type BodyRead } from './report.js';
 import { BODY_HEADS, SOURCE_WORDS, type Source } from './words.js';
 import type { Candidate, Theme } from './resolve.js';
 import { statOf } from './safe_open.js';
@@ -62,10 +60,8 @@ export interface FollowOptions {
   readonly plain?: boolean;
   /** How many colours to draw with, from `depthOf`. Absent, none. */
   readonly depth?: Depth;
-  /** The session's spool (U17). Absent, no hook record is read. */
-  readonly spool?: string;
   /** What the install looks like now: read from the signature in settings, never from an empty spool (§5.3). */
-  readonly hooks?: { state(): HookState; installedAt?(): number | undefined };
+  readonly hooks?: HookWatch;
   /** Themes loaded at start (§8.4.2), user ones first in `resolve`'s order. Absent, every agent takes its archetype. */
   readonly themes?: readonly Candidate[];
   /** What loading skipped, already worded (§7.5). */
@@ -99,128 +95,131 @@ export function viewOf(read: BodyRead, stopped: boolean, asked?: Source): Report
   return { label, lines: cleanBody(text) };
 }
 
-export class Follower {
-  private readonly ingest: Ingest;
-  private carry: Carry = EMPTY_CARRY;
-  private facts: Facts = NO_FACTS;
-  /** Records `normalize` threw on, per agent: skipped and counted, never fatal (D81). */
-  private readonly failed = new Map<string, number>();
+/** The install as a view reads it: its state now, when it was installed, and the failures its hooks
+ *  recorded (D151, D216). */
+export interface HookWatch {
+  state(): HookState;
+  installedAt?(): number | undefined;
+  failures?(sessionId: string): HookFailures;
+}
+
+/**
+ * What a view shows beside one session's facts: the hook install's state and failures, the version
+ * labels, and when the view started (dashboard spec §3). They are read once a tick by whoever drives the
+ * views, and every view reads what that tick read: `follow`'s one `Follower` ticks its own; a dashboard
+ * ticks one for all its rows and the view entered from them, so none of those polls them itself.
+ */
+export class Surround {
+  private hookState: HookState = 'none';
+
+  constructor(
+    private readonly hooks: HookWatch | undefined,
+    private readonly versions: FollowOptions['versions'],
+    /** Wall time the view started: a machine-wide marker older than it may be another session's, or another day's. */
+    readonly openedAt: number,
+  ) {}
+
+  /** Reads the hook state and polls the version labels, once per tick. */
+  tick(): void {
+    if (this.hooks !== undefined) this.hookState = this.hooks.state();
+    this.versions?.poll();
+  }
+
+  get hooksNow(): HookState {
+    return this.hookState;
+  }
+
+  installedAt(): number | undefined {
+    return this.hooks?.installedAt?.();
+  }
+
+  failures(sessionId: string): HookFailures | undefined {
+    return this.hooks?.failures?.(sessionId);
+  }
+
+  versionOf(id: string): string | null {
+    return this.versions?.versionOf(id) ?? null;
+  }
+}
+
+/** What `run` drives: one poll, whether it is replaying, a frame, and a key against the last frame. */
+export interface View {
+  step(): { readonly more: boolean; readonly changed: boolean };
+  readonly replaying: boolean;
+  draw(viewport: Viewport, wallMs: number): readonly string[];
+  press(action: Action): void;
+}
+
+/** What a `Follower` can start from besides its pipeline: the cursor a view left (a dashboard row's), and
+ *  a `Surround` someone else ticks. Absent, it starts with no cursor and ticks a `Surround` of its own. */
+export interface FollowerSeed {
+  readonly ui?: Ui;
+  readonly surround?: Surround;
+}
+
+/** One session's view over a `Pipeline` it is given: the cursor, the open pane's body, and the frame last
+ *  drawn. It reads the pipeline and never reads a file of the session itself, except an open pane's body. */
+export class Follower implements View {
   private readonly looks: Looks;
   private readonly label: string;
   private readonly depth: Depth;
-  private ui: Ui = {};
-  /** The session's own folder: every report resolves under it (§7.1, D101). */
-  private readonly folder: string;
-  /** How far each agent's file had been read when its report was: read again when it grows (§5.2.5). */
-  private readonly readAt = new Map<string, number>();
+  private ui: Ui;
   /** The open pane's body, kept while its file is unchanged, so a draw a second doesn't reread it. */
   private shown: { readonly id: string; readonly key: string; readonly view: ReportView } | null = null;
   /** The frame last drawn, which a key is read against: what it drew is what the person saw. */
   private last: Frame | null = null;
-  private readonly hookWatch: { state(): HookState; installedAt?(): number | undefined; failures?(sessionId: string): HookFailures } | undefined;
-  /** Wall time this view started: a machine-wide marker older than it may be another session's, or another day's. */
-  private readonly openedAt: number;
-  private hookState: HookState = 'none';
+  private readonly surround: Surround;
+  /** Ticked by this view's own step only when it is this view's own. */
+  private readonly ownSurround: boolean;
   private readonly themeNotices: readonly ViewNotice[];
-  private readonly versions: FollowOptions['versions'];
 
   constructor(
-    private readonly binding: Binding,
+    readonly pipeline: Pipeline,
     private readonly bindNotices: readonly Notice[],
     options: FollowOptions = {},
+    seed: FollowerSeed = {},
   ) {
-    this.openedAt = (options.clock ?? Date.now)();
-    this.ingest = new Ingest(binding, options.spool);
-    this.hookWatch = options.hooks;
+    const binding = pipeline.binding;
+    this.ui = seed.ui ?? {};
+    this.ownSurround = seed.surround === undefined;
+    this.surround = seed.surround ?? new Surround(options.hooks, options.versions, (options.clock ?? Date.now)());
     this.label = options.label === undefined ? binding.label : clean(options.label, LABEL_CAP);
     this.depth = options.depth ?? 'none';
-    this.folder = binding.transcript.slice(0, -'.jsonl'.length);
     this.looks = { layout: options.plain === true ? { ...DEFAULT_LAYOUT, voice: false } : DEFAULT_LAYOUT, themes: options.themes ?? [], archetypes: ARCHETYPES };
     this.themeNotices = options.themeNotices ?? [];
-    this.versions = options.versions;
   }
 
   get replaying(): boolean {
-    return this.ingest.replaying;
+    return this.pipeline.replaying;
   }
 
   /** One poll. `more` says to poll again at once; `changed`, that something arrived. */
   step(): { readonly more: boolean; readonly changed: boolean } {
-    if (this.hookWatch !== undefined) this.hookState = this.hookWatch.state();
-    this.versions?.poll();
-    const { records, more } = this.ingest.poll();
-    const events: PaneEvent[] = [];
-    for (const record of records) {
-      try {
-        const next = normalize(record, this.carry);
-        this.carry = next.carry;
-        events.push(...next.events);
-      } catch {
-        // The record is what failed, so nothing in it can be trusted to name its agent.
-        const named: unknown = 'agent' in record ? record.agent : (record.payload as { agent_id?: unknown } | null)?.agent_id;
-        const agent = typeof named === 'string' ? named : 'unknown';
-        this.failed.set(agent, (this.failed.get(agent) ?? 0) + 1);
-      }
-    }
-    if (events.length > 0) this.facts = foldAll(this.facts, events);
-    // Reports are read once the poll has caught up, so a replay reads each once, not per chunk.
-    if (!more) this.readReports();
-    return { more, changed: records.length > 0 };
-  }
-
-  /** A report is read after a stop has landed, and again if the file grows after it, or if the last read
-   *  was refused (D93, §5.2.5). A running agent's text is never read as one. */
-  private readReports(): void {
-    const sessionId = this.binding.sessionId;
-    const events: PaneEvent[] = [];
-    for (const [id, raw] of this.facts.instances) {
-      if (!finished(atEnd(raw, this.facts.ends).life)) continue;
-      const consumed = this.ingest.consumed(id);
-      if (consumed === undefined || this.readAt.get(id) === consumed) continue;
-      // A report is agent-written: one that breaks its read is counted against its agent, and the
-      // others are still read. Unguarded, one bad report ended `follow` on every replay of the session.
-      try {
-        const locator = `${sessionId}/${id}`;
-        const path = locatorPath(this.folder, sessionId, locator);
-        const read = path === undefined ? undefined : readBody(path);
-        // Marked read once the read reached a verdict about the file. A refused one ('gone') is not a verdict
-        // about its content: the next idle poll tries again, where a changed shape is read once per size.
-        if (read === undefined || read.ok || read.reason !== 'gone') this.readAt.set(id, consumed);
-        // Nothing readable makes no report: findings stay pending, and opening the pane says why.
-        if (read === undefined || !read.ok) continue;
-        const { source, text, lastMs } = read.body;
-        const { bytes, sha256 } = measure(text);
-        const t = lastMs ?? stoppedAt(atEnd(raw, this.facts.ends).life) ?? 0;
-        const report = { t_ms: t, session_id: sessionId, agent: id, report_id: `${id}-${sha256.slice(0, 12)}`, bytes, sha256, locator, source };
-        events.push(...reportEvents(report, blockOf(text)));
-      } catch {
-        // A throwing report counts once per file size, not once per poll.
-        this.readAt.set(id, consumed);
-        this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
-      }
-    }
-    if (events.length > 0) this.facts = foldAll(this.facts, events);
+    if (this.ownSurround) this.surround.tick();
+    return this.pipeline.step();
   }
 
   /** The pane that is open: the selected one, or a lone agent, which `arrange` opens by itself. */
   private openId(): string | undefined {
+    const { instances } = this.pipeline.facts;
     const selected = this.ui.selected;
-    if (selected !== undefined && selected !== null && this.facts.instances.has(selected)) return selected;
-    return this.facts.instances.size === 1 ? [...this.facts.instances.keys()][0] : undefined;
+    if (selected !== undefined && selected !== null && instances.has(selected)) return selected;
+    return instances.size === 1 ? [...instances.keys()][0] : undefined;
   }
 
   /** The open pane's body: its report once it has stopped, or, for a `stalled` agent with no stop,
    *  its final text or tail, labelled as read with no stop (D100). That is a view, not a fact: it
    *  makes no `report_ready`. A running agent's pane reads nothing. */
   private bodies(now: number): ReadonlyMap<string, ReportView> {
+    const facts = this.pipeline.facts;
     const id = this.openId();
-    const raw = id === undefined ? undefined : this.facts.instances.get(id);
+    const raw = id === undefined ? undefined : facts.instances.get(id);
     if (id === undefined || raw === undefined) return new Map();
-    const agent = atEnd(raw, this.facts.ends);
+    const agent = atEnd(raw, facts.ends);
     const stopped = finished(agent.life);
     if (!stopped && derive(agent, now).signal !== 'stalled') return new Map();
-    const sessionId = this.binding.sessionId;
-    const path = locatorPath(this.folder, sessionId, `${sessionId}/${id}`);
+    const sessionId = this.pipeline.binding.sessionId;
+    const path = locatorPath(this.pipeline.folder, sessionId, `${sessionId}/${id}`);
     if (path === undefined) return new Map([[id, { label: `${BODY_HEADS.unavailable}: ${UNREAD.gone}`, lines: [] }]]);
     const stat = statOf(path);
     // A stopped agent's fact names the source its verdict came from, and the body is that source's text
@@ -233,14 +232,16 @@ export class Follower {
   }
 
   health(): ViewHealth {
-    const { tokens, skipped, lostBlocks } = this.ingest.health;
+    const { pipeline, surround } = this;
+    const { tokens, skipped, lostBlocks } = pipeline.health;
     const all = new Map<string, number>();
-    for (const part of [skipped, this.facts.skipped, this.failed]) add(all, part);
+    for (const part of [skipped, pipeline.facts.skipped, pipeline.failed]) add(all, part);
     // A drifted hook still runs, so its records still say waits; so does one in the old format. A dead one is the same as none.
-    const hooks = this.hookState === 'ok' || this.hookState === 'drift' || this.hookState === 'outdated';
+    const hookState = surround.hooksNow;
+    const hooks = hookState === 'ok' || hookState === 'drift' || hookState === 'outdated';
     const versions = new Map<string, string>();
-    for (const id of this.facts.instances.keys()) {
-      const version = this.versions?.versionOf(id) ?? null;
+    for (const id of pipeline.facts.instances.keys()) {
+      const version = surround.versionOf(id);
       if (version !== null) versions.set(id, version);
     }
     return { tokens, hooks, skipped: all, lostBlocks, versions };
@@ -252,9 +253,9 @@ export class Follower {
    * been watching; a machine-wide one only when newer than this view, since it may be another session's.
    */
   private hookFailedAt(): number | undefined {
-    const failures = this.hookWatch?.failures?.(this.binding.sessionId);
+    const failures = this.surround.failures(this.pipeline.binding.sessionId);
     if (failures === undefined) return undefined;
-    const machine = failures.machine !== undefined && failures.machine >= this.openedAt ? failures.machine : undefined;
+    const machine = failures.machine !== undefined && failures.machine >= this.surround.openedAt ? failures.machine : undefined;
     const times = [failures.session, machine].filter((t): t is number => t !== undefined);
     return times.length === 0 ? undefined : Math.max(...times);
   }
@@ -264,31 +265,33 @@ export class Follower {
    * required: a default of `now` aged a marker on transcript time during a replay (ship run #26).
    */
   notices(now: number, wallMs: number): ViewNotice[] {
+    const hookState = this.surround.hooksNow;
     const failedAt = this.hookFailedAt();
-    const failed = [...this.failed.values()].reduce((sum, n) => sum + n, 0);
+    const failed = [...this.pipeline.failed.values()].reduce((sum, n) => sum + n, 0);
     return [
       ...this.bindNotices,
       ...this.themeNotices,
-      ...this.ingest.notices(now),
+      ...this.pipeline.notices(now),
       ...(failed > 0 ? [{ kind: 'skipped', text: `${failed} records failed to read` }] : []),
       // Information, not a fault. Shown whenever no signature is installed, with or without an agent
       // (D151): the hooks speak for the main thread too, since D147.
-      ...(this.hookState === 'drift' ? [HOOK_DRIFT] : []),
-      ...(this.hookState === 'refused' ? [HOOK_REFUSED] : []),
-      ...(this.hookState === 'outdated' ? [HOOK_OUTDATED] : []),
+      ...(hookState === 'drift' ? [HOOK_DRIFT] : []),
+      ...(hookState === 'refused' ? [HOOK_REFUSED] : []),
+      ...(hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       // A signature proves an install, not a running hook: the person's own answers are the witness (D151).
-      ...(this.hookState === 'ok' && this.ingest.silent(now, this.hookWatch?.installedAt?.()) ? [HOOK_SILENT] : []),
+      ...(hookState === 'ok' && this.pipeline.silent(now, this.surround.installedAt()) ? [HOOK_SILENT] : []),
       ...(failedAt === undefined ? [] : [hookFailed(age(Math.max(0, Math.floor((wallMs - failedAt) / 1000))) ?? '0s')]),
-      ...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),
+      ...(hookState === 'none' || hookState === 'dead' ? [NO_HOOKS] : []),
     ];
   }
 
   draw(viewport: Viewport, wallMs: number): readonly string[] {
-    const now = this.ingest.now(wallMs);
-    const since = mainBlock(this.ingest.mainThread);
+    const { pipeline } = this;
+    const now = pipeline.now(wallMs);
+    const since = mainBlock(pipeline.mainThread);
     const mainBlocked = since === null ? null : age(Math.max(0, Math.floor((now - since) / 1000)));
-    const status = { session: this.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, mainActive: mainActiveAt(this.ingest.mainThread), clock: clockForms(now) };
-    this.last = frame(this.facts, this.health(), now, viewport, this.ui, status, this.looks, this.bodies(now));
+    const status = { session: pipeline.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, mainActive: mainActiveAt(pipeline.mainThread), clock: clockForms(now) };
+    this.last = frame(pipeline.facts, this.health(), now, viewport, this.ui, status, this.looks, this.bodies(now));
     return screenRows(this.last.canvas, this.depth);
   }
 
@@ -299,7 +302,7 @@ export class Follower {
     const last = this.last;
     if (last === null) return;
     const selected = this.ui.selected;
-    const opened = selected !== undefined && selected !== null && this.facts.instances.has(selected);
+    const opened = selected !== undefined && selected !== null && this.pipeline.facts.instances.has(selected);
     const drawn = last.plan.placements.map((p) => p.id);
     const ids = opened ? last.order : drawn;
     // Only the open pane, or a lone agent, scrolls: `arrange` gives that placement a scroll.
@@ -479,7 +482,7 @@ export interface Running {
   readonly failure: () => unknown;
 }
 
-export function run(io: Io, follower: Follower): Running {
+export function run(io: Io, view: View): Running {
   const { screen, keyboard } = io;
   let lastDraw = Number.NEGATIVE_INFINITY;
   let wasReplaying = true;
@@ -502,7 +505,7 @@ export function run(io: Io, follower: Follower): Running {
   };
   const draw = () => {
     lastDraw = io.now();
-    screen.write(paintScreen(follower.draw({ cols: screen.columns, rows: screen.rows }, lastDraw)));
+    screen.write(paintScreen(view.draw({ cols: screen.columns, rows: screen.rows }, lastDraw)));
     if (flushing === undefined && screen.flush !== undefined && screen.flush() !== 'done') flushing = io.later(guarded(settle(FLUSH_MS * 2)), FLUSH_MS);
   };
   /** Giving the terminal back must finish whatever throws: each step is tried on its own. */
@@ -535,7 +538,7 @@ export function run(io: Io, follower: Follower): Running {
         stop(0);
         return;
       }
-      follower.press(press);
+      view.press(press);
       moved = true;
     }
     if (moved) draw();
@@ -570,8 +573,8 @@ export function run(io: Io, follower: Follower): Running {
   }
 
   const tick = guarded(() => {
-    const { more, changed } = follower.step();
-    const replaying = follower.replaying;
+    const { more, changed } = view.step();
+    const replaying = view.replaying;
     const due = io.now() - lastDraw >= DRAW_MS;
     // Replay draws throughout, at most once a second. Live, on an arrival once the backlog is read, and
     // once a second so ages move: a live backlog can't draw a frame per poll.

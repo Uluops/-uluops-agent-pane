@@ -291,7 +291,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices, REFUSAL_TEXT }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions] =
+  const [{ bind, bindingNotices, REFUSAL_TEXT }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions, { Pipeline }] =
     await Promise.all([
       import('./binding.js'),
       import('./sanitize.js'),
@@ -302,6 +302,7 @@ async function follow(args: readonly string[]): Promise<number> {
       import('./spool.js'),
       import('./themes.js'),
       import('./versions.js'),
+      import('./pipeline.js'),
     ]);
   const engineSession = process.env['CLAUDE_CODE_SESSION_ID'];
   // The ancestry is read only when there is a variable to vouch for (D146), and never under `--session`.
@@ -330,7 +331,6 @@ async function follow(args: readonly string[]): Promise<number> {
     ...(label === undefined ? {} : { label }),
     ...(given.has('--plain') ? { plain: true } : {}),
     depth: depthOf(process.env),
-    ...(spoolPath === undefined ? {} : { spool: spoolPath }),
     hooks: watchHooks(process.env, homedir()),
     themes: [...own.themes, ...shipped.themes],
     themeNotices: themes.noticesOf([own, shipped]),
@@ -356,7 +356,8 @@ async function follow(args: readonly string[]): Promise<number> {
         return { cancel: () => clearTimeout(timer) };
       },
     },
-    new Follower(result.binding, bindingNotices(result), options),
+    // One pipeline, one view over it (dashboard spec §3): the view's start and its hooks are its own.
+    new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options),
   );
   // The terminal is restored before the process goes, whichever way it goes.
   const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]];

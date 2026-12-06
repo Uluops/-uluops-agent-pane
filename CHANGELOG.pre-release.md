@@ -448,6 +448,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A session's read is a `Pipeline`; `run()` drives any `View`** (`src/pipeline.ts`, `src/tty.ts`,
+  `src/cli.ts`; dashboard spec 0.1.12 §3 and §7 DA-1, DB-14). `Follower` held both one session's read
+  (the `Ingest`, the carry, the fold, failed counts, report reads) and its view (cursor, open pane, last
+  frame, hook state). The dashboard needs a row to own the read and a view to be built over it on entry
+  with no second read, so the read moved, unchanged, into `Pipeline`, and `Follower` takes one, plus an
+  optional seed (`ui`, the cursor a row kept; `surround`, hook state and version labels someone else
+  ticks). The hook watch, versions and the view's start moved into `Surround`: `follow`'s `Follower`
+  ticks its own each step, as before; a view given one never ticks it, so a dashboard reads hooks once
+  per tick for every row. `run(io, view: View)` takes the four members it calls (`step`, `replaying`,
+  `draw`, `press`) instead of the class, which TypeScript compared by name because of its private
+  members. `follow` builds one `Pipeline` and one `Follower`; nothing it shows changes.
+  - *What moved and what didn't.* `FollowOptions.spool` is gone: the spool belongs to the read, so it is
+    `Pipeline`'s second argument. `Follower.health()` and `notices()` stay on the view: they mix the
+    read's counts with hook state. 26 mutants re-anchored (13 to `pipeline.ts` unchanged, 13 against the
+    renamed reads in `tty.ts`; the spec estimated about 14), and five added for the hand-over: failed
+    counts dropped, the seed `ui` ignored, a given `Surround` ignored, ticked by the view, or an own one
+    never ticked. `tty.ts` did not shrink (594 → 597 lines): `Surround`, `View` and `FollowerSeed` took
+    the room the read left.
+
 - **README: the node digest on a shared-library node** (spec D301, issue 8e750ac8). On Homebrew's node,
   the file install digests is a ~130 KB launcher and the runtime is `libnode` beside it, which nothing
   digests or watches; the README's Hooks bullet says so and points at the Hardening deny rule for the

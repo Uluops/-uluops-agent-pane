@@ -11,7 +11,10 @@ import { cells } from '../src/cells.js';
 import { compose, type PaintedPane } from '../src/compose.js';
 import { loadThemes, noticesOf } from '../src/themes.js';
 import { agentsRoot, spawnsPath, SpawnVersions } from '../src/versions.js';
-import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, paintScreen, POLL_MS, run, terminalGone, viewOf, type Io } from '../src/tty.js';
+import type { Facts } from '../src/fold.js';
+import type { HookFailures } from '../src/spool.js';
+import { Pipeline } from '../src/pipeline.js';
+import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, paintScreen, POLL_MS, run, Surround, terminalGone, viewOf, type FollowerSeed, type FollowOptions, type Io, type View } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
 
@@ -38,10 +41,12 @@ function session(lines: object[] = []): string {
   return home;
 }
 
-function follower(home: string, options = {}) {
+/** A view over a pipeline of the session at `home`, as `follow` builds one: the spool goes to the pipeline. */
+function follower(home: string, options: FollowOptions & { readonly spool?: string } = {}, seed: FollowerSeed = {}) {
   const result = bind({ roots: resolveRoots({ CLAUDE_CONFIG_DIR: home }, home), cwd: '/nowhere', session: SID });
   assert.ok(result.ok, JSON.stringify(result));
-  return new Follower(result.binding, bindingNotices(result), options);
+  const { spool, ...rest } = options;
+  return new Follower(new Pipeline(result.binding, spool), bindingNotices(result), rest, seed);
 }
 
 test('a follower replays a session to its end, then draws it', () => {
@@ -68,15 +73,14 @@ test('no hooks is said whenever no signature is installed, before any agent and 
   rmSync(agentFile(home));
   const bare = follower(home);
   settle(bare);
-  assert.equal((bare as unknown as { facts: { instances: Map<string, unknown> } }).facts.instances.size, 0, 'no subagent was seen');
+  assert.equal(bare.pipeline.facts.instances.size, 0, 'no subagent was seen');
   assert.deepEqual(bare.notices(0, 0).filter((n) => n.kind === 'hooks').map((n) => n.text), ['no hooks']);
 });
 
 test('the notice slot on the view line turns with the wall clock, every four seconds (D131)', () => {
   const f = follower(session());
   for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
-  const real = (f as unknown as { ingest: { notices: () => unknown[] } }).ingest;
-  real.notices = () => [
+  f.pipeline.notices = () => [
     { kind: 'file', text: '1 files refused' },
     { kind: 'skipped', text: '3 records skipped' },
     { kind: 'session', text: 'no session found' },
@@ -112,15 +116,16 @@ test('a record normalize throws on is skipped and counted, never fatal, even one
     { event: 'line', agent: AGENT, session_id: SID, line: null },
     { event: 'Finished', t_recv: 1, payload: null },
   ];
-  const real = (f as unknown as { ingest: { poll: () => unknown } }).ingest;
+  // The records come from the reader, so the reader is what hands them over.
+  const real = (f.pipeline as unknown as { ingest: { poll: () => unknown } }).ingest;
   real.poll = () => ({ records: bad, more: false });
   assert.doesNotThrow(() => f.step());
   const { skipped } = f.health();
   assert.equal(skipped.get(AGENT), 1);
   assert.equal(skipped.get('unknown'), 1);
   // A fold skip for the same agent adds to it: one total, every layer in it (D81).
-  const inner = f as unknown as { facts: { skipped: ReadonlyMap<string, number> } };
-  inner.facts = { ...inner.facts, skipped: new Map([[AGENT, 2]]) };
+  const inner = f.pipeline as unknown as { folded: Facts };
+  inner.folded = { ...inner.folded, skipped: new Map([[AGENT, 2]]) };
   assert.equal(f.health().skipped.get(AGENT), 3);
   assert.ok(f.notices(0, 0).some((n) => n.text === '2 records failed to read'));
   assert.ok(f.draw({ cols: 80, rows: 6 }, 0).length === 6, 'and the view still draws');
@@ -1142,7 +1147,7 @@ test('an agent stopped only by the session end reports at the end, not at 0, and
   const spool = spoolOf(home, { event: 'PermissionRequest', t_recv: sec(3), payload: { session_id: SID, agent_id: AGENT, tool_name: 'Bash' } }, { event: 'SessionEnd', t_recv: sec(10), payload: { session_id: SID, reason: 'other' } });
   const f = follower(home, { spool, plain: true, hooks: hooksAre('ok') });
   settle(f);
-  const { facts } = f as unknown as { facts: { instances: Map<string, { life: { born_t: number | null } }>; ends: { t: number }[] } };
+  const { facts } = f.pipeline;
   assert.ok(facts.ends.length > 0, 'the precondition: the session has ended');
   const life = facts.instances.get(AGENT)?.life;
   assert.equal(life?.born_t, sec(3) * 1000, 'born at its first event, not folded down to 0');
@@ -1198,12 +1203,12 @@ test('while replaying, a spool line moves now, but never past the spool file own
   // The agent file is old, so only the spool's own mtime can lift now past its lines.
   utimesSync(agentFile(home), sec(2), sec(2));
   const f = follower(home, { spool });
-  const ingest = (f as unknown as { ingest: { poll: (b: number) => { more: boolean }; now: (w: number) => number } }).ingest;
+  const { pipeline } = f;
   const main = join(home, 'projects', '-w', `${SID}.jsonl`);
   // One byte left for the spool takes one 1 MiB read: the future line, not all of the padding.
   const budget = statSync(main).size + statSync(agentFile(home)).size + 1;
-  assert.equal(ingest.poll(budget).more, true);
-  const now = ingest.now(0);
+  assert.equal(pipeline.step(budget).more, true);
+  const now = pipeline.now(0);
   assert.ok(now > Date.UTC(2026, 10, 7, 0, 0, 2) + 1000, 'the spool line counts as a source time');
   assert.ok(now <= statSync(spool).mtimeMs, 'the file caps it: a year-on line moves now no further');
 });
@@ -1603,7 +1608,7 @@ test('a theme bound to another name changes nothing, and a skipped theme is on t
 
 const NOTICE = / hooks failed to record (\d+[smh]) ago: a BLOCKED or the end may be missing$/;
 /** The hook-failure notice a view shows, or undefined; its clock opens at `opened`. */
-const hookNotice = (failures: object, opened = Date.now(), wall = Date.now()) => {
+const hookNotice = (failures: HookFailures, opened = Date.now(), wall = Date.now()) => {
   const f = follower(session(), { plain: true, clock: () => opened, hooks: { state: () => 'ok' as const, failures: (s: string) => (s === SID ? failures : { session: undefined, machine: undefined }) } });
   settle(f);
   return f.notices(wall, wall).find((n) => NOTICE.test(` ${n.text}`))?.text;
@@ -2021,4 +2026,96 @@ test('the audit can fail: it names everything a frame with a raw row carries (1b
   // Codes the screen has no use for, then each hidden character the hostile string holds.
   const expected = ['"\\u001b[2J"', '"\\u001b]"', 'U+0007', 'U+0085', 'U+009b', 'U+0090', 'U+009c', 'U+202e', 'U+2066', 'U+200b', 'U+feff', 'U+2028'];
   for (const stray of expected) assert.ok(found.includes(stray), `${stray} in ${found.join(' ')}`);
+});
+
+// --- DA-1: a view over a pipeline it is handed (dashboard spec §3, DB-14) -----------------------
+
+/** A pipeline of the session at `home`, read to its end, with no view over it yet. */
+function readPipeline(home: string, spool?: string): { pipeline: Pipeline; notices: ReturnType<typeof bindingNotices> } {
+  const result = bind({ roots: resolveRoots({ CLAUDE_CONFIG_DIR: home }, home), cwd: '/nowhere', session: SID });
+  assert.ok(result.ok, JSON.stringify(result));
+  const pipeline = new Pipeline(result.binding, spool);
+  for (let n = 0; n < 10 && pipeline.replaying; n += 1) pipeline.step();
+  assert.equal(pipeline.caughtUp, true, 'the precondition: read to its end');
+  return { pipeline, notices: bindingNotices(result) };
+}
+
+test('DA-1: a Follower over a pipeline read before it existed draws and counts what that pipeline read, with no step of its own', () => {
+  const { pipeline, notices } = readPipeline(session());
+  // A record that fails to normalize, read by the pipeline before any view is built over it.
+  const real = (pipeline as unknown as { ingest: { poll: () => unknown } }).ingest;
+  real.poll = () => ({ records: [{ event: 'line', agent: AGENT, session_id: SID, line: null }], more: false });
+  pipeline.step();
+  assert.equal(pipeline.failed.get(AGENT), 1, 'the precondition: the pipeline counted it');
+  const f = new Follower(pipeline, notices, { plain: true });
+  // No step: what the view shows is what the pipeline handed over.
+  assert.equal(f.replaying, false);
+  assert.equal(f.health().skipped.get(AGENT), 1, 'the failed count crosses the hand-over');
+  assert.ok(f.notices(0, 0).some((n) => n.text === '1 records failed to read'), JSON.stringify(f.notices(0, 0)));
+  const rows = f.draw({ cols: 80, rows: 10 }, T0);
+  assert.ok(rows.some((row) => row.includes('scout')), rows.join('\n'));
+  assert.ok(!rows[0]?.includes('catching up'), rows[0]);
+});
+
+test('DA-1: two views over one pipeline read it once: the second is built caught up', () => {
+  const { pipeline, notices } = readPipeline(session());
+  const first = new Follower(pipeline, notices, { plain: true });
+  first.step();
+  const second = new Follower(pipeline, notices, { plain: true });
+  assert.equal(second.replaying, false);
+  assert.equal(second.pipeline, first.pipeline, 'the same instance, not a copy');
+});
+
+test('DA-1: a seed ui is where the view starts', () => {
+  const { pipeline, notices } = readPipeline(session());
+  const f = new Follower(pipeline, notices, { plain: true }, { ui: { selected: AGENT, cursor: AGENT } });
+  assert.deepEqual(f.selection, { selected: AGENT, cursor: AGENT });
+  f.draw({ cols: 80, rows: 12 }, T0);
+  f.press('close');
+  assert.deepEqual(f.selection, { selected: null, cursor: AGENT, scroll: 0 }, 'a key acts from the seed');
+  // Unseeded, a view starts with nothing selected.
+  assert.deepEqual(new Follower(pipeline, notices).selection, {});
+});
+
+test('DA-1: a view given a Surround reads what its owner ticked and never ticks it', () => {
+  let reads = 0;
+  const hooks = { state: () => { reads += 1; return 'ok' as const; } };
+  const surround = new Surround(hooks, undefined, 0);
+  surround.tick();
+  const { pipeline, notices } = readPipeline(session());
+  const f = new Follower(pipeline, notices, {}, { surround });
+  for (let n = 0; n < 3; n += 1) f.step();
+  assert.equal(reads, 1, "the owner's one tick is the only read");
+  assert.equal(f.health().hooks, true, "the owner's read is the view's");
+  assert.ok(!f.notices(0, 0).some((n) => n.text === 'no hooks'));
+  // Without one, the view ticks its own on each step, as `follow` has it.
+  reads = 0;
+  const own = new Follower(readPipeline(session()).pipeline, notices, { hooks });
+  own.step();
+  own.step();
+  assert.equal(reads, 2);
+});
+
+test('DA-1: run drives any View, not only a Follower', async () => {
+  const { io, screen, keyboard } = fakeIo();
+  const pressed: Action[] = [];
+  let steps = 0;
+  const view: View = {
+    step: () => {
+      steps += 1;
+      return { more: false, changed: false };
+    },
+    replaying: false,
+    draw: ({ cols, rows }) => Array.from({ length: rows }, () => 'x'.repeat(cols)),
+    press: (action) => {
+      pressed.push(action);
+    },
+  };
+  const running = run(io, view);
+  assert.equal(steps, 1, 'the first tick steps it');
+  assert.ok(screen.written.some((w) => w.includes('x'.repeat(80))), 'and draws it');
+  keyboard.emit('data', '\u001b[B');
+  keyboard.emit('data', 'q');
+  assert.equal(await running.done, 0);
+  assert.deepEqual(pressed, ['down']);
 });
