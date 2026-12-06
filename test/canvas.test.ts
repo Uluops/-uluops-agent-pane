@@ -13,7 +13,7 @@ import { frame, type Frame } from '../src/frame.js';
 import type { Ui } from '../src/interact.js';
 import type { PaneEvent } from '../src/normalize.js';
 import type { Theme } from '../src/resolve.js';
-import { GREY, paletteOf, RESET, screenRows, sgr, STATE_STYLE, styleOf, type CellMark, type Depth, type PaneMark, type PanePaint, type Palette } from '../src/style.js';
+import { GREY, paletteOf, RESET, screenRows, sgr, STATE_STYLE, styleOf, type CellMark, type Depth, type HeaderSpan, type PaneMark, type PanePaint, type Palette } from '../src/style.js';
 import { ARCHETYPES } from '../src/tty.js';
 
 const DEPTHS = ['truecolor', 'ansi256', 'ansi16'] as const;
@@ -134,10 +134,10 @@ test('e2: after the pass every cell of a pane is the state or a pane mark with i
     spans: [[{ at: 0, cells: 2, mark: { role: 'accent' } }, { at: 3, cells: 2, mark: { role: 'muted' } }, { at: 6, cells: 2, mark: { state: 'neutral' } }]],
   };
   const canvas = composeCanvas([pane], '', { cols: 12, rows: 4 });
-  const roles = (canvas.marks[2] ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? 's' : mark.role[0]));
+  const roles = (canvas.marks[2] ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? 's' : 'emphasis' in mark ? 'b' : mark.role[0]));
   assert.equal(roles.join(''), 'maaimmissiim', 'border muted, accent and muted spans kept as roles, the state left, the rest ink');
   for (let y = 1; y <= 3; y += 1) {
-    for (const mark of canvas.marks[y] ?? []) if (mark !== null && !('state' in mark)) assert.equal(mark.paint, paint);
+    for (const mark of canvas.marks[y] ?? []) if (mark !== null && !('state' in mark)) assert.equal('paint' in mark ? mark.paint : undefined, paint);
   }
 });
 
@@ -319,7 +319,7 @@ test('e8: a role span laid over the state cell leaves it the state\'s, in either
   const role = { at: 0, cells: 4, mark: { role: 'accent' } } as const;
   for (const spans of [[role, state], [state, role]]) {
     const canvas: Canvas = composeCanvas([{ id: 'a', tier: 'tile', x: 0, y: 0, w: 8, h: 3, lines: ['abcd'], spans: [spans] }], '', { cols: 8, rows: 4 });
-    const marks = (canvas.marks[2] ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? 'S' : mark.role[0]));
+    const marks = (canvas.marks[2] ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? 'S' : 'emphasis' in mark ? 'B' : mark.role[0]));
     assert.equal(marks.join(''), 'maSSaiim', JSON.stringify(spans.map((span) => span.mark)));
     assert.deepEqual(canvas.marks[2]?.[2], { state: 'alert' });
   }
@@ -387,4 +387,48 @@ test('D262: at 16 colours the grey is not drawn, so muted and grey borders are t
   // A kept accent still draws at 16 colours: Nietzsche's cursor border.
   const kept: PaneMark = { role: 'cursor', paint: { palette: paletteFor(THEMES['nietzsche'] as Theme), grounded: false } };
   assert.deepEqual(styleOf(kept, 'ansi16'), { fg: paletteFor(THEMES['nietzsche'] as Theme).accent });
+});
+
+// h1-h3 (DA-0, DB-48). The dashboard's header: the title bold in the terminal's own ink, the count of
+// sessions that need you in the state table's `attention`, as a BLOCKED cell is. Nothing else changes.
+
+const HEADER = ' AGENT PANE  ·  sessions, last 1h  ·  ⚠ 2 need you';
+const TITLE: HeaderSpan = { at: 1, cells: 10, mark: { emphasis: 'bold' } };
+const COUNT: HeaderSpan = { at: HEADER.indexOf('⚠'), cells: '⚠ 2 need you'.length, mark: { state: 'attention' } };
+const headerPane = (): PaintedPane => ({ id: 'a', tier: 'focus', x: 0, y: 0, w: 20, h: 3, lines: ['ab'], spans: [[{ at: 0, cells: 1, mark: { role: 'accent' } }]], scroll: 0, paint: { palette: paletteFor(THEMES['socrates'] as Theme), grounded: true } });
+
+test('h1: header spans mark row 0 (title bold, count attention), and every pane cell is as it was without them', () => {
+  const viewport = { cols: 60, rows: 5 };
+  const plain = composeCanvas([headerPane()], HEADER, viewport, 'a');
+  const styled = composeCanvas([headerPane()], HEADER, viewport, 'a', [TITLE, COUNT]);
+  assert.deepEqual(textOf(styled), textOf(plain), 'spans change no character');
+  assert.deepEqual(styled.marks.slice(1), plain.marks.slice(1), 'no pane cell changes');
+  assert.ok(plain.marks[0]?.every((mark) => mark === null), 'without spans row 0 is plain, as before');
+  const top = styled.marks[0] ?? [];
+  const kinds = top.map((mark) => (mark === null ? '.' : 'emphasis' in mark ? 'B' : 'state' in mark ? mark.state[0] : '?')).join('');
+  assert.equal(kinds.slice(0, 12), '.BBBBBBBBBB.', 'the title, and only the title, is bold');
+  assert.equal(kinds.slice(COUNT.at, COUNT.at + COUNT.cells), 'a'.repeat(COUNT.cells), 'the count is attention');
+  assert.equal(kinds.replace(/[Ba]/g, '.'), '.'.repeat(kinds.length), 'nothing else on row 0 is marked');
+});
+
+test('h2: the title draws as SGR 1 alone at every depth, the count as a BLOCKED cell does, and at none nothing is styled', () => {
+  const canvas = composeCanvas([headerPane()], HEADER, { cols: 60, rows: 5 }, 'a', [TITLE, COUNT]);
+  assert.deepEqual(screenRows(canvas, 'none'), textOf(canvas));
+  for (const depth of DEPTHS) {
+    const row = screenRows(canvas, depth)[0] ?? '';
+    assert.ok(row.startsWith(` \u001b[1mAGENT PANE${RESET}`), `${depth}: ${JSON.stringify(row.slice(0, 24))}`);
+    assert.ok(row.includes(`${sgr(STATE_STYLE.attention, depth)}⚠ 2 need you${RESET}`), depth);
+    assert.equal(sgr({ bold: true }, depth), '\u001b[1m');
+    assert.equal(styleOf({ emphasis: 'bold' }, depth).fg, undefined, 'weight, never a colour');
+  }
+  assert.equal(sgr({ bold: true }, 'none'), '');
+  assert.deepEqual(styleOf({ emphasis: 'bold' }, 'none'), {});
+});
+
+test('h3: a header cut to the width cuts its spans with it; the cut line\'s … is never marked', () => {
+  const canvas = composeCanvas([], HEADER, { cols: 30, rows: 1 }, null, [TITLE, COUNT]);
+  const row = canvas.marks[0] ?? [];
+  assert.equal(textOf(canvas)[0]?.endsWith('…'), true);
+  assert.equal(row[29], null, 'the … is plain');
+  assert.ok(row.slice(0, 29).every((mark) => mark === null || 'emphasis' in mark), 'the cut count leaves no attention cell');
 });

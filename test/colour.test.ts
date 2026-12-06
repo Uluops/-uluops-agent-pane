@@ -134,7 +134,7 @@ const pane = (more: Partial<PaintedPane> = {}): PaintedPane => ({ id: 'a', tier:
  *  `M`uted, `C`ursor, `A`ccent), `.` for none. */
 const ROLE_LETTER: Record<string, string> = { ink: 'I', muted: 'M', cursor: 'C', accent: 'A' };
 const marksOf = (row: readonly (CellMark | null)[] | undefined) =>
-  (row ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? mark.state[0] : (ROLE_LETTER[mark.role] ?? '?')));
+  (row ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? mark.state[0] : 'emphasis' in mark ? 'B' : (ROLE_LETTER[mark.role] ?? '?')));
 
 test('a box carries its state marks inside its border; the pass gives the border its role and the rest ink', () => {
   const canvas = composeCanvas([pane({ spans: [[{ at: 3, cells: 2, mark: N }]] })], '', { cols: 12, rows: 4 });

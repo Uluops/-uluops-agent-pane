@@ -9,7 +9,7 @@
 import type { Placement, Viewport } from './arrange.js';
 import { cells, fit } from './cells.js';
 import { clean } from './sanitize.js';
-import type { CellMark, CellRole, Mark, PaneMark, PanePaint, Span } from './style.js';
+import type { CellMark, CellRole, HeaderMark, HeaderSpan, Mark, PaneMark, PanePaint, Span } from './style.js';
 
 export interface PaintedPane extends Placement {
   readonly lines: readonly string[];
@@ -39,10 +39,13 @@ export function inner({ w, h }: Placement): { readonly width: number; readonly r
 type Row = string[];
 
 /** While a frame is composed, a cell can still hold a span's role, which the pass settles. */
-type Marks = (Mark | CellMark | null)[];
+type Marks = (Mark | HeaderMark | CellMark | null)[];
+
+/** A pane's span or a header span: `fitted`, `markAt` and `put` treat both alike. */
+type AnySpan = Span | HeaderSpan;
 
 /** A blanked half takes no mark: it is a space nobody painted. */
-function set(row: Row, marks: Marks, at: number, value: string, mark: Mark | null): void {
+function set(row: Row, marks: Marks, at: number, value: string, mark: Mark | HeaderMark | null): void {
   if (row[at] === '' && at > 0) {
     row[at - 1] = ' ';
     marks[at - 1] = null;
@@ -56,7 +59,7 @@ function set(row: Row, marks: Marks, at: number, value: string, mark: Mark | nul
 }
 
 /** Cut to the width, with the spans cut alike: a cut line's `…` is never marked. */
-function fitted(text: string, width: number, spans: readonly Span[] = []): [string, readonly Span[]] {
+function fitted<S extends AnySpan>(text: string, width: number, spans: readonly S[] = []): [string, readonly S[]] {
   const shown = fit(text, width);
   if (shown === text) return [text, spans];
   const end = cells(shown) - 1;
@@ -65,8 +68,8 @@ function fitted(text: string, width: number, spans: readonly Span[] = []): [stri
 
 /** The mark a span puts on the cell `offset` cells into a line, if any. The state wins over a role laid
  *  on the same cell, whatever order the spans were pushed in (D241). */
-function markAt(spans: readonly Span[], offset: number): Mark | null {
-  let found: Mark | null = null;
+function markAt(spans: readonly AnySpan[], offset: number): Mark | HeaderMark | null {
+  let found: Mark | HeaderMark | null = null;
   for (const span of spans) {
     if (offset < span.at || offset >= span.at + span.cells) continue;
     if ('state' in span.mark) return span.mark;
@@ -108,7 +111,7 @@ function settle(canvas: readonly Row[], marking: readonly Marks[], pane: Painted
       const mark = marks[x] ?? null;
       if (mark !== null && 'state' in mark) continue;
       let role: CellRole;
-      if (mark !== null && !('paint' in mark)) role = mark.role;
+      if (mark !== null && 'role' in mark && !('paint' in mark)) role = mark.role;
       else if (pane.h === 1) role = selected && x === pane.x ? 'cursor' : 'ink';
       else if ((y === top || y === bottom || x === pane.x || x === right) && LINES.has(row[x] ?? '')) role = edge;
       else role = 'ink';
@@ -117,7 +120,7 @@ function settle(canvas: readonly Row[], marking: readonly Marks[], pane: Painted
   }
 }
 
-function put(canvas: readonly Row[], marking: readonly Marks[], x: number, y: number, text: string, spans: readonly Span[] = [], shift = 0): void {
+function put(canvas: readonly Row[], marking: readonly Marks[], x: number, y: number, text: string, spans: readonly AnySpan[] = [], shift = 0): void {
   const row = canvas[y];
   const marks = marking[y];
   if (row === undefined || marks === undefined) return;
@@ -167,11 +170,16 @@ function below(more: number, width: number, line: string, axis?: string): string
   return `${line.repeat(width - cells(mark) - 1)}${mark}${line}`;
 }
 
-export function composeCanvas(placed: readonly PaintedPane[], line: string, viewport: Viewport, cursor?: string | null): Canvas {
+/**
+ * @param header Spans on row 0, the view line or the dashboard's header (DA-0): emphasis for the title and
+ *   the state for the count of sessions that need you (DB-48). Absent, row 0 draws plain, as it always has.
+ */
+export function composeCanvas(placed: readonly PaintedPane[], line: string, viewport: Viewport, cursor?: string | null, header?: readonly HeaderSpan[]): Canvas {
   const { cols, rows } = viewport;
   const canvas: Row[] = Array.from({ length: rows }, () => Array.from({ length: cols }, () => ' '));
   const marks: Marks[] = Array.from({ length: rows }, () => Array.from({ length: cols }, () => null));
-  put(canvas, marks, 0, 0, fit(line, cols));
+  const [top, topSpans] = fitted(line, cols, header);
+  put(canvas, marks, 0, 0, top, topSpans);
   for (const pane of placed) {
     const { x, w, h } = pane;
     const y = pane.y + 1;
@@ -198,7 +206,7 @@ export function composeCanvas(placed: readonly PaintedPane[], line: string, view
     }
     settle(canvas, marks, pane, y, cursor);
   }
-  // Only the view line and the space between panes are outside every rectangle, and no span reaches
-  // them, so no role is left unsettled.
+  // Only row 0 and the space between panes are outside every rectangle. No pane's span reaches them, and a
+  // header span carries the state or emphasis, never a role, so no role is left unsettled.
   return { chars: canvas, marks: marks as (CellMark | null)[][] };
 }

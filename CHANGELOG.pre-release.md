@@ -13,6 +13,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Row 0 takes header spans, and `Style` takes bold** (`src/style.ts`, `src/compose.ts`; dashboard spec
+  DA-0, DB-17, DB-48 by Alex 2026-12-05). The dashboard's header (not built yet, DA-4) draws its title
+  `AGENT PANE` bold in the terminal's own ink and its `⚠ n need you` count in the state table's
+  `attention`, the black on yellow a BLOCKED cell already uses. `composeCanvas` takes an optional fifth
+  argument, the spans for row 0, and cuts them with the line as a pane's are cut; without it row 0 draws
+  plain as before, so the view line is unchanged. A header span carries the state or the new
+  `EmphasisMark` (`{ emphasis: 'bold' }`, SGR 1), never a role: no pane's pass settles row 0, so a role
+  there would have no paint. At `NO_COLOR` nothing is styled, bold included. Mutants: the spans dropped,
+  bold leaking onto a pane's cells, and `sgr` losing bold each fail the suite.
+  - *Why weight and not colour.* DB-17 asked for the title in "the default palette's `accent`" and the
+    count in `alert`. Neither has a source: the default theme is `archetype/default`, which has no
+    palette (`paletteOf` returns null), the package ships no themes until U20, and `CellRole` leaves
+    `alert` out on purpose. Red is also the grid's `error`, which needs-you leaves out (DB-21). Rejected:
+    a fixed header accent beside `GREY` (a colour no theme owns; still open if the live frame reads too
+    plain, DB-9), and borrowing an installed theme's accent (the header would change with what is
+    installed).
+
 - **Install refuses a `node` or package another user could change** (`src/install.ts`, `src/cli.ts`;
   spec D295, remediation 620498, issue 27661ecb, merged 4be44017 and 624a9da6). `provenance()` proved a
   layout but never asked who can write what it accepted. It now checks `node`, the package folder,

@@ -8150,5 +8150,8 @@ function count(value: number): string {
   { file: TTY, name: `the view line is given no main activity (spec 6.2)`, from: `mainActive: mainActiveAt(this.ingest.mainThread), clock`, to: `mainActive: null, clock` },
   { file: INGEST, name: `an agent's call times survive its file restarting (D291)`, from: `        this.callStart.delete(agent.id);\n`, to: `` },
   { file: INGEST, name: `the main's call times survive its transcript restarting (D291)`, from: `    this.callStart.delete(null);\n`, to: `` },
-  { file: INGEST, name: `an agent's answer reads the main thread's call times (D291)`, from: `(this.callStart.get(who)?.get(a.call) ?? a.t)`, to: `(this.callStart.get(null)?.get(a.call) ?? a.t)` },
+  { file: INGEST, name: `an agent's answer reads the main thread's call times (D291)`, from: `(this.callStart.get(who)?.get(a.call) ?? a.t)`, to: `(this.callStart.get(null)?.get(a.call) ?? a.t)` },  // DA-0 (DB-48): the header's title is bold, its count is attention, and no pane cell changes.
+  { file: COMPOSE, name: `DA-0: row 0 drops the header spans`, from: `put(canvas, marks, 0, 0, top, topSpans);`, to: `put(canvas, marks, 0, 0, top);` },
+  { file: STYLE, name: `DA-0: bold leaks onto a grounded pane's cells`, from: `return fg === undefined ? {} : { fg, bg: palette.ground };`, to: `return fg === undefined ? {} : { fg, bg: palette.ground, bold: true };` },
+  { file: STYLE, name: `DA-0: sgr drops bold`, from: `style.bold === true ? '1' : null`, to: `null` },
 ];
