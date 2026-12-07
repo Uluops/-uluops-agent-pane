@@ -56,9 +56,12 @@ refuses the group-writable copy (it prints the `chmod` that fixes it). An entry 
 doesn't match it, so the hooks do nothing until you do. The same goes after `brew upgrade node`, or
 after removing the nvm version they were installed with.
 
-Install re-pins only when the version changed. Every pre-release build is `0.0.0`, so from one build
-to the next install refuses: it can't tell a new build of the same version from code changed in
-place. For a new pre-release build, run `agent-pane hooks uninstall`, then `agent-pane hooks install`.
+Install re-pins only when the version changed. Every pre-release build is `0.0.0`, so the build
+stamps itself: `npm run build` writes `dist/build-stamp.js`, a digest of what it built (with the
+commit in front, for reading), and install pins it after the version (`ver=0.0.0+b72fa08.98c3ff43ff50`
+in `settings.json`). A new build is therefore a new version, and `agent-pane hooks install` re-pins it,
+keeping the spools. Code changed in place keeps the old stamp, and install refuses it: look at what
+changed it. To pin it anyway, run `agent-pane hooks uninstall`, then `agent-pane hooks install`.
 Uninstall also removes every spool, so the pane forgets the prompts and session ends recorded until
 then; the transcripts, and so the panes, are untouched.
 

@@ -5535,6 +5535,10 @@ function count(value: number): string {
   { file: FINDINGS, name: `a transcript tail is read for findings (D289)`, from: `m.source === 'transcript_tail' ? undefined : found`, to: `found` },
   { file: INGEST, name: `any source starting user is an answer`, from: `!ANSWERED.has(said['source'])`, to: `!String(said['source']).startsWith('user')` },
   { file: TTY, name: `the silent check is given no install time`, from: `this.pipeline.silent(now, this.surround.installedAt())`, to: `this.pipeline.silent(now)` },
+  // D219: the build stamp rides in the version re-pin compares.
+  { file: INSTALL, name: `the build stamp is left out of the version (D219)`, from: `const ver = stamp === undefined ? version : \`\${version}+\${stamp}\`;`, to: `const ver = version;` },
+  { file: INSTALL, name: `a stamp of the wrong shape reads as none (D219)`, from: `if (found === null) throw new Refused('version');`, to: `if (found === null) return undefined;` },
+  { file: INSTALL, name: `a package with no stamp is refused (D219)`, from: `if ((error as { code?: unknown }).code === 'ENOENT') return undefined;`, to: `` },
   { file: INSTALL, name: `the watch knows no install time`, from: `return this.changedMs;`, to: `return undefined;` },
   { file: INSTALL, name: `a /1 entry reads as drift`, from: `if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.`, to: `if (this.entries.some((e) => e.legacy === true)) return 'drift';` },
   { file: INSTALL, name: `parseCommand trusts a pin argument that is not the pin recorded`, from: `  if (pinned !== pin) return undefined; // The pin argument is the pin recorded.`, to: `` },
