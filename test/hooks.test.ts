@@ -33,7 +33,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { hook, readAll, takePayload } from '../src/hook.js';
-import { CHECK, commandOf, ownerGuard, OwnerRefused, repinRefused, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, provenance, readSettings, Refused, serialize, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
+import { CHECK, commandOf, ownerGuard, OwnerRefused, repinRefused, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, provenance, readSettings, Refused, serialize, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
 import { appendSpool, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
 import { cells } from '../src/cells.js';
 
@@ -575,35 +575,64 @@ test('the check is literal inside single quotes: no quote, dollar, backtick or n
   assert.equal(echoed, CHECK);
 });
 
-test('install over an entry of ours re-pins only when the version changed; same version, a different pin, is refused (D150)', () => {
+test('install re-pins a new build, keeping the spools; code changed under an unchanged stamp is refused (D150, D219)', () => {
   const w = world();
   assert.equal(w.run(['hooks', 'install']).status, 0);
+  assert.match(ourCommand(w.settings), / ver=0\.0\.0\+(?:[0-9a-f]{7,40}(?:\.dirty)?\.)?[0-9a-f]{12}$/, 'the build stamp rides in the version');
   const installed = readFileSync(w.settings, 'utf8');
   // The same pin: install as usual.
   const again = w.run(['hooks', 'install']);
   assert.equal(again.status, 0);
   assert.match(again.stdout, /hooks already installed/);
-  // Code changed, version not: refused, fixed text, nothing written.
+  // A spool the hooks recorded: a new build must not cost it (D219).
+  const panes = panesRoot(w.home);
+  assert.equal(appendSpool(panes, SID, '{"event":"PermissionRequest"}\n'), true);
+  const spool = spoolPath(panes, SID) as string;
+  // Code changed, version and stamp not: refused, fixed text, nothing written.
   const spoolJs = join(w.pkg, 'dist', 'spool.js');
   appendFileSync(spoolJs, '\n// changed without a release\n');
   const refused = w.run(['hooks', 'install']);
   assert.equal(refused.status, 2);
-  assert.match(refused.stderr, /the hook's code changed but its version didn't\. After a new build of the same version .*run `agent-pane hooks uninstall`, then `agent-pane hooks install`; otherwise look at what changed it/);
+  assert.match(refused.stderr, /the hook's code changed but its version and build stamp didn't, so this is not a new build; look at what changed it\. To pin it anyway, run `agent-pane hooks uninstall` \(it deletes every spool\), then `agent-pane hooks install`/);
   assert.equal(readFileSync(w.settings, 'utf8'), installed, 'nothing was written');
-  // The way through the message and README give for a new build of the same version (ship run #27).
-  assert.equal(w.run(['hooks', 'uninstall']).status, 0);
-  assert.equal(w.run(['hooks', 'install']).status, 0);
+  // A new build of the same 0.0.0: a new stamp, so a new version. Install re-pins it, no uninstall, and the
+  // spool stays (control: on bc7f159's versionOf, which read package.json alone, this was refused).
+  writeFileSync(join(w.pkg, 'dist', 'build-stamp.js'), "export const BUILD = 'b72fa08.0123456789ab';\n");
+  const rebuilt = w.run(['hooks', 'install']);
+  assert.equal(rebuilt.status, 0, rebuilt.stderr);
+  assert.match(ourCommand(w.settings), / ver=0\.0\.0\+b72fa08\.0123456789ab$/);
   assert.equal(new HookWatch(w.settings).state(), 'ok', 'the new build is the one pinned');
+  assert.equal(readFileSync(spool, 'utf8'), '{"event":"PermissionRequest"}\n', 'the spool survived the re-pin');
   // A different version: the package was reinstalled, so the new pin is the one to take.
   const manifest = join(w.pkg, 'package.json');
   const meta = JSON.parse(readFileSync(manifest, 'utf8'));
   writeFileSync(manifest, JSON.stringify({ ...meta, version: '9.9.9' }, null, 2));
   assert.equal(w.run(['hooks', 'install']).status, 0);
-  assert.match(ourCommand(w.settings), / ver=9\.9\.9$/);
+  assert.match(ourCommand(w.settings), / ver=9\.9\.9\+b72fa08\.0123456789ab$/);
   assert.equal(new HookWatch(w.settings).state(), 'ok');
-  // And with no entry of ours at all there is nothing to compare: a first install is never refused.
+  // The way through for code changed in place, as the text gives it, still works.
+  appendFileSync(spoolJs, '\n// changed again\n');
+  assert.equal(w.run(['hooks', 'install']).status, 2);
   assert.equal(w.run(['hooks', 'uninstall']).status, 0);
   assert.equal(w.run(['hooks', 'install']).status, 0);
+  assert.equal(new HookWatch(w.settings).state(), 'ok');
+});
+
+test('a build stamp that is not the stamp\'s shape is refused; none at all reads as the version alone (D219)', () => {
+  const w = world();
+  const stamp = join(w.pkg, 'dist', 'build-stamp.js');
+  assert.match(versionOf(w.pkg), /^0\.0\.0\+(?:[0-9a-f]{7,40}(?:\.dirty)?\.)?[0-9a-f]{12}$/, 'the build writes one');
+  rmSync(stamp);
+  assert.equal(versionOf(w.pkg), '0.0.0', 'a package built before the stamp');
+  for (const bad of ["export const BUILD = 'b72fa08';\n", "export const BUILD = 'x+y.0123456789ab';\n", "export const BUILD = 'B72FA08.0123456789AB';\n", '']) {
+    writeFileSync(stamp, bad);
+    assert.throws(() => versionOf(w.pkg), (e: unknown) => e instanceof Refused, JSON.stringify(bad));
+  }
+  // Install signs through versionOf, so a bad stamp writes nothing.
+  writeFileSync(stamp, "export const BUILD = 'nope';\n");
+  const refused = w.run(['hooks', 'install']);
+  assert.equal(refused.status, 2);
+  assert.ok(!existsSync(w.settings), 'nothing was written');
 });
 
 test('repinRefused: our /2 entry with another pin and this version; not a /1, a hand edit, another version or the same pin (D150)', () => {

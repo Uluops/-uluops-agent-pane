@@ -61,6 +61,9 @@ try {
     const built = spawnSync(join(here, 'node_modules/.bin/tsc'), ['-p', config], { cwd: work, encoding: 'utf8' });
     if (built.status !== 0) throw new Error(`the copy doesn't build:\n${built.stdout}`);
   }
+  // `npm run build` stamps `dist` after tsc (D219), and install reads the stamp: build the copy the same way.
+  const stamped = spawnSync(process.execPath, [join(here, 'scripts/stamp.mjs')], { cwd: work, encoding: 'utf8' });
+  if (stamped.status !== 0) throw new Error(`the copy doesn't stamp:\n${stamped.stderr}`);
 
   const { MUTANTS } = await import(pathToFileURL(join(work, 'dist-test/test/mutants.js')).href);
   const options = ts.readConfigFile(join(work, 'tsconfig.json'), ts.sys.readFile).config.compilerOptions;

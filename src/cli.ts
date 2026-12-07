@@ -86,9 +86,11 @@ function notInstalled(refused: { readonly refusal: ProvenanceRefusal; readonly m
 
 /** Fixed text (D150): the entry's pin differs and its version doesn't, so something changed the code without a release. */
 // Ship run #27 (anxiety F1): this said "reinstall the package", which cannot help after a new build of
-// the same version, and every pre-release build is 0.0.0. Uninstall then install is the way through.
+// the same version, and every pre-release build is 0.0.0; it then sent every new build through uninstall,
+// which deletes every spool. D219 (Alex 2026-12-06, option A): a build's stamp is part of the version, so a
+// new build re-pins with no refusal, and what is left here is code changed under an unchanged stamp.
 const REPIN_REFUSED =
-  "the hook's code changed but its version didn't. After a new build of the same version (every 0.0.0 pre-release), run `agent-pane hooks uninstall`, then `agent-pane hooks install`; otherwise look at what changed it";
+  "the hook's code changed but its version and build stamp didn't, so this is not a new build; look at what changed it. To pin it anyway, run `agent-pane hooks uninstall` (it deletes every spool), then `agent-pane hooks install`";
 
 const SETTINGS_REFUSED = {
   unparseable: 'settings.json is not valid JSON; nothing was changed',

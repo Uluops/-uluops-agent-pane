@@ -39,7 +39,7 @@
   ],
   "scripts": {
     "clean": "rm -rf dist dist-test",
-    "build": "npm run clean && tsc && chmod +x dist/cli.js",
+    "build": "npm run clean && tsc && chmod +x dist/cli.js && node scripts/stamp.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "npm run build && tsc -p tsconfig.test.json && node scripts/run-tests.mjs",
     "check:pack": "node scripts/check-pack.mjs",
