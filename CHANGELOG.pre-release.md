@@ -45,6 +45,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   start is that result line's time. Text holding the acknowledgement in another tool's result opens
   nothing. It closes on `<task-id>…</task-id>` with a final `<status>` on a `queue-operation`, `user` or
   `attachment` line, which the prefilter now admits. A main restart clears all of it.
+- **`turn.promptAt`, the last typed prompt's time** (`src/ingest.ts`; dashboard DB-102, DB-110). Where the
+  dashboard's "this turn" starts, so `n back since your prompt` counts what came back since you last spoke
+  to the session, not since the last turn end (DB-91's start overcounted 57 of 332 drawn door lines: you
+  type while background agents are pending, and a hook-resumed turn reset it). A typed prompt is C-11's
+  `typed()` (`probe/census/dashboard_c11_turn_end.py:85-96`): a main `user` line that is not `isMeta`, not
+  a compact summary, carries no `toolUseResult` and no `tool_result` block, is not an interrupt, and has
+  words (an image alone has none) that do not start with `<` unless they start `<command-name>`,
+  `<command-message>` (DB-110) or `<pasted_content`; with a finite `timestamp`. A prompt typed while the
+  main thread is busy arrives as an `attachment` of type `queued_command`, not a `user` line (204 in 30
+  days, run #70), and is typed when its `origin.kind` is `human` and its words pass the same test; a
+  `task-notification` or `peer` origin is not. The prefilter now admits every line holding `"type":"user"`
+  or `"queued_command"`, parsed and tested in full. A typed prompt never dates a pending `cost-state` end
+  (D311): only a line the old prefilter passes follows one. The newest by time is kept; a main restart
+  clears it. 5 new tests, all failing on `797b18a`; 18 new mutants, and the prefilter mutant `admits only
+  queue-operation reports` re-anchored to the new clause, which now carries the report lines too.
 
 - **Row 0 takes header spans, and `Style` takes bold** (`src/style.ts`, `src/compose.ts`; dashboard spec
   DA-0, DB-17, DB-48 by Alex 2026-12-05). The dashboard's header (not built yet, DA-4) draws its title

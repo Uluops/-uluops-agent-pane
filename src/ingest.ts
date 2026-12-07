@@ -52,6 +52,46 @@ const NOTIFICATION = '<task-notification>';
 const REPORTED = /<task-id>(\w+)<\/task-id>[\s\S]*?<status>(?:completed|failed|killed|stopped)<\/status>/g;
 /** The line types a task's report is read on (C-11: 506, 6 and 4 of 516). */
 const REPORT_LINES: ReadonlySet<unknown> = new Set(['queue-operation', 'user', 'attachment']);
+/** The tags a typed prompt may start with (C-11, DB-110): a slash command, its message, a paste. */
+const TYPED_TAGS = ['<command-name>', '<command-message>', '<pasted_content'];
+
+/** A prompt's words: a string, or the text blocks of a list. An image adds none. */
+function promptText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter(isDoc)
+    .map((block) => (block['type'] === 'text' && typeof block['text'] === 'string' ? block['text'] : ''))
+    .join(' ');
+}
+
+/** Words a person typed (C-11): some text, not an interrupt, and no leading tag but a slash command's or a paste's.
+ *  `<task-notification>`, `<local-command-stdout>` and `<system-reminder>` are written by the harness. */
+function typedText(content: unknown): boolean {
+  const text = promptText(content).trimStart();
+  if (text === '' || text.startsWith('[Request interrupted')) return false;
+  return !text.startsWith('<') || TYPED_TAGS.some((tag) => text.startsWith(tag));
+}
+
+/**
+ * A prompt the person typed (dashboard DB-102, DB-110, C-11's `typed()`): a main `user` line that is not
+ * meta, a compact summary, a tool's result or an interrupt, with typed words; or a prompt typed while the
+ * main thread was busy, an `attachment` of type `queued_command` whose `origin.kind` is `human`.
+ */
+function typedPrompt(line: Doc): boolean {
+  if (line['isMeta'] === true) return false;
+  if (line['type'] === 'attachment') {
+    const queued = line['attachment'];
+    if (!isDoc(queued) || queued['type'] !== 'queued_command') return false;
+    const origin = queued['origin'];
+    return isDoc(origin) && origin['kind'] === 'human' && typedText(queued['prompt']);
+  }
+  if (line['type'] !== 'user' || line['isCompactSummary'] === true) return false;
+  if (line['toolUseResult'] !== undefined && line['toolUseResult'] !== null) return false;
+  if (blocksOf(line).some((block) => block['type'] === 'tool_result')) return false;
+  const message = line['message'];
+  return typedText(isDoc(message) ? message['content'] : undefined);
+}
 
 /** What the main transcript says of the main thread's turn (dashboard DB-59, DB-66, DB-68, DB-72). */
 export interface TurnFacts {
@@ -62,6 +102,8 @@ export interface TurnFacts {
   readonly agentsPending: boolean;
   /** Background shell tasks started and not yet reported: task id to start, its `Bash` result line's time. */
   readonly tasks: ReadonlyMap<string, number>;
+  /** The last typed prompt's time, or null: where "this turn" starts (DB-102, DB-110). */
+  readonly promptAt: number | null;
 }
 
 /** Where a spool skip is counted: no agent's totals are short for it, but the view line says so. */
@@ -227,6 +269,8 @@ export class Ingest {
   private readonly bashCalls = new Set<string>();
   /** Background shell tasks not yet reported, by task id, with their start (DB-68, DB-72). */
   private readonly tasks = new Map<string, number>();
+  /** The last typed prompt's time (DB-102, DB-110). */
+  private promptAt: number | null = null;
 
   /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
   private readonly spool: Tail | undefined;
@@ -399,7 +443,7 @@ export class Ingest {
   /** Your turn's facts (dashboard DB-59): read for every session, drawn only by the dashboard. */
   get turn(): TurnFacts {
     const { turnEnd } = this;
-    return { endedAt: turnEnd?.t ?? null, agentsPending: turnEnd?.agentsPending ?? false, tasks: new Map(this.tasks) };
+    return { endedAt: turnEnd?.t ?? null, agentsPending: turnEnd?.agentsPending ?? false, tasks: new Map(this.tasks), promptAt: this.promptAt };
   }
 
   /** A main transcript that starts over took the answers with it, so the prompts they answered go
@@ -420,6 +464,7 @@ export class Ingest {
     this.turnEnd = null;
     this.bashCalls.clear();
     this.tasks.clear();
+    this.promptAt = null;
   }
 
   /** D151: the follower's witness that a hook ran. A person's answer in a transcript with no prompt
@@ -496,7 +541,10 @@ export class Ingest {
     // D311 and the dashboard's your turn (§5.7): the session's end, its title, the turn-end line and a
     // background task's report. Each is matched again on the parsed line, so a tool result quoting one opens nothing.
     const notified = text.includes(NOTIFICATION);
-    const session = notified || text.includes('"type":"cost-state"') || text.includes('"type":"ai-title"') || text.includes('"subtype":"turn_duration"');
+    // DB-102, DB-110: a `user` line or a `queued_command` attachment may be a typed prompt. Neither follows an end.
+    const prompt = text.includes('"type":"user"') || text.includes('"queued_command"');
+    const session =
+      notified || prompt || text.includes('"type":"cost-state"') || text.includes('"type":"ai-title"') || text.includes('"subtype":"turn_duration"');
     if (!watched && !session) return;
     const line = parse(text);
     if (tools) this.gate.checkMain(line);
@@ -522,7 +570,8 @@ export class Ingest {
    * a main `user` or `assistant` line the old prefilter passes with a finite time, which dates it 1 ms before
    * itself (DB-44, DB-65), or for the file's end (DB-40, in `poll`). A turn-end or `<task-notification>` line
    * never follows, whatever its type: a `user` one is kept out by its content (8 of 450 ends would have been
-   * dated by a report written after the close). Then the title, the turn-end line, and the background tasks.
+   * dated by a report written after the close), nor a typed prompt the old prefilter skips (DB-110). Then the
+   * title, the turn-end line, the last typed prompt, and the background tasks.
    */
   private watchSession(line: Doc, text: string, follows: boolean, records: SourceRecord[]): void {
     const { type } = line;
@@ -537,6 +586,7 @@ export class Ingest {
       const count = line['pendingBackgroundAgentCount'];
       this.turnEnd = { t, agentsPending: typeof count === 'number' && count > 0 };
     }
+    if (Number.isFinite(t) && (this.promptAt === null || t >= this.promptAt) && typedPrompt(line)) this.promptAt = t;
     this.watchTasks(line, text, t);
   }
 

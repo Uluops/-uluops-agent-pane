@@ -8246,6 +8246,27 @@ function count(value: number): string {
   },
   { file: INGEST, name: `DA-2: a task opens only on run_in_background (DB-72)`, from: `if (block['type'] === 'tool_use' && block['name'] === 'Bash' && typeof block['id'] === 'string') this.bashCalls.add`, to: `if (block['type'] === 'tool_use' && block['name'] === 'Bash' && typeof block['id'] === 'string' && isDoc(block['input']) && block['input']['run_in_background'] === true) this.bashCalls.add` },
   { file: INGEST, name: `DA-2: only a queue-operation line reports a task`, from: `new Set(['queue-operation', 'user', 'attachment'])`, to: `new Set(['queue-operation'])` },
-  { file: INGEST, name: `DA-2: the prefilter admits only queue-operation reports`, from: `const notified = text.includes(NOTIFICATION);`, to: `const notified = text.includes(NOTIFICATION) && text.includes('"type":"queue-operation"');` },
+  // Re-anchored by DA-2 part 2: a `user` or `queued_command` line now passes as a possible typed prompt, so the
+  // report lines pass by that clause too, and the mutant narrows both.
+  { file: INGEST, name: `DA-2: the prefilter admits only queue-operation reports`, from: `notified || prompt ||`, to: `(notified && text.includes('"type":"queue-operation"')) ||` },
   { file: INGEST, name: `DA-2: a report on any line type closes a task`, from: `if (this.tasks.size > 0 && REPORT_LINES.has(type) && text.includes(NOTIFICATION))`, to: `if (this.tasks.size > 0 && text.includes(NOTIFICATION))` },
+  // DA-2 part 2: the last typed prompt (dashboard DB-102, DB-110).
+  { file: INGEST, name: `DA-2: any user line is typed (DB-102)`, from: `&& typedPrompt(line)) this.promptAt = t;`, to: `&& (line['type'] === 'user' || typedPrompt(line))) this.promptAt = t;` },
+  { file: INGEST, name: `DA-2: an isMeta line is typed`, from: `  if (line['isMeta'] === true) return false;\n`, to: `` },
+  { file: INGEST, name: `DA-2: a compact summary is typed`, from: ` || line['isCompactSummary'] === true) return false;`, to: `) return false;` },
+  { file: INGEST, name: `DA-2: a line with a toolUseResult is typed`, from: `  if (line['toolUseResult'] !== undefined && line['toolUseResult'] !== null) return false;\n`, to: `` },
+  { file: INGEST, name: `DA-2: a tool result is typed`, from: `  if (blocksOf(line).some((block) => block['type'] === 'tool_result')) return false;\n  const message`, to: `  const message` },
+  { file: INGEST, name: `DA-2: an interrupt is typed`, from: `if (text === '' || text.startsWith('[Request interrupted')) return false;`, to: `if (text === '') return false;` },
+  { file: INGEST, name: `DA-2: an image-only prompt is typed (DB-110)`, from: `if (text === '' || text.startsWith('[Request`, to: `if (text.startsWith('[Request` },
+  { file: INGEST, name: `DA-2: a slash command is not typed`, from: `['<command-name>', '<command-message>', '<pasted_content']`, to: `['<command-message>', '<pasted_content']` },
+  { file: INGEST, name: `DA-2: a <command-message> line is not typed (DB-110)`, from: `'<command-name>', '<command-message>', '<pasted_content'`, to: `'<command-name>', '<pasted_content'` },
+  { file: INGEST, name: `DA-2: a paste is not typed`, from: `'<command-message>', '<pasted_content']`, to: `'<command-message>']` },
+  { file: INGEST, name: `DA-2: a queued prompt is never typed (DB-110)`, from: `return isDoc(origin) && origin['kind'] === 'human' && typedText(queued['prompt']);`, to: `return false;` },
+  { file: INGEST, name: `DA-2: a queued prompt of any origin is typed (DB-110)`, from: `return isDoc(origin) && origin['kind'] === 'human' && typedText`, to: `return typedText` },
+  { file: INGEST, name: `DA-2: the prefilter admits no typed user line`, from: `const prompt = text.includes('"type":"user"') || `, to: `const prompt = ` },
+  { file: INGEST, name: `DA-2: the prefilter admits no queued prompt (DB-110)`, from: ` || text.includes('"queued_command"');`, to: `;` },
+  { file: INGEST, name: `DA-2: a typed prompt follows an end (D311)`, from: `this.watchSession(line, text, watched && !notified, records);`, to: `this.watchSession(line, text, (watched || prompt) && !notified, records);` },
+  { file: INGEST, name: `DA-2: a restarted main transcript keeps its last prompt`, from: `    this.promptAt = null;\n  }`, to: `  }` },
+  { file: INGEST, name: `DA-2: the first typed prompt read is kept`, from: `(this.promptAt === null || t >= this.promptAt)`, to: `this.promptAt === null` },
+  { file: INGEST, name: `DA-2: a typed prompt's time need not parse`, from: `if (Number.isFinite(t) && (this.promptAt === null`, to: `if ((this.promptAt === null` },
 ];
