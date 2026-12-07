@@ -8,7 +8,7 @@ import type { Notice } from './binding.js';
 import { clockForms } from './clock.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
-import { atEnd, derive, finished, mainActiveAt, mainBlock } from './derive.js';
+import { atEnd, derive, finished, mainActivityAt, mainBlock } from './derive.js';
 import { frame, type Frame, type Looks } from './frame.js';
 import type { HookState } from './install.js';
 import type { HookFailures } from './spool.js';
@@ -43,7 +43,9 @@ const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code cha
 /** D151: a person answered a prompt and the spool holds none for it. A fault, like refused: a `BLOCKED` can be lost. */
 const HOOK_SILENT: ViewNotice = { kind: 'drift', text: "hooks silent: a prompt wasn't recorded" };
 /** A hook could not record a payload: this session's at any time, or one naming no session since this view
- *  started. A lost `SessionEnd` has no other witness (D216), so the text names the end as well as `BLOCKED`.
+ *  started. The text names the end as well as `BLOCKED` (D216). A closed session's end now has a second
+ *  witness, the transcript's `cost-state` (D311; C-6 measured it on `/clear`, an in-session `/resume` and a
+ *  terminal close), but no census covers every end reason, so a lost `SessionEnd` may still be an end's only record.
  *  It says how long ago the latest was, so a later loss shows as a fresh one, not as the old notice. */
 const hookFailed = (ago: string): ViewNotice => ({ kind: 'drift', text: `hooks failed to record ${ago} ago: a BLOCKED or the end may be missing` });
 /** D154: an entry in the old format. Information, like `no hooks`: it still runs. */
@@ -290,7 +292,7 @@ export class Follower implements View {
     const now = pipeline.now(wallMs);
     const since = mainBlock(pipeline.mainThread);
     const mainBlocked = since === null ? null : age(Math.max(0, Math.floor((now - since) / 1000)));
-    const status = { session: pipeline.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, mainActive: mainActiveAt(pipeline.mainThread), clock: clockForms(now) };
+    const status = { session: pipeline.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, mainActive: mainActivityAt(pipeline.mainThread), clock: clockForms(now) };
     this.last = frame(pipeline.facts, this.health(), now, viewport, this.ui, status, this.looks, this.bodies(now));
     return screenRows(this.last.canvas, this.depth);
   }

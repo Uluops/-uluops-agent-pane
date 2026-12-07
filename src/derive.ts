@@ -245,15 +245,29 @@ export function mainActiveAt({ ticks, calls }: MainFacts): number | null {
 }
 
 /**
+ * What outranks an end on the main thread: its newest request or call (`mainActiveAt`), or a spool prompt
+ * (dashboard DB-39), since a prompt comes only from a running session. Kept apart from `mainActiveAt`, which
+ * your turn reads (DB-66): a prompt is no sign the turn went on.
+ */
+export function mainActivityAt(main: MainFacts): number | null {
+  const prompt = main.blocks.reduce<number | null>((latest, t) => (latest === null || t > latest ? t : latest), null);
+  const active = mainActiveAt(main);
+  return prompt === null ? active : active === null ? prompt : Math.max(prompt, active);
+}
+
+/**
  * The session's latest end while it still stands: it stands only while neither a subagent nor the main
  * thread acts after it (spec 6.2). A resumed session keeps its id, so later activity outranks the end.
- * `mainActive` is `mainActiveAt` of the main thread, passed in so this stays a function of its arguments.
+ * A subagent's spool prompt is activity too (DB-39), though `act_t` never counts a block. `mainActive` is
+ * `mainActivityAt` of the main thread, passed in so this stays a function of its arguments.
  */
 export function standingEnd({ ends, instances }: Facts, mainActive: number | null = null): SessionEnd | null {
   const ended = ends[ends.length - 1];
   if (ended === undefined) return null;
   if (mainActive !== null && mainActive > ended.t) return null;
-  const resumed = [...instances.values()].some(({ life }) => life.act_t !== null && life.act_t > ended.t);
+  const resumed = [...instances.values()].some(
+    ({ life, blocks }) => (life.act_t !== null && life.act_t > ended.t) || [...blocks.values()].some((block) => block.t > ended.t),
+  );
   return resumed ? null : ended;
 }
 

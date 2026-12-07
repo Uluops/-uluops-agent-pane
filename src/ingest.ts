@@ -12,6 +12,7 @@ import { SILENT_GRACE_MS, unrecordedAnswers, type MainCall, type MainFacts, type
 import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, type Doc, type Source } from './gate.js';
 import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
+import { clean } from './sanitize.js';
 import { AGENT_FILE, realpathOrSelf, SESSION_ID } from './sessions.js';
 import { HOOK_EVENTS } from './spool.js';
 import { LINE_CAP, READ_BUDGET, Tail, type TailRead } from './tail.js';
@@ -42,6 +43,26 @@ export interface FinishedRecord {
 }
 
 export type SourceRecord = LineRecord | FinishedRecord | HookRecord;
+
+/** The cap on a session's title, in code points (dashboard spec §0). */
+export const TITLE_CAP = 60;
+
+/** The report of a background task, as Claude Code writes it: `<task-id>` and a final `<status>` (dashboard §5.7). */
+const NOTIFICATION = '<task-notification>';
+const REPORTED = /<task-id>(\w+)<\/task-id>[\s\S]*?<status>(?:completed|failed|killed|stopped)<\/status>/g;
+/** The line types a task's report is read on (C-11: 506, 6 and 4 of 516). */
+const REPORT_LINES: ReadonlySet<unknown> = new Set(['queue-operation', 'user', 'attachment']);
+
+/** What the main transcript says of the main thread's turn (dashboard DB-59, DB-66, DB-68, DB-72). */
+export interface TurnFacts {
+  /** The newest turn-end line's time (`system` `turn_duration`), or null. */
+  readonly endedAt: number | null;
+  /** Whether that line's `pendingBackgroundAgentCount` is above 0. Claude Code omits the key at zero (DB-75),
+   *  so absent reads as none pending: a known fail-open (dashboard §8). */
+  readonly agentsPending: boolean;
+  /** Background shell tasks started and not yet reported: task id to start, its `Bash` result line's time. */
+  readonly tasks: ReadonlyMap<string, number>;
+}
 
 /** Where a spool skip is counted: no agent's totals are short for it, but the view line says so. */
 export const SPOOL_SKIPS = 'spool';
@@ -193,6 +214,19 @@ export class Ingest {
   private readonly callStart = new Map<string | null, Map<string, number>>();
   /** The subagents' recorded prompts, by agent id. The main thread's are `mainBlocks`. */
   private readonly agentPrompts = new Map<string, number[]>();
+  /** D311: the transcript's own end, the latest dated `cost-state`, kept apart from the spool's `mainEnded`;
+   *  each is cleared only by its own file's restart (dashboard DB-30). */
+  private transcriptEnded: number | null = null;
+  /** `cost-state` lines read and not yet dated: each waits for a line that follows it or the file's end (DB-40, DB-44). */
+  private endsPending = 0;
+  /** The latest `aiTitle`, cleaned and capped. */
+  private latestTitle: string | undefined;
+  /** The newest turn-end line: its time, and whether it carried a pending background agent (DB-59). */
+  private turnEnd: { readonly t: number; readonly agentsPending: boolean } | null = null;
+  /** Main `Bash` calls whose result is not read yet: only such a result can open a task (DB-72). */
+  private readonly bashCalls = new Set<string>();
+  /** Background shell tasks not yet reported, by task id, with their start (DB-68, DB-72). */
+  private readonly tasks = new Map<string, number>();
 
   /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
   private readonly spool: Tail | undefined;
@@ -291,9 +325,12 @@ export class Ingest {
     // A line skipped here shorts no total, since this file makes no record, but it can hide a call.
     if (main.skipped > 0) this.gate.checkMain(undefined);
     if (main.restarted) this.resetMain();
-    for (const text of main.lines) this.takeMainLine(text);
-    const listed = this.discover();
     const records: SourceRecord[] = [];
+    for (const text of main.lines) this.takeMainLine(text, records);
+    // DB-40: an end nothing followed by the file's end is dated by the file's mtime at this read, which is at
+    // or after every line written before the close (C-7: 315 of 315 closed sessions, 230 with subagents).
+    if (this.endsPending > 0 && !main.more && main.refusal === undefined) this.dateEnds(Math.floor(main.mtimeMs), records);
+    const listed = this.discover();
     let left = budget - main.bytes;
     let more = main.more;
     for (const agent of listed ? this.agents.values() : []) {
@@ -345,10 +382,24 @@ export class Ingest {
     this.newestFileMs = Math.max(this.newestFileMs, mtimeMs);
   }
 
-  /** The main thread's state, for the view line's prompt (D147). */
+  /** The main thread's state, for the view line's prompt (D147). Its end is the latest of the spool's and the
+   *  transcript's (D311): either closes a prompt. */
   get mainThread(): MainFacts {
-    const { mainBlocks: blocks, mainCalls: calls, mainResults: results, mainInterrupts: interrupts, mainTicks: ticks, mainEnded: ended } = this;
+    const { mainBlocks: blocks, mainCalls: calls, mainResults: results, mainInterrupts: interrupts, mainTicks: ticks } = this;
+    const { mainEnded: spool, transcriptEnded: transcript } = this;
+    const ended = spool === null ? transcript : transcript === null ? spool : Math.max(spool, transcript);
     return { blocks, calls, results, interrupts, ticks, ended };
+  }
+
+  /** The session's latest `aiTitle`, cleaned and capped at `TITLE_CAP`, or undefined. */
+  get title(): string | undefined {
+    return this.latestTitle;
+  }
+
+  /** Your turn's facts (dashboard DB-59): read for every session, drawn only by the dashboard. */
+  get turn(): TurnFacts {
+    const { turnEnd } = this;
+    return { endedAt: turnEnd?.t ?? null, agentsPending: turnEnd?.agentsPending ?? false, tasks: new Map(this.tasks) };
   }
 
   /** A main transcript that starts over took the answers with it, so the prompts they answered go
@@ -362,6 +413,13 @@ export class Ingest {
     this.mainMessages.clear();
     this.answered.delete(null);
     this.callStart.delete(null);
+    // Read again from the top, the end is dated again by what is read then: the restart exception (D311, §5.3).
+    this.transcriptEnded = null;
+    this.endsPending = 0;
+    this.latestTitle = undefined;
+    this.turnEnd = null;
+    this.bashCalls.clear();
+    this.tasks.clear();
   }
 
   /** D151: the follower's witness that a hook ran. A person's answer in a transcript with no prompt
@@ -429,15 +487,22 @@ export class Ingest {
   }
 
   /** Only a call that succeeded promises a file: a failed one spawns nothing (7 real sessions). */
-  private takeMainLine(text: string): void {
+  private takeMainLine(text: string, records: SourceRecord[]): void {
     const tools = text.includes('tool_use') || text.includes('tool_result');
     // A line with usage and no tool says only that a request was made (D147); an interrupt marker,
     // that a prompt was refused (D149). Neither is gated: the gate covers the tool lines this file
     // was read for, and a bad text line hides no call.
-    if (!tools && !text.includes('"usage"') && !text.includes('[Request interrupted')) return;
+    const watched = tools || text.includes('"usage"') || text.includes('[Request interrupted');
+    // D311 and the dashboard's your turn (§5.7): the session's end, its title, the turn-end line and a
+    // background task's report. Each is matched again on the parsed line, so a tool result quoting one opens nothing.
+    const notified = text.includes(NOTIFICATION);
+    const session = notified || text.includes('"type":"cost-state"') || text.includes('"type":"ai-title"') || text.includes('"subtype":"turn_duration"');
+    if (!watched && !session) return;
     const line = parse(text);
     if (tools) this.gate.checkMain(line);
     if (line === undefined) return;
+    this.watchSession(line, text, watched && !notified, records);
+    if (!watched) return;
     this.watchMain(line);
     if (!tools) return;
     this.gate.noteVersion(line);
@@ -450,6 +515,64 @@ export class Ingest {
         if (failed !== true) this.agentCallsMade += 1;
       }
     }
+  }
+
+  /**
+   * D311: a `cost-state` line is a session end. It carries no `timestamp` (C-6), so it waits, undated, for
+   * a main `user` or `assistant` line the old prefilter passes with a finite time, which dates it 1 ms before
+   * itself (DB-44, DB-65), or for the file's end (DB-40, in `poll`). A turn-end or `<task-notification>` line
+   * never follows, whatever its type: a `user` one is kept out by its content (8 of 450 ends would have been
+   * dated by a report written after the close). Then the title, the turn-end line, and the background tasks.
+   */
+  private watchSession(line: Doc, text: string, follows: boolean, records: SourceRecord[]): void {
+    const { type } = line;
+    const t = lineTime(line);
+    if (this.endsPending > 0 && follows && (type === 'user' || type === 'assistant') && Number.isFinite(t)) this.dateEnds(t - 1, records);
+    if (type === 'cost-state') this.endsPending += 1;
+    if (type === 'ai-title' && typeof line['aiTitle'] === 'string') {
+      const title = clean(line['aiTitle'].trim(), TITLE_CAP);
+      this.latestTitle = title === '' ? undefined : title;
+    }
+    if (type === 'system' && line['subtype'] === 'turn_duration' && Number.isFinite(t) && (this.turnEnd === null || t >= this.turnEnd.t)) {
+      const count = line['pendingBackgroundAgentCount'];
+      this.turnEnd = { t, agentsPending: typeof count === 'number' && count > 0 };
+    }
+    this.watchTasks(line, text, t);
+  }
+
+  /**
+   * DB-72: a task opens on a main `Bash` call's own result carrying `toolUseResult.backgroundTaskId`, set
+   * whether the call asked for the background or Claude Code moved it there at its timeout; its start is that
+   * result line's time. Text holding the acknowledgement anywhere else opens nothing. It closes on its report,
+   * on a `queue-operation`, `user` or `attachment` line.
+   */
+  private watchTasks(line: Doc, text: string, t: number): void {
+    const { type } = line;
+    if (type === 'assistant') {
+      for (const block of blocksOf(line)) {
+        if (block['type'] === 'tool_use' && block['name'] === 'Bash' && typeof block['id'] === 'string') this.bashCalls.add(block['id']);
+      }
+    }
+    if (type === 'user') {
+      const result = line['toolUseResult'];
+      const task = isDoc(result) ? result['backgroundTaskId'] : undefined;
+      for (const block of blocksOf(line)) {
+        if (block['type'] !== 'tool_result' || typeof block['tool_use_id'] !== 'string' || !this.bashCalls.delete(block['tool_use_id'])) continue;
+        if (typeof task === 'string' && task !== '' && Number.isFinite(t)) this.tasks.set(task, t);
+      }
+    }
+    if (this.tasks.size > 0 && REPORT_LINES.has(type) && text.includes(NOTIFICATION)) {
+      for (const [, id] of text.matchAll(REPORTED)) this.tasks.delete(id as string);
+    }
+  }
+
+  /** Dates every pending end at `t` and sends each to `fold` as a `SessionEnd` with reason `exit`, once. */
+  private dateEnds(t: number, records: SourceRecord[]): void {
+    for (let n = 0; n < this.endsPending; n += 1) {
+      records.push({ event: 'SessionEnd', t_recv: t / 1000, payload: { session_id: this.binding.sessionId, reason: 'exit' } });
+    }
+    this.endsPending = 0;
+    this.transcriptEnded = Math.max(this.transcriptEnded ?? t, t);
   }
 
   /** False when the folder is a link: nothing is read through it, known agents included. */

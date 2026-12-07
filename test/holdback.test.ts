@@ -132,14 +132,14 @@ test('h4: one chunk a read draws what one whole read draws, and M1 ends at its l
   s.write(docs);
   const chunked = new Ingest(s.binding);
   // The precondition: the first read passes the prompt, holds M1's first line, and has not reached its last.
-  const first = chunked.poll(1);
+  const first = chunked.poll(CHUNK);
   assert.equal(first.more, true);
   assert.ok(uuids(first.records).includes('prompt'), 'the padding line is passed on');
   assert.ok(!uuids(first.records).includes(M1_FIRST), 'M1 is held');
   const consumed = chunked.consumed(AGENT) as number;
   assert.ok(consumed >= bytes(docs.slice(0, indexOfUuid(docs, M1_FIRST) + 1)), 'the read took M1\'s first line');
   assert.ok(consumed < bytes(docs.slice(0, indexOfUuid(docs, M1_LAST) + 1)), 'and not its last');
-  const rest = drain(chunked, 1);
+  const rest = drain(chunked, CHUNK);
   const chunkedRecords = [...first.records, ...rest.polls.flat()];
   const whole = drain(new Ingest(s.binding)).polls.flat();
   assert.equal(drain(new Ingest(s.binding)).polls.length, 1, 'one read at READ_BUDGET takes the file');
@@ -160,7 +160,7 @@ test('h4: a message spanning three chunks is held across two reads and passed on
   const s = session();
   s.write(docs);
   const ingest = new Ingest(s.binding);
-  const { polls, more } = drain(ingest, 1);
+  const { polls, more } = drain(ingest, CHUNK);
   const firstAt = polls.findIndex((records) => uuids(records).includes(M1_FIRST));
   assert.ok(firstAt >= 2, `M1 waits two reads (passed at read ${firstAt})`);
   assert.ok(uuids(polls[firstAt] ?? []).includes(M1_LAST), 'and is passed on whole');
@@ -174,16 +174,16 @@ test('h4: a read the main transcript left no budget for keeps what is held', () 
   s.write(docs);
   writeFileSync(s.transcript, '');
   const ingest = new Ingest(s.binding);
-  const first = ingest.poll(1);
+  const first = ingest.poll(CHUNK);
   assert.ok(!uuids(first.records).includes(M1_FIRST), 'M1 is held');
   // The main transcript grows past a chunk, so the next poll spends its budget there first.
   appendFileSync(s.transcript, text([user('main', 0, 'z'.repeat(1.5 * CHUNK))]));
   const before = ingest.consumed(AGENT);
-  const starved = ingest.poll(1);
+  const starved = ingest.poll(CHUNK);
   assert.equal(ingest.consumed(AGENT), before, 'the agent read got no bytes');
   assert.equal(starved.more, true);
   assert.deepEqual(uuids(starved.records), [], 'nothing held is passed on');
-  const rest = drain(ingest, 1).polls.flat();
+  const rest = drain(ingest, CHUNK).polls.flat();
   assert.deepEqual(factsOf([...first.records, ...rest]), factsOf(drain(new Ingest(s.binding)).polls.flat()));
 });
 
@@ -192,15 +192,15 @@ test('h4: a refused file keeps what is held until a read of it succeeds', (t) =>
   const s = session();
   s.write(docs);
   const ingest = new Ingest(s.binding);
-  const first = ingest.poll(1);
+  const first = ingest.poll(CHUNK);
   assert.ok(!uuids(first.records).includes(M1_FIRST), 'M1 is held');
   chmodSync(s.file, 0o000);
   t.after(() => chmodSync(s.file, 0o644));
-  const refused = ingest.poll(1);
+  const refused = ingest.poll(CHUNK);
   assert.equal(ingest.refused, 1, 'the file is refused');
   assert.deepEqual(uuids(refused.records), [], 'nothing held is passed on');
   chmodSync(s.file, 0o644);
-  const rest = drain(ingest, 1).polls.flat();
+  const rest = drain(ingest, CHUNK).polls.flat();
   assert.deepEqual(factsOf([...first.records, ...rest]), factsOf(drain(new Ingest(s.binding)).polls.flat()));
 });
 
@@ -209,14 +209,14 @@ test('h4: a restart while lines are held drops them, and the re-read equals a fr
   const s = session();
   s.write(docs);
   const ingest = new Ingest(s.binding);
-  const first = ingest.poll(1);
+  const first = ingest.poll(CHUNK);
   assert.ok(!uuids(first.records).includes(M1_FIRST), 'M1 is held');
   // The file is replaced by a shorter one: the prompt, then a different message, M3.
   const replacement = [...docs.slice(0, 2), assistant('m3', 5, 'msg_M3', 40, [read('r9')]), user('res-r9', 6, [result('r9')])];
   const next = join(s.dir, 'next.jsonl');
   writeFileSync(next, text(replacement));
   renameSync(next, s.file);
-  const rest = drain(ingest, 1).polls.flat();
+  const rest = drain(ingest, CHUNK).polls.flat();
   assert.ok(!uuids(rest).includes(M1_FIRST), 'the held M1 is gone with the file');
   const fresh = drain(new Ingest(s.binding)).polls.flat();
   assert.deepEqual(factsOf([...first.records, ...rest]), factsOf(fresh));
@@ -229,7 +229,7 @@ test('h4: held lines over READ_BUDGET are passed on whole, before the next messa
   assert.ok(bytes(docs.slice(indexOfUuid(docs, M1_FIRST), indexOfUuid(docs, 'm2-think'))) > READ_BUDGET, 'M1 outgrows the cap');
   const s = session();
   s.write(docs);
-  const { polls, more } = drain(new Ingest(s.binding), 1);
+  const { polls, more } = drain(new Ingest(s.binding), CHUNK);
   const firstAt = polls.findIndex((records) => uuids(records).includes(M1_FIRST));
   assert.ok(firstAt >= 0 && more[firstAt] === true, `M1's first line is passed while the file has more (read ${firstAt})`);
   assert.ok(!polls.slice(0, firstAt + 1).some((records) => uuids(records).includes('m2-think')), 'before the next message was read');

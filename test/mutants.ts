@@ -40,6 +40,7 @@ const REPORT = 'src/report.ts';
 const SPOOL = 'src/spool.ts';
 const INSTALL = 'src/install.ts';
 const INGEST = 'src/ingest.ts';
+const TAIL = 'src/tail.ts';
 const BINDING = 'src/binding.ts';
 const SESSIONS = 'src/sessions.ts';
 const ANCESTRY = 'src/ancestry.ts';
@@ -5477,7 +5478,7 @@ function count(value: number): string {
 `, to: `` },
   { file: INGEST, name: `the interrupt marker is never kept`, from: `    if (interrupted(blocks)) this.mainInterrupts.push(t);
 `, to: `` },
-  { file: INGEST, name: `the interrupt marker never passes the filter`, from: ` && !text.includes('[Request interrupted')) return;`, to: `) return;` },
+  { file: INGEST, name: `the interrupt marker never passes the filter`, from: ` || text.includes('[Request interrupted');`, to: `;` },
   { file: INGEST, name: `a subagent prompt blocks the main thread`, from: `if (event === 'PermissionRequest' && payload['agent_id'] === undefined) this.mainBlocks.push`, to: `if (event === 'PermissionRequest') this.mainBlocks.push` },
   { file: INGEST, name: `the session end leaves the main prompt`, from: `    if (event === 'SessionEnd') this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
 `, to: `` },
@@ -5492,7 +5493,7 @@ function count(value: number): string {
         this.mainEnded = null;
 `, to: `        this.agentPrompts.clear();
 ` },
-  { file: INGEST, name: `a text-only request is never read`, from: `if (!tools && !text.includes('"usage"') &&`, to: `if (!tools &&` },
+  { file: INGEST, name: `a text-only request is never read`, from: `const watched = tools || text.includes('"usage"') ||`, to: `const watched = tools ||` },
   { file: INGEST, name: `a text line is gated`, from: `    if (tools) this.gate.checkMain(line);`, to: `    this.gate.checkMain(line);` },
   { file: VIEW_LINE, name: `the main prompt is never drawn`, from: `  if (view.mainBlocked !== undefined && view.mainBlocked !== null) parts.push(\`main ⏸ BLOCKED \${view.mainBlocked}\`);
   const faults`, to: `  const faults` },
@@ -7809,8 +7810,8 @@ function count(value: number): string {
   {
     file: TTY,
     name: `the live view carries no clock`,
-    from: `mainBlocked, mainActive: mainActiveAt(pipeline.mainThread), clock: clockForms(now) };`,
-    to: `mainBlocked, mainActive: mainActiveAt(pipeline.mainThread) };`,
+    from: `mainBlocked, mainActive: mainActivityAt(pipeline.mainThread), clock: clockForms(now) };`,
+    to: `mainBlocked, mainActive: mainActivityAt(pipeline.mainThread) };`,
   },
   {
     file: 'src/clock.ts',
@@ -8200,11 +8201,51 @@ function count(value: number): string {
   { file: DERIVE, name: `the main thread's later work does not clear the session end (spec 6.2)`, from: `if (mainActive !== null && mainActive > ended.t) return null;`, to: `` },
   { file: DERIVE, name: `a main thread's work at the end clears it (spec 6.2)`, from: `if (mainActive !== null && mainActive > ended.t) return null;`, to: `if (mainActive !== null && mainActive >= ended.t) return null;` },
   { file: DERIVE, name: `a main call is no main activity (spec 6.2)`, from: `return [...ticks, ...calls.map((c) => c.t)].reduce`, to: `return [...ticks, ...calls.map(() => 0)].reduce` },
-  { file: TTY, name: `the view line is given no main activity (spec 6.2)`, from: `mainActive: mainActiveAt(pipeline.mainThread), clock`, to: `mainActive: null, clock` },
+  { file: TTY, name: `the view line is given no main activity (spec 6.2)`, from: `mainActive: mainActivityAt(pipeline.mainThread), clock`, to: `mainActive: null, clock` },
   { file: INGEST, name: `an agent's call times survive its file restarting (D291)`, from: `        this.callStart.delete(agent.id);\n`, to: `` },
   { file: INGEST, name: `the main's call times survive its transcript restarting (D291)`, from: `    this.callStart.delete(null);\n`, to: `` },
   { file: INGEST, name: `an agent's answer reads the main thread's call times (D291)`, from: `(this.callStart.get(who)?.get(a.call) ?? a.t)`, to: `(this.callStart.get(null)?.get(a.call) ?? a.t)` },  // DA-0 (DB-48): the header's title is bold, its count is attention, and no pane cell changes.
   { file: COMPOSE, name: `DA-0: row 0 drops the header spans`, from: `put(canvas, marks, 0, 0, top, topSpans);`, to: `put(canvas, marks, 0, 0, top);` },
   { file: STYLE, name: `DA-0: bold leaks onto a grounded pane's cells`, from: `return fg === undefined ? {} : { fg, bg: palette.ground };`, to: `return fg === undefined ? {} : { fg, bg: palette.ground, bold: true };` },
   { file: STYLE, name: `DA-0: sgr drops bold`, from: `style.bold === true ? '1' : null`, to: `null` },
+  // DA-2 (dashboard spec §7, D311, DB-31, DB-39, DB-59..DB-72): each control the spec's DA-2 row names, as a mutant.
+  { file: TAIL, name: `DA-2: Tail.read reads whole chunks past its budget`, from: `Math.min(chunk.length, stat.size - this.offset, budget - bytes)`, to: `Math.min(chunk.length, stat.size - this.offset)` },
+  { file: INGEST, name: `DA-2: the spool is read with the whole budget, before the transcript has been read`, from: `const read = this.spool.read(left);`, to: `const read = this.spool.read(budget);` },
+  { file: INGEST, name: `DA-2: a cost-state needs a request before it`, from: `if (type === 'cost-state') this.endsPending += 1;`, to: `if (type === 'cost-state' && this.mainTicks.length > 0) this.endsPending += 1;` },
+  { file: INGEST, name: `DA-2: an end is dated by the request before it`, from: `if (type === 'cost-state') this.endsPending += 1;`, to: `if (type === 'cost-state') { this.endsPending += 1; this.dateEnds(this.mainTicks[this.mainTicks.length - 1] ?? 0, records); }` },
+  { file: INGEST, name: `DA-2: a following line's time need not be finite`, from: `(type === 'user' || type === 'assistant') && Number.isFinite(t)) this.dateEnds`, to: `(type === 'user' || type === 'assistant')) this.dateEnds` },
+  { file: INGEST, name: `DA-2: any line the prefilter passes follows a cost-state (DB-65)`, from: `if (this.endsPending > 0 && follows && (type === 'user' || type === 'assistant') && Number.isFinite(t))`, to: `if (this.endsPending > 0 && Number.isFinite(t))` },
+  { file: INGEST, name: `DA-2: a user or assistant line follows whatever it holds (DB-65)`, from: `this.watchSession(line, text, watched && !notified, records);`, to: `this.watchSession(line, text, watched, records);` },
+  { file: INGEST, name: `DA-2: a pending end is never dated at the file's end`, from: `if (this.endsPending > 0 && !main.more && main.refusal === undefined) this.dateEnds(`, to: `if (false) this.dateEnds(` },
+  { file: INGEST, name: `DA-2: a pending end is dated before the file's end`, from: `if (this.endsPending > 0 && !main.more && main.refusal === undefined) this.dateEnds(`, to: `if (this.endsPending > 0 && main.refusal === undefined) this.dateEnds(` },
+  { file: INGEST, name: `DA-2: a restarted main transcript keeps its end`, from: `    this.transcriptEnded = null;\n`, to: `` },
+  { file: INGEST, name: `DA-2: a restarted main transcript keeps a pending end`, from: `    this.endsPending = 0;\n    this.latestTitle`, to: `    this.latestTitle` },
+  { file: INGEST, name: `DA-2: a spool restart drops the transcript end`, from: `        this.mainEnded = null;\n`, to: `        this.mainEnded = null;\n        this.transcriptEnded = null;\n` },
+  { file: INGEST, name: `DA-2: the main thread's end ignores the transcript`, from: `const ended = spool === null ? transcript : transcript === null ? spool : Math.max(spool, transcript);`, to: `const ended = spool;` },
+  { file: INGEST, name: `DA-2: the earlier of the two ends stands`, from: `transcript === null ? spool : Math.max(spool, transcript);`, to: `transcript === null ? spool : Math.min(spool, transcript);` },
+  { file: DERIVE, name: `DA-2: a main spool prompt is no activity (DB-39)`, from: `return prompt === null ? active : active === null ? prompt : Math.max(prompt, active);`, to: `return active;` },
+  { file: DERIVE, name: `DA-2: an agent's spool prompt is no activity (DB-39)`, from: ` || [...blocks.values()].some((block) => block.t > ended.t),`, to: `,` },
+  { file: INGEST, name: `DA-2: the first title wins`, from: `      this.latestTitle = title === '' ? undefined : title;`, to: `      this.latestTitle ??= title === '' ? undefined : title;` },
+  { file: INGEST, name: `DA-2: a title is not cleaned`, from: `const title = clean(line['aiTitle'].trim(), TITLE_CAP);`, to: `const title = Array.from(line['aiTitle'].trim()).slice(0, TITLE_CAP).join('');` },
+  { file: INGEST, name: `DA-2: a title has no cap`, from: `const title = clean(line['aiTitle'].trim(), TITLE_CAP);`, to: `const title = clean(line['aiTitle'].trim(), Infinity);` },
+  { file: INGEST, name: `DA-2: a restarted main transcript keeps its title`, from: `    this.latestTitle = undefined;\n`, to: `` },
+  { file: INGEST, name: `DA-2: the turn-end line never passes the filter`, from: ` || text.includes('"subtype":"turn_duration"')`, to: `` },
+  { file: INGEST, name: `DA-2: the pending count is never read`, from: `this.turnEnd = { t, agentsPending: typeof count === 'number' && count > 0 };`, to: `this.turnEnd = { t, agentsPending: false };` },
+  { file: INGEST, name: `DA-2: a turn-end line's time need not parse`, from: `line['subtype'] === 'turn_duration' && Number.isFinite(t) &&`, to: `line['subtype'] === 'turn_duration' &&` },
+  { file: INGEST, name: `DA-2: a restarted main transcript keeps its turn end`, from: `    this.turnEnd = null;\n`, to: `` },
+  { file: INGEST, name: `DA-2: a restarted main transcript keeps its tasks`, from: `    this.tasks.clear();\n`, to: `` },
+  {
+    file: INGEST,
+    name: `DA-2: the acknowledgement phrase in any tool result opens a task (DB-72)`,
+    from: `      const task = isDoc(result) ? result['backgroundTaskId'] : undefined;
+      for (const block of blocksOf(line)) {
+        if (block['type'] !== 'tool_result' || typeof block['tool_use_id'] !== 'string' || !this.bashCalls.delete(block['tool_use_id'])) continue;`,
+    to: `      const task = /running in background with ID: (\\w+)/.exec(text)?.[1];
+      for (const block of blocksOf(line)) {
+        if (block['type'] !== 'tool_result' || typeof block['tool_use_id'] !== 'string') continue;`,
+  },
+  { file: INGEST, name: `DA-2: a task opens only on run_in_background (DB-72)`, from: `if (block['type'] === 'tool_use' && block['name'] === 'Bash' && typeof block['id'] === 'string') this.bashCalls.add`, to: `if (block['type'] === 'tool_use' && block['name'] === 'Bash' && typeof block['id'] === 'string' && isDoc(block['input']) && block['input']['run_in_background'] === true) this.bashCalls.add` },
+  { file: INGEST, name: `DA-2: only a queue-operation line reports a task`, from: `new Set(['queue-operation', 'user', 'attachment'])`, to: `new Set(['queue-operation'])` },
+  { file: INGEST, name: `DA-2: the prefilter admits only queue-operation reports`, from: `const notified = text.includes(NOTIFICATION);`, to: `const notified = text.includes(NOTIFICATION) && text.includes('"type":"queue-operation"');` },
+  { file: INGEST, name: `DA-2: a report on any line type closes a task`, from: `if (this.tasks.size > 0 && REPORT_LINES.has(type) && text.includes(NOTIFICATION))`, to: `if (this.tasks.size > 0 && text.includes(NOTIFICATION))` },
 ];

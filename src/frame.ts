@@ -26,7 +26,7 @@ export interface Status {
   readonly turn?: number;
   /** The main thread's open prompt, by age (D147). */
   readonly mainBlocked?: string | null;
-  /** When the main thread last acted, in ms (`mainActiveAt`): a session end it works after no longer stands (spec 6.2). */
+  /** When the main thread last acted, in ms (`mainActivityAt`: a request, a call or a spool prompt, DB-39): a session end it works after no longer stands (spec 6.2). */
   readonly mainActive?: number | null;
   /** False where no key works, as in `preview`'s printed frame (D170). */
   readonly keys?: boolean;
