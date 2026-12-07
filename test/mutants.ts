@@ -31,6 +31,7 @@ const WAVE = 'src/wave.ts';
 // No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
 // must-die control refuses them. Spawned tests in `test/cli.test.ts` hold the CLI.
 const TTY = 'src/tty.ts';
+const PIPELINE = 'src/pipeline.ts';
 const STYLE = 'src/style.ts';
 const SPRITE = 'src/sprite.ts';
 const INTERACT = 'src/interact.ts';
@@ -2969,7 +2970,7 @@ function count(value: number): string {
     to: `painted: new Map(),`,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `a normalize failure is fatal`,
     from: `      } catch {
         // The record is what failed`,
@@ -2978,7 +2979,7 @@ function count(value: number): string {
         // The record is what failed`,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `a nameless failure is fatal`,
     from: `const agent = typeof named === 'string' ? named : 'unknown';`,
     to: `const agent = (record as { payload: { agent_id: string } }).payload.agent_id;`,
@@ -2986,14 +2987,14 @@ function count(value: number): string {
   {
     file: TTY,
     name: `fold skips go unmarked`,
-    from: `for (const part of [skipped, this.facts.skipped, this.failed]) add(all, part);`,
-    to: `for (const part of [skipped, this.failed]) add(all, part);`,
+    from: `for (const part of [skipped, pipeline.facts.skipped, pipeline.failed]) add(all, part);`,
+    to: `for (const part of [skipped, pipeline.failed]) add(all, part);`,
   },
   {
     file: TTY,
     name: `normalize skips go unmarked`,
-    from: `for (const part of [skipped, this.facts.skipped, this.failed]) add(all, part);`,
-    to: `for (const part of [skipped, this.facts.skipped]) add(all, part);`,
+    from: `for (const part of [skipped, pipeline.facts.skipped, pipeline.failed]) add(all, part);`,
+    to: `for (const part of [skipped, pipeline.facts.skipped]) add(all, part);`,
   },
   {
     file: TTY,
@@ -3004,13 +3005,13 @@ function count(value: number): string {
   {
     file: TTY,
     name: `no hooks waits for an agent (the pre-D151 rule)`,
-    from: `...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),`,
-    to: `...(this.facts.instances.size > 0 && (this.hookState === 'none' || this.hookState === 'dead') ? [NO_HOOKS] : []),`,
+    from: `...(hookState === 'none' || hookState === 'dead' ? [NO_HOOKS] : []),`,
+    to: `...(this.pipeline.facts.instances.size > 0 && (hookState === 'none' || hookState === 'dead') ? [NO_HOOKS] : []),`,
   },
   {
     file: TTY,
     name: `no hooks never said`,
-    from: `...(this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS] : []),`,
+    from: `...(hookState === 'none' || hookState === 'dead' ? [NO_HOOKS] : []),`,
     to: ``,
   },
   {
@@ -3115,6 +3116,36 @@ function count(value: number): string {
     name: `the poll is slow`,
     from: `export const POLL_MS = 250;`,
     to: `export const POLL_MS = 1000;`,
+  },
+  {
+    file: TTY,
+    name: `the hand-over drops failed (DA-1)`,
+    from: `const failed = [...this.pipeline.failed.values()].reduce(`,
+    to: `const failed = [...new Map<string, number>().values()].reduce(`,
+  },
+  {
+    file: TTY,
+    name: `a seed ui is ignored (DA-1)`,
+    from: `this.ui = seed.ui ?? {};`,
+    to: `this.ui = {};`,
+  },
+  {
+    file: TTY,
+    name: `a given surround is ignored (DA-1)`,
+    from: `this.surround = seed.surround ?? new Surround(`,
+    to: `this.surround = new Surround(`,
+  },
+  {
+    file: TTY,
+    name: `a view ticks a surround it was given (DA-1)`,
+    from: `if (this.ownSurround) this.surround.tick();`,
+    to: `this.surround.tick();`,
+  },
+  {
+    file: TTY,
+    name: `a view never ticks its own surround (DA-1)`,
+    from: `if (this.ownSurround) this.surround.tick();`,
+    to: ``,
   },
   {
     file: OPEN_PANE,
@@ -3415,11 +3446,11 @@ function count(value: number): string {
     to: `(!replaying && (changed || due || wasReplaying))`,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `an empty poll folds anyway`,
-    from: `    if (events.length > 0) this.facts = foldAll(this.facts, events);
+    from: `    if (events.length > 0) this.folded = foldAll(this.folded, events);
     // Reports are read`,
-    to: `    this.facts = foldAll(this.facts, events);
+    to: `    this.folded = foldAll(this.folded, events);
     // Reports are read`,
     equivalent: `\`foldAll\` over no events returns facts equal in content to its input; only object identity differs, and nothing reads it`,
   },
@@ -4337,7 +4368,7 @@ function count(value: number): string {
   {
     file: TTY,
     name: `a key before a quit is lost`,
-    from: `      follower.press(press);
+    from: `      view.press(press);
       moved = true;`,
     to: `      moved = true;`,
   },
@@ -4688,14 +4719,14 @@ function count(value: number): string {
     to: `const body = undefined;`,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `reports are never read`,
     from: `    if (!more) this.readReports();
 `,
     to: ``,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `reports are read mid-replay`,
     from: `    if (!more) this.readReports();
 `,
@@ -4704,26 +4735,26 @@ function count(value: number): string {
     equivalent: `Reading before the poll catches up reads a file the next poll still grows, so the report is read again then: the facts end the same, at more reads. A cost, which tests don't measure, not a behaviour.`,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `a running agent’s report is read`,
-    from: `      if (!finished(atEnd(raw, this.facts.ends).life)) continue;
+    from: `      if (!finished(atEnd(raw, this.folded.ends).life)) continue;
 `,
     to: ``,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `a report is never read again`,
     from: `this.readAt.get(id) === consumed`,
     to: `this.readAt.has(id)`,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `a refused read marks the report read`,
     from: `if (read === undefined || read.ok || read.reason !== 'gone') this.readAt.set(id, consumed);`,
     to: `this.readAt.set(id, consumed);`,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `a changed-shape read is retried every poll`,
     from: `if (read === undefined || read.ok || read.reason !== 'gone') this.readAt.set(id, consumed);`,
     to: `if (read !== undefined && read.ok) this.readAt.set(id, consumed);`,
@@ -5308,32 +5339,32 @@ function count(value: number): string {
   {
     file: TTY,
     name: `drift is silent`,
-    from: `...(this.hookState === 'drift' ? [HOOK_DRIFT] : []),`,
+    from: `...(hookState === 'drift' ? [HOOK_DRIFT] : []),`,
     to: ``,
   },
   {
     file: TTY,
     name: `a dead hook reads as live`,
-    from: `this.hookState === 'none' || this.hookState === 'dead' ? [NO_HOOKS]`,
-    to: `this.hookState === 'none' ? [NO_HOOKS]`,
+    from: `hookState === 'none' || hookState === 'dead' ? [NO_HOOKS]`,
+    to: `hookState === 'none' ? [NO_HOOKS]`,
   },
   {
     file: TTY,
     name: `waits never show`,
-    from: `const hooks = this.hookState === 'ok' || this.hookState === 'drift' || this.hookState === 'outdated';`,
+    from: `const hooks = hookState === 'ok' || hookState === 'drift' || hookState === 'outdated';`,
     to: `const hooks = false;`,
   },
   {
     file: TTY,
     name: `the install is never looked at`,
-    from: `    if (this.hookWatch !== undefined) this.hookState = this.hookWatch.state();
+    from: `    if (this.hooks !== undefined) this.hookState = this.hooks.state();
 `,
     to: ``,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `the spool is never read`,
-    from: `this.ingest = new Ingest(binding, options.spool);`,
+    from: `this.ingest = new Ingest(binding, spool);`,
     to: `this.ingest = new Ingest(binding);`,
   },
   {
@@ -5400,8 +5431,8 @@ function count(value: number): string {
   { file: INSTALL, name: `every wrong copy reads as a prefix mismatch`, from: `refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global')`, to: `refuse('prefix_mismatch')` },
   // --- D147, D149: the main thread's prompt on the view line ---------------------------------------
   // D147's own failure, put back: a prompt counts only once something of its call is on disk.
-  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
-`, to: `export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
+  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+`, to: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
   if (ticks.length === 0 && results.length === 0) return null;
 ` },
   { file: DERIVE, name: `a result at the prompt's instant answers it`, from: `left.findIndex((r) => r.t > block &&`, to: `left.findIndex((r) => r.t >= block &&` },
@@ -5417,12 +5448,30 @@ function count(value: number): string {
   // D147's rule, put back: only a result a person's source is on answers, so a No or an Esc leaves it.
   { file: INGEST, name: `only a sourced result answers (the D147 rule)`, from: `if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });`, to: `if (block['type'] === 'tool_result' && line['permissionDecision'] !== undefined) this.mainResults.push({ id: null, t });` },
   { file: INGEST, name: `a main result is never kept`, from: `if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });`, to: `` },
-  // D152.
-  { file: DERIVE, name: `the call window is ignored`, from: `c.t >= block - CALL_WINDOW_MS && `, to: `` },
-  { file: DERIVE, name: `a call and its result each close a prompt`, from: `      used.add(asked.id);
-      continue;`, to: `      continue;` },
-  { file: DERIVE, name: `an earlier call with its result before the prompt closes it`, from: ` && !results.some((r) => r.id === c.id && r.t < block)`, to: `` },
-  { file: DERIVE, name: `a call after the prompt closes it`, from: `&& c.t <= block `, to: `` },
+  // DB-74 (C-9): a call closes no main prompt. D152's rule, put back, is the control: it closed every prompt
+  // whose call is on disk before it, which on C-9's build is every main prompt.
+  { file: DERIVE, name: `D152's call window put back (DB-74 control)`, from: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+  const left = [...results].sort((a, b) => a.t - b.t);
+  const used = new Set<string>(); // Ids a prompt already used up by its result.
+  const over = (block: number) =>
+    interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
+  for (const block of [...blocks].sort((a, b) => a - b)) {
+`, to: `export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
+  const left = [...results].sort((a, b) => a.t - b.t);
+  const used = new Set<string>(); // Ids a prompt already used up by its result.
+  const over = (block: number) =>
+    interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
+  for (const block of [...blocks].sort((a, b) => a - b)) {
+    const asked = calls
+      .filter((c) => !used.has(c.id) && c.t >= block - 5000 && c.t <= block && !results.some((r) => r.id === c.id && r.t < block))
+      .sort((a, b) => b.t - a.t)[0];
+    if (asked !== undefined) {
+      used.add(asked.id);
+      continue;
+    }
+` },
+  { file: DERIVE, name: `a result id closes every prompt it meets`, from: `      if (answer.id !== null) used.add(answer.id);
+`, to: `` },
   { file: INGEST, name: `a main call is never kept`, from: `if (block['type'] === 'tool_use' && typeof block['id'] === 'string') this.mainCalls.push({ id: block['id'], t });`, to: `` },
   { file: INGEST, name: `a restarted main transcript keeps its calls`, from: `    this.mainCalls = [];
 `, to: `` },
@@ -5485,7 +5534,11 @@ function count(value: number): string {
   { file: FINDINGS, name: `findings take the longest shape again (D288)`, from: `return roots.flatMap(shapes)[0] ?? null;`, to: `const all = roots.flatMap(shapes); return all.length === 0 ? null : all.reduce((best, list) => (list.length > best.length ? list : best));` },
   { file: FINDINGS, name: `a transcript tail is read for findings (D289)`, from: `m.source === 'transcript_tail' ? undefined : found`, to: `found` },
   { file: INGEST, name: `any source starting user is an answer`, from: `!ANSWERED.has(said['source'])`, to: `!String(said['source']).startsWith('user')` },
-  { file: TTY, name: `the silent check is given no install time`, from: `this.ingest.silent(now, this.hookWatch?.installedAt?.())`, to: `this.ingest.silent(now)` },
+  { file: TTY, name: `the silent check is given no install time`, from: `this.pipeline.silent(now, this.surround.installedAt())`, to: `this.pipeline.silent(now)` },
+  // D219: the build stamp rides in the version re-pin compares.
+  { file: INSTALL, name: `the build stamp is left out of the version (D219)`, from: `const ver = stamp === undefined ? version : \`\${version}+\${stamp}\`;`, to: `const ver = version;` },
+  { file: INSTALL, name: `a stamp of the wrong shape reads as none (D219)`, from: `if (found === null) throw new Refused('version');`, to: `if (found === null) return undefined;` },
+  { file: INSTALL, name: `a package with no stamp is refused (D219)`, from: `if ((error as { code?: unknown }).code === 'ENOENT') return undefined;`, to: `` },
   { file: INSTALL, name: `the watch knows no install time`, from: `return this.changedMs;`, to: `return undefined;` },
   { file: INSTALL, name: `a /1 entry reads as drift`, from: `if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.`, to: `if (this.entries.some((e) => e.legacy === true)) return 'drift';` },
   { file: INSTALL, name: `parseCommand trusts a pin argument that is not the pin recorded`, from: `  if (pinned !== pin) return undefined; // The pin argument is the pin recorded.`, to: `` },
@@ -7545,16 +7598,16 @@ function count(value: number): string {
   {
     file: TTY,
     name: `the view asks about no session's marker`,
-    from: `this.hookWatch?.failures?.(this.binding.sessionId)`,
-    to: `this.hookWatch?.failures?.('')`,
+    from: `this.surround.failures(this.pipeline.binding.sessionId)`,
+    to: `this.surround.failures('')`,
   },
   {
-    file: TTY,
+    file: PIPELINE,
     name: `one report that throws ends the follower`,
     from: `      } catch {
         // A throwing report counts once per file size, not once per poll.
         this.readAt.set(id, consumed);
-        this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
+        this.failures.set(id, (this.failures.get(id) ?? 0) + 1);
       }`,
     to: `      } catch (error) {
         throw error;
@@ -7634,7 +7687,7 @@ function count(value: number): string {
   {
     file: TTY,
     name: `an old machine-wide failure shows`,
-    from: `const machine = failures.machine !== undefined && failures.machine >= this.openedAt ? failures.machine : undefined;`,
+    from: `const machine = failures.machine !== undefined && failures.machine >= this.surround.openedAt ? failures.machine : undefined;`,
     to: `const machine = failures.machine;`,
   },
   {
@@ -7756,8 +7809,8 @@ function count(value: number): string {
   {
     file: TTY,
     name: `the live view carries no clock`,
-    from: `mainBlocked, mainActive: mainActiveAt(this.ingest.mainThread), clock: clockForms(now) };`,
-    to: `mainBlocked, mainActive: mainActiveAt(this.ingest.mainThread) };`,
+    from: `mainBlocked, mainActive: mainActiveAt(pipeline.mainThread), clock: clockForms(now) };`,
+    to: `mainBlocked, mainActive: mainActiveAt(pipeline.mainThread) };`,
   },
   {
     file: 'src/clock.ts',
@@ -7798,8 +7851,8 @@ function count(value: number): string {
   {
     file: TTY,
     name: `a machine-wide marker at the view's start is hidden`,
-    from: `failures.machine >= this.openedAt ? failures.machine : undefined;`,
-    to: `failures.machine > this.openedAt ? failures.machine : undefined;`,
+    from: `failures.machine >= this.surround.openedAt ? failures.machine : undefined;`,
+    to: `failures.machine > this.surround.openedAt ? failures.machine : undefined;`,
   },
   {
     file: TTY,
@@ -8147,7 +8200,7 @@ function count(value: number): string {
   { file: DERIVE, name: `the main thread's later work does not clear the session end (spec 6.2)`, from: `if (mainActive !== null && mainActive > ended.t) return null;`, to: `` },
   { file: DERIVE, name: `a main thread's work at the end clears it (spec 6.2)`, from: `if (mainActive !== null && mainActive > ended.t) return null;`, to: `if (mainActive !== null && mainActive >= ended.t) return null;` },
   { file: DERIVE, name: `a main call is no main activity (spec 6.2)`, from: `return [...ticks, ...calls.map((c) => c.t)].reduce`, to: `return [...ticks, ...calls.map(() => 0)].reduce` },
-  { file: TTY, name: `the view line is given no main activity (spec 6.2)`, from: `mainActive: mainActiveAt(this.ingest.mainThread), clock`, to: `mainActive: null, clock` },
+  { file: TTY, name: `the view line is given no main activity (spec 6.2)`, from: `mainActive: mainActiveAt(pipeline.mainThread), clock`, to: `mainActive: null, clock` },
   { file: INGEST, name: `an agent's call times survive its file restarting (D291)`, from: `        this.callStart.delete(agent.id);\n`, to: `` },
   { file: INGEST, name: `the main's call times survive its transcript restarting (D291)`, from: `    this.callStart.delete(null);\n`, to: `` },
   { file: INGEST, name: `an agent's answer reads the main thread's call times (D291)`, from: `(this.callStart.get(who)?.get(a.call) ?? a.t)`, to: `(this.callStart.get(null)?.get(a.call) ?? a.t)` },  // DA-0 (DB-48): the header's title is bold, its count is attention, and no pane cell changes.

@@ -465,6 +465,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A new build re-pins with `hooks install` and keeps the spools: the build stamps its version**
+  (`scripts/stamp.mjs`, `src/install.ts`, `src/cli.ts`, `package.json` `build`, README Upgrade; main spec
+  D219, Alex 2026-12-06, option A). D150 re-pins only when the version changed, and every pre-release
+  build is `0.0.0`, so every new build met the refusal, and its way through, `hooks uninstall` then
+  `hooks install`, deleted every spool: the prompts and session ends recorded until then (14 spool
+  folders on 2026-12-06, re-pinning the DB-74 build). `npm run build` now writes `dist/build-stamp.js`,
+  `<commit>[.dirty].<digest>` where the digest is of every other `.js` it built, framed as the pin frames
+  them; `versionOf` reads it, so the pinned version is `0.0.0+<stamp>`. Two builds differ exactly when
+  their code does, so a new build is a new version and install re-pins it; code changed in place keeps
+  the old stamp and is still refused, which keeps D150's meaning between builds. The stamp is a `.js`
+  under `dist`, so the pin, and the inline check in `settings.json`, cover it. A package built before
+  the stamp reads as its version alone; a stamp file of the wrong shape is refused. The refusal text
+  now names what is left (code changed under an unchanged stamp) and what uninstall costs.
+  - *Rejected (D219).* `hooks install --repin`: a public flag that blesses a change by hand, which
+    trains a re-pin without looking (perverse P2). Keeping uninstall then install but sparing the spools:
+    cheapest, and D150 still couldn't tell a build from a tampered one.
+  - *Tests.* The re-pin test now plants a spool, rewrites the stamp as a new build does, and expects
+    install to re-pin with the spool intact; it fails on `bc7f159`'s `versionOf`, as does a new test of
+    the stamp's shape (none reads as `0.0.0`; four wrong shapes are refused; install then writes
+    nothing). Mutants: the stamp left out of the version, a wrong shape read as none, no stamp refused.
+    `scripts/mutants.mjs` now stamps its copy after `tsc`, as `npm run build` does: it built with `tsc`
+    alone, so its copy had no stamp and the baseline went red on both new tests.
+
+- **A session's read is a `Pipeline`; `run()` drives any `View`** (`src/pipeline.ts`, `src/tty.ts`,
+  `src/cli.ts`; dashboard spec 0.1.12 §3 and §7 DA-1, DB-14). `Follower` held both one session's read
+  (the `Ingest`, the carry, the fold, failed counts, report reads) and its view (cursor, open pane, last
+  frame, hook state). The dashboard needs a row to own the read and a view to be built over it on entry
+  with no second read, so the read moved, unchanged, into `Pipeline`, and `Follower` takes one, plus an
+  optional seed (`ui`, the cursor a row kept; `surround`, hook state and version labels someone else
+  ticks). The hook watch, versions and the view's start moved into `Surround`: `follow`'s `Follower`
+  ticks its own each step, as before; a view given one never ticks it, so a dashboard reads hooks once
+  per tick for every row. `run(io, view: View)` takes the four members it calls (`step`, `replaying`,
+  `draw`, `press`) instead of the class, which TypeScript compared by name because of its private
+  members. `follow` builds one `Pipeline` and one `Follower`; nothing it shows changes.
+  - *What moved and what didn't.* `FollowOptions.spool` is gone: the spool belongs to the read, so it is
+    `Pipeline`'s second argument. `Follower.health()` and `notices()` stay on the view: they mix the
+    read's counts with hook state. 26 mutants re-anchored (13 to `pipeline.ts` unchanged, 13 against the
+    renamed reads in `tty.ts`; the spec estimated about 14), and five added for the hand-over: failed
+    counts dropped, the seed `ui` ignored, a given `Surround` ignored, ticked by the view, or an own one
+    never ticked. `tty.ts` did not shrink (594 → 597 lines): `Surround`, `View` and `FollowerSeed` took
+    the room the read left.
+
 - **README: the node digest on a shared-library node** (spec D301, issue 8e750ac8). On Homebrew's node,
   the file install digests is a ~130 KB launcher and the runtime is `libnode` beside it, which nothing
   digests or watches; the README's Hooks bullet says so and points at the Hardening deny rule for the
@@ -1569,6 +1611,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   spool line arriving more than 5 s after its answer also reads silent until it lands.
 
 ### Fixed
+
+- **`main ⏸ BLOCKED` shows again: a call no longer closes a main prompt** (`src/derive.ts`;
+  dashboard spec DB-74, C-9 lab probe 2026-12-06, specs `50b97e2a`). D152 read a main `tool_use` stamped
+  up to 5 s before a prompt as that prompt's answer, because D149 had measured the asking call's line
+  landing only after the answer (2026-11-09). C-9 found the opposite order: for 8 of 8 main prompts
+  (7 Bash, 1 `AskUserQuestion`) the call was on disk 63 to 85 ms before the `PermissionRequest`, while
+  the prompt stood, so `mainBlock` closed every main prompt as soon as it was read and `follow` showed no
+  `main ⏸ BLOCKED` at all. Both records name Claude Code 2.1.316; why the order differs is not known.
+  Now only a result, an interrupt, a new request or the session's end closes a main prompt;
+  `CALL_WINDOW_MS` is gone, and `MainFacts.calls` feeds `mainActiveAt` only.
+  - *What it costs (stated limit, Alex 2026-12-06).* Nothing is written at a Yes (C-9: an approved
+    20 s command wrote nothing anywhere until its result), so after a Yes `BLOCKED` stands until the
+    approved call returns. That is P-W2's case, the one D152 was built for. An `AskUserQuestion`'s
+    result follows its answer at once, and it is the only main prompt the spool holds in auto mode.
+    A sibling call made in the same message now clears the prompt when its *result* lands rather than
+    when its call does; the known-limit test pins that.
+  - *Tests.* D152's five call-window tests are replaced by four DB-74 tests (a call on disk 63 ms, 85 ms
+    and 5 s before, and at the instant, leaves the prompt standing; an approved run stands until its
+    result; one id closes one prompt; the sibling limit); all four fail on `main`'s rule. The end-to-end
+    P-W2 test in `tty.test.ts` now writes the call before the prompt and expects `BLOCKED` until the
+    result. Mutants: D152's four call-window mutants removed with the code they mutated; D152's rule put
+    back is the DB-74 control, and one id closing every prompt is added.
 
 - **A short label that fits whole is no longer dropped under the 8-cell floor** (`src/view_line.ts`; spec
   D310, Alex 2026-12-05). D294's floor was built literally: with under 8 cells of room the label went even

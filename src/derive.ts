@@ -120,7 +120,8 @@ export function blockState(agent: AgentFacts): BlockState {
   };
 }
 
-/** A main-thread `tool_use` the transcript holds, with the time of the line that carries it (D152). */
+/** A main-thread `tool_use` the transcript holds, with the time of the line that carries it. `mainActiveAt` reads it;
+ *  `mainBlock` no longer does (DB-74). */
 export interface MainCall {
   readonly id: string;
   readonly t: number;
@@ -132,16 +133,11 @@ export interface MainResult {
   readonly t: number;
 }
 
-/** How long before its prompt the asking call's line may be stamped (D152): the hook's own start-up.
- *  The 5 s bound is a margin over the 35 to 46 ms dependency-archaeologist D1 measured idle; it was
- *  not tested under load. */
-export const CALL_WINDOW_MS = 5000;
-
 /** What the main transcript and the spool say of the main thread's prompts (D147, D149, D152). Times in ms. */
 export interface MainFacts {
   /** A `PermissionRequest` with no `agent_id`: the main thread's prompt. */
   readonly blocks: readonly number[];
-  /** Each main `tool_use`, by id: the call a prompt asked about (D152). */
+  /** Each main `tool_use`, by id. Activity only: a call closes no prompt (DB-74). */
   readonly calls: readonly MainCall[];
   /** Each main `tool_result`, whoever or whatever produced it: approved, rejected, or run. */
   readonly results: readonly MainResult[];
@@ -154,39 +150,37 @@ export interface MainFacts {
 
 /**
  * The oldest standing main-thread prompt's start, or null. Oldest first, each prompt closes on the first of:
- * (a) the call it asked about landing (D152): an unused call stamped no more than 5 s before the prompt,
- * and not after it, with no result stamped before the prompt, the nearest such call first; it uses up
- * that id. (b) a result after it: the oldest unused result, whose id no earlier prompt used up (a result
- * naming no id is its own); it uses up its id. (c) an interrupt, a new request or the session's end.
- * A call and its own result share an id, so together they close one prompt, never two.
+ * (a) a result after it: the oldest unused result, whose id no earlier prompt used up (a result naming no
+ * id is its own); it uses up its id. (b) an interrupt, a new request or the session's end. A call closes
+ * nothing (DB-74).
  *
- * Read from the transcript as it is on disk, which is not the order things happened (D149, measured
- * live on Claude Code 2.1.316, 2026-11-09): while a main prompt is pending, the assistant line that
- * carries its `tool_use` is not written. It lands after the answer, stamped tens of ms before the
- * spool's `PermissionRequest`. D152 reads that as the answer: P-W2 (PROBE-RESULTS §14), an approved 30 s
- * Bash, had its call stamped 36 ms before the prompt and landing 3.8 s after the Yes, 27 s before the
- * result, and D149 alone kept `BLOCKED` up for the whole run. Nor is the person's answer always marked: a
- * Yes carries `permissionDecision.source`, but a No or an Esc writes an `is_error` result with none, then
- * the interrupt marker, and no new message. Hence any result, and the marker, close a prompt here too.
- * Limits: `BLOCKED` stands for the seconds the call takes to land, and any call stamped within 5 s before
- * the prompt with no result yet can close it early: one from an earlier message still running, or a
- * sibling made in parallel in the same message. Matching the prompt to its own call would need the call's
- * id, and the `PermissionRequest` payload carries none (measured on 2.1.314 and again on 2.1.316,
- * 2026-11-20; `PreToolUse` carries `tool_use_id`, but listening to it means a third hook, D63).
+ * Why a call closes nothing (DB-74, C-9, 2026-12-06): the asking call's line is on disk before its prompt
+ * shows. In the C-9 lab, every one of 8 main prompts (7 Bash, 1 `AskUserQuestion`) had its `tool_use` written
+ * 63 to 85 ms before the spool's `PermissionRequest` and already on disk while the prompt stood. D152 read a
+ * call stamped up to 5 s before a prompt as its answer, because D149 had measured the call landing only
+ * after the answer (live, 2026-11-09; P-W2, an approved 30 s Bash, had its call land 3.8 s after the Yes);
+ * under the order C-9 found, that rule closed every main prompt at once, and `main ⏸ BLOCKED` never showed.
+ * Both records name Claude Code 2.1.316; why the order differs is not known.
+ *
+ * Nor is the person's answer always marked: a Yes carries `permissionDecision.source`, but a No or an Esc
+ * writes an `is_error` result with none, then the interrupt marker, and no new message. Hence any result,
+ * and the marker, close a prompt.
+ *
+ * Limits. Nothing is written at a Yes (C-9: an approved 20 s command wrote nothing anywhere until its
+ * result), so after a Yes `BLOCKED` stands until the call's result: for as long as the approved command
+ * runs. An `AskUserQuestion`'s result follows its answer at once. Any result after the prompt not matched
+ * to an earlier one is taken for its answer, so a call still running from an earlier message, or one made
+ * in parallel in the same message, can clear the prompt early when it returns. Matching a prompt to its
+ * own call would need the call's id, and the `PermissionRequest` payload carries none (measured on 2.1.314
+ * and again on 2.1.316, 2026-11-20; `PreToolUse` carries `tool_use_id`, but listening to it means a third
+ * hook, D63).
  */
-export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
+export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
   const left = [...results].sort((a, b) => a.t - b.t);
-  const used = new Set<string>(); // Ids a prompt already used up, by their call or by their result.
+  const used = new Set<string>(); // Ids a prompt already used up by its result.
   const over = (block: number) =>
     interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
   for (const block of [...blocks].sort((a, b) => a - b)) {
-    const asked = calls
-      .filter((c) => !used.has(c.id) && c.t >= block - CALL_WINDOW_MS && c.t <= block && !results.some((r) => r.id === c.id && r.t < block))
-      .sort((a, b) => b.t - a.t)[0];
-    if (asked !== undefined) {
-      used.add(asked.id);
-      continue;
-    }
     const at = left.findIndex((r) => r.t > block && (r.id === null || !used.has(r.id)));
     if (at !== -1) {
       const [answer] = left.splice(at, 1) as [MainResult];

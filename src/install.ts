@@ -268,7 +268,17 @@ export function pinOf(packageDir: string, guard?: SignGuard): string {
   return hash.digest('hex');
 }
 
-/** `package.json`'s `version`: what re-pin compares (D150). `Refused` for one the signature can't carry. */
+/** The build's id that `scripts/stamp.mjs` writes into `dist/build-stamp.js` (D219): `<sha>[.dirty].<digest>`. */
+const STAMP_FILE = 'build-stamp.js';
+const STAMP_LINE = /^export const BUILD = '((?:[0-9a-f]{7,40}(?:\.dirty)?\.)?[0-9a-f]{12})';$/m;
+
+/**
+ * What re-pin compares (D150, D219): `package.json`'s `version`, and after `+` the build's stamp when `dist`
+ * has one. Every pre-release build is `0.0.0`; the stamp is the digest of what was built, so a new build is
+ * a new version and `hooks install` re-pins it with the spools kept, while code changed in place keeps the
+ * old stamp and is still refused. A package built before the stamp has none, and reads as its version
+ * alone. A stamp file that is there and not the stamp's shape is `Refused`: our build never writes one.
+ */
 export function versionOf(packageDir: string): string {
   const fd = openRegular(join(packageDir, 'package.json'));
   let version: unknown;
@@ -280,7 +290,27 @@ export function versionOf(packageDir: string): string {
     closeQuietly(fd);
   }
   if (typeof version !== 'string' || !VERSION.test(version)) throw new Refused('version');
-  return version;
+  const stamp = buildStampOf(packageDir);
+  const ver = stamp === undefined ? version : `${version}+${stamp}`;
+  if (!VERSION.test(ver)) throw new Refused('version');
+  return ver;
+}
+
+function buildStampOf(packageDir: string): string | undefined {
+  let fd: number;
+  try {
+    fd = openRegular(join(packageDir, 'dist', STAMP_FILE));
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
+    throw error;
+  }
+  try {
+    const found = STAMP_LINE.exec(readFileSync(fd, 'utf8'));
+    if (found === null) throw new Refused('version');
+    return found[1];
+  } finally {
+    closeQuietly(fd);
+  }
 }
 
 export function fileDigest(path: string, onFd?: (fd: number) => void): string {

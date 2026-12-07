@@ -86,9 +86,11 @@ function notInstalled(refused: { readonly refusal: ProvenanceRefusal; readonly m
 
 /** Fixed text (D150): the entry's pin differs and its version doesn't, so something changed the code without a release. */
 // Ship run #27 (anxiety F1): this said "reinstall the package", which cannot help after a new build of
-// the same version, and every pre-release build is 0.0.0. Uninstall then install is the way through.
+// the same version, and every pre-release build is 0.0.0; it then sent every new build through uninstall,
+// which deletes every spool. D219 (Alex 2026-12-06, option A): a build's stamp is part of the version, so a
+// new build re-pins with no refusal, and what is left here is code changed under an unchanged stamp.
 const REPIN_REFUSED =
-  "the hook's code changed but its version didn't. After a new build of the same version (every 0.0.0 pre-release), run `agent-pane hooks uninstall`, then `agent-pane hooks install`; otherwise look at what changed it";
+  "the hook's code changed but its version and build stamp didn't, so this is not a new build; look at what changed it. To pin it anyway, run `agent-pane hooks uninstall` (it deletes every spool), then `agent-pane hooks install`";
 
 const SETTINGS_REFUSED = {
   unparseable: 'settings.json is not valid JSON; nothing was changed',
@@ -291,7 +293,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices, REFUSAL_TEXT }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions] =
+  const [{ bind, bindingNotices, REFUSAL_TEXT }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions, { Pipeline }] =
     await Promise.all([
       import('./binding.js'),
       import('./sanitize.js'),
@@ -302,6 +304,7 @@ async function follow(args: readonly string[]): Promise<number> {
       import('./spool.js'),
       import('./themes.js'),
       import('./versions.js'),
+      import('./pipeline.js'),
     ]);
   const engineSession = process.env['CLAUDE_CODE_SESSION_ID'];
   // The ancestry is read only when there is a variable to vouch for (D146), and never under `--session`.
@@ -330,7 +333,6 @@ async function follow(args: readonly string[]): Promise<number> {
     ...(label === undefined ? {} : { label }),
     ...(given.has('--plain') ? { plain: true } : {}),
     depth: depthOf(process.env),
-    ...(spoolPath === undefined ? {} : { spool: spoolPath }),
     hooks: watchHooks(process.env, homedir()),
     themes: [...own.themes, ...shipped.themes],
     themeNotices: themes.noticesOf([own, shipped]),
@@ -356,7 +358,8 @@ async function follow(args: readonly string[]): Promise<number> {
         return { cancel: () => clearTimeout(timer) };
       },
     },
-    new Follower(result.binding, bindingNotices(result), options),
+    // One pipeline, one view over it (dashboard spec §3): the view's start and its hooks are its own.
+    new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options),
   );
   // The terminal is restored before the process goes, whichever way it goes.
   const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]];

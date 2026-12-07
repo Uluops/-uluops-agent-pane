@@ -56,9 +56,12 @@ refuses the group-writable copy (it prints the `chmod` that fixes it). An entry 
 doesn't match it, so the hooks do nothing until you do. The same goes after `brew upgrade node`, or
 after removing the nvm version they were installed with.
 
-Install re-pins only when the version changed. Every pre-release build is `0.0.0`, so from one build
-to the next install refuses: it can't tell a new build of the same version from code changed in
-place. For a new pre-release build, run `agent-pane hooks uninstall`, then `agent-pane hooks install`.
+Install re-pins only when the version changed. Every pre-release build is `0.0.0`, so the build
+stamps itself: `npm run build` writes `dist/build-stamp.js`, a digest of what it built (with the
+commit in front, for reading), and install pins it after the version (`ver=0.0.0+b72fa08.98c3ff43ff50`
+in `settings.json`). A new build is therefore a new version, and `agent-pane hooks install` re-pins it,
+keeping the spools. Code changed in place keeps the old stamp, and install refuses it: look at what
+changed it. To pin it anyway, run `agent-pane hooks uninstall`, then `agent-pane hooks install`.
 Uninstall also removes every spool, so the pane forgets the prompts and session ends recorded until
 then; the transcripts, and so the panes, are untouched.
 
@@ -360,15 +363,15 @@ changed package or `node`, shows as `hooks refused` or `hooks changed since inst
 error there shows as nothing.
 
 Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
-shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: the
-asking call's line arriving (it lands a few seconds after the answer, so `BLOCKED` can stand that
-long), a result, an interrupt, a new request, or the session's end. Any call stamped within 5 s
-before the prompt with no result yet is taken for the asking one, and any result after the prompt not
-already matched to one is taken for its answer, so either can clear a prompt early: a call still
-running from an earlier message, or one made in parallel with the asking call in the same message, or
-such a call's result. The hook can't tell them apart: Claude Code's `PermissionRequest` payload
-carries no call id. That the asking call's line lands after the answer was measured on Claude Code
-2.1.316; if a later one writes the call when it is made, main prompts clear at once and nothing says so.
+shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: a
+result, an interrupt, a new request, or the session's end. Nothing is written when you answer Yes, so
+after a Yes `BLOCKED` stands until the approved call returns: for as long as an approved command runs.
+An `AskUserQuestion` clears as soon as it is answered. Any result after the prompt not already matched
+to one is taken for its answer, so a call still running from an earlier message, or one made in
+parallel with the asking call in the same message, can clear a prompt early when it returns. The hook
+can't tell them apart: Claude Code's `PermissionRequest` payload carries no call id. The asking call's
+own line is on disk before the prompt shows, and is not read as an answer (measured on Claude Code
+2.1.316, 2026-12-06; an earlier measurement on the same version found it landing after the answer).
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
 entry runs:
