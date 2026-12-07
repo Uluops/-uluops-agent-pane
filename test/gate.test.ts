@@ -24,6 +24,9 @@ const AGENT = 'a16c5fbf1e4addb06';
 const T0 = Date.parse('2026-11-06T00:00:00.000Z');
 const at = (ms: number) => new Date(T0 + ms).toISOString();
 
+/** One whole chunk of `Tail`: a read at this budget takes the small lines before a 2 MB pad, and not the pad (DA-2: a read now stops at its budget). */
+const CHUNK = 1024 * 1024;
+
 const usage = { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 3, cache_creation_input_tokens: 4 };
 const user = (uuid: string, ms = 0, extra = {}) => ({
   type: 'user',
@@ -415,14 +418,14 @@ test('replay `now` tracks source time, a future line can\'t pass the mtime, and 
   const ingest = s.ingest();
   const wall = T0 + 9_000_000;
   assert.equal(ingest.now(wall), 0, 'nothing read yet');
-  ingest.poll(1);
+  ingest.poll(CHUNK);
   assert.equal(ingest.now(wall), T0 + 1000);
 
   const future = session();
   future.agent(user('u1', 0), user('forged', 3_600_000), `{"pad":"${'x'.repeat(2_000_000)}"}`);
   utimesSync(future.file, seconds, seconds);
   const replay = future.ingest();
-  assert.equal(replay.poll(1).more, true);
+  assert.equal(replay.poll(CHUNK).more, true);
   assert.equal(replay.now(wall), T0 + 500_000, 'capped by the file, not the forged line');
   assert.equal(replay.poll(Infinity).more, false);
   assert.equal(replay.now(wall), wall, 'every file read to its end: live');
@@ -486,10 +489,10 @@ test('the main transcript spends the same budget, and holds replay open', () => 
   s.main(pad);
   s.agent(user('u'));
   const ingest = s.ingest();
-  const first = ingest.poll(1);
+  const first = ingest.poll(CHUNK);
   assert.deepEqual([first.more, first.records], [true, []]);
   assert.notEqual(ingest.now(123), 123, 'still replaying');
-  while (ingest.poll(1).more);
+  while (ingest.poll(CHUNK).more);
   assert.equal(ingest.now(123), 123);
 });
 
@@ -499,7 +502,7 @@ test('once caught up, a burst of new lines does not reopen replay', () => {
   const ingest = s.ingest();
   ingest.poll();
   s.agent(pad);
-  assert.equal(ingest.poll(1).more, true);
+  assert.equal(ingest.poll(CHUNK).more, true);
   assert.equal(ingest.now(123), 123);
 });
 
@@ -509,7 +512,7 @@ test('source time keeps the newest line, whatever order lines come in or what ha
   const seconds = T0 / 1000 + 100;
   utimesSync(s.file, seconds, seconds);
   const ingest = s.ingest();
-  ingest.poll(1);
+  ingest.poll(CHUNK);
   assert.equal(ingest.now(0), T0 + 5000);
 });
 
@@ -519,7 +522,7 @@ test('a held-back line sets no time', () => {
   const seconds = T0 / 1000 + 9000;
   utimesSync(s.file, seconds, seconds);
   const ingest = s.ingest();
-  ingest.poll(1);
+  ingest.poll(CHUNK);
   assert.equal(ingest.now(0), T0 + 1000);
 });
 

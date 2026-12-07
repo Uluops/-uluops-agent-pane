@@ -47,8 +47,10 @@ export class Tail {
   }
 
   /**
-   * Reads on from the last offset. Never throws: a file that can't be opened comes back as a
-   * `refusal`, and one that fails partway returns the lines it had with `refusal` set.
+   * Reads on from the last offset, at most `budget` bytes: the last chunk is cut to what the budget
+   * leaves, so a read never passes it (dashboard DB-31; it once read whole 1 MiB chunks, up to a chunk
+   * over). A line the budget cuts waits in `held` for the next read. Never throws: a file that can't be
+   * opened comes back as a `refusal`, and one that fails partway returns the lines it had with `refusal` set.
    */
   read(budget: number = READ_BUDGET): TailRead {
     const opened = safeOpen(this.path);
@@ -69,7 +71,7 @@ export class Tail {
       const done = { restarted, mtimeMs: stat.mtimeMs };
       try {
         while (this.offset < stat.size && bytes < budget) {
-          const length = Math.min(chunk.length, stat.size - this.offset);
+          const length = Math.min(chunk.length, stat.size - this.offset, budget - bytes);
           const count = readSync(fd, chunk, 0, length, this.offset);
           if (count === 0) break;
           this.offset += count;

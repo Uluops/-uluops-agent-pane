@@ -7,7 +7,7 @@ import type { Binding, Notice } from './binding.js';
 import { atEnd, finished, stoppedAt, type MainFacts } from './derive.js';
 import { blockOf, reportEvents } from './findings.js';
 import { foldAll, NO_FACTS, type Facts } from './fold.js';
-import { Ingest, type Health } from './ingest.js';
+import { Ingest, type Health, type TurnFacts } from './ingest.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
 import { locatorPath, measure, readBody } from './report.js';
 import { READ_BUDGET } from './tail.js';
@@ -110,6 +110,16 @@ export class Pipeline {
   /** The main thread's facts, as `Ingest` gives them. */
   get mainThread(): MainFacts {
     return this.ingest.mainThread;
+  }
+
+  /** The session's latest `aiTitle`, cleaned and capped, or undefined. */
+  get title(): string | undefined {
+    return this.ingest.title;
+  }
+
+  /** Your turn's facts (dashboard DB-59, DB-68): a getter apart from `MainFacts`, so `mainBlock` keeps its shape. */
+  get turn(): TurnFacts {
+    return this.ingest.turn;
   }
 
   /** Token availability, skipped lines and lost blocks, as `Ingest` gives them. */

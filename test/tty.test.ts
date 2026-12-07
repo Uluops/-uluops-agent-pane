@@ -1205,8 +1205,8 @@ test('while replaying, a spool line moves now, but never past the spool file own
   const f = follower(home, { spool });
   const { pipeline } = f;
   const main = join(home, 'projects', '-w', `${SID}.jsonl`);
-  // One byte left for the spool takes one 1 MiB read: the future line, not all of the padding.
-  const budget = statSync(main).size + statSync(agentFile(home)).size + 1;
+  // One chunk left for the spool reads 1 MiB: the future line, not all of the padding (DA-2: a read stops at its budget).
+  const budget = statSync(main).size + statSync(agentFile(home)).size + 1024 * 1024;
   assert.equal(pipeline.step(budget).more, true);
   const now = pipeline.now(0);
   assert.ok(now > Date.UTC(2026, 10, 7, 0, 0, 2) + 1000, 'the spool line counts as a source time');
@@ -1248,6 +1248,32 @@ test('a resume where only the main thread works clears the session-ended notice;
   assert.ok(!call.includes('session ended'), `a main call after the end resumes it too: ${call}`);
 });
 const mainPrompt = (s: number) => ({ event: 'PermissionRequest', t_recv: sec(s), payload: { session_id: SID, tool_name: 'Write' } });
+
+// DA-2 (D311, DB-39): `follow` gains the transcript end, and a spool prompt after an end as activity.
+const costState = { type: 'cost-state', sessionId: SID, startTime: at(0), totalCostUSD: 0, totalAPIDuration: 0, totalAPIDurationWithoutRetries: 0, totalDuration: 0, totalToolDuration: 0, totalLinesAdded: 0, totalLinesRemoved: 0, hasUnknownModelCost: false, modelUsage: {} };
+
+test('DA-2: a session closed with no hooks reads session ended: exit, dated by the file, after its agent', () => {
+  // Fails on bc7f159: an end came only from the spool.
+  const home = session();
+  mainSays(home, costState);
+  utimesSync(mainFile(home), sec(10), sec(10));
+  const f = follower(home, { plain: true });
+  settle(f);
+  const line = f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 1, 0))[0] ?? '';
+  assert.ok(line.includes('session ended: exit'), line);
+  assert.equal(f.pipeline.mainThread.ended, sec(10) * 1000);
+});
+
+test('DA-2: a spool prompt after the transcript end clears session ended in follow (DB-39)', () => {
+  const home = session();
+  mainSays(home, costState);
+  utimesSync(mainFile(home), sec(10), sec(10));
+  const f = follower(home, { plain: true, spool: spoolOf(home, mainPrompt(20)), hooks: hooksAre('ok') });
+  settle(f);
+  const line = f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 1, 0))[0] ?? '';
+  assert.ok(!line.includes('session ended'), line);
+  assert.ok(line.includes('main ⏸ BLOCKED'), `the prompt after the end stands: ${line}`);
+});
 const head = (f: Follower, s: number, cols = 160) => f.draw({ cols, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, s))[0] ?? '';
 
 test('a main-thread prompt shows with its call not yet on disk, and goes when a Yes lands (D147, D149)', () => {

@@ -101,7 +101,8 @@ test('a budget splits a read without losing or repeating a line', () => {
   const tail = new Tail(path);
   const got: string[] = [];
   let reads = 0;
-  for (let read = tail.read(1); ; read = tail.read(1)) {
+  // A budget that is no multiple of a chunk, so reads stop mid-chunk and mid-line (DA-2: a read stops at its budget).
+  for (let read = tail.read(700_000); ; read = tail.read(700_000)) {
     got.push(...read.lines);
     reads += 1;
     if (!read.more) break;

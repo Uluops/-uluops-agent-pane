@@ -272,7 +272,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | It says | Meaning |
 |---|---|
 | `main ⏸ BLOCKED 20s` | a prompt in the main thread, which has no pane; shown ahead of anything else (see [Hooks](#hooks)) |
-| `no hooks` | no hook entry is installed, so `BLOCKED` and the session's end can't show. It shows with or without a subagent: the hooks speak for the main thread too |
+| `no hooks` | no hook entry is installed, so `BLOCKED` can't show, and a session's end shows only when its transcript records one (see [Hooks](#hooks)). It shows with or without a subagent: the hooks speak for the main thread too |
 | `hooks outdated: …` | the entry is in an older format and still runs |
 | `n themes overridden` | see [Themes](#themes) |
 | `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
@@ -330,7 +330,12 @@ agent-pane hooks uninstall   # removes them, and every spool
 ```
 
 Two hooks, both optional: everything else comes from transcripts. They show `BLOCKED` and the
-session's end, and they make `waited` mean something. The end is recorded when the session ends by
+session's end, and they make `waited` mean something. Without them a session that closes still reads
+`session ended: exit`, from the `cost-state` line Claude Code writes into the transcript when its
+terminal closes, on `/clear` and on an in-session `/resume` (measured on 2.1.316; it writes none while
+idle, on `/cost`, on `/compact` or on `kill -9`). That line carries no time, so the end is dated by the
+transcript file's time, or 1 ms before the first reply of a session resumed after it; a session resumed
+reads ended until that reply, or, with hooks, its first prompt. The end is recorded when the session ends by
 `/exit`, Ctrl-C twice, Ctrl-D, its terminal closing (`SIGHUP`) or `SIGTERM` (measured through the
 installed entry on Claude Code 2.1.316). A session killed with `SIGKILL`, or one that crashes or loses
 power, runs no hook, so nothing records its end: the view can't tell it from a session sitting idle,

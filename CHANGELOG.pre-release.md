@@ -13,6 +13,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A transcript `cost-state` line ends the session, with or without hooks** (`src/ingest.ts`; main spec
+  D311, dashboard spec DA-2, DB-22, DB-30, DB-40, DB-44, DB-65). Until now an end came only from the
+  spool's `SessionEnd`, so a session closed with no hooks never read ended. `Ingest`'s main-line
+  prefilter now admits `"type":"cost-state"`. The line carries no `timestamp` (C-6), so the end waits,
+  undated, until a main `user` or `assistant` line the old prefilter passes, with a finite time, follows
+  it (dated 1 ms before that line, which outranks it), or until the read reaches the file's end (dated by
+  the main file's mtime at that read, which C-7 found at or after every line written before the close,
+  315 of 315). A turn-end or `<task-notification>` line never follows, whatever its type (DB-65: under
+  "any admitted line", 8 of 450 ends would have been dated by a report written after the close). Each
+  `cost-state` is dated by the rule and sent once to `fold` as a `SessionEnd` with reason `exit`.
+  `Ingest` keeps it as `transcriptEnded`, apart from the spool's `mainEnded`, each cleared only by its own
+  file's restart; `MainFacts.ended` is the later of the two, so either closes a main prompt.
+  - *Not a replay invariant.* The end's time depends on what was read when (the mtime at the close live;
+    a later mtime, or 1 ms before a resume's reply, cold), so a restart can give it a different id. The
+    main spec lists it beside `finished` as an exception to replay's same-ids promise (§5.3, U5).
+  - *Rejected:* a time-out on silence (a long main-thread tool looks the same as a dead session), and
+    `startTime + totalDuration` as its time (before the session's last line in 26 of 458).
+- **A spool prompt newer than an end is activity** (`src/derive.ts`, `src/tty.ts`; dashboard DB-39).
+  `mainActivityAt` is `mainActiveAt` plus the main thread's spool prompts, and `follow` passes it to
+  `standingEnd`, which also counts an agent's spool prompt (`blocked`) after the end: a prompt comes only
+  from a running session. `mainActiveAt` stays as it was, since your turn (DB-66) must not read a prompt
+  as the turn going on.
+- **`Pipeline.title` and `Pipeline.turn`** (`src/ingest.ts`, `src/pipeline.ts`; dashboard DA-2, DB-59,
+  DB-66, DB-68, DB-72, DB-75). Read for every session, drawn by nothing yet (the dashboard, DA-3 on).
+  `title` is the latest `ai-title` line's `aiTitle`, trimmed, cleaned and capped at 60 code points.
+  `turn` is the newest `system` `turn_duration` line's time and whether its `pendingBackgroundAgentCount`
+  is above 0 (the key is omitted at zero, DB-75), and the background shell tasks not yet reported, each
+  with its start. A task opens on a main `Bash` call's own result carrying
+  `toolUseResult.backgroundTaskId` (run in the background, or moved there at its timeout, DB-72); its
+  start is that result line's time. Text holding the acknowledgement in another tool's result opens
+  nothing. It closes on `<task-id>…</task-id>` with a final `<status>` on a `queue-operation`, `user` or
+  `attachment` line, which the prefilter now admits. A main restart clears all of it.
+- **`turn.promptAt`, the last typed prompt's time** (`src/ingest.ts`; dashboard DB-102, DB-110). Where the
+  dashboard's "this turn" starts, so `n back since your prompt` counts what came back since you last spoke
+  to the session, not since the last turn end (DB-91's start overcounted 57 of 332 drawn door lines: you
+  type while background agents are pending, and a hook-resumed turn reset it). A typed prompt is C-11's
+  `typed()` (`probe/census/dashboard_c11_turn_end.py:85-96`): a main `user` line that is not `isMeta`, not
+  a compact summary, carries no `toolUseResult` and no `tool_result` block, is not an interrupt, and has
+  words (an image alone has none) that do not start with `<` unless they start `<command-name>`,
+  `<command-message>` (DB-110) or `<pasted_content`; with a finite `timestamp`. A prompt typed while the
+  main thread is busy arrives as an `attachment` of type `queued_command`, not a `user` line (204 in 30
+  days, run #70), and is typed when its `origin.kind` is `human` and its words pass the same test; a
+  `task-notification` or `peer` origin is not. The prefilter now admits every line holding `"type":"user"`
+  or `"queued_command"`, parsed and tested in full. A typed prompt never dates a pending `cost-state` end
+  (D311): only a line the old prefilter passes follows one. The newest by time is kept; a main restart
+  clears it. 5 new tests, all failing on `797b18a`; 18 new mutants, and the prefilter mutant `admits only
+  queue-operation reports` re-anchored to the new clause, which now carries the report lines too.
+
 - **Row 0 takes header spans, and `Style` takes bold** (`src/style.ts`, `src/compose.ts`; dashboard spec
   DA-0, DB-17, DB-48 by Alex 2026-12-05). The dashboard's header (not built yet, DA-4) draws its title
   `AGENT PANE` bold in the terminal's own ink and its `⚠ n need you` count in the state table's
@@ -464,6 +512,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test lists it; consumers of `Life` gain a key.
 
 ### Changed
+
+- **`Tail.read` stops at its budget** (`src/tail.ts`; dashboard DB-31). It read whole 1 MiB chunks while
+  under budget, so one read could pass its budget by up to a chunk; the last chunk is now cut to what the
+  budget leaves, and a line the cut splits waits for the next read. `READ_BUDGET` is now a ceiling a poll
+  never passes, which the dashboard's deep pass relies on. Tests that used a budget of 1 to mean "one
+  chunk" (`gate`, `holdback`, `follower-io`, `tty`) now pass `1 MiB`.
 
 - **A new build re-pins with `hooks install` and keeps the spools: the build stamps its version**
   (`scripts/stamp.mjs`, `src/install.ts`, `src/cli.ts`, `package.json` `build`, README Upgrade; main spec
