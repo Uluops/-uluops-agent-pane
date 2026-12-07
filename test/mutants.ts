@@ -2819,8 +2819,8 @@ function count(value: number): string {
   {
     file: COMPOSE,
     name: `the view line runs on`,
-    from: `put(canvas, marks, 0, 0, fit(line, cols));`,
-    to: `put(canvas, marks, 0, 0, line);`,
+    from: `const [top, topSpans] = fitted(line, cols, header);`,
+    to: `const [top, topSpans] = [line, header ?? []];`,
   },
   {
     file: COMPOSE,
@@ -4060,11 +4060,11 @@ function count(value: number): string {
   { file: TTY, name: `P-d1b: --plain turns colour off (e1, D251)`, from: `this.depth = options.depth ?? 'none';`, to: `this.depth = options.plain === true ? 'none' : (options.depth ?? 'none');` },
   { file: COMPOSE, name: `P-d1b: a box is never settled (e2)`, from: `    settle(canvas, marks, pane, y, cursor);
   }
-  // Only the view line`, to: `  }
-  // Only the view line` },
+  // Only row 0`, to: `    }
+  // Only row 0` },
   { file: COMPOSE, name: `P-d1b: a row is never settled (e2, e3)`, from: `      settle(canvas, marks, pane, y, cursor);
       continue;`, to: `      continue;` },
-  { file: COMPOSE, name: `P-d1b: span roles left unsettled (e2)`, from: `if (mark !== null && !('paint' in mark)) role = mark.role;`, to: `if (mark !== null && !('paint' in mark)) continue;` },
+  { file: COMPOSE, name: `P-d1b: span roles left unsettled (e2)`, from: `if (mark !== null && 'role' in mark && !('paint' in mark)) role = mark.role;`, to: `if (mark !== null && 'role' in mark && !('paint' in mark)) continue;` },
   { file: COMPOSE, name: `P-d1b: the accent on every border (e3)`, from: `const edge: CellRole = selected ? 'cursor' : 'muted';`, to: `const edge: CellRole = 'cursor';` },
   { file: COMPOSE, name: `P-d1b: border text takes the border's role (e3, D252)`, from: ` && LINES.has(row[x] ?? '')) role = edge;`, to: `) role = edge;` },
   { file: COMPOSE, name: `P-d1b: ▸ found by character (e3, D250)`, from: `role = selected && x === pane.x ? 'cursor' : 'ink';`, to: `role = row[x] === '▸' ? 'cursor' : 'ink';` },
@@ -8203,5 +8203,8 @@ function count(value: number): string {
   { file: TTY, name: `the view line is given no main activity (spec 6.2)`, from: `mainActive: mainActiveAt(pipeline.mainThread), clock`, to: `mainActive: null, clock` },
   { file: INGEST, name: `an agent's call times survive its file restarting (D291)`, from: `        this.callStart.delete(agent.id);\n`, to: `` },
   { file: INGEST, name: `the main's call times survive its transcript restarting (D291)`, from: `    this.callStart.delete(null);\n`, to: `` },
-  { file: INGEST, name: `an agent's answer reads the main thread's call times (D291)`, from: `(this.callStart.get(who)?.get(a.call) ?? a.t)`, to: `(this.callStart.get(null)?.get(a.call) ?? a.t)` },
+  { file: INGEST, name: `an agent's answer reads the main thread's call times (D291)`, from: `(this.callStart.get(who)?.get(a.call) ?? a.t)`, to: `(this.callStart.get(null)?.get(a.call) ?? a.t)` },  // DA-0 (DB-48): the header's title is bold, its count is attention, and no pane cell changes.
+  { file: COMPOSE, name: `DA-0: row 0 drops the header spans`, from: `put(canvas, marks, 0, 0, top, topSpans);`, to: `put(canvas, marks, 0, 0, top);` },
+  { file: STYLE, name: `DA-0: bold leaks onto a grounded pane's cells`, from: `return fg === undefined ? {} : { fg, bg: palette.ground };`, to: `return fg === undefined ? {} : { fg, bg: palette.ground, bold: true };` },
+  { file: STYLE, name: `DA-0: sgr drops bold`, from: `style.bold === true ? '1' : null`, to: `null` },
 ];

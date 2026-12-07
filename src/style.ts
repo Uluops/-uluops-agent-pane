@@ -235,6 +235,8 @@ export function paletteOf(theme: { readonly [key: string]: unknown }): Palette |
 export interface Style {
   readonly fg?: Colour;
   readonly bg?: Colour;
+  /** Bold weight (SGR 1). Only the dashboard header's title takes it (DA-0, DB-48). */
+  readonly bold?: boolean;
 }
 
 /** §8.8: ink on ground per tone. Each pair clears 4.5:1 at all three depths, which a test checks. */
@@ -275,8 +277,26 @@ export interface PaneMark {
   readonly paint: PanePaint;
 }
 
-/** What a canvas cell carries: the state, a pane's mark, or (outside every pane) nothing. */
-export type CellMark = StateMark | PaneMark;
+/** A header cell drawn bold in the terminal's own ink (DA-0, DB-48). The header has no theme, and the
+ *  default theme is an archetype with no palette, so its title takes weight, not colour. */
+export interface EmphasisMark {
+  readonly emphasis: 'bold';
+}
+
+/** What a span on the header row (row 0) can carry: the state, as the count of sessions that need you
+ *  takes `attention` like a BLOCKED cell (DB-48), or emphasis. Never a role: no pane's pass settles row 0,
+ *  so a role there would have no paint. */
+export type HeaderMark = StateMark | EmphasisMark;
+
+/** A run of header cells. `at` and `cells` count terminal cells, not characters. */
+export interface HeaderSpan {
+  readonly at: number;
+  readonly cells: number;
+  readonly mark: HeaderMark;
+}
+
+/** What a canvas cell carries: the state, a pane's mark, header emphasis, or (outside every pane) nothing. */
+export type CellMark = StateMark | PaneMark | EmphasisMark;
 
 /** A run of cells on one line. `at` and `cells` count terminal cells, not characters. */
 export interface Span {
@@ -329,7 +349,7 @@ function params(colour: Colour, depth: Exclude<Depth, 'none'>, ground: boolean):
 /** The escape sequence that starts a style, `''` when it draws nothing at this depth. */
 export function sgr(style: Style, depth: Depth): string {
   if (depth === 'none') return '';
-  const parts = [style.fg === undefined ? null : params(style.fg, depth, false), style.bg === undefined ? null : params(style.bg, depth, true)];
+  const parts = [style.bold === true ? '1' : null, style.fg === undefined ? null : params(style.fg, depth, false), style.bg === undefined ? null : params(style.bg, depth, true)];
   const set = parts.filter((part): part is string => part !== null);
   return set.length === 0 ? '' : `\u001b[${set.join(';')}m`;
 }
@@ -348,6 +368,8 @@ export function sgr(style: Style, depth: Depth): string {
 export function styleOf(mark: CellMark, depth: Depth): Style {
   if ('state' in mark) return Object.hasOwn(STATE_STYLE, mark.state) ? STATE_STYLE[mark.state] : {};
   if (depth === 'none') return {};
+  // Weight, not colour: the header has no palette to draw a colour from (DB-48).
+  if ('emphasis' in mark) return mark.emphasis === 'bold' ? { bold: true } : {};
   // A role mark that `compose` never settled has no paint. None can reach here (every span lies inside a
   // settled rectangle), but it draws plain rather than throwing, as a mark is data.
   if (!('paint' in mark)) return {};
