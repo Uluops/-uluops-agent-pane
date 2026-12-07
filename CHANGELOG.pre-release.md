@@ -1553,6 +1553,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`main ⏸ BLOCKED` shows again: a call no longer closes a main prompt** (`src/derive.ts`;
+  dashboard spec DB-74, C-9 lab probe 2026-12-06, specs `50b97e2a`). D152 read a main `tool_use` stamped
+  up to 5 s before a prompt as that prompt's answer, because D149 had measured the asking call's line
+  landing only after the answer (2026-11-09). C-9 found the opposite order: for 8 of 8 main prompts
+  (7 Bash, 1 `AskUserQuestion`) the call was on disk 63 to 85 ms before the `PermissionRequest`, while
+  the prompt stood, so `mainBlock` closed every main prompt as soon as it was read and `follow` showed no
+  `main ⏸ BLOCKED` at all. Both records name Claude Code 2.1.316; why the order differs is not known.
+  Now only a result, an interrupt, a new request or the session's end closes a main prompt;
+  `CALL_WINDOW_MS` is gone, and `MainFacts.calls` feeds `mainActiveAt` only.
+  - *What it costs (stated limit, Alex 2026-12-06).* Nothing is written at a Yes (C-9: an approved
+    20 s command wrote nothing anywhere until its result), so after a Yes `BLOCKED` stands until the
+    approved call returns. That is P-W2's case, the one D152 was built for. An `AskUserQuestion`'s
+    result follows its answer at once, and it is the only main prompt the spool holds in auto mode.
+    A sibling call made in the same message now clears the prompt when its *result* lands rather than
+    when its call does; the known-limit test pins that.
+  - *Tests.* D152's five call-window tests are replaced by four DB-74 tests (a call on disk 63 ms, 85 ms
+    and 5 s before, and at the instant, leaves the prompt standing; an approved run stands until its
+    result; one id closes one prompt; the sibling limit); all four fail on `main`'s rule. The end-to-end
+    P-W2 test in `tty.test.ts` now writes the call before the prompt and expects `BLOCKED` until the
+    result. Mutants: D152's four call-window mutants removed with the code they mutated; D152's rule put
+    back is the DB-74 control, and one id closing every prompt is added.
+
 - **A short label that fits whole is no longer dropped under the 8-cell floor** (`src/view_line.ts`; spec
   D310, Alex 2026-12-05). D294's floor was built literally: with under 8 cells of room the label went even
   when it fit whole, so a short `--label web` vanished exactly where the line was crowded. The floor exists
