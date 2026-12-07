@@ -463,10 +463,21 @@ test('a main-thread prompt stands until a result, an interrupt, a new request or
   assert.equal(mainBlock(main({ blocks: [] })), null);
 });
 
-test('a main prompt stands with no call on disk: the call is written only once it is answered (D149)', () => {
-  // Measured live, 2026-11-09: the tool_use is stamped before the PermissionRequest but lands after the
-  // answer. Nothing in these facts says a call is open, and the prompt still stands.
-  assert.equal(mainBlock(main({ blocks: [1000], ticks: [931] })), 1000);
+test('a main prompt stands with its own call already on disk before it (DB-74, C-9)', () => {
+  // C-9, 2026-12-06: 8 of 8 main prompts had their tool_use on disk 63 to 85 ms before the PermissionRequest
+  // while the prompt stood. Under D152's rule each of these read as answered (control: D152 closed them all).
+  for (const before of [63, 85, 5_000]) {
+    assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(10_000 - before, 'w')] })), 10_000, `call ${before} ms before`);
+  }
+  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(10_000, 'w')] })), 10_000, 'at the same instant');
+  assert.equal(mainBlock(main({ blocks: [1000], ticks: [931] })), 1000, 'the request that made the call is before it');
+});
+
+test('after a Yes, a main prompt stands until its call returns: nothing marks the Yes (DB-74, stated limit)', () => {
+  // C-9: an approved 20 s command wrote nothing to any file from the prompt to its result.
+  const facts = (results: readonly ReturnType<typeof res>[]) => main({ blocks: [10_000], calls: [asked(9_925, 'w')], ticks: [9_000], results });
+  assert.equal(mainBlock(facts([])), 10_000, 'running, approved: still BLOCKED');
+  assert.equal(mainBlock(facts([res(30_000, 'w')])), null, 'its result closes it');
 });
 
 test('each result closes one main prompt, oldest first; an interrupt closes all before it (D149)', () => {
@@ -479,41 +490,19 @@ test('each result closes one main prompt, oldest first; an interrupt closes all 
   assert.equal(mainBlock(main({ blocks: [100, 300], interrupts: [250] })), 300, 'but not a prompt raised after it');
 });
 
-// --- D152: the asking call landing closes a main prompt ----------------------------------------
-
-test('an unused call stamped up to 5 s before the prompt, and not after it, closes it (D152)', () => {
-  const at = (callT: number) => mainBlock(main({ blocks: [10_000], calls: [asked(callT, 'w')] }));
-  assert.equal(at(9_964), null, 'P-W2: 36 ms before');
-  assert.equal(at(10_000), null, 'at the same instant');
-  assert.equal(at(5_000), null, 'exactly 5 s before: inside');
-  assert.equal(at(4_999), 10_000, 'a ms past 5 s: an earlier message');
-  assert.equal(at(10_001), 10_000, 'after the prompt is the asking message of a later prompt, not this one');
+test('one id, one prompt: a repeated result id closes only the first (D152, kept by DB-74)', () => {
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [res(250, 'w'), res(300, 'w')] })), 200);
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [res(250, 'w'), res(300, 'v')] })), null, 'two ids, two prompts');
+  assert.equal(mainBlock(main({ blocks: [100, 200], results: [res(250, null), res(300, null)] })), null, 'a result naming no id is its own');
 });
 
-test('the known limit: a sibling made in parallel in the same message closes the prompt early (D152)', () => {
-  // The asking call is not on disk while its prompt is pending (P-W2 Finding 4), so a long sibling from the
-  // same message, stamped with it, is the only call in the window, and it is taken for the asking one. The
-  // PermissionRequest payload carries no tool_use_id to tell them apart (2.1.316, measured 2026-11-20).
-  // This pins today's behaviour so a change to it is seen; it is not the behaviour wanted. KNOWN-LIMIT: if
-  // a change makes this fail by keeping the prompt open, that is the limit lifted, not a regression: flip
-  // the expectation to 10_000 and say so in the README's Hooks section.
-  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_964, 'long-sibling')] })), null);
-});
-
-test('a call whose result was stamped before the prompt answered something earlier (D152)', () => {
-  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'w')], results: [res(9_500, 'w')] })), 10_000);
-  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'w')], results: [res(10_500, 'w')] })), null, 'a result after it does not undo the call');
-  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'w')], results: [res(9_500, 'other')] })), null, 'another call\'s result is no reason');
-});
-
-test('a call and its own result close one prompt; each call closes the nearest prompt after it, oldest prompt first (D152)', () => {
-  assert.equal(mainBlock(main({ blocks: [100, 200], calls: [asked(90, 'w')], results: [res(300, 'w')] })), 200, 'the result of a used call answers nothing');
-  assert.equal(mainBlock(main({ blocks: [100, 200], calls: [asked(90, 'w'), asked(190, 'v')], results: [res(300, 'w')] })), null, 'two calls, two prompts');
-  assert.equal(mainBlock(main({ blocks: [100, 200], results: [res(300, 'w')] })), 200, 'a result alone still closes one');
-  assert.equal(mainBlock(main({ blocks: [100, 200], results: [res(250, 'w'), res(300, 'w')] })), 200, 'one id, one prompt');
-  assert.equal(mainBlock(main({ blocks: [10_000, 10_100], calls: [asked(9_990, 'a'), asked(10_050, 'b')] })), null, 'the call after the first prompt is for the second');
-  assert.equal(mainBlock(main({ blocks: [10_000], calls: [asked(9_000, 'a'), asked(9_990, 'b')], results: [res(10_500, 'a')] })), null);
-  assert.equal(mainBlock(main({ blocks: [10_000, 10_010], calls: [asked(9_000, 'a'), asked(9_990, 'b')] })), null, 'the nearest call first; the other serves the next prompt');
+test('the known limit: a sibling call in the same message clears the prompt when it returns (DB-74)', () => {
+  // The PermissionRequest payload carries no tool_use_id, so a sibling's result is taken for the answer.
+  // Under D152 the sibling's call alone closed it; now its result does, later. KNOWN-LIMIT: a change that
+  // keeps the prompt open here is the limit lifted: flip it to 10_000 and say so in the README.
+  const sibling = main({ blocks: [10_000], calls: [asked(9_925, 'w'), asked(9_920, 'sibling')] });
+  assert.equal(mainBlock(sibling), 10_000, 'while the sibling runs');
+  assert.equal(mainBlock({ ...sibling, results: [res(12_000, 'sibling')] }), null, 'its result clears the prompt early');
 });
 
 // --- D151: answers no prompt accounts for ---------------------------------------------------------

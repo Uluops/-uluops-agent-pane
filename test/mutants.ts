@@ -5400,8 +5400,8 @@ function count(value: number): string {
   { file: INSTALL, name: `every wrong copy reads as a prefix mismatch`, from: `refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global')`, to: `refuse('prefix_mismatch')` },
   // --- D147, D149: the main thread's prompt on the view line ---------------------------------------
   // D147's own failure, put back: a prompt counts only once something of its call is on disk.
-  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
-`, to: `export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
+  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+`, to: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
   if (ticks.length === 0 && results.length === 0) return null;
 ` },
   { file: DERIVE, name: `a result at the prompt's instant answers it`, from: `left.findIndex((r) => r.t > block &&`, to: `left.findIndex((r) => r.t >= block &&` },
@@ -5417,12 +5417,30 @@ function count(value: number): string {
   // D147's rule, put back: only a result a person's source is on answers, so a No or an Esc leaves it.
   { file: INGEST, name: `only a sourced result answers (the D147 rule)`, from: `if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });`, to: `if (block['type'] === 'tool_result' && line['permissionDecision'] !== undefined) this.mainResults.push({ id: null, t });` },
   { file: INGEST, name: `a main result is never kept`, from: `if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });`, to: `` },
-  // D152.
-  { file: DERIVE, name: `the call window is ignored`, from: `c.t >= block - CALL_WINDOW_MS && `, to: `` },
-  { file: DERIVE, name: `a call and its result each close a prompt`, from: `      used.add(asked.id);
-      continue;`, to: `      continue;` },
-  { file: DERIVE, name: `an earlier call with its result before the prompt closes it`, from: ` && !results.some((r) => r.id === c.id && r.t < block)`, to: `` },
-  { file: DERIVE, name: `a call after the prompt closes it`, from: `&& c.t <= block `, to: `` },
+  // DB-74 (C-9): a call closes no main prompt. D152's rule, put back, is the control: it closed every prompt
+  // whose call is on disk before it, which on C-9's build is every main prompt.
+  { file: DERIVE, name: `D152's call window put back (DB-74 control)`, from: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+  const left = [...results].sort((a, b) => a.t - b.t);
+  const used = new Set<string>(); // Ids a prompt already used up by its result.
+  const over = (block: number) =>
+    interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
+  for (const block of [...blocks].sort((a, b) => a - b)) {
+`, to: `export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
+  const left = [...results].sort((a, b) => a.t - b.t);
+  const used = new Set<string>(); // Ids a prompt already used up by its result.
+  const over = (block: number) =>
+    interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
+  for (const block of [...blocks].sort((a, b) => a - b)) {
+    const asked = calls
+      .filter((c) => !used.has(c.id) && c.t >= block - 5000 && c.t <= block && !results.some((r) => r.id === c.id && r.t < block))
+      .sort((a, b) => b.t - a.t)[0];
+    if (asked !== undefined) {
+      used.add(asked.id);
+      continue;
+    }
+` },
+  { file: DERIVE, name: `a result id closes every prompt it meets`, from: `      if (answer.id !== null) used.add(answer.id);
+`, to: `` },
   { file: INGEST, name: `a main call is never kept`, from: `if (block['type'] === 'tool_use' && typeof block['id'] === 'string') this.mainCalls.push({ id: block['id'], t });`, to: `` },
   { file: INGEST, name: `a restarted main transcript keeps its calls`, from: `    this.mainCalls = [];
 `, to: `` },

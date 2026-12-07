@@ -1268,24 +1268,23 @@ const mainCallMs = (ms: number, msg: string, id: string) => ({
   timestamp: new Date(Date.UTC(2026, 10, 7, 0, 0, 0, ms)).toISOString(),
 });
 
-test('the asking call landing closes a main prompt: the call stamped 36 ms before, landing long after the Yes (D152, P-W2)', () => {
+test('a main prompt whose call is on disk before it shows BLOCKED until its result (DB-74, C-9)', () => {
   const home = session();
+  // C-9's order: the asking call is written 36 ms before the PermissionRequest, before the prompt shows.
+  mainSays(home, mainCallMs(2964, 'mA', 'w1'));
   const f = follower(home, { spool: spoolOf(home, mainPrompt(3)), plain: true, hooks: hooksAre('ok') });
   settle(f);
-  assert.ok(head(f, 9).includes('main ⏸ BLOCKED 6s'), head(f, 9));
-  // The measured order: the call arrives 3.8 s after the answer, stamped before the prompt, and before any result.
-  mainSays(home, mainCallMs(2964, 'mA', 'w1'));
-  f.step();
-  assert.ok(!head(f, 10).includes('BLOCKED'), `cleared before any result: ${head(f, 10)}`);
-  // The result 57 s on closes nothing more, and the prompt does not come back.
+  assert.ok(head(f, 9).includes('main ⏸ BLOCKED 6s'), `the call on disk does not answer it: ${head(f, 9)}`);
+  // Nothing is written at a Yes: an approved command still running reads BLOCKED (the stated limit).
+  assert.ok(head(f, 40).includes('main ⏸ BLOCKED 37s'), head(f, 40));
   mainSays(home, mainResult(60, 'w1', 'user_temporary'));
   f.step();
-  assert.ok(!head(f, 61).includes('BLOCKED'), head(f, 61));
+  assert.ok(!head(f, 61).includes('BLOCKED'), `its result closes it: ${head(f, 61)}`);
 });
 
-test('a call and its own result close one prompt, not two (D152)', () => {
+test('a call and its own result close one prompt, not two (D152, DB-74: the result closes it)', () => {
   const home = session();
-  // Prompt A at 3, whose call lands stamped 36 ms before; prompt B at 50, with no call yet; w1's result at 60.
+  // Prompt A at 3, whose call is stamped 36 ms before; prompt B at 50; w1's result at 60 answers A only.
   const f = follower(home, { spool: spoolOf(home, mainPrompt(3), mainPrompt(50)), plain: true, hooks: hooksAre('ok') });
   settle(f);
   mainSays(home, mainCallMs(2964, 'mA', 'w1'), mainResult(60, 'w1', 'user_temporary'));
@@ -1297,7 +1296,7 @@ test('a call and its own result close one prompt, not two (D152)', () => {
   assert.ok(!head(f, 71).includes('BLOCKED'), head(f, 71));
 });
 
-test('a call stamped 6 s before the prompt, or one already answered before it, closes nothing (D152)', () => {
+test('a call stamped 6 s before the prompt, or one already answered before it, closes nothing (D152, DB-74)', () => {
   const early = session();
   const f1 = follower(early, { spool: spoolOf(early, mainPrompt(9)), plain: true, hooks: hooksAre('ok') });
   settle(f1);

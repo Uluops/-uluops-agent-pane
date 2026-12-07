@@ -360,15 +360,15 @@ changed package or `node`, shows as `hooks refused` or `hooks changed since inst
 error there shows as nothing.
 
 Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
-shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: the
-asking call's line arriving (it lands a few seconds after the answer, so `BLOCKED` can stand that
-long), a result, an interrupt, a new request, or the session's end. Any call stamped within 5 s
-before the prompt with no result yet is taken for the asking one, and any result after the prompt not
-already matched to one is taken for its answer, so either can clear a prompt early: a call still
-running from an earlier message, or one made in parallel with the asking call in the same message, or
-such a call's result. The hook can't tell them apart: Claude Code's `PermissionRequest` payload
-carries no call id. That the asking call's line lands after the answer was measured on Claude Code
-2.1.316; if a later one writes the call when it is made, main prompts clear at once and nothing says so.
+shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: a
+result, an interrupt, a new request, or the session's end. Nothing is written when you answer Yes, so
+after a Yes `BLOCKED` stands until the approved call returns: for as long as an approved command runs.
+An `AskUserQuestion` clears as soon as it is answered. Any result after the prompt not already matched
+to one is taken for its answer, so a call still running from an earlier message, or one made in
+parallel with the asking call in the same message, can clear a prompt early when it returns. The hook
+can't tell them apart: Claude Code's `PermissionRequest` payload carries no call id. The asking call's
+own line is on disk before the prompt shows, and is not read as an answer (measured on Claude Code
+2.1.316, 2026-12-06; an earlier measurement on the same version found it landing after the answer).
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
 entry runs:
