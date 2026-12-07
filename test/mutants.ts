@@ -28,6 +28,7 @@ const RECORDER = 'src/recorder.ts';
 const COMPOSE = 'src/compose.ts';
 const FRAME = 'src/frame.ts';
 const WAVE = 'src/wave.ts';
+const ROWS = 'src/dashboard_rows.ts';
 // No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
 // must-die control refuses them. Spawned tests in `test/cli.test.ts` hold the CLI.
 const TTY = 'src/tty.ts';
@@ -2941,10 +2942,11 @@ function count(value: number): string {
     to: `{ tier, ordinal: null }`,
   },
   {
-    file: FRAME,
+    // Re-anchored by DA-3: the counts moved out of `frame()` into `derive.ts`'s `agentCounts` (DB-28).
+    file: DERIVE,
     name: `finished counts as running`,
-    from: `const stopped = [...seen.values()].filter(({ agent }) => finished(agent.life)).length;`,
-    to: `const stopped = 0;`,
+    from: `return { running: instances.size - stopped, finished: stopped };`,
+    to: `return { running: instances.size, finished: 0 };`,
   },
   {
     file: FRAME,
@@ -5432,9 +5434,10 @@ function count(value: number): string {
   { file: INSTALL, name: `every wrong copy reads as a prefix mismatch`, from: `refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global')`, to: `refuse('prefix_mismatch')` },
   // --- D147, D149: the main thread's prompt on the view line ---------------------------------------
   // D147's own failure, put back: a prompt counts only once something of its call is on disk.
-  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
-`, to: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
-  if (ticks.length === 0 && results.length === 0) return null;
+  // Re-anchored by DA-3: `mainBlock` is now the oldest of `standingMainBlocks`, which holds the rule.
+  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }: MainFacts): number[] {
+`, to: `export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }: MainFacts): number[] {
+  if (ticks.length === 0 && results.length === 0) return [];
 ` },
   { file: DERIVE, name: `a result at the prompt's instant answers it`, from: `left.findIndex((r) => r.t > block &&`, to: `left.findIndex((r) => r.t >= block &&` },
   { file: DERIVE, name: `the asking request ends its own prompt`, from: `ticks.some((t) => t > block) ||`, to: `ticks.some((t) => t >= block) ||` },
@@ -5451,13 +5454,16 @@ function count(value: number): string {
   { file: INGEST, name: `a main result is never kept`, from: `if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });`, to: `` },
   // DB-74 (C-9): a call closes no main prompt. D152's rule, put back, is the control: it closed every prompt
   // whose call is on disk before it, which on C-9's build is every main prompt.
-  { file: DERIVE, name: `D152's call window put back (DB-74 control)`, from: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+  // Re-anchored by DA-3 to `standingMainBlocks`.
+  { file: DERIVE, name: `D152's call window put back (DB-74 control)`, from: `export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }: MainFacts): number[] {
+  const standing: number[] = [];
   const left = [...results].sort((a, b) => a.t - b.t);
   const used = new Set<string>(); // Ids a prompt already used up by its result.
   const over = (block: number) =>
     interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
   for (const block of [...blocks].sort((a, b) => a - b)) {
-`, to: `export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
+`, to: `export function standingMainBlocks({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number[] {
+  const standing: number[] = [];
   const left = [...results].sort((a, b) => a.t - b.t);
   const used = new Set<string>(); // Ids a prompt already used up by its result.
   const over = (block: number) =>
@@ -8269,4 +8275,28 @@ function count(value: number): string {
   { file: INGEST, name: `DA-2: a restarted main transcript keeps its last prompt`, from: `    this.promptAt = null;\n  }`, to: `  }` },
   { file: INGEST, name: `DA-2: the first typed prompt read is kept`, from: `(this.promptAt === null || t >= this.promptAt)`, to: `this.promptAt === null` },
   { file: INGEST, name: `DA-2: a typed prompt's time need not parse`, from: `if (Number.isFinite(t) && (this.promptAt === null`, to: `if ((this.promptAt === null` },
+  // DA-3 part 1: the shared counts, asking, stalled and your turn, the newest standing prompt, the door facts (dashboard §7).
+  { file: DERIVE, name: `DA-3: the counts read raw lives, before the session's end`, from: `if (finished(atEnd(agent, ends).life)) stopped += 1;`, to: `if (finished(agent.life)) stopped += 1;` },
+  { file: DERIVE, name: `DA-3: an agent asks only when blocked is its first signal`, from: `    const { active } = derive(agent, now);\n    if (active.includes('blocked')) agentPrompts.push`, to: `    const { active, signal } = derive(agent, now);\n    if (signal === 'blocked') agentPrompts.push` },
+  { file: DERIVE, name: `DA-3: a stalled session that asks reads stalled`, from: `return needs.ended === null && !asking(needs) && needs.agentStalled;`, to: `return needs.ended === null && needs.agentStalled;` },
+  { file: DERIVE, name: `DA-3: an ended session still asks`, from: `return needs.ended === null && (needs.mainPrompts.length > 0`, to: `return (needs.mainPrompts.length > 0` },
+  { file: DERIVE, name: `DA-3: the pending count is ignored (DB-66)`, from: `if (endedAt === null || agentsPending) return false;`, to: `if (endedAt === null) return false;` },
+  { file: DERIVE, name: `DA-3: your turn does not exclude asking`, from: `if (needs.ended !== null || asking(needs) || stalled(needs)) return false;`, to: `if (needs.ended !== null || stalled(needs)) return false;` },
+  { file: DERIVE, name: `DA-3: your turn does not exclude stalled`, from: `if (needs.ended !== null || asking(needs) || stalled(needs)) return false;`, to: `if (needs.ended !== null || asking(needs)) return false;` },
+  { file: DERIVE, name: `DA-3: your turn does not exclude an end`, from: `if (needs.ended !== null || asking(needs) || stalled(needs)) return false;`, to: `if (asking(needs) || stalled(needs)) return false;` },
+  { file: DERIVE, name: `DA-3: a turn-end line no newer than the last tick or call is your turn`, from: `  if (needs.mainActiveAt !== null && needs.mainActiveAt >= endedAt) return false;\n`, to: `` },
+  { file: DERIVE, name: `DA-3: the task's age is taken at the turn-end line (DB-64)`, from: `for (const start of tasks.values()) if (now - start < BG_TASK_HOLD_MS) return false;`, to: `for (const start of tasks.values()) if (endedAt - start < BG_TASK_HOLD_MS) return false;` },
+  { file: DERIVE, name: `DA-3: the main thread's prompts are mainBlock's oldest alone`, from: `    mainPrompts: standingMainBlocks(main),`, to: `    mainPrompts: [mainBlock(main)].filter((t): t is number => t !== null),` },
+  { file: DERIVE, name: `DA-3: the newest prompt leaves out the agents'`, from: `[...needs.mainPrompts, ...needs.agentPrompts.flat()]`, to: `[...needs.mainPrompts]` },
+  { file: ROWS, name: `DA-3: the turn's span is dropped`, from: ` && (start === null || at > start))`, to: `)` },
+  { file: ROWS, name: `DA-3: the span starts at the last turn end (DB-102)`, from: `const start = turn.promptAt ?? since;`, to: `const start = turn.endedAt ?? since;` },
+  { file: ROWS, name: `DA-3: an agent back after now counts this turn`, from: `at !== null && at <= now && (start`, to: `at !== null && (start` },
+  { file: ROWS, name: `DA-3: a pending agent is summed as known`, from: `} else if (state === 'pending') sum.pending += 1;`, to: `} else if (state === 'pending') sum.known += 1;` },
+  { file: ROWS, name: `DA-3: a cut count is no floor`, from: `      if (cut) sum.cut = true;\n`, to: `` },
+  { file: ROWS, name: `DA-3: an asking row keeps its totals (DB-101)`, from: `back: asks ? null : sumBack(`, to: `back: sumBack(` },
+  { file: ROWS, name: `DA-3: the working list is oldest first`, from: `  working.reverse(); // Newest spawn first: \`spawnOrder\` is oldest first.\n`, to: `` },
+  { file: ROWS, name: `DA-3: the working set is every agent not finished (DB-105)`, from: `if (active.some((s) => WORKING.includes(s)) && !active.some((s) => NOT_WORKING.includes(s))) working.push`, to: `if (!finished(agent.life)) working.push` },
+  { file: ROWS, name: `DA-3: the last back is the first stop`, from: `b.at > l.at ||`, to: `b.at < l.at ||` },
+  { file: ROWS, name: `DA-3: an estimated meter reads exact`, from: `      if (view.tokens.accuracy === 'estimated') spend.estimated = true;\n`, to: `` },
+  { file: ROWS, name: `DA-3: who asks leaves the one agent unnamed`, from: `agent: askers.length === 1 ? (askers[0] ?? null) : null`, to: `agent: null` },
 ];

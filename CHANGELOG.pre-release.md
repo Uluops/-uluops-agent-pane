@@ -13,6 +13,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A session's needs, counts, spend and door facts as one settled record** (`src/derive.ts`, new
+  `src/dashboard_rows.ts`; dashboard spec DA-3 part 1, §0, DB-28, DB-59, DB-63, DB-64, DB-66, DB-79..DB-81,
+  DB-87, DB-101, DB-102, DB-105, DB-106). Read by nothing yet (the dashboard's rows, DA-3 parts 2 and 3; its
+  list, DA-4). `needsOf` reads a pipeline's facts at the dashboard's clock into times: the standing end, every
+  standing main prompt, each asking agent's open prompts, whether any agent is stalled, your turn's facts and
+  `mainActiveAt`. Times rather than ages, so a row that gives its pipeline up keeps them as its last known state
+  and its ages keep advancing. `asking`, `stalled` and `yourTurn` are one function each over that record. An
+  agent asks when `blocked` is among its active signals, never by its first signal, so an agent that errored
+  while its prompt stands still asks. Your turn needs a turn-end line newer than the last main tick or call,
+  no background agent pending on it, and no unreported background shell task younger than `BG_TASK_HOLD_MS`
+  (10 min) at the clock, so a held turn begins as the clock passes with no new line. `newestPrompt` is the
+  newest standing prompt over main and agent prompts, the header's age. `settle` adds the shared counts, the
+  summed spend (estimated when any meter is, unavailable when none is), the title, and the door facts as
+  values: who asks (the main thread, and the asking agents' count with the one's title), the working set
+  (`working` or `long_tool`, neither `blocked` nor `stalled`) newest spawn first with at most 4 titles, the
+  at-work cell's newest working agent, and, for a row that does not ask, the agents back since your last
+  typed prompt (the span open at the prompt and closed at now) with their findings summed and the uncounted
+  and cut ones kept apart, and the last agent back with its own findings. Words are DA-4's.
+
 - **A transcript `cost-state` line ends the session, with or without hooks** (`src/ingest.ts`; main spec
   D311, dashboard spec DA-2, DB-22, DB-30, DB-40, DB-44, DB-65). Until now an end came only from the
   spool's `SessionEnd`, so a session closed with no hooks never read ended. `Ingest`'s main-line
@@ -513,6 +532,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The view line's counts come from `agentCounts`** (`src/derive.ts`, `src/frame.ts`; dashboard DB-28): the
+  grid's `n running · n finished`, moved out of `frame()` so the dashboard's counts cell reads the same
+  function. Same numbers: each agent after the session's end, finished or not.
+- **`mainBlock` is the oldest of `standingMainBlocks`** (`src/derive.ts`; dashboard DB-63). The rule is
+  unchanged; the new function keeps every standing main prompt, which the dashboard's header age (the newest)
+  and its hold (each prompt's own time) need.
 - **`Tail.read` stops at its budget** (`src/tail.ts`; dashboard DB-31). It read whole 1 MiB chunks while
   under budget, so one read could pass its budget by up to a chunk; the last chunk is now cut to what the
   budget leaves, and a line the cut splits waits for the next read. `READ_BUDGET` is now a ceiling a poll

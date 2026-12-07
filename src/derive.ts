@@ -2,6 +2,7 @@
 // knows the time, and the only one that takes `now`. Everything here compares times `fold` recorded,
 // so which source arrived first decides nothing.
 import { inOrder, type AgentFacts, type BlockFact, type Facts, type Life, type SessionEnd } from './fold.js';
+import type { TurnFacts } from './ingest.js';
 
 const LONG_TOOL_MS = 20000;
 const STALLED_MS = 600000;
@@ -175,7 +176,17 @@ export interface MainFacts {
  * and again on 2.1.316, 2026-11-20; `PreToolUse` carries `tool_use_id`, but listening to it means a third
  * hook, D63).
  */
-export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+export function mainBlock(main: MainFacts): number | null {
+  return standingMainBlocks(main)[0] ?? null;
+}
+
+/**
+ * Every standing main-thread prompt's start, oldest first, by `mainBlock`'s rule: a later prompt still uses up
+ * the result that answers it. The dashboard's header age is the newest standing prompt's (DB-63), which
+ * `mainBlock`, the oldest, cannot give while two stand.
+ */
+export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }: MainFacts): number[] {
+  const standing: number[] = [];
   const left = [...results].sort((a, b) => a.t - b.t);
   const used = new Set<string>(); // Ids a prompt already used up by its result.
   const over = (block: number) =>
@@ -188,9 +199,9 @@ export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFac
       continue;
     }
     if (over(block)) continue;
-    return block;
+    standing.push(block);
   }
-  return null;
+  return standing;
 }
 
 /** D151: how old an answered prompt must be, with no `PermissionRequest` recorded for it, before the follower says so. */
@@ -297,4 +308,88 @@ export function derive(agent: AgentFacts, now: number): Signals {
     tool_s: oldestTool !== null && !stopped ? Math.floor((now - oldestTool) / 1000) : null,
     block_s: blocked ? Math.floor((now - Math.min(...openBlocks)) / 1000) : null,
   };
+}
+
+/** How many agents have stopped and how many have not, after the session's end (`atEnd`): the grid's view
+ *  line counts and the dashboard's counts cell, one function for both (dashboard DB-28). */
+export function agentCounts({ instances, ends }: Facts): { readonly running: number; readonly finished: number } {
+  let stopped = 0;
+  for (const agent of instances.values()) if (finished(atEnd(agent, ends).life)) stopped += 1;
+  return { running: instances.size - stopped, finished: stopped };
+}
+
+/** An unreported background shell task holds your turn off while now − its start is under this (dashboard DB-64). */
+export const BG_TASK_HOLD_MS = 600000;
+
+/**
+ * What a session's settled facts say of its needs (dashboard §0), as times rather than ages, so a row that gives
+ * up its pipeline keeps them as its last known state and its ages keep advancing. Taken at the dashboard's
+ * clock, which `derive` needs for `stalled`; a released row's needs stay as they were taken (§5.1).
+ */
+export interface Needs {
+  /** The end that stands, or null (`standingEnd` over `mainActivityAt`). */
+  readonly ended: SessionEnd | null;
+  /** The main thread's standing prompts, oldest first. */
+  readonly mainPrompts: readonly number[];
+  /** Each asking agent's standing prompts: one entry per agent whose active signals include `blocked`. */
+  readonly agentPrompts: readonly (readonly number[])[];
+  /** Some agent's active signals include `stalled`. */
+  readonly agentStalled: boolean;
+  readonly turn: TurnFacts;
+  /** `mainActiveAt`: the newest main tick or call, which a turn-end line must be newer than. */
+  readonly mainActiveAt: number | null;
+}
+
+/** A session's needs from its pipeline's facts, at `now`. An agent asks when `blocked` is among its active
+ *  signals, never by its first signal, so one that errored while a prompt stands still asks. */
+export function needsOf(facts: Facts, main: MainFacts, turn: TurnFacts, now: number): Needs {
+  const agentPrompts: number[][] = [];
+  let agentStalled = false;
+  for (const raw of facts.instances.values()) {
+    const agent = atEnd(raw, facts.ends);
+    const { active } = derive(agent, now);
+    if (active.includes('blocked')) agentPrompts.push(blockState(agent).open.map((block) => block.t));
+    if (active.includes('stalled')) agentStalled = true;
+  }
+  return {
+    ended: standingEnd(facts, mainActivityAt(main)),
+    mainPrompts: standingMainBlocks(main),
+    agentPrompts,
+    agentStalled,
+    turn,
+    mainActiveAt: mainActiveAt(main),
+  };
+}
+
+/** Asking: not ended, and a main prompt or an asking agent stands (dashboard §0). */
+export function asking(needs: Needs): boolean {
+  return needs.ended === null && (needs.mainPrompts.length > 0 || needs.agentPrompts.length > 0);
+}
+
+/** Stalled: not ended, not asking, and an agent has gone quiet (dashboard §0). Marked and sorted, never counted. */
+export function stalled(needs: Needs): boolean {
+  return needs.ended === null && !asking(needs) && needs.agentStalled;
+}
+
+/**
+ * Your turn (dashboard §0, DB-59, DB-64, DB-66): the session does not need you and has not ended, its newest
+ * turn-end line is newer than the main thread's last tick or call, that line had no background agent pending,
+ * and no unreported background shell task is younger than `BG_TASK_HOLD_MS` at `now`, so a held turn can
+ * begin as the clock passes, with no new line. A typed prompt is neither tick nor call: `›` stays until the
+ * reply's first line.
+ */
+export function yourTurn(needs: Needs, now: number): boolean {
+  if (needs.ended !== null || asking(needs) || stalled(needs)) return false;
+  const { endedAt, agentsPending, tasks } = needs.turn;
+  if (endedAt === null || agentsPending) return false;
+  if (needs.mainActiveAt !== null && needs.mainActiveAt >= endedAt) return false;
+  for (const start of tasks.values()) if (now - start < BG_TASK_HOLD_MS) return false;
+  return true;
+}
+
+/** The newest standing prompt's start, main thread's or an agent's, or null: the header's age (DB-63). */
+export function newestPrompt(needs: Needs): number | null {
+  let newest: number | null = null;
+  for (const t of [...needs.mainPrompts, ...needs.agentPrompts.flat()]) if (newest === null || t > newest) newest = t;
+  return newest;
 }
