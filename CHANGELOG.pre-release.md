@@ -31,6 +31,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   at-work cell's newest working agent, and, for a row that does not ask, the agents back since your last
   typed prompt (the span open at the prompt and closed at now) with their findings summed and the uncounted
   and cut ones kept apart, and the last agent back with its own findings. Words are DA-4's.
+- **`Discovery`: which sessions the dashboard lists, their shallow values, and the spool screen**
+  (`src/dashboard_rows.ts`; dashboard DA-3 part 2, §5.1, DB-36, DB-43, DB-49, DB-50). Read by nothing yet.
+  Each run stats every session's main transcript, and the subagent files and spool of sessions whose main
+  file changed within the window plus `DISCOVERY_SLACK_MS` (2 h, C-3's longest main silence while subagents
+  wrote was 62.6 min); recency is the newest of those mtimes, and the window lists a session by it. It screens
+  every spool changed within `BLOCKED_HOLD_MS` (24 h): the spool is read back from its tail to its last
+  `SessionEnd` or its first prompt older than the hold, and each `PermissionRequest` is judged against the file
+  of the agent that asked (`agent-<agent_id>.jsonl`, or the main transcript): a prompt newer than its asker's
+  file stands, since nothing writes an asking agent's file while its prompt stands (C-9), so siblings that keep
+  writing do not count against it. A session with a prompt standing is found past the window. What is cached
+  is the screen's prompts, keyed by the spool's size and mtime, never a verdict: each run judges them again
+  against the clock and the askers' files. `dismiss` keeps a dismissal per prompt (its time and agent), in
+  memory, so a trailing write after a close does not raise it again and a new prompt is a new candidate. Each
+  listed session's first `ENTRYPOINT_READ` (256 KB) bytes are read once for `entrypoint` (`sdk-` is headless)
+  and the first timestamped line's time; not found in a shorter file, it is read again once the file grows;
+  not found in the whole read, the session is interactive and its first-line time is the file's birthtime.
 
 - **A transcript `cost-state` line ends the session, with or without hooks** (`src/ingest.ts`; main spec
   D311, dashboard spec DA-2, DB-22, DB-30, DB-40, DB-44, DB-65). Until now an end came only from the
