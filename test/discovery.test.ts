@@ -57,6 +57,8 @@ function store() {
 }
 
 const ids = (found: readonly { id: string }[]) => found.map((f) => f.id);
+/** A prompt's time and asker, its identity (`recv`) left out: each test states what it compares. */
+const tp = (prompts: readonly { t: number; agent: string | null }[] | undefined) => prompts?.map(({ t, agent }) => ({ t, agent }));
 
 // --- which sessions, recency ----------------------------------------------------------------------
 
@@ -130,7 +132,7 @@ test('DA-3: an unanswered agent prompt is a candidate while its siblings and the
   const found = s.discovery().run(NOW, WINDOW);
   assert.deepEqual(ids(found), [SID], 'held past the window by its prompt');
   assert.equal(found[0]?.inWindow, false);
-  assert.deepEqual(found[0]?.prompts, [{ t: NOW - 3 * HOUR, agent: AGENT }]);
+  assert.deepEqual(tp(found[0]?.prompts), [{ t: NOW - 3 * HOUR, agent: AGENT }]);
 });
 
 test('DA-3: no candidate from a prompt its asker wrote past, from a spool ending in SessionEnd, or from an asker with no file', () => {
@@ -152,7 +154,7 @@ test('DA-3: no candidate from a prompt its asker wrote past, from a spool ending
   const v = store();
   v.session(SID, old - 2 * MIN);
   v.spool(SID, [{ event: 'SessionEnd', t: old - MIN }, { event: 'PermissionRequest', t: old }]);
-  assert.deepEqual(v.discovery().run(NOW, WINDOW)[0]?.prompts, [{ t: old, agent: null }], 'a prompt after the end stands');
+  assert.deepEqual(tp(v.discovery().run(NOW, WINDOW)[0]?.prompts), [{ t: old, agent: null }], 'a prompt after the end stands');
 });
 
 test('DA-3: a dismissed prompt is not a candidate again while trailing writes change the session’s files; a new prompt is', () => {
@@ -170,7 +172,7 @@ test('DA-3: a dismissed prompt is not a candidate again while trailing writes ch
   s.touchMain(SID, old + 5 * MIN);
   assert.deepEqual(ids(d.run(NOW, WINDOW)), [], 'a trailing main write raises nothing');
   s.spool(SID, [{ event: 'PermissionRequest', t: old + 10 * MIN, agent: AGENT }]);
-  assert.deepEqual(d.run(NOW, WINDOW)[0]?.prompts, [{ t: old + 10 * MIN, agent: AGENT }], 'a new prompt is a new candidate');
+  assert.deepEqual(tp(d.run(NOW, WINDOW)[0]?.prompts), [{ t: old + 10 * MIN, agent: AGENT }], 'a new prompt is a new candidate');
 });
 
 test('DA-3: with the spool unchanged, a prompt stops holding once it is 24 h old; with two, the newer keeps holding', () => {
@@ -235,7 +237,7 @@ test('DA-3: a spool that could not be read is screened again, not cached as empt
   } finally {
     chmodSync(path, 0o600);
   }
-  assert.deepEqual(d.run(NOW, WINDOW)[0]?.prompts, [{ t: old, agent: null }]);
+  assert.deepEqual(tp(d.run(NOW, WINDOW)[0]?.prompts), [{ t: old, agent: null }]);
 });
 
 test('DA-3: a prompt stamped after its spool’s mtime is taken at the mtime', () => {
@@ -244,7 +246,7 @@ test('DA-3: a prompt stamped after its spool’s mtime is taken at the mtime', (
   const at = NOW - 3 * HOUR;
   s.session(SID, at - 2 * MIN);
   s.spool(SID, [{ event: 'PermissionRequest', t: NOW + 5 * HOUR }], at);
-  assert.deepEqual(s.discovery().run(NOW, WINDOW)[0]?.prompts, [{ t: at, agent: null }]);
+  assert.deepEqual(tp(s.discovery().run(NOW, WINDOW)[0]?.prompts), [{ t: at, agent: null }]);
 });
 
 test('DA-3: a session held past the slack counts its agents and its spool in its recency', () => {
@@ -257,7 +259,7 @@ test('DA-3: a session held past the slack counts its agents and its spool in its
   const [held] = s.discovery().run(NOW, WINDOW);
   assert.equal(held?.agents, 1);
   assert.equal(held?.recency, old + 2 * MIN);
-  assert.deepEqual(held?.candidates, [{ t: old + 2 * MIN, agent: AGENT }]);
+  assert.deepEqual(tp(held?.candidates), [{ t: old + 2 * MIN, agent: AGENT }]);
 });
 
 test('DA-3: a listing that fails for a reason other than absence is reported, not read as no sessions', () => {
@@ -285,4 +287,63 @@ test('DA-3: an entrypoint found with no timestamped line takes the birthtime pas
   const [one] = s.discovery().run(NOW, WINDOW);
   assert.equal(one?.entrypoint, 'cli');
   assert.equal(one?.firstLineAt, statSync(s.mainPath(SID)).birthtimeMs);
+});
+
+// --- run #72's fixes --------------------------------------------------------------------------------
+
+test('DA-3: a dismissal holds by the prompt’s t_recv when a clamp moves its time with the spool’s mtime', () => {
+  // Control (mutant "a dismissal is keyed by the clamped time"): the next spool write would make it new again.
+  const s = store();
+  const at = NOW - 3 * HOUR;
+  s.session(SID, at - 2 * HOUR);
+  s.spool(SID, [{ event: 'PermissionRequest', t: NOW + 5 * HOUR }], at);
+  const d = s.discovery();
+  const [first] = d.run(NOW, WINDOW);
+  assert.ok(first !== undefined && first.candidates.length === 1);
+  d.dismiss(SID, first.prompts);
+  // Another prompt lands: the spool's mtime moves, so the first prompt clamps to a new time. The new prompt is older
+  // than the main file, so it is no candidate; the first must stay dismissed.
+  s.spool(SID, [{ event: 'PermissionRequest', t: at - 4 * HOUR }], at + MIN);
+  const again = d.run(NOW, WINDOW)[0];
+  assert.equal(again?.prompts.length, 1, 'only the new prompt is on the list');
+  assert.deepEqual(again?.candidates, [], 'the dismissed one is not a candidate again');
+});
+
+test('DA-3: a spool that fails after a screen keeps the prompts known; with none known the session is unknown', () => {
+  // Controls (mutants "a failed screen forgets what was known", "a failed first screen is not unknown").
+  const s = store();
+  const old = NOW - 3 * HOUR;
+  s.session(SID, old - MIN);
+  s.spool(SID, [{ event: 'PermissionRequest', t: old }]);
+  const d = s.discovery();
+  assert.equal(d.run(NOW, WINDOW)[0]?.prompts.length, 1);
+  const path = s.spoolPath(SID);
+  s.spool(SID, [{ event: 'PermissionRequest', t: old + MIN }]);
+  chmodSync(path, 0o000);
+  try {
+    assert.equal(d.run(NOW, WINDOW)[0]?.prompts.length, 1, 'what was known stands');
+    const fresh = s.discovery();
+    assert.deepEqual(ids(fresh.run(NOW, WINDOW)), []);
+    assert.deepEqual([...fresh.unknown], [SID], 'nothing known: unknown, not gone');
+  } finally {
+    chmodSync(path, 0o600);
+  }
+});
+
+test('DA-3: a session whose subagents folder cannot be listed is unknown this run', () => {
+  // Control (mutant "an unlistable subagents folder reads as none").
+  const s = store();
+  s.session(SID, NOW - MIN);
+  s.agent(SID, AGENT, NOW - MIN);
+  const folder = join(s.mainPath(SID), '..', SID, 'subagents');
+  const d = s.discovery();
+  chmodSync(folder, 0o000);
+  try {
+    d.run(NOW, WINDOW);
+    assert.deepEqual([...d.unknown], [SID]);
+  } finally {
+    chmodSync(folder, 0o700);
+  }
+  d.run(NOW, WINDOW);
+  assert.deepEqual([...d.unknown], []);
 });

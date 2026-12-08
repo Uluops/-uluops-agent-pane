@@ -87,6 +87,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     timestamped line in 256 KB takes the birthtime; `pass` reports a change when a candidate is dismissed or a row
     moves; the settled record carries `error` (DB-119), kept in last known state.
   - The entered row and per-row failure containment in `Rows` are DA-5's (DB-120).
+  - *After the confirmation round (run #72).* A dismissal is kept by the prompt's `t_recv` as written (`Prompt.recv`);
+    the clamp moves only its time for age, so a later spool write cannot make a dismissed prompt new. A spool that
+    fails after a screen keeps the prompts known; with none known, and for a `subagents/` folder that cannot be
+    listed, the session is in `Discovery.unknown` and its row is kept. A clock step back re-bases each slot's hold. A
+    hold candidate never read ranks before a read one (DB-118's key in group 1). A row released in a fill is not
+    re-opened in the same fill. A row kept while unreadable goes once older than the window and the hold. The read
+    size is taken before the step, so a write landing during it counts as unread.
 - **`Ingest.poll` and `Pipeline.step` say how many bytes they read** (`src/ingest.ts`, `src/pipeline.ts`), so the
   deep pass can spend its budget across rows. The spool's bytes now count against what the poll reports; nothing
   read after the spool, so no read changes.

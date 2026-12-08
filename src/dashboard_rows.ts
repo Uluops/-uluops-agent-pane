@@ -180,8 +180,12 @@ const SCREEN_CHUNK = 64 * 1024;
 
 /** A `PermissionRequest` the spool screen found: its time, and the agent that asked (null: the main thread). */
 export interface Prompt {
+  /** Its time for age and the asker test: `t_recv`, clamped to the spool's mtime when a clock set back since put it later. */
   readonly t: number;
   readonly agent: string | null;
+  /** Its `t_recv` as written: its identity, which a dismissal is kept by (§5.1), so a later spool write that moves the
+   *  clamp cannot make a dismissed prompt new again (run #72). Absent, `t`. */
+  readonly recv?: number;
 }
 
 /** What discovery knows of a session, before or without a pipeline (§0's shallow values). */
@@ -223,7 +227,7 @@ interface Screened {
   readonly prompts: readonly Prompt[];
 }
 
-const key = (p: Prompt) => `${p.t}:${p.agent ?? ''}`;
+const key = (p: Prompt) => `${p.recv ?? p.t}:${p.agent ?? ''}`;
 
 /**
  * Discovery (§5.1), run every `DEEP_MS`. It stats every session's main transcript, and the subagent files and
@@ -236,9 +240,12 @@ export class Discovery {
   private readonly shallow = new Map<string, Shallow>();
   private readonly screened = new Map<string, Screened>();
   private readonly dismissed = new Map<string, Set<string>>();
+  private unknownNow = new Set<string>();
   /** Slugs whose folder could not be listed in the last run, for a reason other than its absence; `''` when the
    *  projects root itself could not be. Their sessions are unknown this run, not gone (run #71). */
   failed: ReadonlySet<string> = new Set();
+  /** Sessions whose spool or `subagents/` could not be read in the last run: unknown, not gone (run #72). */
+  unknown: ReadonlySet<string> = new Set();
 
   constructor(
     private readonly projects: string,
@@ -249,6 +256,7 @@ export class Discovery {
   run(now: number, windowMs: number): Found[] {
     const found: Found[] = [];
     const failed = new Set<string>();
+    this.unknownNow = new Set();
     const slugs = listing(this.projects);
     if (slugs === undefined) failed.add('');
     for (const slugEntry of slugs ?? []) {
@@ -270,6 +278,7 @@ export class Discovery {
       }
     }
     this.failed = failed;
+    this.unknown = this.unknownNow;
     return found.sort((a, b) => b.recency - a.recency || a.id.localeCompare(b.id));
   }
 
@@ -291,7 +300,9 @@ export class Discovery {
     let agents = 0;
     // A held session past the slack is listed too, so its agents and spool count for it as for any (run #71).
     if (now - main < windowMs + DISCOVERY_SLACK_MS || prompts.length > 0) {
-      for (const entry of entries(join(folder, 'subagents'))) {
+      const listed = listing(join(folder, 'subagents'));
+      if (listed === undefined) this.unknownNow.add(id);
+      for (const entry of listed ?? []) {
         if (!entry.isFile() || !AGENT_FILE.test(entry.name)) continue;
         agents += 1;
         const stat = statOf(join(folder, 'subagents', entry.name));
@@ -325,18 +336,21 @@ export class Discovery {
 
   /** The screen's prompts judged now: within the hold and not dismissed. A screen that failed is not cached. */
   private standing(id: string, spool: string, stat: { size: number; mtimeMs: number }, now: number): Prompt[] {
+    const dismissed = this.dismissed.get(id);
+    const fresh = (prompts: readonly Prompt[]) => prompts.filter((p) => now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p)));
     let cached = this.screened.get(id);
     if (cached === undefined || cached.size !== stat.size || cached.mtimeMs !== stat.mtimeMs) {
       const read = screen(spool, now);
       if (read === undefined) {
-        this.screened.delete(id);
-        return [];
+        // Not cached, so the next run screens it again; meanwhile what was known stands, and with nothing known the
+        // session is unknown this run, not gone (run #72).
+        if (cached === undefined) this.unknownNow.add(id);
+        return fresh(cached?.prompts ?? []);
       }
       cached = { size: stat.size, mtimeMs: stat.mtimeMs, prompts: read };
       this.screened.set(id, cached);
     }
-    const dismissed = this.dismissed.get(id);
-    return cached.prompts.filter((p) => now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p)));
+    return fresh(cached.prompts);
   }
 
   private shallowOf(id: string, transcript: string): Shallow {
@@ -440,7 +454,7 @@ function screen(path: string, now: number): Prompt[] | undefined {
         if (now - t >= BLOCKED_HOLD_MS) return prompts.reverse();
         const payload = isDoc(doc['payload']) ? doc['payload'] : {};
         const agent = typeof payload['agent_id'] === 'string' && SESSION_ID.test(payload['agent_id']) ? payload['agent_id'] : null;
-        prompts.push({ t, agent });
+        prompts.push({ t, agent, recv: doc['t_recv'] * 1000 });
       }
       end = start;
     }
@@ -475,7 +489,7 @@ export interface RowPipeline extends Readable {
 
 /** What the rows need from outside: building a pipeline, its health, the themes, and discovery. */
 export interface RowsOptions {
-  readonly discovery: Pick<Discovery, 'run' | 'dismiss' | 'failed'>;
+  readonly discovery: Pick<Discovery, 'run' | 'dismiss' | 'failed' | 'unknown'>;
   readonly open: (found: Found) => RowPipeline;
   readonly health: (pipeline: RowPipeline) => ViewHealth;
   readonly titles: Titles;
@@ -555,6 +569,9 @@ export class Rows {
    *  `DEEP_MS`. A clock that stepped back makes both due at once, never late by the step (run #71). */
   pass(now: number): { readonly changed: boolean } {
     let changed = false;
+    // A slot held from a time the clock has stepped back past counts from now, so MIN_HOLD_MS protects it for at most
+    // its own length after the step, not the step's (run #72).
+    if (now < this.discoveredAt || now < this.deepAt) for (const row of this.byId.values()) row.heldSince = Math.min(row.heldSince, now);
     if (now < this.discoveredAt || now - this.discoveredAt >= DEEP_MS) {
       changed = this.discover(now) || changed;
       this.discoveredAt = now;
@@ -574,7 +591,7 @@ export class Rows {
    */
   private discover(now: number): boolean {
     const found = this.options.discovery.run(now, this.options.windowMs);
-    const { failed } = this.options.discovery;
+    const { failed, unknown } = this.options.discovery;
     const seen = new Map(found.map((f) => [f.id, f]));
     let changed = false;
     for (const one of found) {
@@ -591,7 +608,9 @@ export class Rows {
       if (row.pipeline === undefined && row.releasedSize !== undefined && this.sizeOf(one) > row.releasedSize) row.grown = true;
     }
     for (const [id, row] of this.byId) {
-      const unread = failed.has('') || failed.has(row.found.slug);
+      // Unread this run: kept as it was, but not forever: a folder that stays unreadable lets its rows go once they are
+      // older than the window and the hold together (run #72).
+      const unread = (failed.has('') || failed.has(row.found.slug) || unknown.has(id)) && now - row.found.recency < this.options.windowMs + BLOCKED_HOLD_MS;
       if (unread || (seen.has(id) && this.listed(row, now))) continue;
       this.byId.delete(id);
       changed = true;
@@ -635,8 +654,11 @@ export class Rows {
   private fill(now: number): void {
     const order = this.rows(now);
     let holders = order.filter((r) => r.pipeline !== undefined).length;
+    // The order is taken once; a row released here ranks as needing a read at once, and would otherwise take the next
+    // holder's slot in the same fill (run #72).
+    const released = new Set<Row>();
     for (const row of order) {
-      if (row.pipeline !== undefined) continue;
+      if (row.pipeline !== undefined || released.has(row)) continue;
       if (holders >= DEEP_ROWS) {
         const held = order.filter((r) => r.pipeline !== undefined);
         const lowest = held[held.length - 1] as Row;
@@ -646,6 +668,7 @@ export class Rows {
         const settledIn = lowest.caughtUp && now - lowest.heldSince >= MIN_HOLD_MS;
         if (!settledIn && mine[0] >= theirs[0]) break;
         this.release(lowest, now);
+        released.add(lowest);
         holders -= 1;
       }
       row.pipeline = this.options.open(row.found);
@@ -685,13 +708,15 @@ export class Rows {
     let changed = false;
     const step = (row: Row, budget: number) => {
       if (budget <= 0 || row.pipeline === undefined) return;
+      // Sized before the read: a write landing during it counts as unread, so the error falls toward one more read (run #72).
+      const before = this.sizeOf(row.found);
       const result = row.pipeline.step(budget);
       left -= result.bytes;
       row.more = result.more;
       row.memo = undefined;
       if (!result.more) {
         row.readToEnd = true;
-        row.readSize = this.sizeOf(row.found);
+        row.readSize = before;
       }
       if (row.pipeline.caughtUp) row.grown = false;
       changed ||= result.changed;
@@ -729,7 +754,7 @@ export class Rows {
     const facts = row.grown ? undefined : this.settled(row, now);
     if (facts !== undefined && (asking(facts.needs) || stalled(facts.needs))) return [0, headless, 0, -found.recency];
     const judged = row.caughtUp && row.readToEnd;
-    if (this.candidate(row) && !judged) return [1, 0, 0, -found.recency];
+    if (this.candidate(row) && !judged) return [1, 0, read, -found.recency];
     if (facts !== undefined && facts.needs.ended !== null) return [4, 0, read, -facts.needs.ended.t];
     return [2 + headless, 0, read, -found.recency];
   }
