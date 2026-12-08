@@ -70,6 +70,41 @@ export const TAPE: Readonly<Record<string, string>> = { read: '·', search: '∘
  *  band, so the two never share a place. */
 export const BAND_MARKS = { spark: '▁▂▃▄▅▆▇', open: '▬', stop: '■', held: '⏸', writing: '⋯' } as const;
 
+/** The dashboard list's spec-owned words (dashboard §5.1): the door line's parts, the zones and the marks the list
+ *  draws. A theme cannot re-word them, since they are constants. They are not in {@link PANE_WORDS}: `back` and
+ *  `last` are ordinary words, and fencing them would refuse a theme label such as `Last call`, while the list draws
+ *  no theme text beside them except an agent's title, which is a name (D251). */
+export const LIST_WORDS = {
+  asks: 'asks',
+  ask: 'ask',
+  working: 'working',
+  nothingWorking: 'nothing working',
+  turnOver: 'turn over',
+  back: 'back',
+  sincePrompt: 'since your prompt',
+  last: 'last',
+  nothingWaiting: 'nothing waiting',
+  noRoom: 'no room for details',
+  waiting: 'WAITING ON YOU',
+  rest: 'EVERYTHING ELSE',
+  asking: 'asking',
+  yourTurn: 'your turn',
+  stalled: 'stalled',
+  headless: 'headless',
+  ended: 'ended',
+  unknown: 'unknown',
+  counting: 'counting',
+  agents: 'agents',
+  agentTok: 'agent tok',
+  failed: 'failed to read',
+  error: 'error',
+  older: 'older',
+} as const;
+
+/** The list's marks (dashboard §5.1, §5.2): the grid's own where they mean the same (DB-108, DB-115), and the
+ *  provisional strip and fold glyphs, chosen at the live-frame read (DB-9, DB-95). */
+export const LIST_MARKS = { asking: '⏸', stalled: '◌', yourTurn: '›', live: '●', open: '–', fault: '◇', foldShut: '+', foldOpen: '−' } as const;
+
 /** Where a fit cut text (`cells.ts`). */
 export const CUT = '…';
 

@@ -29,6 +29,7 @@ const COMPOSE = 'src/compose.ts';
 const FRAME = 'src/frame.ts';
 const WAVE = 'src/wave.ts';
 const ROWS = 'src/dashboard_rows.ts';
+const VIEW = 'src/dashboard_view.ts';
 // No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
 // must-die control refuses them. Spawned tests in `test/cli.test.ts` hold the CLI.
 const TTY = 'src/tty.ts';
@@ -8278,7 +8279,7 @@ function count(value: number): string {
   // DA-3 part 1: the shared counts, asking, stalled and your turn, the newest standing prompt, the door facts (dashboard §7).
   { file: DERIVE, name: `DA-3: the counts read raw lives, before the session's end`, from: `if (finished(atEnd(agent, ends).life)) stopped += 1;`, to: `if (finished(agent.life)) stopped += 1;` },
   { file: DERIVE, name: `DA-3: an agent asks only when blocked is its first signal`, from: `    const { active } = derive(agent, now);\n    if (active.includes('blocked')) agentPrompts.push`, to: `    const { active, signal } = derive(agent, now);\n    if (signal === 'blocked') agentPrompts.push` },
-  { file: DERIVE, name: `DA-3: a stalled session that asks reads stalled`, from: `return needs.ended === null && !asking(needs) && needs.agentStalled;`, to: `return needs.ended === null && needs.agentStalled;` },
+  { file: DERIVE, name: `DA-3: a stalled session that asks reads stalled`, from: `return needs.ended === null && !asking(needs) && needs.stalls.length > 0;`, to: `return needs.ended === null && needs.stalls.length > 0;` },
   { file: DERIVE, name: `DA-3: an ended session still asks`, from: `return needs.ended === null && (needs.mainPrompts.length > 0`, to: `return (needs.mainPrompts.length > 0` },
   { file: DERIVE, name: `DA-3: the pending count is ignored (DB-66)`, from: `if (endedAt === null || agentsPending) return false;`, to: `if (endedAt === null) return false;` },
   { file: DERIVE, name: `DA-3: your turn does not exclude asking`, from: `if (needs.ended !== null || asking(needs) || stalled(needs)) return false;`, to: `if (needs.ended !== null || stalled(needs)) return false;` },
@@ -8387,4 +8388,46 @@ function count(value: number): string {
   { file: ROWS, name: `DA-3: an unread row is kept forever`, from: ` && now - row.found.recency < this.options.windowMs + BLOCKED_HOLD_MS;`, to: `;` },
   { file: ROWS, name: `DA-3: an unknown session is dropped`, from: ` || unknown.has(id))`, to: `)` },
   { file: ROWS, name: `DA-3: the read size is taken after the step`, from: `        row.readSize = before;`, to: `        row.readSize = this.sizeOf(row.found);` },
+  // DA-4 (dashboard §5.1, §5.2, §7): the list, the header, the door line, the height rule, the cap, the builder, DB-104.
+  { file: VIEW, name: `DA-4: stalled sorts above your turn`, from: `export const GROUPS: readonly ListState[] = ['asking', 'your-turn', 'stalled',`, to: `export const GROUPS: readonly ListState[] = ['asking', 'stalled', 'your-turn',` },
+  { file: VIEW, name: `DA-4: the asking count takes stalled rows`, from: `const askingRows = listed.filter((r) => r.state === 'asking' && !r.failed);`, to: `const askingRows = listed.filter((r) => (r.state === 'asking' || r.state === 'stalled') && !r.failed);` },
+  { file: VIEW, name: `DA-4: the header's age is the oldest prompt's`, from: `.sort((a, b) => (b.promptAt ?? -Infinity) - (a.promptAt ?? -Infinity))[0];`, to: `.sort((a, b) => (a.promptAt ?? -Infinity) - (b.promptAt ?? -Infinity))[0];` },
+  { file: VIEW, name: `DA-4: the waiting zone is needs you (DB-76)`, from: `const WAITING: readonly ListState[] = ['asking', 'your-turn'];`, to: `const WAITING: readonly ListState[] = ['asking', 'stalled'];` },
+  { file: VIEW, name: `DA-4: the cap protects needs you alike (DB-71)`, from: `const at = ['asking', 'your-turn', 'stalled'].indexOf(worst(rows));`, to: `const at = ['asking', 'stalled', 'your-turn'].indexOf(worst(rows));` },
+  { file: VIEW, name: `DA-4: counting rows are protected`, from: `return at >= 0 ? at : rows.some(faulty) ? 3 : 4;`, to: `return at >= 0 ? at : rows.some((r) => faulty(r) || !r.settled) ? 3 : 4;` },
+  { file: VIEW, name: `DA-4: failed and hook-fault rows are not protected`, from: `return at >= 0 ? at : rows.some(faulty) ? 3 : 4;`, to: `return at >= 0 ? at : 4;` },
+  { file: VIEW, name: `DA-4: an expanded headless row is protected again (DB-113)`, from: `if (unit.kind === 'fold' || (unit.kind === 'row' && (unit.expanded || unit.row.state === 'ended'))) return 4;`, to: `if (unit.kind === 'fold' || (unit.kind === 'row' && unit.row.state === 'ended')) return 4;` },
+  { file: VIEW, name: `DA-4: an empty waiting zone drops its rule (DB-77)`, from: `body.push(rule(words, cols, waiting.length > 0 ? BOLD : MUTED));`, to: `if (waiting.length > 0) body.push(rule(words, cols, BOLD));` },
+  { file: VIEW, name: `DA-4: WAITING ON YOU is always bold (DB-94)`, from: `body.push(rule(words, cols, waiting.length > 0 ? BOLD : MUTED));`, to: `body.push(rule(words, cols, BOLD));` },
+  { file: VIEW, name: `DA-4: no room for details is drawn always (DB-109)`, from: '`${W.waiting}${dropped ? ` · ${W.noRoom}` : \'\'}`', to: '`${W.waiting} · ${W.noRoom}`' },
+  { file: VIEW, name: `DA-4: door lines never drop by height (DB-83)`, from: `const show = base + asks + turnsDoor <= height ? 'all' : base + turnsDoor <= height ? 'your-turn' : 'none';`, to: `const show = 'all';` },
+  { file: VIEW, name: `DA-4: with room for one kind, asking lines draw (DB-114)`, from: `(show === 'your-turn' && kind === 'your-turn')`, to: `(show === 'your-turn' && kind === 'asking')` },
+  { file: VIEW, name: `DA-4: a waiting row draws its recency age (DB-90)`, from: `age: WAITING.includes(row.state) ? '' : row.ages.row,`, to: `age: row.ages.row,` },
+  { file: VIEW, name: `DA-4: the strip takes ended rows (DB-86)`, from: ` && u.kind !== 'fold' && stateOf(u) !== 'ended')`, to: ` && u.kind !== 'fold')` },
+  { file: VIEW, name: `DA-4: an expanded headless row takes a second strip glyph (DB-113)`, from: `.filter((u) => !(u.kind === 'row' && u.expanded) && u.kind !== 'fold'`, to: `.filter((u) => u.kind !== 'fold'` },
+  { file: VIEW, name: `DA-4: the strip goes whole, never shortening to +n (DB-117)`, from: `for (let n = full - 1; n >= 1; n -= 1) steps.push({ ...narrow, strip: n });`, to: `` },
+  { file: VIEW, name: `DA-4: the strip gives way before the clock's date (DB-103)`, from: `const narrow: Step = { ...base, keys: 1, window: false, form: 1 };`, to: `const narrow: Step = { ...base, keys: 1, window: false, form: 0 };` },
+  { file: VIEW, name: `DA-4: information notices outlast the title (DB-117)`, from: `if (notice !== null && (o.title || faults.length > 0))`, to: `if (notice !== null)` },
+  { file: VIEW, name: `DA-4: n unknown leaves out counting rows`, from: `const unknown = listed.filter((r) => !r.settled || faulty(r)).length;`, to: `const unknown = listed.filter((r) => faulty(r)).length;` },
+  { file: VIEW, name: `DA-4: the headless row sits by DB-6's state, not its worst (DB-97)`, from: `return unit.kind === 'row' ? unit.row.state : unit.kind === 'headless' ? worst(unit.rows) : 'ended';`, to: `return unit.kind === 'row' ? unit.row.state : unit.kind === 'headless' ? 'open' : 'ended';` },
+  { file: VIEW, name: `DA-4: a failed ended row goes inside the fold (DB-98)`, from: `if (row.state === 'ended' && !faulty(row)) folded.push(row);`, to: `if (row.state === 'ended') folded.push(row);` },
+  { file: VIEW, name: `DA-4: a your-turn row with nothing back draws a door line (DB-96)`, from: `if (back === null || back.count === 0) return null;`, to: `if (back === null) return null;` },
+  { file: VIEW, name: `DA-4: none counted reads — reported (DB-106)`, from: `return back.unavailable === 0 ? COUNT_WORDS.pending : COUNT_WORDS.uncounted;`, to: `return back.unavailable === 0 ? COUNT_WORDS.pending : \`— \${COUNT_WORDS.reported}\`;` },
+  { file: VIEW, name: `DA-4: a sum leaving agents out reads exact (DB-92)`, from: `back.pending + back.unavailable > 0 || back.cut ? '+' : ''`, to: `back.cut ? '+' : ''` },
+  { file: VIEW, name: `DA-4: a pending last agent keeps its word (DB-106)`, from: `if (findings.state === 'pending' || back.count === 1 || back.known === 0) return null;`, to: `if (back.count === 1 || back.known === 0) return null;` },
+  { file: VIEW, name: `DA-4: the tier is by fit (DB-101)`, from: `const long = cols >= WIDE;`, to: `const long = true;` },
+  { file: VIEW, name: `DA-4: an asking door line carries totals (DB-101)`, from: "tries.push(`${asker(door.asks, long)} · ${workers(door.working, all)}`);", to: "tries.push(`${asker(door.asks, long)} · ${workers(door.working, all)}${door.back === null ? '' : ` · ${door.back.count} back, ${door.back.reported} reported`}`);" },
+  { file: VIEW, name: `DA-4: a cut takes a + from its number (DB-84)`, from: `return !next.startsWith(' ') && token.includes('+') ? \`\${kept.slice(0, start).trimEnd()}\${CUT}\` : shown;`, to: `return shown;` },
+  { file: VIEW, name: `DA-4: a list title is painted (DB-93)`, from: `const spans: HeaderSpan[] = d.muted ? [{ at: 2, cells: cells(text) - 2, mark: MUTED }] : [];`, to: `const spans: HeaderSpan[] = d.muted ? [{ at: 2, cells: cells(text) - 2, mark: MUTED }] : [{ at: INDENT, cells: 3, mark: BOLD }];` },
+  { file: VIEW, name: `DA-4: a title is measured before clean`, from: `return { text: clean(row.title), tail: false };`, to: `return { text: row.title, tail: false };` },
+  { file: VIEW, name: `DA-4: spend takes the grid meter's decimal`, from: "if (value < 999_500) return `${Math.round(value / 1000)}k`;", to: "if (value < 999_500) return `${(value / 1000).toFixed(1)}k`;" },
+  { file: VIEW, name: `DA-4: narrowing drops the finished count before spend`, from: `{ spend: true, finished: true, age: true },\n    { spend: false, finished: true, age: true },`, to: `{ spend: true, finished: true, age: true },\n    { spend: true, finished: false, age: true },` },
+  { file: ROWS, name: `DA-4: a failed row can ask (§5.6)`, from: `else if (needs !== undefined && !faults.failed) {`, to: `else if (needs !== undefined) {` },
+  { file: ROWS, name: `DA-4: a last known state is not stale (DB-58)`, from: `stale: settled !== undefined && !row.caughtUp,`, to: `stale: false,` },
+  { file: ROWS, name: `DA-4: a prompt's age is from the newest`, from: `const oldest = (times: readonly number[]) => (times.length === 0 ? null : Math.min(...times));`, to: `const oldest = (times: readonly number[]) => (times.length === 0 ? null : Math.max(...times));` },
+  { file: ROWS, name: `DA-4: an error makes a row ask`, from: `    if (asking(needs)) state = 'asking';`, to: `    if (asking(needs) || settled?.error === true) state = 'asking';` },
+  { file: STYLE, name: `DA-4 (DB-104): muted is grey at 16 colours`, from: `mark.emphasis === 'muted' && depth !== 'ansi16' ? { fg: GREY } : {}`, to: `mark.emphasis === 'muted' ? { fg: GREY } : {}` },
+  { file: STYLE, name: `DA-4 (DB-104): muted draws plain`, from: `mark.emphasis === 'muted' && depth !== 'ansi16' ? { fg: GREY } : {}`, to: `{}` },
+  { file: COMPOSE, name: `DA-4 (DB-104): list rows drop their spans`, from: `    put(canvas, marks, 0, y, text, cut);`, to: `    put(canvas, marks, 0, y, text);` },
+  { file: DERIVE, name: `DA-4: a stall's time is the prompt's clock, not the agent's last event`, from: `if (active.includes('stalled')) stalls.push(agent.life.last_t as number);`, to: `if (active.includes('stalled')) stalls.push(now);` },
 ];

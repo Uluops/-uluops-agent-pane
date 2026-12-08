@@ -9,8 +9,8 @@ import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
 
 const root = new URL('../../', import.meta.url);
-const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'apply_layout', 'paint', 'regions', 'open_pane', 'compose', 'frame', 'default_layout', 'view_line', 'sanitize', 'cells', 'style', 'sprite', 'interact', 'tape', 'table', 'recorder', 'wave', 'severity', 'words', 'spread'];
-const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js', './arrange.js', './project.js', './resolve.js', './apply_layout.js', './compose.js', './paint.js', './regions.js', './open_pane.js', './view_line.js', './style.js', './interact.js', './tape.js', './table.js', './recorder.js', './wave.js', './severity.js', './words.js', './sprite.js', './spread.js']);
+const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'apply_layout', 'paint', 'regions', 'open_pane', 'compose', 'frame', 'default_layout', 'view_line', 'sanitize', 'cells', 'style', 'sprite', 'interact', 'tape', 'table', 'recorder', 'wave', 'severity', 'words', 'spread', 'dashboard_view'];
+const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js', './arrange.js', './project.js', './resolve.js', './apply_layout.js', './compose.js', './paint.js', './regions.js', './open_pane.js', './view_line.js', './style.js', './interact.js', './tape.js', './table.js', './recorder.js', './wave.js', './severity.js', './words.js', './sprite.js', './spread.js', './dashboard_view.js']);
 const CLOCKS = /\bDate\.|\bnew Date\b|\bperformance\.|\bprocess\.|\bMath\.random\b|\bconsole\.|\bsetTimeout\b|\bsetInterval\b|\brequire\(|\bfetch\(/;
 
 /** Comments may talk about clocks. Code may not. */

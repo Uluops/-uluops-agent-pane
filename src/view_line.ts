@@ -14,10 +14,10 @@ const KEYS = ['   ←→ pane  ⏎ open  esc back  q quit', '   q quit'];
 /** With the grid's key behind `?` (recorder spec §5.4), in the ruled order: `? key` never pushes out the
  *  long form, and comes back short where the long form does not fit. */
 const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0] as string, '   ? key  q quit', KEYS[1] as string];
-const LABEL_CELLS = 24;
+export const LABEL_CELLS = 24;
 /** Below this a label that would be cut is left out: a few cells of a slug's tail tell no two apart (D294).
  *  A label that fits whole is not a stub, and stays at any room (D310). */
-const LABEL_FLOOR = 8;
+export const LABEL_FLOOR = 8;
 
 export interface ViewNotice {
   readonly kind?: string;

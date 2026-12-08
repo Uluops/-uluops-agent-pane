@@ -138,7 +138,8 @@ export function agentCount(session: Session): number {
   return entries(dir).filter((e) => e.isFile() && AGENT_FILE.test(e.name)).length;
 }
 
-function age(ms: number): string {
+/** An age in `sessions` form: minutes, hours under two days, then days (D178). The list's age cell reads it too (dashboard §5.1). */
+export function sessionAge(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / 60_000));
   if (minutes < 60) return `${minutes}m`;
   if (minutes < 48 * 60) return `${Math.floor(minutes / 60)}h`;
@@ -150,7 +151,7 @@ export function formatSessions(sessions: readonly Session[], nowMs: number): str
   return sessions
     .map((s) => {
       const agents = String(agentCount(s)).padStart(4);
-      return `${s.id.slice(0, 8)}  ${age(nowMs - s.mtimeMs).padStart(4)}  ${agents}  ${s.slug}\n`;
+      return `${s.id.slice(0, 8)}  ${sessionAge(nowMs - s.mtimeMs).padStart(4)}  ${agents}  ${s.slug}\n`;
     })
     .join('');
 }

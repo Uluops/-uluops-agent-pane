@@ -333,8 +333,9 @@ export interface Needs {
   readonly mainPrompts: readonly number[];
   /** Each asking agent's standing prompts: one entry per agent whose active signals include `blocked`. */
   readonly agentPrompts: readonly (readonly number[])[];
-  /** Some agent's active signals include `stalled`. */
-  readonly agentStalled: boolean;
+  /** Each agent whose active signals include `stalled`, by its last event's time: the list's `◌ n stalled <age>`
+   *  (dashboard §5.1), the age from the oldest, as the grid dates a stall from the agent's last event. */
+  readonly stalls: readonly number[];
   readonly turn: TurnFacts;
   /** `mainActiveAt`: the newest main tick or call, which a turn-end line must be newer than. */
   readonly mainActiveAt: number | null;
@@ -344,18 +345,18 @@ export interface Needs {
  *  signals, never by its first signal, so one that errored while a prompt stands still asks. */
 export function needsOf(facts: Facts, main: MainFacts, turn: TurnFacts, now: number): Needs {
   const agentPrompts: number[][] = [];
-  let agentStalled = false;
+  const stalls: number[] = [];
   for (const raw of facts.instances.values()) {
     const agent = atEnd(raw, facts.ends);
     const { active } = derive(agent, now);
     if (active.includes('blocked')) agentPrompts.push(blockState(agent).open.map((block) => block.t));
-    if (active.includes('stalled')) agentStalled = true;
+    if (active.includes('stalled')) stalls.push(agent.life.last_t as number); // An agent exists because an event set it.
   }
   return {
     ended: standingEnd(facts, mainActivityAt(main)),
     mainPrompts: standingMainBlocks(main),
     agentPrompts,
-    agentStalled,
+    stalls,
     turn,
     mainActiveAt: mainActiveAt(main),
   };
@@ -368,7 +369,7 @@ export function asking(needs: Needs): boolean {
 
 /** Stalled: not ended, not asking, and an agent has gone quiet (dashboard §0). Marked and sorted, never counted. */
 export function stalled(needs: Needs): boolean {
-  return needs.ended === null && !asking(needs) && needs.agentStalled;
+  return needs.ended === null && !asking(needs) && needs.stalls.length > 0;
 }
 
 /**

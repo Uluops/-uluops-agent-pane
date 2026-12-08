@@ -277,10 +277,11 @@ export interface PaneMark {
   readonly paint: PanePaint;
 }
 
-/** A header cell drawn bold in the terminal's own ink (DA-0, DB-48). The header has no theme, and the
- *  default theme is an archetype with no palette, so its title takes weight, not colour. */
+/** A header or list cell drawn bold in the terminal's own ink (DA-0, DB-48), or muted in the fixed grey an
+ *  unpainted pane's muted words take (DB-104). The dashboard has no theme, and the default theme is an archetype
+ *  with no palette, so its cells take weight or the grey, never a theme's colour (DB-93). */
 export interface EmphasisMark {
-  readonly emphasis: 'bold';
+  readonly emphasis: 'bold' | 'muted';
 }
 
 /** What a span on the header row (row 0) can carry: the state, as the count of sessions that need you
@@ -368,8 +369,9 @@ export function sgr(style: Style, depth: Depth): string {
 export function styleOf(mark: CellMark, depth: Depth): Style {
   if ('state' in mark) return Object.hasOwn(STATE_STYLE, mark.state) ? STATE_STYLE[mark.state] : {};
   if (depth === 'none') return {};
-  // Weight, not colour: the header has no palette to draw a colour from (DB-48).
-  if ('emphasis' in mark) return mark.emphasis === 'bold' ? { bold: true } : {};
+  // Weight, or the unpainted grey: the dashboard has no palette to draw a colour from (DB-48, DB-104). At 16
+  // colours there is no grey, so muted is the terminal's own ink there, as an unpainted pane's is (D262).
+  if ('emphasis' in mark) return mark.emphasis === 'bold' ? { bold: true } : mark.emphasis === 'muted' && depth !== 'ansi16' ? { fg: GREY } : {};
   // A role mark that `compose` never settled has no paint. None can reach here (every span lies inside a
   // settled rectangle), but it draws plain rather than throwing, as a mark is data.
   if (!('paint' in mark)) return {};

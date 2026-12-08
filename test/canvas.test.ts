@@ -390,11 +390,11 @@ test('D262: at 16 colours the grey is not drawn, so muted and grey borders are t
 });
 
 // h1-h3 (DA-0, DB-48). The dashboard's header: the title bold in the terminal's own ink, the count of
-// sessions that need you in the state table's `attention`, as a BLOCKED cell is. Nothing else changes.
+// asking sessions in the state table's `attention`, as a BLOCKED cell is. Nothing else changes.
 
-const HEADER = ' AGENT PANE  ·  sessions, last 1h  ·  ⚠ 2 need you';
+const HEADER = ' AGENT PANE · sessions, last 1h · ⚠ 2 asking · 40s';
 const TITLE: HeaderSpan = { at: 1, cells: 10, mark: { emphasis: 'bold' } };
-const COUNT: HeaderSpan = { at: HEADER.indexOf('⚠'), cells: '⚠ 2 need you'.length, mark: { state: 'attention' } };
+const COUNT: HeaderSpan = { at: HEADER.indexOf('⚠'), cells: '⚠ 2 asking · 40s'.length, mark: { state: 'attention' } };
 const headerPane = (): PaintedPane => ({ id: 'a', tier: 'focus', x: 0, y: 0, w: 20, h: 3, lines: ['ab'], spans: [[{ at: 0, cells: 1, mark: { role: 'accent' } }]], scroll: 0, paint: { palette: paletteFor(THEMES['socrates'] as Theme), grounded: true } });
 
 test('h1: header spans mark row 0 (title bold, count attention), and every pane cell is as it was without them', () => {
@@ -417,7 +417,7 @@ test('h2: the title draws as SGR 1 alone at every depth, the count as a BLOCKED 
   for (const depth of DEPTHS) {
     const row = screenRows(canvas, depth)[0] ?? '';
     assert.ok(row.startsWith(` \u001b[1mAGENT PANE${RESET}`), `${depth}: ${JSON.stringify(row.slice(0, 24))}`);
-    assert.ok(row.includes(`${sgr(STATE_STYLE.attention, depth)}⚠ 2 need you${RESET}`), depth);
+    assert.ok(row.includes(`${sgr(STATE_STYLE.attention, depth)}⚠ 2 asking · 40s${RESET}`), depth);
     assert.equal(sgr({ bold: true }, depth), '\u001b[1m');
     assert.equal(styleOf({ emphasis: 'bold' }, depth).fg, undefined, 'weight, never a colour');
   }
