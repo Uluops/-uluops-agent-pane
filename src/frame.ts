@@ -4,7 +4,7 @@
 import { applyLayout, type Layout, type PaneTree, type RecorderNode } from './apply_layout.js';
 import { arrange, listOrder, ordinals, spawnOrder, type Plan } from './arrange.js';
 import { composeCanvas, inner, textOf, type Canvas, type PaintedPane, type Viewport } from './compose.js';
-import { atEnd, derive, finished, standingEnd, stoppedAt, type Signals } from './derive.js';
+import { agentCounts, atEnd, derive, standingEnd, stoppedAt, type Signals } from './derive.js';
 import type { AgentFacts, Facts } from './fold.js';
 import type { Ui } from './interact.js';
 import { paintPane, PLAIN_LOOK, rowColumns, rowHeading, type Look, type ReportView, type RowColumns } from './paint.js';
@@ -230,15 +230,15 @@ export function frame(
   } catch {
     hinted = false;
   }
-  const stopped = [...seen.values()].filter(({ agent }) => finished(agent.life)).length;
+  const counts = agentCounts(facts);
   const gone = standingEnd(facts, status.mainActive ?? null);
   const notices = [...status.notices, ...(gone === null ? [] : [{ kind: 'ended', text: `session ended: ${gone.reason}` }])];
   const line = viewLine(
     {
       session: status.session,
       label: status.label,
-      running: seen.size - stopped,
-      finished: stopped,
+      running: counts.running,
+      finished: counts.finished,
       hidden: plan.overflow,
       replaying: status.replaying,
       notices,

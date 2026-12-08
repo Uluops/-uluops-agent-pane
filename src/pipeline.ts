@@ -52,8 +52,8 @@ export class Pipeline {
   }
 
   /** One poll of at most `budget` bytes. `more` says there is more to read now; `changed`, that something arrived. */
-  step(budget: number = READ_BUDGET): { readonly more: boolean; readonly changed: boolean } {
-    const { records, more } = this.ingest.poll(budget);
+  step(budget: number = READ_BUDGET): { readonly more: boolean; readonly changed: boolean; readonly bytes: number } {
+    const { records, more, bytes } = this.ingest.poll(budget);
     const events: PaneEvent[] = [];
     for (const record of records) {
       try {
@@ -70,7 +70,7 @@ export class Pipeline {
     if (events.length > 0) this.folded = foldAll(this.folded, events);
     // Reports are read once the poll has caught up, so a replay reads each once, not per chunk.
     if (!more) this.readReports();
-    return { more, changed: records.length > 0 };
+    return { more, changed: records.length > 0, bytes };
   }
 
   /** A report is read after a stop has landed, and again if the file grows after it, or if the last read

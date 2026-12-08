@@ -28,6 +28,7 @@ const RECORDER = 'src/recorder.ts';
 const COMPOSE = 'src/compose.ts';
 const FRAME = 'src/frame.ts';
 const WAVE = 'src/wave.ts';
+const ROWS = 'src/dashboard_rows.ts';
 // No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
 // must-die control refuses them. Spawned tests in `test/cli.test.ts` hold the CLI.
 const TTY = 'src/tty.ts';
@@ -2941,10 +2942,11 @@ function count(value: number): string {
     to: `{ tier, ordinal: null }`,
   },
   {
-    file: FRAME,
+    // Re-anchored by DA-3: the counts moved out of `frame()` into `derive.ts`'s `agentCounts` (DB-28).
+    file: DERIVE,
     name: `finished counts as running`,
-    from: `const stopped = [...seen.values()].filter(({ agent }) => finished(agent.life)).length;`,
-    to: `const stopped = 0;`,
+    from: `return { running: instances.size - stopped, finished: stopped };`,
+    to: `return { running: instances.size, finished: 0 };`,
   },
   {
     file: FRAME,
@@ -5432,9 +5434,10 @@ function count(value: number): string {
   { file: INSTALL, name: `every wrong copy reads as a prefix mismatch`, from: `refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global')`, to: `refuse('prefix_mismatch')` },
   // --- D147, D149: the main thread's prompt on the view line ---------------------------------------
   // D147's own failure, put back: a prompt counts only once something of its call is on disk.
-  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
-`, to: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
-  if (ticks.length === 0 && results.length === 0) return null;
+  // Re-anchored by DA-3: `mainBlock` is now the oldest of `standingMainBlocks`, which holds the rule.
+  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }: MainFacts): number[] {
+`, to: `export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }: MainFacts): number[] {
+  if (ticks.length === 0 && results.length === 0) return [];
 ` },
   { file: DERIVE, name: `a result at the prompt's instant answers it`, from: `left.findIndex((r) => r.t > block &&`, to: `left.findIndex((r) => r.t >= block &&` },
   { file: DERIVE, name: `the asking request ends its own prompt`, from: `ticks.some((t) => t > block) ||`, to: `ticks.some((t) => t >= block) ||` },
@@ -5451,13 +5454,16 @@ function count(value: number): string {
   { file: INGEST, name: `a main result is never kept`, from: `if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });`, to: `` },
   // DB-74 (C-9): a call closes no main prompt. D152's rule, put back, is the control: it closed every prompt
   // whose call is on disk before it, which on C-9's build is every main prompt.
-  { file: DERIVE, name: `D152's call window put back (DB-74 control)`, from: `export function mainBlock({ blocks, results, interrupts, ticks, ended }: MainFacts): number | null {
+  // Re-anchored by DA-3 to `standingMainBlocks`.
+  { file: DERIVE, name: `D152's call window put back (DB-74 control)`, from: `export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }: MainFacts): number[] {
+  const standing: number[] = [];
   const left = [...results].sort((a, b) => a.t - b.t);
   const used = new Set<string>(); // Ids a prompt already used up by its result.
   const over = (block: number) =>
     interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
   for (const block of [...blocks].sort((a, b) => a - b)) {
-`, to: `export function mainBlock({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number | null {
+`, to: `export function standingMainBlocks({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number[] {
+  const standing: number[] = [];
   const left = [...results].sort((a, b) => a.t - b.t);
   const used = new Set<string>(); // Ids a prompt already used up by its result.
   const over = (block: number) =>
@@ -8269,4 +8275,116 @@ function count(value: number): string {
   { file: INGEST, name: `DA-2: a restarted main transcript keeps its last prompt`, from: `    this.promptAt = null;\n  }`, to: `  }` },
   { file: INGEST, name: `DA-2: the first typed prompt read is kept`, from: `(this.promptAt === null || t >= this.promptAt)`, to: `this.promptAt === null` },
   { file: INGEST, name: `DA-2: a typed prompt's time need not parse`, from: `if (Number.isFinite(t) && (this.promptAt === null`, to: `if ((this.promptAt === null` },
+  // DA-3 part 1: the shared counts, asking, stalled and your turn, the newest standing prompt, the door facts (dashboard §7).
+  { file: DERIVE, name: `DA-3: the counts read raw lives, before the session's end`, from: `if (finished(atEnd(agent, ends).life)) stopped += 1;`, to: `if (finished(agent.life)) stopped += 1;` },
+  { file: DERIVE, name: `DA-3: an agent asks only when blocked is its first signal`, from: `    const { active } = derive(agent, now);\n    if (active.includes('blocked')) agentPrompts.push`, to: `    const { active, signal } = derive(agent, now);\n    if (signal === 'blocked') agentPrompts.push` },
+  { file: DERIVE, name: `DA-3: a stalled session that asks reads stalled`, from: `return needs.ended === null && !asking(needs) && needs.agentStalled;`, to: `return needs.ended === null && needs.agentStalled;` },
+  { file: DERIVE, name: `DA-3: an ended session still asks`, from: `return needs.ended === null && (needs.mainPrompts.length > 0`, to: `return (needs.mainPrompts.length > 0` },
+  { file: DERIVE, name: `DA-3: the pending count is ignored (DB-66)`, from: `if (endedAt === null || agentsPending) return false;`, to: `if (endedAt === null) return false;` },
+  { file: DERIVE, name: `DA-3: your turn does not exclude asking`, from: `if (needs.ended !== null || asking(needs) || stalled(needs)) return false;`, to: `if (needs.ended !== null || stalled(needs)) return false;` },
+  { file: DERIVE, name: `DA-3: your turn does not exclude stalled`, from: `if (needs.ended !== null || asking(needs) || stalled(needs)) return false;`, to: `if (needs.ended !== null || asking(needs)) return false;` },
+  { file: DERIVE, name: `DA-3: your turn does not exclude an end`, from: `if (needs.ended !== null || asking(needs) || stalled(needs)) return false;`, to: `if (asking(needs) || stalled(needs)) return false;` },
+  { file: DERIVE, name: `DA-3: a turn-end line no newer than the last tick or call is your turn`, from: `  if (needs.mainActiveAt !== null && needs.mainActiveAt >= endedAt) return false;\n`, to: `` },
+  { file: DERIVE, name: `DA-3: the task's age is taken at the turn-end line (DB-64)`, from: `for (const start of tasks.values()) if (now - start < BG_TASK_HOLD_MS) return false;`, to: `for (const start of tasks.values()) if (endedAt - start < BG_TASK_HOLD_MS) return false;` },
+  { file: DERIVE, name: `DA-3: the main thread's prompts are mainBlock's oldest alone`, from: `    mainPrompts: standingMainBlocks(main),`, to: `    mainPrompts: [mainBlock(main)].filter((t): t is number => t !== null),` },
+  { file: DERIVE, name: `DA-3: the newest prompt leaves out the agents'`, from: `[...needs.mainPrompts, ...needs.agentPrompts.flat()]`, to: `[...needs.mainPrompts]` },
+  { file: ROWS, name: `DA-3: the turn's span is dropped`, from: ` && (start === null || at > start))`, to: `)` },
+  { file: ROWS, name: `DA-3: the span starts at the last turn end (DB-102)`, from: `const start = turn.promptAt ?? since;`, to: `const start = turn.endedAt ?? since;` },
+  { file: ROWS, name: `DA-3: an agent back after now counts this turn`, from: `at !== null && at <= now && (start`, to: `at !== null && (start` },
+  { file: ROWS, name: `DA-3: a pending agent is summed as known`, from: `} else if (state === 'pending') sum.pending += 1;`, to: `} else if (state === 'pending') sum.known += 1;` },
+  { file: ROWS, name: `DA-3: a cut count is no floor`, from: `      if (cut) sum.cut = true;\n`, to: `` },
+  { file: ROWS, name: `DA-3: an asking row keeps its totals (DB-101)`, from: `back: asks ? null : sumBack(`, to: `back: sumBack(` },
+  { file: ROWS, name: `DA-3: the working list is oldest first`, from: `  working.reverse(); // Newest spawn first: \`spawnOrder\` is oldest first.\n`, to: `` },
+  { file: ROWS, name: `DA-3: the working set is every agent not finished (DB-105)`, from: `if (active.some((s) => WORKING.includes(s)) && !active.some((s) => NOT_WORKING.includes(s))) working.push`, to: `if (!finished(agent.life)) working.push` },
+  { file: ROWS, name: `DA-3: the last back is the first stop`, from: `b.at > l.at ||`, to: `b.at < l.at ||` },
+  { file: ROWS, name: `DA-3: an estimated meter reads exact`, from: `      if (view.tokens.accuracy === 'estimated') spend.estimated = true;\n`, to: `` },
+  { file: ROWS, name: `DA-3: who asks leaves the one agent unnamed`, from: `agent: askers.length === 1 ? (askers[0] ?? null) : null`, to: `agent: null` },
+  // DA-3 part 2: discovery, the shallow values, the spool screen and its dismissals (dashboard §5.1).
+  { file: ROWS, name: `DA-3: recency is the main file's alone`, from: `        if (stat !== undefined && stat.mtimeMs > recency) recency = stat.mtimeMs;\n`, to: `` },
+  { file: ROWS, name: `DA-3: discovery has no slack`, from: `now - main < windowMs + DISCOVERY_SLACK_MS ||`, to: `now - main < windowMs ||` },
+  { file: ROWS, name: `DA-3: the discovery read is half as long`, from: `export const ENTRYPOINT_READ = 256 * 1024;`, to: `export const ENTRYPOINT_READ = 128 * 1024;` },
+  { file: ROWS, name: `DA-3: the discovery read has no bound`, from: `Buffer.alloc(Math.min(stat.size, ENTRYPOINT_READ))`, to: `Buffer.alloc(stat.size)` },
+  { file: ROWS, name: `DA-3: a short file is never read again`, from: `if (known !== undefined && (stat === undefined || stat.size <= known.readSize)) return known;`, to: `if (known !== undefined) return known;` },
+  { file: ROWS, name: `DA-3: a prompt is judged against the main file`, from: "statOf(p.agent === null ? transcript : join(folder, 'subagents', `agent-${p.agent}.jsonl`))", to: `statOf(transcript)` },
+  { file: ROWS, name: `DA-3: a prompt stands whatever its asker wrote`, from: `return asker !== undefined && p.t > asker.mtimeMs;`, to: `return asker !== undefined;` },
+  { file: ROWS, name: `DA-3: a missing asker asks`, from: `return asker !== undefined && p.t > asker.mtimeMs;`, to: `return asker === undefined || p.t > asker.mtimeMs;` },
+  { file: ROWS, name: `DA-3: the screen reads past a SessionEnd`, from: `if (doc['event'] === 'SessionEnd') return prompts.reverse();`, to: `if (doc['event'] === 'SessionEnd') continue;` },
+  {
+    file: ROWS,
+    name: `DA-3: the screen reads past the first prompt older than the hold`,
+    from: `        if (now - t >= BLOCKED_HOLD_MS) return prompts.reverse();\n`,
+    to: ``,
+    equivalent: `The stop bounds the read only: \`standing\` drops every prompt 24 h old, so reading past one adds none that stands. Holds while the clock moves forward; after a step back a skipped prompt would count as standing, the safe direction (run #72).`,
+  },
+  { file: ROWS, name: `DA-3: a dismissal is ignored (DB-49)`, from: `now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p))`, to: `now - p.t < BLOCKED_HOLD_MS` },
+  { file: ROWS, name: `DA-3: a cached prompt is never aged (DB-50)`, from: `now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p))`, to: `!dismissed?.has(key(p))` },
+  { file: ROWS, name: `DA-3: the hold runs from the oldest prompt`, from: `now - p.t < BLOCKED_HOLD_MS && !dismissed`, to: `now - (cached as Screened).prompts[0]!.t < BLOCKED_HOLD_MS && !dismissed` },
+  {
+    file: ROWS,
+    name: `DA-3: every spool is screened`,
+    from: `now - spoolStat.mtimeMs < BLOCKED_HOLD_MS ? this.standing`,
+    to: `true ? this.standing`,
+    equivalent: `Since run #71 a prompt is clamped to its spool's mtime, so a spool untouched for 24 h holds only prompts past the hold: the gate saves reads, it decides nothing.`,
+  },
+  { file: ROWS, name: `DA-3: every pass reads the spool again`, from: `if (cached === undefined || cached.size !== stat.size || cached.mtimeMs !== stat.mtimeMs) {`, to: `if (true) {` },
+  // DA-3 part 3: rows, the slot order, release, the grown rank, the candidate verdict, the deep pass (dashboard §3.1, §5.1).
+  { file: ROWS, name: `DA-3: a released row ranks as never read (DB-51)`, from: `const facts = row.grown ? undefined : this.settled(row, now);`, to: `const facts = row.grown || row.pipeline === undefined ? undefined : this.settled(row, now);` },
+  { file: ROWS, name: `DA-3: a holder not yet caught up gives its slot to any row ranked above it (DB-51)`, from: `        const settledIn = lowest.caughtUp && now - lowest.heldSince >= MIN_HOLD_MS;\n`, to: `        const settledIn = lowest.caughtUp || true;\n` },
+  { file: ROWS, name: `DA-3: a half-read pipeline's facts are kept (DB-29)`, from: `    if (row.caughtUp) {\n      row.last = this.settled(row, now);`, to: `    if (row.pipeline !== undefined) row.last = settle(row.pipeline, this.options.health(row.pipeline), this.options.titles, now, row.found.firstLineAt);\n    if (row.caughtUp) {` },
+  { file: ROWS, name: `DA-3: a released row never counts as grown (DB-56)`, from: `      if (row.pipeline === undefined && row.releasedSize !== undefined && this.sizeOf(one) > row.releasedSize) row.grown = true;\n`, to: `` },
+  { file: ROWS, name: `DA-3: a row discovery no longer finds stays listed`, from: `      this.byId.delete(id);\n`, to: `` },
+  { file: ROWS, name: `DA-3: a candidate is never dismissed (DB-49)`, from: `    this.options.discovery.dismiss(row.found.id, row.found.prompts);\n`, to: `` },
+  { file: ROWS, name: `DA-3: a candidate is judged before it reads to the end (DB-43)`, from: `if (row.found.prompts.length === 0 || !row.caughtUp || !row.readToEnd) return false;`, to: `if (row.found.prompts.length === 0) return false;` },
+  { file: ROWS, name: `DA-3: caught-up rows read first (DB-54)`, from: `const cold = order.filter((row) => !row.caughtUp);\n    const warm = order.filter((row) => row.caughtUp);`, to: `const cold = order.filter((row) => row.caughtUp);\n    const warm = order.filter((row) => !row.caughtUp);` },
+  { file: ROWS, name: `DA-3: rows read in recency order`, from: `const order = this.rows(now).filter((row) => row.pipeline !== undefined);`, to: `const order = this.rows(now).filter((row) => row.pipeline !== undefined).sort((a, b) => b.found.recency - a.found.recency);` },
+  { file: ROWS, name: `DA-3: the slot order is recency alone`, from: `    const headless = found.headless ? 1 : 0;\n`, to: `    return [0, 0, 0, -found.recency];\n    const headless = found.headless ? 1 : 0;\n` },
+  { file: ROWS, name: `DA-3: the cold half has no bound`, from: `step(row, Math.min(left, coldLeft));`, to: `step(row, left);` },
+  { file: ROWS, name: `DA-3: a caught-up row reads past WARM_STEP`, from: `for (const row of warm) step(row, Math.min(WARM_STEP, left));`, to: `for (const row of warm) step(row, left);` },
+  { file: ROWS, name: `DA-3: an ended row ranks as live`, from: `return [4, 0, read, -facts.needs.ended.t];`, to: `return [2, 0, read, -found.recency];` },
+  { file: ROWS, name: `DA-3: a need ranks as its state`, from: `    if (facts !== undefined && (asking(facts.needs) || stalled(facts.needs))) return [0, headless, 0, -found.recency];\n`, to: `` },
+  { file: ROWS, name: `DA-3: the deep pass keeps DEEP_MS while behind (DB-42)`, from: `(behind ? POLL_MS : DEEP_MS)`, to: `DEEP_MS` },
+  { file: ROWS, name: `DA-3: the deep pass runs at POLL_MS always`, from: `(behind ? POLL_MS : DEEP_MS)`, to: `POLL_MS` },
+  // Run #71's fixes and rulings (DB-118 slot rule, DB-119 error flag; the hold on the verdict; review findings).
+  { file: ROWS, name: `DA-3: a held row is listed by candidacy alone`, from: `    return settled !== undefined && asking(settled.needs);\n  }\n\n  private sizeOf`, to: `    return false;\n  }\n\n  private sizeOf` },
+  { file: ROWS, name: `DA-3: a clock step back waits out the step`, from: `if (now < this.discoveredAt || now - this.discoveredAt >= DEEP_MS) {`, to: `if (now - this.discoveredAt >= DEEP_MS) {` },
+  { file: ROWS, name: `DA-3: a listing failure drops its rows`, from: `const unread = (failed.has('') || failed.has(row.found.slug) || unknown.has(id))`, to: `const unread = (unknown.has(id))` },
+  { file: ROWS, name: `DA-3: settled facts are taken at every call`, from: `    if (row.memo !== undefined && row.memo.now === now) return row.memo.settled;\n`, to: `` },
+  { file: ROWS, name: `DA-3: a release counts the files' size as read`, from: `row.releasedSize = row.readSize ?? this.sizeOf(row.found);`, to: `row.releasedSize = this.sizeOf(row.found);` },
+  { file: ROWS, name: `DA-3: a backlog left at release is not growth`, from: `row.grown = row.more || this.sizeOf(row.found) > row.releasedSize;`, to: `row.grown = this.sizeOf(row.found) > row.releasedSize;` },
+  { file: ROWS, name: `DA-3: a release clears grown`, from: `    row.pipeline = undefined;\n    row.more = false;\n    row.memo = undefined;\n  }`, to: `    row.pipeline = undefined;\n    row.more = false;\n    row.memo = undefined;\n    if (!row.caughtUp) row.grown = false;\n  }` },
+  { file: ROWS, name: `DA-3: a new holder gives its slot up at once (DB-118)`, from: `const settledIn = lowest.caughtUp && now - lowest.heldSince >= MIN_HOLD_MS;`, to: `const settledIn = lowest.caughtUp;` },
+  { file: ROWS, name: `DA-3: a row that needs a read waits its turn by recency (DB-118)`, from: `const read = row.needsRead ? 0 : 1;`, to: `const read = 1;` },
+  { file: ROWS, name: `DA-3: needs you ignores headless`, from: `return [0, headless, 0, -found.recency];`, to: `return [0, 0, 0, -found.recency];` },
+  { file: ROWS, name: `DA-3: a dismissal is no change`, from: `    row.found = { ...row.found, prompts: [], candidates: [] };\n    return true;`, to: `    row.found = { ...row.found, prompts: [], candidates: [] };\n    return false;` },
+  { file: ROWS, name: `DA-3: a moved row is no change`, from: `} else if (row.found.recency !== one.recency ||`, to: `} else if (false && row.found.recency !== one.recency ||` },
+  { file: ROWS, name: `DA-3: a failed screen is cached`, from: `if (!opened.ok) return opened.refusal === 'missing' ? [] : undefined;`, to: `if (!opened.ok) return [];` },
+  { file: ROWS, name: `DA-3: a prompt's time is not clamped`, from: `const t = Math.min(doc['t_recv'] * 1000, stat.mtimeMs);`, to: `const t = doc['t_recv'] * 1000;` },
+  { file: ROWS, name: `DA-3: a held session's agents are not counted`, from: `now - main < windowMs + DISCOVERY_SLACK_MS || prompts.length > 0`, to: `now - main < windowMs + DISCOVERY_SLACK_MS` },
+  { file: ROWS, name: `DA-3: a listing failure reads as empty`, from: `return code === 'ENOENT' || code === 'ENOTDIR' ? [] : undefined;`, to: `return [];` },
+  { file: ROWS, name: `DA-3: an entrypoint read keeps a null first-line time`, from: `firstLineAt: firstLineAt ?? (stat.size >= ENTRYPOINT_READ ? stat.birthtimeMs : null)`, to: `firstLineAt` },
+  { file: ROWS, name: `DA-3: the grown rule leaves the spool out`, from: `    if (found.spool !== undefined) total += statOf(found.spool)?.size ?? 0;\n`, to: `` },
+  { file: ROWS, name: `DA-3: an error is never kept (DB-119)`, from: `    if (active.includes('error')) error = true;\n`, to: `` },
+  {
+    file: ROWS,
+    name: `DA-3: long_tool leaves the working set`,
+    from: `const WORKING: readonly Signal[] = ['working', 'long_tool'];`,
+    to: `const WORKING: readonly Signal[] = ['working'];`,
+    equivalent: `\`derive\` holds \`working\` whenever an agent is not stopped, blocked or stalled, and \`long_tool\` only when it is not stopped; outside blocked and stalled, \`long_tool\` never holds without \`working\` (run #71).`,
+  },
+  { file: INGEST, name: `DA-3: the spool's bytes are not counted`, from: `      const read = this.spool.read(left);\n      left -= read.bytes;\n`, to: `      const read = this.spool.read(left);\n` },
+  { file: PIPELINE, name: `DA-3: a step reports no bytes`, from: `return { more, changed: records.length > 0, bytes };`, to: `return { more, changed: records.length > 0, bytes: 0 };` },
+  { file: ROWS, name: `DA-3: a never-read row is a candidate only by the asker test (DB-123)`, from: ` || (found.prompts.length > 0 && row.last === undefined && !row.caughtUp)`, to: `` },
+  { file: ROWS, name: `DA-3: a candidate is judged while its step returns more (DB-43)`, from: `|| !row.caughtUp || !row.readToEnd) return false;`, to: `|| !row.caughtUp) return false;` },
+  // Run #72's fixes.
+  { file: ROWS, name: `DA-3: a dismissal is keyed by the clamped time`, from: "const key = (p: Prompt) => `${p.recv ?? p.t}:${p.agent ?? ''}`;", to: "const key = (p: Prompt) => `${p.t}:${p.agent ?? ''}`;" },
+  { file: ROWS, name: `DA-3: a failed screen forgets what was known`, from: `return fresh(cached?.prompts ?? []);`, to: `return fresh([]);` },
+  { file: ROWS, name: `DA-3: a failed first screen is not unknown`, from: `        if (cached === undefined) this.unknownNow.add(id);\n`, to: `` },
+  { file: ROWS, name: `DA-3: an unlistable subagents folder reads as none`, from: `      if (listed === undefined) this.unknownNow.add(id);\n`, to: `` },
+  { file: ROWS, name: `DA-3: heldSince is not re-based on a step back`, from: `    if (now < this.discoveredAt || now < this.deepAt) for (const row of this.byId.values()) row.heldSince = Math.min(row.heldSince, now);\n`, to: `` },
+  { file: ROWS, name: `DA-3: the deep pass waits out a clock step back`, from: `if (now < this.deepAt || now - this.deepAt`, to: `if (now - this.deepAt` },
+  { file: ROWS, name: `DA-3: a row released in a fill can take a slot back in it`, from: `if (row.pipeline !== undefined || released.has(row)) continue;`, to: `if (row.pipeline !== undefined) continue;` },
+  { file: ROWS, name: `DA-3: candidates ignore the read key (DB-118)`, from: `return [1, 0, read, -found.recency];`, to: `return [1, 0, 0, -found.recency];` },
+  { file: ROWS, name: `DA-3: an unread row is kept forever`, from: ` && now - row.found.recency < this.options.windowMs + BLOCKED_HOLD_MS;`, to: `;` },
+  { file: ROWS, name: `DA-3: an unknown session is dropped`, from: ` || unknown.has(id))`, to: `)` },
+  { file: ROWS, name: `DA-3: the read size is taken after the step`, from: `        row.readSize = before;`, to: `        row.readSize = this.sizeOf(row.found);` },
 ];

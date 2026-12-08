@@ -13,6 +13,91 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A session's needs, counts, spend and door facts as one settled record** (`src/derive.ts`, new
+  `src/dashboard_rows.ts`; dashboard spec DA-3 part 1, §0, DB-28, DB-59, DB-63, DB-64, DB-66, DB-79..DB-81,
+  DB-87, DB-101, DB-102, DB-105, DB-106). Read by nothing yet (the dashboard's rows, DA-3 parts 2 and 3; its
+  list, DA-4). `needsOf` reads a pipeline's facts at the dashboard's clock into times: the standing end, every
+  standing main prompt, each asking agent's open prompts, whether any agent is stalled, your turn's facts and
+  `mainActiveAt`. Times rather than ages, so a row that gives its pipeline up keeps them as its last known state
+  and its ages keep advancing. `asking`, `stalled` and `yourTurn` are one function each over that record. An
+  agent asks when `blocked` is among its active signals, never by its first signal, so an agent that errored
+  while its prompt stands still asks. Your turn needs a turn-end line newer than the last main tick or call,
+  no background agent pending on it, and no unreported background shell task younger than `BG_TASK_HOLD_MS`
+  (10 min) at the clock, so a held turn begins as the clock passes with no new line. `newestPrompt` is the
+  newest standing prompt over main and agent prompts, the header's age. `settle` adds the shared counts, the
+  summed spend (estimated when any meter is, unavailable when none is), the title, and the door facts as
+  values: who asks (the main thread, and the asking agents' count with the one's title), the working set
+  (`working` or `long_tool`, neither `blocked` nor `stalled`) newest spawn first with at most 4 titles, the
+  at-work cell's newest working agent, and, for a row that does not ask, the agents back since your last
+  typed prompt (the span open at the prompt and closed at now) with their findings summed and the uncounted
+  and cut ones kept apart, and the last agent back with its own findings. Words are DA-4's.
+- **`Discovery`: which sessions the dashboard lists, their shallow values, and the spool screen**
+  (`src/dashboard_rows.ts`; dashboard DA-3 part 2, §5.1, DB-36, DB-43, DB-49, DB-50). Read by nothing yet.
+  Each run stats every session's main transcript, and the subagent files and spool of sessions whose main
+  file changed within the window plus `DISCOVERY_SLACK_MS` (2 h, C-3's longest main silence while subagents
+  wrote was 62.6 min); recency is the newest of those mtimes, and the window lists a session by it. It screens
+  every spool changed within `BLOCKED_HOLD_MS` (24 h): the spool is read back from its tail to its last
+  `SessionEnd` or its first prompt older than the hold, and each `PermissionRequest` is judged against the file
+  of the agent that asked (`agent-<agent_id>.jsonl`, or the main transcript): a prompt newer than its asker's
+  file stands, since nothing writes an asking agent's file while its prompt stands (C-9), so siblings that keep
+  writing do not count against it. A session with a prompt standing is found past the window. What is cached
+  is the screen's prompts, keyed by the spool's size and mtime, never a verdict: each run judges them again
+  against the clock and the askers' files. `dismiss` keeps a dismissal per prompt (its time and agent), in
+  memory, so a trailing write after a close does not raise it again and a new prompt is a new candidate. Each
+  listed session's first `ENTRYPOINT_READ` (256 KB) bytes are read once for `entrypoint` (`sdk-` is headless)
+  and the first timestamped line's time; not found in a shorter file, it is read again once the file grows;
+  not found in the whole read, the session is interactive and its first-line time is the file's birthtime.
+- **`Rows`: the listed sessions, their pipelines, and the deep pass** (`src/dashboard_rows.ts`; dashboard DA-3
+  part 3, §3.1, §5.1, DB-15, DB-29, DB-31, DB-38, DB-42, DB-43, DB-45, DB-49, DB-51, DB-54, DB-56). Read by
+  nothing yet (the `Dashboard`, DA-5). `pass(now)` runs discovery every `DEEP_MS` (2 s) and a deep pass every
+  `POLL_MS` (250 ms) while any pipeline has not caught up or its last step returned `more`, else every `DEEP_MS`.
+  Up to `DEEP_ROWS` (50) rows hold a pipeline, by one order that decides both who takes a free slot and who gives
+  one up: sessions that need you (interactive before headless), hold candidates, live or open interactive, live
+  or open headless, then ended, most recently ended first. A row ranks by its settled facts: its pipeline's once
+  caught up, else its last known state; a row never read, or grown since it gave its pipeline up, by recency. A
+  holder not yet caught up gives its slot up only to a higher group, so a cold restart's unread rows are not
+  released half-read. A row that gives its pipeline up keeps its last known state: the whole settled record when
+  the pipeline had caught up, otherwise the one before, or none. When its files grow past their size at release,
+  it ranks once as never read, so a resumed session is read again (DB-56). A hold candidate whose pipeline has
+  read to the end since the screen is confirmed when it asks, and otherwise its prompts are dismissed. A deep
+  pass spends at most `READ_BUDGET` in two halves: rows not yet caught up in slot order up to half, caught-up rows
+  up to `WARM_STEP` (256 KB) each from what is left, then the rows not yet caught up from any remainder. Entering a
+  session, the extra pipeline beyond 50 and failed rows are DA-5's.
+- **DA-3 after its review (run #71; dashboard spec 0.1.19, DB-118..DB-123)** (`src/dashboard_rows.ts`).
+  - *The hold rests on the pipeline's verdict, not on candidacy.* A session past the window stays listed while its
+    settled facts ask and a prompt of the screen's list stands. The build had held it only while the prompt was
+    newer than its asker's file, so a main `AskUserQuestion` standing through a background report (which writes the
+    main file) left the list one window after its last write. `Found` now carries `prompts` (the screen's list) and
+    `candidates` (those newer than their asker's file) apart. A row with no settled facts is a candidate on any
+    standing prompt of the list (DB-123), so a restart reads such a session once rather than leaving it unlisted.
+  - *Slots* (DB-118): within a group, a row never read or grown since release ranks above the read rows, so every
+    listed row is read at least once; a caught-up holder of under `MIN_HOLD_MS` (30 s) gives its slot only to a
+    higher group. Run #71 simulated 841 pipeline builds in 60 s for a 111-session headless burst, and 70 of 120 rows
+    never read on a cold wide window, under the order as first built.
+  - *The grown rule* measures what a row had read (its files' size at the last read to the end, spool included), so a
+    resume written between that read and the release counts; a row given up with a backlog is grown at once, and one
+    given up before it caught up keeps its mark.
+  - *Faults:* a wall clock that steps back makes discovery and the deep pass due at once (before, both waited out the
+    step); a folder that cannot be listed for a reason other than its absence is reported in `Discovery.failed` and
+    its rows are kept, not dropped with their pipelines; a spool that cannot be read is screened again, not cached as
+    empty; a prompt stamped after its spool's mtime is taken at the mtime.
+  - *Cost:* settled facts are taken once per clock (a sort no longer re-settles a row per comparison; run #71
+    measured 28-130 ms a pass on a wide store).
+  - *Smaller:* a held session past the slack counts its agents and its spool's mtime; an entrypoint found with no
+    timestamped line in 256 KB takes the birthtime; `pass` reports a change when a candidate is dismissed or a row
+    moves; the settled record carries `error` (DB-119), kept in last known state.
+  - The entered row and per-row failure containment in `Rows` are DA-5's (DB-120).
+  - *After the confirmation round (run #72).* A dismissal is kept by the prompt's `t_recv` as written (`Prompt.recv`);
+    the clamp moves only its time for age, so a later spool write cannot make a dismissed prompt new. A spool that
+    fails after a screen keeps the prompts known; with none known, and for a `subagents/` folder that cannot be
+    listed, the session is in `Discovery.unknown` and its row is kept. A clock step back re-bases each slot's hold. A
+    hold candidate never read ranks before a read one (DB-118's key in group 1). A row released in a fill is not
+    re-opened in the same fill. A row kept while unreadable goes once older than the window and the hold. The read
+    size is taken before the step, so a write landing during it counts as unread.
+- **`Ingest.poll` and `Pipeline.step` say how many bytes they read** (`src/ingest.ts`, `src/pipeline.ts`), so the
+  deep pass can spend its budget across rows. The spool's bytes now count against what the poll reports; nothing
+  read after the spool, so no read changes.
+
 - **A transcript `cost-state` line ends the session, with or without hooks** (`src/ingest.ts`; main spec
   D311, dashboard spec DA-2, DB-22, DB-30, DB-40, DB-44, DB-65). Until now an end came only from the
   spool's `SessionEnd`, so a session closed with no hooks never read ended. `Ingest`'s main-line
@@ -513,6 +598,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The view line's counts come from `agentCounts`** (`src/derive.ts`, `src/frame.ts`; dashboard DB-28): the
+  grid's `n running · n finished`, moved out of `frame()` so the dashboard's counts cell reads the same
+  function. Same numbers: each agent after the session's end, finished or not.
+- **`mainBlock` is the oldest of `standingMainBlocks`** (`src/derive.ts`; dashboard DB-63). The rule is
+  unchanged; the new function keeps every standing main prompt, which the dashboard's header age (the newest)
+  and its hold (each prompt's own time) need.
 - **`Tail.read` stops at its budget** (`src/tail.ts`; dashboard DB-31). It read whole 1 MiB chunks while
   under budget, so one read could pass its budget by up to a chunk; the last chunk is now cut to what the
   budget leaves, and a line the cut splits waits for the next read. `READ_BUDGET` is now a ceiling a poll

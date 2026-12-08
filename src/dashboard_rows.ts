@@ -1,0 +1,765 @@
+// The dashboard's rows (dashboard spec §3, §5.1). This part holds what a row reads off its pipeline once caught
+// up: its needs, counts, spend and door facts, taken at the dashboard's clock as values with times, so a row
+// that gives its pipeline up keeps them as its last known state (§0) and its ages keep advancing.
+import { readdirSync, readSync, type Dirent } from 'node:fs';
+import { join } from 'node:path';
+import { spawnOrder } from './arrange.js';
+import { agentCounts, asking, atEnd, derive, finished, needsOf, stalled, stoppedAt, type MainFacts, type Needs, type Signal } from './derive.js';
+import type { AgentFacts, Facts } from './fold.js';
+import type { TurnFacts } from './ingest.js';
+import { project, type FindingsState, type ViewHealth } from './project.js';
+import { resolve, type Candidate, type Theme } from './resolve.js';
+import { isDoc, lineTime } from './gate.js';
+import { closeQuietly, safeOpen, statOf } from './safe_open.js';
+import { AGENT_FILE, SESSION_ID, SLUG, type Session } from './sessions.js';
+import { spoolPath } from './spool.js';
+import { READ_BUDGET } from './tail.js';
+
+/** Working titles a row keeps for its door line (DB-87). */
+export const DOOR_TITLES = 4;
+
+/** The harness's names for an agent it knows only from a hook: no title to give (`apply_layout.ts`'s `NAMELESS`). */
+const NAMELESS: readonly unknown[] = ['?', 'unknown'];
+
+/** The themes a title is read through: the grid's, so the list names an agent as its pane does (D121). */
+export interface Titles {
+  readonly themes: readonly Candidate[];
+  readonly archetypes: ReadonlyMap<unknown, Theme>;
+}
+
+/** An agent's findings as the grid reads them (`project.ts`): its state, and while `known` its count and whether it was cut. */
+export interface Findings {
+  readonly state: FindingsState;
+  readonly count: number;
+  readonly cut: boolean;
+}
+
+/** What came back this turn (§0): the agents back since your last typed prompt and their findings, as counts. */
+export interface Back {
+  readonly count: number;
+  /** Back agents whose findings are `known`, and the sum of their counts. */
+  readonly known: number;
+  readonly reported: number;
+  /** Back agents whose report is not yet read, and those whose findings are `unavailable`: the uncounted. */
+  readonly pending: number;
+  readonly unavailable: number;
+  /** Some known count was cut, so the sum is a floor. */
+  readonly cut: boolean;
+}
+
+/**
+ * The door line's facts as values (DB-80, DB-87, DB-101, DB-105, DB-106): DA-4 words them. An asking row's hold
+ * no totals: `back` and `last` are null whenever the row asks.
+ */
+export interface DoorFacts {
+  /** Who asks: the main thread, and the asking agents' count with the title of the one when it is one. */
+  readonly asks: { readonly main: boolean; readonly agents: number; readonly agent: string | null };
+  /** The working set (§0): `working` or `long_tool` active, neither `blocked` nor `stalled`. Titles newest spawn
+   *  first, at most `DOOR_TITLES`, untitled agents left out of the titles and kept in the count. */
+  readonly working: { readonly titles: readonly string[]; readonly count: number };
+  /** The at-work cell (DB-79): the newest spawn among the working set, null when it has no title. */
+  readonly newest: string | null;
+  readonly back: Back | null;
+  /** The last agent back: the latest `stoppedAt` this turn, with its own findings. */
+  readonly last: { readonly title: string | null; readonly findings: Findings } | null;
+}
+
+/** A row's spend (DB-1): the agents' summed `total_effective`; `estimated` when any meter is, `available` false when none is. */
+export interface Spend {
+  readonly total: number;
+  readonly estimated: boolean;
+  readonly available: boolean;
+}
+
+/** Everything a row draws from its settled facts. Kept whole as the last known state when the row gives its pipeline up. */
+export interface Settled {
+  readonly needs: Needs;
+  readonly running: number;
+  readonly finished: number;
+  readonly spend: Spend;
+  readonly title: string | undefined;
+  readonly door: DoorFacts;
+  /** Some agent's active signals include `error`: the attention cell's muted `✖ error` when nothing else applies
+   *  (DB-78). Kept with the rest of the last known state, so a released row's line does not change (DB-119). */
+  readonly error: boolean;
+}
+
+/** The pipeline surface `settle` reads; `Pipeline` has it. */
+export interface Readable {
+  readonly facts: Facts;
+  readonly mainThread: MainFacts;
+  readonly turn: TurnFacts;
+  readonly title: string | undefined;
+}
+
+/** An agent's title as the grid draws it: its theme's `display.title`, else the harness's name; null when nameless. */
+export function titleOf(agent: AgentFacts, titles: Titles): string | null {
+  // A missing default archetype (a broken load) costs the theme's title, never the row: `frame` draws `pane failed` for it.
+  const shown = (resolve(agent.identity, titles.themes, titles.archetypes) as Theme | undefined)?.display?.title;
+  if (typeof shown === 'string' && shown !== '') return shown;
+  const name = agent.identity['name'];
+  return typeof name === 'string' && name !== '' && !NAMELESS.includes(name) ? name : null;
+}
+
+const WORKING: readonly Signal[] = ['working', 'long_tool'];
+const NOT_WORKING: readonly Signal[] = ['blocked', 'stalled'];
+
+/**
+ * A caught-up pipeline's settled values at `now`, the dashboard's clock. `since` is where this turn starts when
+ * no prompt was typed: the main transcript's first-line time, or null for no lower bound (§0, DB-102).
+ */
+export function settle(pipeline: Readable, health: ViewHealth, titles: Titles, now: number, since: number | null): Settled {
+  const { facts, mainThread, turn } = pipeline;
+  const needs = needsOf(facts, mainThread, turn, now);
+  const { running, finished: done } = agentCounts(facts);
+  const asks = asking(needs);
+  const start = turn.promptAt ?? since;
+  const spend = { total: 0, estimated: false, available: false };
+  let error = false;
+  const askers: (string | null)[] = [];
+  const working: { title: string | null; born: number }[] = [];
+  const back: { title: string | null; findings: Findings; at: number; id: string }[] = [];
+  for (const id of spawnOrder(facts.instances)) {
+    const agent = atEnd(facts.instances.get(id) as AgentFacts, facts.ends);
+    const signals = derive(agent, now);
+    const view = project(agent, signals, health);
+    if (view.tokens.available) {
+      spend.available = true;
+      spend.total += view.tokens.total_effective;
+      if (view.tokens.accuracy === 'estimated') spend.estimated = true;
+    }
+    const { active } = signals;
+    if (active.includes('error')) error = true;
+    const title = titleOf(agent, titles);
+    if (active.includes('blocked')) askers.push(title);
+    if (active.some((s) => WORKING.includes(s)) && !active.some((s) => NOT_WORKING.includes(s))) working.push({ title, born: agent.life.born_t ?? 0 });
+    const at = stoppedAt(agent.life);
+    // This turn's span is (start, now]: open at the prompt, so an agent back before it is last turn's.
+    if (finished(agent.life) && at !== null && at <= now && (start === null || at > start)) {
+      const { state, count, cut } = view.findings;
+      back.push({ title, findings: { state, count, cut }, at, id });
+    }
+  }
+  working.reverse(); // Newest spawn first: `spawnOrder` is oldest first.
+  const titled = working.flatMap(({ title }) => (title === null ? [] : [title]));
+  const latest = back.reduce<(typeof back)[number] | null>((l, b) => (l === null || b.at > l.at || (b.at === l.at && b.id > l.id) ? b : l), null);
+  const door: DoorFacts = {
+    asks: { main: asks && needs.mainPrompts.length > 0, agents: askers.length, agent: askers.length === 1 ? (askers[0] ?? null) : null },
+    working: { titles: titled.slice(0, DOOR_TITLES), count: working.length },
+    newest: working[0]?.title ?? null,
+    back: asks ? null : sumBack(back.map((b) => b.findings)),
+    last: asks || latest === null ? null : { title: latest.title, findings: latest.findings },
+  };
+  return { needs, running, finished: done, spend, title: pipeline.title, door, error };
+}
+
+/** The back agents' findings summed: `known` counts add up, the rest are uncounted, and a cut makes the sum a floor (DB-92). */
+function sumBack(all: readonly Findings[]): Back {
+  const sum = { count: all.length, known: 0, reported: 0, pending: 0, unavailable: 0, cut: false };
+  for (const { state, count, cut } of all) {
+    if (state === 'known') {
+      sum.known += 1;
+      sum.reported += count;
+      if (cut) sum.cut = true;
+    } else if (state === 'pending') sum.pending += 1;
+    else sum.unavailable += 1;
+  }
+  return sum;
+}
+
+// --- Discovery (dashboard §5.1: which sessions, the spool screen, at discovery) -----------------------------
+
+/** Main-file silence discovery tolerates while subagents write (C-3 max 62.6 min). */
+export const DISCOVERY_SLACK_MS = 2 * 3_600_000;
+/** Bound on the discovery read for `entrypoint` and the first timestamped line (C-5 max 178,538 B). */
+export const ENTRYPOINT_READ = 256 * 1024;
+/** How long a standing prompt keeps its session listed past the window, from its own time (DB-26, DB-50). */
+export const BLOCKED_HOLD_MS = 24 * 3_600_000;
+/** The spool screen reads back from the tail in pieces this size; a spool line is small (`spool.ts`). */
+const SCREEN_CHUNK = 64 * 1024;
+
+/** A `PermissionRequest` the spool screen found: its time, and the agent that asked (null: the main thread). */
+export interface Prompt {
+  /** Its time for age and the asker test: `t_recv`, clamped to the spool's mtime when a clock set back since put it later. */
+  readonly t: number;
+  readonly agent: string | null;
+  /** Its `t_recv` as written: its identity, which a dismissal is kept by (§5.1), so a later spool write that moves the
+   *  clamp cannot make a dismissed prompt new again (run #72). Absent, `t`. */
+  readonly recv?: number;
+}
+
+/** What discovery knows of a session, before or without a pipeline (§0's shallow values). */
+export interface Found {
+  readonly id: string;
+  readonly slug: string;
+  readonly transcript: string;
+  /** The newest mtime among the main file, the subagent files and the spool (§0). */
+  readonly recency: number;
+  readonly inWindow: boolean;
+  /** Agent files in `subagents/`: the counts cell's `n agents` before the row has settled facts. */
+  readonly agents: number;
+  /** The transcript's `entrypoint`, null when not found within `ENTRYPOINT_READ`; undefined while not yet read. */
+  readonly entrypoint: string | null | undefined;
+  readonly headless: boolean;
+  /** The first timestamped line's time, the main file's birthtime when none is found in the read, or null. */
+  readonly firstLineAt: number | null;
+  /** The screen's per-prompt list (§5.1): prompts within `BLOCKED_HOLD_MS` with no `SessionEnd` after, not
+   *  dismissed. A session whose settled facts ask is held past the window while any stands (DB-26, DB-50). */
+  readonly prompts: readonly Prompt[];
+  /** Those of `prompts` newer than their asker's file: a session with any is a hold candidate (DB-36, DB-43).
+   *  Candidacy only: the hold itself rests on the pipeline's verdict, since the main file can be written while
+   *  its prompt stands (a background report, run #71). */
+  readonly candidates: readonly Prompt[];
+  /** The session's spool, whose bytes count toward the grown rule (DB-56). */
+  readonly spool: string | undefined;
+}
+
+interface Shallow {
+  entrypoint: string | null | undefined;
+  firstLineAt: number | null;
+  /** The size read last time, so a short file not yet holding the fields is read again only once it grows. */
+  readSize: number;
+}
+
+interface Screened {
+  readonly size: number;
+  readonly mtimeMs: number;
+  readonly prompts: readonly Prompt[];
+}
+
+const key = (p: Prompt) => `${p.recv ?? p.t}:${p.agent ?? ''}`;
+
+/**
+ * Discovery (§5.1), run every `DEEP_MS`. It stats every session's main transcript, and the subagent files and
+ * spool of sessions whose main file changed within the window plus `DISCOVERY_SLACK_MS`; it screens spools
+ * changed within `BLOCKED_HOLD_MS`, prompt by prompt; and it reads each listed session's shallow values once.
+ * What it caches is the screen's prompts and the shallow values, never a verdict: each pass judges the prompts
+ * again against the clock and their askers' files. Dismissals are kept per prompt, in memory.
+ */
+export class Discovery {
+  private readonly shallow = new Map<string, Shallow>();
+  private readonly screened = new Map<string, Screened>();
+  private readonly dismissed = new Map<string, Set<string>>();
+  private unknownNow = new Set<string>();
+  /** Slugs whose folder could not be listed in the last run, for a reason other than its absence; `''` when the
+   *  projects root itself could not be. Their sessions are unknown this run, not gone (run #71). */
+  failed: ReadonlySet<string> = new Set();
+  /** Sessions whose spool or `subagents/` could not be read in the last run: unknown, not gone (run #72). */
+  unknown: ReadonlySet<string> = new Set();
+
+  constructor(
+    private readonly projects: string,
+    private readonly panes: string,
+  ) {}
+
+  /** The sessions the window lists, and those outside it with a prompt that may still stand. */
+  run(now: number, windowMs: number): Found[] {
+    const found: Found[] = [];
+    const failed = new Set<string>();
+    this.unknownNow = new Set();
+    const slugs = listing(this.projects);
+    if (slugs === undefined) failed.add('');
+    for (const slugEntry of slugs ?? []) {
+      if (!slugEntry.isDirectory() || !SLUG.test(slugEntry.name)) continue;
+      const slug = slugEntry.name;
+      const names = listing(join(this.projects, slug));
+      if (names === undefined) {
+        failed.add(slug);
+        continue;
+      }
+      for (const entry of names) {
+        const id = entry.name.slice(0, -'.jsonl'.length);
+        if (!entry.isFile() || !entry.name.endsWith('.jsonl') || !SESSION_ID.test(id)) continue;
+        const transcript = join(this.projects, slug, entry.name);
+        const stat = statOf(transcript); // A live store: it can vanish.
+        if (stat === undefined) continue;
+        const one = this.discover({ id, slug, transcript, mtimeMs: stat.mtimeMs }, now, windowMs);
+        if (one !== undefined) found.push(one);
+      }
+    }
+    this.failed = failed;
+    this.unknown = this.unknownNow;
+    return found.sort((a, b) => b.recency - a.recency || a.id.localeCompare(b.id));
+  }
+
+  /** A candidate pipeline found no BLOCKED, or a hold ran out: these prompts are not candidates again (DB-49). */
+  dismiss(id: string, prompts: readonly Prompt[]): void {
+    const kept = this.dismissed.get(id) ?? new Set<string>();
+    for (const p of prompts) kept.add(key(p));
+    this.dismissed.set(id, kept);
+  }
+
+  private discover(session: Session, now: number, windowMs: number): Found | undefined {
+    const { id, slug, transcript, mtimeMs: main } = session;
+    const folder = transcript.slice(0, -'.jsonl'.length);
+    const spool = spoolPath(this.panes, id);
+    const spoolStat = spool === undefined ? undefined : statOf(spool);
+    const prompts =
+      spool !== undefined && spoolStat !== undefined && now - spoolStat.mtimeMs < BLOCKED_HOLD_MS ? this.standing(id, spool, spoolStat, now) : [];
+    let recency = main;
+    let agents = 0;
+    // A held session past the slack is listed too, so its agents and spool count for it as for any (run #71).
+    if (now - main < windowMs + DISCOVERY_SLACK_MS || prompts.length > 0) {
+      const listed = listing(join(folder, 'subagents'));
+      if (listed === undefined) this.unknownNow.add(id);
+      for (const entry of listed ?? []) {
+        if (!entry.isFile() || !AGENT_FILE.test(entry.name)) continue;
+        agents += 1;
+        const stat = statOf(join(folder, 'subagents', entry.name));
+        if (stat !== undefined && stat.mtimeMs > recency) recency = stat.mtimeMs;
+      }
+      if (spoolStat !== undefined && spoolStat.mtimeMs > recency) recency = spoolStat.mtimeMs;
+    }
+    const inWindow = now - recency < windowMs;
+    if (!inWindow && prompts.length === 0) return undefined;
+    // A prompt stands as a candidate while its asker has written nothing since (D149).
+    const candidates = prompts.filter((p) => {
+      const asker = statOf(p.agent === null ? transcript : join(folder, 'subagents', `agent-${p.agent}.jsonl`));
+      return asker !== undefined && p.t > asker.mtimeMs;
+    });
+    const shallow = this.shallowOf(id, transcript);
+    return {
+      id,
+      slug,
+      transcript,
+      recency,
+      inWindow,
+      agents,
+      entrypoint: shallow.entrypoint,
+      headless: typeof shallow.entrypoint === 'string' && shallow.entrypoint.startsWith('sdk-'),
+      firstLineAt: shallow.firstLineAt,
+      prompts,
+      candidates,
+      spool,
+    };
+  }
+
+  /** The screen's prompts judged now: within the hold and not dismissed. A screen that failed is not cached. */
+  private standing(id: string, spool: string, stat: { size: number; mtimeMs: number }, now: number): Prompt[] {
+    const dismissed = this.dismissed.get(id);
+    const fresh = (prompts: readonly Prompt[]) => prompts.filter((p) => now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p)));
+    let cached = this.screened.get(id);
+    if (cached === undefined || cached.size !== stat.size || cached.mtimeMs !== stat.mtimeMs) {
+      const read = screen(spool, now);
+      if (read === undefined) {
+        // Not cached, so the next run screens it again; meanwhile what was known stands, and with nothing known the
+        // session is unknown this run, not gone (run #72).
+        if (cached === undefined) this.unknownNow.add(id);
+        return fresh(cached?.prompts ?? []);
+      }
+      cached = { size: stat.size, mtimeMs: stat.mtimeMs, prompts: read };
+      this.screened.set(id, cached);
+    }
+    return fresh(cached.prompts);
+  }
+
+  private shallowOf(id: string, transcript: string): Shallow {
+    const known = this.shallow.get(id);
+    if (known !== undefined && known.entrypoint !== undefined && known.firstLineAt !== null) return known;
+    const stat = statOf(transcript);
+    if (known !== undefined && (stat === undefined || stat.size <= known.readSize)) return known;
+    const next = readShallow(transcript);
+    this.shallow.set(id, next);
+    return next;
+  }
+}
+
+function entries(dir: string): Dirent[] {
+  return listing(dir) ?? [];
+}
+
+/** A folder's entries; empty when it does not exist, undefined when it exists and could not be listed. */
+function listing(dir: string): Dirent[] | undefined {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? [] : undefined;
+  }
+}
+
+/**
+ * The transcript's first `ENTRYPOINT_READ` bytes, read once, for `entrypoint` and the first line carrying a
+ * `timestamp`. Only whole lines are parsed. Not found in a shorter file, it is read again once the file grows;
+ * not found in the whole read, the session is interactive and its first-line time is the file's birthtime.
+ */
+function readShallow(path: string): Shallow {
+  const opened = safeOpen(path);
+  if (!opened.ok) return { entrypoint: undefined, firstLineAt: null, readSize: 0 };
+  const { fd, stat } = opened;
+  let text: string;
+  try {
+    const buffer = Buffer.alloc(Math.min(stat.size, ENTRYPOINT_READ));
+    const read = readSync(fd, buffer, 0, buffer.length, 0);
+    text = buffer.subarray(0, read).toString('utf8');
+  } catch {
+    return { entrypoint: undefined, firstLineAt: null, readSize: 0 };
+  } finally {
+    closeQuietly(fd);
+  }
+  const whole = text.slice(0, text.lastIndexOf('\n') + 1);
+  let entrypoint: string | undefined;
+  let firstLineAt: number | null = null;
+  for (const line of whole.split('\n')) {
+    if (entrypoint !== undefined && firstLineAt !== null) break;
+    if (line === '' || (!line.includes('"entrypoint"') && (firstLineAt !== null || !line.includes('"timestamp"')))) continue;
+    let doc: unknown;
+    try {
+      doc = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isDoc(doc)) continue;
+    if (entrypoint === undefined && typeof doc['entrypoint'] === 'string') entrypoint = doc['entrypoint'];
+    const t = lineTime(doc);
+    if (firstLineAt === null && Number.isFinite(t)) firstLineAt = t;
+  }
+  if (entrypoint !== undefined) return { entrypoint, firstLineAt: firstLineAt ?? (stat.size >= ENTRYPOINT_READ ? stat.birthtimeMs : null), readSize: stat.size };
+  if (stat.size >= ENTRYPOINT_READ) return { entrypoint: null, firstLineAt: firstLineAt ?? stat.birthtimeMs, readSize: stat.size };
+  return { entrypoint: undefined, firstLineAt, readSize: stat.size };
+}
+
+/**
+ * The spool read back from its tail (§5.1): every `PermissionRequest` after the last `SessionEnd`, stopping
+ * there or at the first prompt older than `BLOCKED_HOLD_MS`, whichever comes first. Oldest first.
+ */
+function screen(path: string, now: number): Prompt[] | undefined {
+  const opened = safeOpen(path);
+  if (!opened.ok) return opened.refusal === 'missing' ? [] : undefined;
+  const { fd, stat } = opened;
+  const prompts: Prompt[] = [];
+  try {
+    let end = stat.size;
+    let carry = '';
+    while (end > 0) {
+      const start = Math.max(0, end - SCREEN_CHUNK);
+      const buffer = Buffer.alloc(end - start);
+      readSync(fd, buffer, 0, buffer.length, start);
+      const lines = (buffer.toString('utf8') + carry).split('\n');
+      // The first piece may be the tail of a line the next read (further back) completes.
+      carry = start > 0 ? (lines.shift() as string) : '';
+      for (const line of lines.reverse()) {
+        if (line === '') continue;
+        let doc: unknown;
+        try {
+          doc = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (!isDoc(doc) || typeof doc['t_recv'] !== 'number' || !Number.isFinite(doc['t_recv'])) continue;
+        // No hook line is later than its file: a time ahead of the spool's mtime (a clock set back since) is clamped.
+        const t = Math.min(doc['t_recv'] * 1000, stat.mtimeMs);
+        if (doc['event'] === 'SessionEnd') return prompts.reverse();
+        if (doc['event'] !== 'PermissionRequest') continue;
+        if (now - t >= BLOCKED_HOLD_MS) return prompts.reverse();
+        const payload = isDoc(doc['payload']) ? doc['payload'] : {};
+        const agent = typeof payload['agent_id'] === 'string' && SESSION_ID.test(payload['agent_id']) ? payload['agent_id'] : null;
+        prompts.push({ t, agent, recv: doc['t_recv'] * 1000 });
+      }
+      end = start;
+    }
+  } catch {
+    return undefined; // Not cached: the next run screens it again.
+  } finally {
+    closeQuietly(fd);
+  }
+  return prompts.reverse();
+}
+
+// --- Rows (dashboard §3.1, §5.1: pipelines, slot order, release, the deep pass) ----------------------------
+
+/** Pipelines held at once; an entered session without a slot holds one more (DB-15, DB-38, DB-47, DB-55). */
+export const DEEP_ROWS = 50;
+/** Transcript bytes a caught-up row may read in one deep pass (DB-31). */
+export const WARM_STEP = 256 * 1024;
+/** Recency within this reads live (§5.1): `STALLED_MS`'s value, its own constant. */
+export const LIVE_MS = 10 * 60_000;
+/** The deep pass's cadence once every row has caught up, and discovery's always (DB-2). */
+export const DEEP_MS = 2000;
+/** The deep pass's cadence while a pipeline is not caught up or its last step returned `more` (DB-42). */
+export const POLL_MS = 250;
+/** A caught-up holder that has held its slot less than this gives it up only to a higher group (DB-118). */
+export const MIN_HOLD_MS = 30_000;
+
+/** What a row's pipeline must give: `Pipeline` has it. */
+export interface RowPipeline extends Readable {
+  readonly caughtUp: boolean;
+  step(budget: number): { readonly more: boolean; readonly changed: boolean; readonly bytes: number };
+}
+
+/** What the rows need from outside: building a pipeline, its health, the themes, and discovery. */
+export interface RowsOptions {
+  readonly discovery: Pick<Discovery, 'run' | 'dismiss' | 'failed' | 'unknown'>;
+  readonly open: (found: Found) => RowPipeline;
+  readonly health: (pipeline: RowPipeline) => ViewHealth;
+  readonly titles: Titles;
+  /** The window, in ms (`parseSince`). */
+  readonly windowMs: number;
+  /** Bytes a session's files hold now, for the grown rule (DB-56). Defaults to the main file, the agent files and the spool. */
+  readonly sizeOf?: (found: Found) => number;
+}
+
+/** One listed session (§3): its shallow values, its pipeline or none, and its last known state. */
+export class Row {
+  pipeline: RowPipeline | undefined;
+  /** When it took its slot. */
+  heldSince = 0;
+  /** What its pipeline last showed, caught up, when the row gave it up (§0). */
+  last: Settled | undefined;
+  /** Its files' bytes at its pipeline's last read to the end. */
+  readSize: number | undefined;
+  /** What it had read when it gave its pipeline up; grown past it, it ranks as needing a read (DB-56). */
+  releasedSize: number | undefined;
+  grown = false;
+  /** The last step returned `more`: read at `POLL_MS` until one returns none (DB-42). */
+  more = false;
+  /** A step has read to the end since the last discovery: a candidate is judged only then (DB-43). */
+  readToEnd = false;
+  /** Settled facts taken at one clock, so a sort or a pass reads them once (run #71). */
+  memo: { readonly now: number; readonly settled: Settled | undefined } | undefined;
+
+  constructor(public found: Found) {}
+
+  get caughtUp(): boolean {
+    return this.pipeline?.caughtUp === true;
+  }
+
+  /** Never read, or grown since it gave its pipeline up: what it shows is not what its files say (DB-56, DB-118). */
+  get needsRead(): boolean {
+    return this.grown || (this.last === undefined && !this.caughtUp);
+  }
+}
+
+/**
+ * A row's slot group (§5.1), best first: 0 needs you (interactive before headless within it), 1 hold candidate,
+ * 2 live or open interactive, 3 live or open headless, 4 ended. Then, within a group, a row that needs a read
+ * before one that does not (DB-118). Then a time, smaller first.
+ */
+type Rank = readonly [group: number, sub: number, read: number, time: number];
+
+/**
+ * The listed rows and their pipelines (§3.1, §5.1). `pass` runs discovery every `DEEP_MS` and a deep pass when
+ * one is due; the dashboard drives it with its own clock. A row's settled facts are its pipeline's once caught
+ * up, otherwise its last known state (§0); every predicate is judged at the clock `pass` is given.
+ */
+export class Rows {
+  private readonly byId = new Map<string, Row>();
+  private discoveredAt = -Infinity;
+  private deepAt = -Infinity;
+
+  constructor(private readonly options: RowsOptions) {}
+
+  /** The listed rows, best first by the slot order. Each row's rank is taken once per call. */
+  rows(now: number): Row[] {
+    const ranks = new Map([...this.byId.values()].map((row) => [row, this.rank(row, now)] as const));
+    return [...ranks.keys()].sort((a, b) => compare(ranks.get(a) as Rank, ranks.get(b) as Rank) || a.found.id.localeCompare(b.found.id));
+  }
+
+  /** A row's settled facts at `now`: its pipeline's once caught up, as they stand even mid-backlog, else its last
+   *  known state. Taken once per clock: a step or a release clears it. */
+  settled(row: Row, now: number): Settled | undefined {
+    if (row.memo !== undefined && row.memo.now === now) return row.memo.settled;
+    const { pipeline } = row;
+    const settled = pipeline !== undefined && pipeline.caughtUp ? settle(pipeline, this.options.health(pipeline), this.options.titles, now, row.found.firstLineAt) : row.last;
+    row.memo = { now, settled };
+    return settled;
+  }
+
+  /** One tick: discovery every `DEEP_MS`, and a deep pass every `POLL_MS` while any pipeline is behind, else every
+   *  `DEEP_MS`. A clock that stepped back makes both due at once, never late by the step (run #71). */
+  pass(now: number): { readonly changed: boolean } {
+    let changed = false;
+    // A slot held from a time the clock has stepped back past counts from now, so MIN_HOLD_MS protects it for at most
+    // its own length after the step, not the step's (run #72).
+    if (now < this.discoveredAt || now < this.deepAt) for (const row of this.byId.values()) row.heldSince = Math.min(row.heldSince, now);
+    if (now < this.discoveredAt || now - this.discoveredAt >= DEEP_MS) {
+      changed = this.discover(now) || changed;
+      this.discoveredAt = now;
+    }
+    const behind = [...this.byId.values()].some((row) => row.pipeline !== undefined && (!row.caughtUp || row.more));
+    if (now < this.deepAt || now - this.deepAt >= (behind ? POLL_MS : DEEP_MS)) {
+      changed = this.deep(now) || changed;
+      this.deepAt = now;
+    }
+    return { changed };
+  }
+
+  /**
+   * Lists what discovery finds and the rows it vouches for, drops the rest, marks grown rows and fills the slots.
+   * A row past the window stays while it is a hold candidate not yet judged, or while its settled facts ask and a
+   * prompt of the screen's list stands (§5.1). A row under a folder that could not be listed is kept as it was.
+   */
+  private discover(now: number): boolean {
+    const found = this.options.discovery.run(now, this.options.windowMs);
+    const { failed, unknown } = this.options.discovery;
+    const seen = new Map(found.map((f) => [f.id, f]));
+    let changed = false;
+    for (const one of found) {
+      let row = this.byId.get(one.id);
+      if (row === undefined) {
+        row = new Row(one);
+        this.byId.set(one.id, row);
+        changed = true;
+      } else if (row.found.recency !== one.recency || row.found.inWindow !== one.inWindow || row.found.prompts.length !== one.prompts.length || row.found.candidates.length !== one.candidates.length) {
+        changed = true;
+      }
+      row.found = one;
+      row.readToEnd = false;
+      if (row.pipeline === undefined && row.releasedSize !== undefined && this.sizeOf(one) > row.releasedSize) row.grown = true;
+    }
+    for (const [id, row] of this.byId) {
+      // Unread this run: kept as it was, but not forever: a folder that stays unreadable lets its rows go once they are
+      // older than the window and the hold together (run #72).
+      const unread = (failed.has('') || failed.has(row.found.slug) || unknown.has(id)) && now - row.found.recency < this.options.windowMs + BLOCKED_HOLD_MS;
+      if (unread || (seen.has(id) && this.listed(row, now))) continue;
+      this.byId.delete(id);
+      changed = true;
+    }
+    this.fill(now);
+    return changed;
+  }
+
+  /**
+   * A hold candidate: a prompt newer than its asker's file, or, for a row with no settled facts, any prompt of the
+   * screen's list (DB-123): its asker's file can be written while the prompt stands, and only a read can tell.
+   */
+  private candidate(row: Row): boolean {
+    const { found } = row;
+    return found.candidates.length > 0 || (found.prompts.length > 0 && row.last === undefined && !row.caughtUp);
+  }
+
+  /** In the window, a hold candidate, or held: settled facts that ask, with a prompt of the screen's list standing. */
+  private listed(row: Row, now: number): boolean {
+    const { found } = row;
+    if (found.inWindow || this.candidate(row)) return true;
+    if (found.prompts.length === 0) return false;
+    const settled = this.settled(row, now);
+    return settled !== undefined && asking(settled.needs);
+  }
+
+  private sizeOf(found: Found): number {
+    if (this.options.sizeOf !== undefined) return this.options.sizeOf(found);
+    const folder = found.transcript.slice(0, -'.jsonl'.length);
+    let total = statOf(found.transcript)?.size ?? 0;
+    for (const entry of entries(join(folder, 'subagents'))) if (AGENT_FILE.test(entry.name)) total += statOf(join(folder, 'subagents', entry.name))?.size ?? 0;
+    if (found.spool !== undefined) total += statOf(found.spool)?.size ?? 0;
+    return total;
+  }
+
+  /**
+   * Slots by one order, the last first (§5.1, DB-38, DB-51, DB-118): a row takes a slot when one is free, or when it
+   * ranks above the lowest holder, which gives it up. A holder not yet caught up, or one that has held its slot for
+   * less than `MIN_HOLD_MS`, gives it up only to a higher group.
+   */
+  private fill(now: number): void {
+    const order = this.rows(now);
+    let holders = order.filter((r) => r.pipeline !== undefined).length;
+    // The order is taken once; a row released here ranks as needing a read at once, and would otherwise take the next
+    // holder's slot in the same fill (run #72).
+    const released = new Set<Row>();
+    for (const row of order) {
+      if (row.pipeline !== undefined || released.has(row)) continue;
+      if (holders >= DEEP_ROWS) {
+        const held = order.filter((r) => r.pipeline !== undefined);
+        const lowest = held[held.length - 1] as Row;
+        const mine = this.rank(row, now);
+        const theirs = this.rank(lowest, now);
+        if (compare(mine, theirs) >= 0) break; // Rows come best first: none after this one ranks higher.
+        const settledIn = lowest.caughtUp && now - lowest.heldSince >= MIN_HOLD_MS;
+        if (!settledIn && mine[0] >= theirs[0]) break;
+        this.release(lowest, now);
+        released.add(lowest);
+        holders -= 1;
+      }
+      row.pipeline = this.options.open(row.found);
+      row.heldSince = now;
+      row.more = false;
+      row.memo = undefined;
+      holders += 1;
+    }
+  }
+
+  /**
+   * A row gives its pipeline up, keeping its last known state: the pipeline's when caught up, else the one before
+   * (DB-29, DB-45). What it had read is what its files held at its last read to the end, so bytes written since,
+   * or a backlog it had not read, leave it grown (run #71); one given up before it caught up keeps its grown mark.
+   */
+  private release(row: Row, now: number): void {
+    if (row.caughtUp) {
+      row.last = this.settled(row, now);
+      row.releasedSize = row.readSize ?? this.sizeOf(row.found);
+      row.grown = row.more || this.sizeOf(row.found) > row.releasedSize;
+    }
+    row.pipeline = undefined;
+    row.more = false;
+    row.memo = undefined;
+  }
+
+  /**
+   * One deep pass (§3.1, DB-31, DB-54): at most `READ_BUDGET`, in two halves. Rows not yet caught up read first, in
+   * slot order, up to half; caught-up rows read up to `WARM_STEP` each, in the same order, from what is left; then
+   * rows not yet caught up read on from any remainder. Then each candidate read to the end is judged.
+   */
+  private deep(now: number): boolean {
+    const order = this.rows(now).filter((row) => row.pipeline !== undefined);
+    const cold = order.filter((row) => !row.caughtUp);
+    const warm = order.filter((row) => row.caughtUp);
+    let left = READ_BUDGET;
+    let changed = false;
+    const step = (row: Row, budget: number) => {
+      if (budget <= 0 || row.pipeline === undefined) return;
+      // Sized before the read: a write landing during it counts as unread, so the error falls toward one more read (run #72).
+      const before = this.sizeOf(row.found);
+      const result = row.pipeline.step(budget);
+      left -= result.bytes;
+      row.more = result.more;
+      row.memo = undefined;
+      if (!result.more) {
+        row.readToEnd = true;
+        row.readSize = before;
+      }
+      if (row.pipeline.caughtUp) row.grown = false;
+      changed ||= result.changed;
+    };
+    let coldLeft = READ_BUDGET / 2;
+    for (const row of cold) {
+      const before = left;
+      step(row, Math.min(left, coldLeft));
+      coldLeft -= before - left;
+    }
+    for (const row of warm) step(row, Math.min(WARM_STEP, left));
+    for (const row of cold) if (!row.caughtUp) step(row, left);
+    for (const row of order) changed = this.judge(row, now) || changed;
+    return changed;
+  }
+
+  /**
+   * A row with prompts on the screen's list, once its pipeline has read to the end after the screen, is confirmed or
+   * its prompts dismissed (DB-43, DB-49): a session whose facts do not ask has none standing.
+   */
+  private judge(row: Row, now: number): boolean {
+    if (row.found.prompts.length === 0 || !row.caughtUp || !row.readToEnd) return false;
+    const settled = this.settled(row, now);
+    if (settled !== undefined && asking(settled.needs)) return false; // Confirmed: held while a prompt of its list stands.
+    this.options.discovery.dismiss(row.found.id, row.found.prompts);
+    row.found = { ...row.found, prompts: [], candidates: [] };
+    return true;
+  }
+
+  /** A row's place in the slot order (§5.1): by its settled facts; a row never read, or grown since release, by recency. */
+  private rank(row: Row, now: number): Rank {
+    const { found } = row;
+    const headless = found.headless ? 1 : 0;
+    const read = row.needsRead ? 0 : 1;
+    const facts = row.grown ? undefined : this.settled(row, now);
+    if (facts !== undefined && (asking(facts.needs) || stalled(facts.needs))) return [0, headless, 0, -found.recency];
+    const judged = row.caughtUp && row.readToEnd;
+    if (this.candidate(row) && !judged) return [1, 0, read, -found.recency];
+    if (facts !== undefined && facts.needs.ended !== null) return [4, 0, read, -facts.needs.ended.t];
+    return [2 + headless, 0, read, -found.recency];
+  }
+}
+
+function compare(a: Rank, b: Rank): number {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3];
+}
