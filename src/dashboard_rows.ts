@@ -4,7 +4,7 @@
 import { readdirSync, readSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { spawnOrder } from './arrange.js';
-import { agentCounts, asking, atEnd, derive, finished, needsOf, stoppedAt, type MainFacts, type Needs, type Signal } from './derive.js';
+import { agentCounts, asking, atEnd, derive, finished, needsOf, stalled, stoppedAt, type MainFacts, type Needs, type Signal } from './derive.js';
 import type { AgentFacts, Facts } from './fold.js';
 import type { TurnFacts } from './ingest.js';
 import { project, type FindingsState, type ViewHealth } from './project.js';
@@ -13,6 +13,7 @@ import { isDoc, lineTime } from './gate.js';
 import { closeQuietly, safeOpen, statOf } from './safe_open.js';
 import { AGENT_FILE, SESSION_ID, SLUG, sessionsIn, type Session } from './sessions.js';
 import { spoolPath } from './spool.js';
+import { READ_BUDGET } from './tail.js';
 
 /** Working titles a row keeps for its door line (DB-87). */
 export const DOOR_TITLES = 4;
@@ -404,4 +405,221 @@ function screen(path: string, now: number): Prompt[] {
     closeQuietly(fd);
   }
   return prompts.reverse();
+}
+
+// --- Rows (dashboard §3.1, §5.1: pipelines, slot order, release, the deep pass) ----------------------------
+
+/** Pipelines held at once; an entered session without a slot holds one more (DB-15, DB-38, DB-47, DB-55). */
+export const DEEP_ROWS = 50;
+/** Transcript bytes a caught-up row may read in one deep pass (DB-31). */
+export const WARM_STEP = 256 * 1024;
+/** Recency within this reads live (§5.1): `STALLED_MS`'s value, its own constant. */
+export const LIVE_MS = 10 * 60_000;
+/** The deep pass's cadence once every row has caught up, and discovery's always (DB-2). */
+export const DEEP_MS = 2000;
+/** The deep pass's cadence while a pipeline is not caught up or its last step returned `more` (DB-42). */
+export const POLL_MS = 250;
+
+/** What a row's pipeline must give: `Pipeline` has it. */
+export interface RowPipeline extends Readable {
+  readonly caughtUp: boolean;
+  step(budget: number): { readonly more: boolean; readonly changed: boolean; readonly bytes: number };
+}
+
+/** What the rows need from outside: building a pipeline, its health, the themes, and discovery. */
+export interface RowsOptions {
+  readonly discovery: Pick<Discovery, 'run' | 'dismiss'>;
+  readonly open: (found: Found) => RowPipeline;
+  readonly health: (pipeline: RowPipeline) => ViewHealth;
+  readonly titles: Titles;
+  /** The window, in ms (`parseSince`). */
+  readonly windowMs: number;
+  /** Bytes a session's files hold now, for the grown rule (DB-56). Defaults to the main file, the spool and the agent files. */
+  readonly sizeOf?: (found: Found) => number;
+}
+
+/** One listed session (§3): its shallow values, its pipeline or none, and its last known state. */
+export class Row {
+  pipeline: RowPipeline | undefined;
+  /** What its pipeline last showed, caught up, when the row gave it up (§0). */
+  last: Settled | undefined;
+  /** Its files' bytes when it gave its pipeline up; grown past them, it ranks once as never read (DB-56). */
+  releasedSize: number | undefined;
+  grown = false;
+  /** The last step returned `more`: read at `POLL_MS` until one returns none (DB-42). */
+  more = false;
+  /** A step has read to the end since the last discovery: a candidate is judged only then (DB-43). */
+  readToEnd = false;
+
+  constructor(public found: Found) {}
+
+  get caughtUp(): boolean {
+    return this.pipeline?.caughtUp === true;
+  }
+}
+
+/** A row's slot group (§5.1), best first: 0 needs you (interactive before headless within it), 1 hold candidate,
+ *  2 live or open interactive, 3 live or open headless, 4 ended. Then a time, smaller first. */
+type Rank = readonly [group: number, sub: number, time: number];
+
+/**
+ * The listed rows and their pipelines (§3.1, §5.1). `pass` runs discovery every `DEEP_MS` and a deep pass when
+ * one is due; the dashboard drives it with its own clock. A row's settled facts are its pipeline's once caught
+ * up, otherwise its last known state (§0); every predicate is judged at the clock `pass` is given.
+ */
+export class Rows {
+  private readonly byId = new Map<string, Row>();
+  private discoveredAt = -Infinity;
+  private deepAt = -Infinity;
+
+  constructor(private readonly options: RowsOptions) {}
+
+  /** The listed rows, best first by the slot order. */
+  rows(now: number): Row[] {
+    return [...this.byId.values()].sort((a, b) => compare(this.rank(a, now), this.rank(b, now)) || a.found.id.localeCompare(b.found.id));
+  }
+
+  /** A row's settled facts at `now`: its pipeline's once caught up, as they stand even mid-backlog, else its last known state. */
+  settled(row: Row, now: number): Settled | undefined {
+    const { pipeline } = row;
+    if (pipeline !== undefined && pipeline.caughtUp) return settle(pipeline, this.options.health(pipeline), this.options.titles, now, row.found.firstLineAt);
+    return row.last;
+  }
+
+  /** One tick: discovery every `DEEP_MS`, and a deep pass every `POLL_MS` while any pipeline is behind, else every `DEEP_MS`. */
+  pass(now: number): { readonly changed: boolean } {
+    let changed = false;
+    if (now - this.discoveredAt >= DEEP_MS) {
+      changed = this.discover(now) || changed;
+      this.discoveredAt = now;
+    }
+    const behind = [...this.byId.values()].some((row) => row.pipeline !== undefined && (!row.caughtUp || row.more));
+    if (now - this.deepAt >= (behind ? POLL_MS : DEEP_MS)) {
+      changed = this.deep(now) || changed;
+      this.deepAt = now;
+    }
+    return { changed };
+  }
+
+  /** Lists what discovery finds, drops what it no longer does, marks grown rows and fills the slots. */
+  private discover(now: number): boolean {
+    const found = this.options.discovery.run(now, this.options.windowMs);
+    const seen = new Set(found.map((f) => f.id));
+    let changed = false;
+    for (const id of this.byId.keys()) {
+      if (!seen.has(id)) {
+        this.byId.delete(id);
+        changed = true;
+      }
+    }
+    for (const one of found) {
+      let row = this.byId.get(one.id);
+      if (row === undefined) {
+        row = new Row(one);
+        this.byId.set(one.id, row);
+        changed = true;
+      }
+      row.found = one;
+      row.readToEnd = false;
+      if (row.pipeline === undefined && row.releasedSize !== undefined && this.sizeOf(one) > row.releasedSize) row.grown = true;
+    }
+    this.fill(now);
+    return changed;
+  }
+
+  private sizeOf(found: Found): number {
+    if (this.options.sizeOf !== undefined) return this.options.sizeOf(found);
+    const folder = found.transcript.slice(0, -'.jsonl'.length);
+    let total = statOf(found.transcript)?.size ?? 0;
+    for (const entry of entries(join(folder, 'subagents'))) if (AGENT_FILE.test(entry.name)) total += statOf(join(folder, 'subagents', entry.name))?.size ?? 0;
+    return total;
+  }
+
+  /**
+   * Slots by one order, the last first (§5.1, DB-38, DB-51): a row takes a slot when one is free, or when it ranks
+   * above the lowest holder, which gives it up; a holder not yet caught up gives it up only to a higher group.
+   */
+  private fill(now: number): void {
+    const order = this.rows(now);
+    for (const row of order) {
+      if (row.pipeline !== undefined) continue;
+      const holders = order.filter((r) => r.pipeline !== undefined);
+      if (holders.length >= DEEP_ROWS) {
+        const lowest = holders[holders.length - 1] as Row;
+        const mine = this.rank(row, now);
+        const theirs = this.rank(lowest, now);
+        if (compare(mine, theirs) >= 0) break; // Rows come best first: none after this one ranks higher.
+        if (!lowest.caughtUp && mine[0] >= theirs[0]) break;
+        this.release(lowest, now);
+      }
+      row.pipeline = this.options.open(row.found);
+      row.more = false;
+    }
+  }
+
+  /** A row gives its pipeline up, keeping its last known state: the pipeline's when caught up, else the one before (DB-29, DB-45). */
+  private release(row: Row, now: number): void {
+    if (row.pipeline?.caughtUp === true) row.last = this.settled(row, now);
+    row.pipeline = undefined;
+    row.more = false;
+    row.releasedSize = this.sizeOf(row.found);
+    row.grown = false;
+  }
+
+  /**
+   * One deep pass (§3.1, DB-31, DB-54): at most `READ_BUDGET`, in two halves. Rows not yet caught up read first, in
+   * slot order, up to half; caught-up rows read up to `WARM_STEP` each, in the same order, from what is left; then
+   * rows not yet caught up read on from any remainder. Then each candidate read to the end is judged.
+   */
+  private deep(now: number): boolean {
+    const order = this.rows(now).filter((row) => row.pipeline !== undefined);
+    const cold = order.filter((row) => !row.caughtUp);
+    const warm = order.filter((row) => row.caughtUp);
+    let left = READ_BUDGET;
+    let changed = false;
+    const step = (row: Row, budget: number) => {
+      if (budget <= 0 || row.pipeline === undefined) return;
+      const result = row.pipeline.step(budget);
+      left -= result.bytes;
+      row.more = result.more;
+      if (!result.more) row.readToEnd = true;
+      if (row.pipeline.caughtUp) row.grown = false;
+      changed ||= result.changed;
+    };
+    let coldLeft = READ_BUDGET / 2;
+    for (const row of cold) {
+      const before = left;
+      step(row, Math.min(left, coldLeft));
+      coldLeft -= before - left;
+    }
+    for (const row of warm) step(row, Math.min(WARM_STEP, left));
+    for (const row of cold) if (!row.caughtUp) step(row, left);
+    for (const row of order) this.judge(row, now);
+    return changed;
+  }
+
+  /** A hold candidate, once its pipeline has read to the end after the screen, is confirmed or dismissed (DB-43, DB-49). */
+  private judge(row: Row, now: number): void {
+    if (row.found.prompts.length === 0 || !row.caughtUp || !row.readToEnd) return;
+    const settled = this.settled(row, now);
+    if (settled !== undefined && asking(settled.needs)) return; // Confirmed: held while its prompts stand.
+    this.options.discovery.dismiss(row.found.id, row.found.prompts);
+    row.found = { ...row.found, prompts: [] };
+  }
+
+  /** A row's place in the slot order (§5.1): by its settled facts; a row never read, or grown since release, by recency. */
+  private rank(row: Row, now: number): Rank {
+    const { found } = row;
+    const headless = found.headless ? 1 : 0;
+    const facts = row.grown ? undefined : this.settled(row, now);
+    if (facts !== undefined && (asking(facts.needs) || stalled(facts.needs))) return [0, headless, -found.recency];
+    const judged = row.caughtUp && row.readToEnd;
+    if (found.prompts.length > 0 && !judged) return [1, 0, -found.recency];
+    if (facts !== undefined && facts.needs.ended !== null) return [4, 0, -facts.needs.ended.t];
+    return [2 + headless, 0, -found.recency];
+  }
+}
+
+function compare(a: Rank, b: Rank): number {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }

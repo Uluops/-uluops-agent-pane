@@ -335,7 +335,7 @@ test('a session with no folder yet polls empty, then reads once files appear (MS
     present: false,
   };
   const ingest = new Ingest(binding);
-  assert.deepEqual(ingest.poll(), { records: [], more: false });
+  assert.deepEqual(ingest.poll(), { records: [], more: false, bytes: 0 });
   mkdirSync(join(root, SID, 'subagents'), { recursive: true });
   writeFileSync(join(root, SID, 'subagents', `agent-${AGENT}.jsonl`), `${JSON.stringify(plain('p1'))}\n`);
   assert.equal(ingest.poll().records.length, 1);

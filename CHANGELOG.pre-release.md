@@ -47,6 +47,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   listed session's first `ENTRYPOINT_READ` (256 KB) bytes are read once for `entrypoint` (`sdk-` is headless)
   and the first timestamped line's time; not found in a shorter file, it is read again once the file grows;
   not found in the whole read, the session is interactive and its first-line time is the file's birthtime.
+- **`Rows`: the listed sessions, their pipelines, and the deep pass** (`src/dashboard_rows.ts`; dashboard DA-3
+  part 3, §3.1, §5.1, DB-15, DB-29, DB-31, DB-38, DB-42, DB-43, DB-45, DB-49, DB-51, DB-54, DB-56). Read by
+  nothing yet (the `Dashboard`, DA-5). `pass(now)` runs discovery every `DEEP_MS` (2 s) and a deep pass every
+  `POLL_MS` (250 ms) while any pipeline has not caught up or its last step returned `more`, else every `DEEP_MS`.
+  Up to `DEEP_ROWS` (50) rows hold a pipeline, by one order that decides both who takes a free slot and who gives
+  one up: sessions that need you (interactive before headless), hold candidates, live or open interactive, live
+  or open headless, then ended, most recently ended first. A row ranks by its settled facts: its pipeline's once
+  caught up, else its last known state; a row never read, or grown since it gave its pipeline up, by recency. A
+  holder not yet caught up gives its slot up only to a higher group, so a cold restart's unread rows are not
+  released half-read. A row that gives its pipeline up keeps its last known state: the whole settled record when
+  the pipeline had caught up, otherwise the one before, or none. When its files grow past their size at release,
+  it ranks once as never read, so a resumed session is read again (DB-56). A hold candidate whose pipeline has
+  read to the end since the screen is confirmed when it asks, and otherwise its prompts are dismissed. A deep
+  pass spends at most `READ_BUDGET` in two halves: rows not yet caught up in slot order up to half, caught-up rows
+  up to `WARM_STEP` (256 KB) each from what is left, then the rows not yet caught up from any remainder. Entering a
+  session, the extra pipeline beyond 50 and failed rows are DA-5's.
+- **`Ingest.poll` and `Pipeline.step` say how many bytes they read** (`src/ingest.ts`, `src/pipeline.ts`), so the
+  deep pass can spend its budget across rows. The spool's bytes now count against what the poll reports; nothing
+  read after the spool, so no read changes.
 
 - **A transcript `cost-state` line ends the session, with or without hooks** (`src/ingest.ts`; main spec
   D311, dashboard spec DA-2, DB-22, DB-30, DB-40, DB-44, DB-65). Until now an end came only from the

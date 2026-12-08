@@ -113,6 +113,8 @@ export interface IngestRead {
   readonly records: SourceRecord[];
   /** Budget ran out with files unread: poll again at once. */
   readonly more: boolean;
+  /** Transcript and spool bytes this poll read: what it spent of its budget (the dashboard's deep pass, DB-54). */
+  readonly bytes: number;
 }
 
 /** The shell's word on its sources, as `project` reads it (§5.5). */
@@ -399,6 +401,7 @@ export class Ingest {
     }
     if (this.spool !== undefined) {
       const read = this.spool.read(left);
+      left -= read.bytes;
       more ||= read.more;
       // A missing spool is a healthy install with no prompt yet; only a link or a FIFO is refused.
       this.noteRefusal(this.spool.path, read.refusal);
@@ -413,7 +416,7 @@ export class Ingest {
       for (const text of read.lines) this.takeSpoolLine(text, records);
     }
     this.caughtUp ||= !more;
-    return { records, more };
+    return { records, more, bytes: budget - left };
   }
 
   /** Clears as well as sets: a failure that passes shouldn't read as refused for the whole session. */
