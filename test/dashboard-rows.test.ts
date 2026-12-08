@@ -244,3 +244,10 @@ test('DA-3: spend sums the agents’ effective tokens, estimated when any meter 
   assert.deepEqual(settle(row(facts), HEALTHY, TITLES, 1000, 0).spend, { total: 220, estimated: true, available: true });
   assert.deepEqual(settle(row(facts), { ...HEALTHY, tokens: false }, TITLES, 1000, 0).spend, { total: 0, estimated: false, available: false });
 });
+
+test('DA-3: the settled record keeps an agent’s error for the attention cell (DB-119)', () => {
+  // Control (mutant "an error is never kept").
+  const failing = settle(row(factsOf(spawn('a', 1000), call('a', 1100), fail('a', 1150))), HEALTHY, TITLES, 2000, 0);
+  assert.equal(failing.error, true);
+  assert.equal(settle(row(factsOf(spawn('a', 1000), call('a', 1100))), HEALTHY, TITLES, 2000, 0).error, false);
+});

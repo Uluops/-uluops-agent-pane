@@ -3,7 +3,7 @@
 // run at 50 and more rows; each test names its control, and those that need a code change are mutants.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEEP_MS, DEEP_ROWS, POLL_MS, Rows, WARM_STEP, type Found, type Prompt, type Row, type RowPipeline } from '../src/dashboard_rows.js';
+import { DEEP_MS, DEEP_ROWS, MIN_HOLD_MS, POLL_MS, Rows, WARM_STEP, type Found, type Prompt, type Row, type RowPipeline } from '../src/dashboard_rows.js';
 import { BG_TASK_HOLD_MS, asking, yourTurn } from '../src/derive.js';
 import { NO_FACTS, type Facts } from '../src/fold.js';
 import type { TurnFacts } from '../src/ingest.js';
@@ -60,7 +60,10 @@ const found = (id: string, recency: number, over: Partial<Found> = {}): Found =>
   headless: false,
   firstLineAt: recency - 60 * MIN,
   prompts: [],
+  spool: undefined,
   ...over,
+  // A fixture's prompts are candidates unless it says otherwise: its asker has written nothing since.
+  candidates: over.candidates ?? over.prompts ?? [],
 });
 
 /** A store of fake sessions: what discovery lists, what each pipeline starts as, sizes for the grown rule. */
@@ -74,14 +77,14 @@ function world() {
   const dismissed: { id: string; prompts: readonly Prompt[] }[] = [];
   const rows = new Rows({
     discovery: {
+      failed: new Set<string>(),
       run: () => [...list.values()],
+      // Discovery keeps a dismissed session's other facts and drops the dismissed prompts; whether it stays
+      // listed is `Rows`'s call (in the window, a candidate, or held).
       dismiss: (id, prompts) => {
         dismissed.push({ id, prompts });
         const f = list.get(id);
-        if (f !== undefined) {
-          if (f.inWindow) list.set(id, { ...f, prompts: [] });
-          else list.delete(id);
-        }
+        if (f !== undefined) list.set(id, { ...f, prompts: [], candidates: [] });
       },
     },
     open: (f) => {
@@ -133,7 +136,7 @@ test('DA-3: a released ended row ranks by its last known state, so it and the lo
   assert.equal(ended.pipeline, undefined, 'released for the open rows');
   assert.equal(ended.last?.needs.ended?.t, NOW - 5 * MIN, 'it reads ended meanwhile, from its last known state');
   const before = w.opened.length;
-  t = w.run(t, 5);
+  t = w.run(t + MIN_HOLD_MS, 5); // Past MIN_HOLD_MS, so only the rank keeps the holders (DB-118).
   assert.equal(w.opened.length, before, 'no pipeline built again: no swap');
   assert.equal(held(w, t), DEEP_ROWS);
 });
@@ -176,8 +179,10 @@ test('DA-3: a released ended row whose files grow is re-read once and, resumed, 
   for (let n = 0; n < DEEP_ROWS; n += 1) w.add(found(id(n), NOW - 2 * MIN - n * 1000));
   let t = w.run(NOW, 3);
   assert.equal(w.row('ended', t).pipeline, undefined);
-  // Resumed: its files grow and its recency is the newest; the new pipeline reads it open.
+  // Resumed: its files grow and its recency is the newest; the new pipeline reads it open. The lowest holder is in
+  // the same group, so it gives its slot up once it has held it MIN_HOLD_MS (DB-118).
   w.sizes.set('ended', 1000);
+  t += MIN_HOLD_MS;
   w.add(found('ended', t), 'open');
   t = w.run(t, 3);
   const row = w.row('ended', t);
@@ -194,9 +199,11 @@ test('DA-3: a released your-turn row reads `›` from its last known state, turn
   const pipe = w.pipes.get('turn');
   assert.ok(pipe !== undefined && pipe.caughtUp);
   pipe.set('turn', NOW - 5 * MIN, new Map([['bg1', NOW - 6 * MIN]]));
-  // Nothing writes while a turn waits, so its recency falls behind; a newer session takes the lowest slot.
+  // Nothing writes while a turn waits, so its recency falls behind; a newer session takes the lowest slot once the
+  // turn has held it MIN_HOLD_MS (DB-118).
+  t += MIN_HOLD_MS;
   w.add(found('turn', NOW - 30 * MIN), 'turn');
-  w.add(found('newer', NOW));
+  w.add(found('newer', t));
   t = w.run(t, 3);
   const row = w.row('turn', t);
   assert.equal(row.pipeline, undefined, 'released');
@@ -314,4 +321,188 @@ test('DA-3: a row that needs you ranks first by its need, with no prompt in its 
   w.add(found('asks', NOW - 50 * MIN), 'asking');
   const t = w.run(NOW, 2);
   assert.deepEqual(w.rows.rows(t).map((r) => r.found.id), ['asks', 'open']);
+});
+
+// --- run #71's fixes and rulings ------------------------------------------------------------------
+
+test('DA-3: a confirmed asking row past the window stays listed while its prompt stands, though no longer a candidate', () => {
+  // Control (mutant "a held row is listed by candidacy alone"): the main file written during the prompt (a
+  // background report) would drop it one window after its last write (run #71, F1).
+  const w = world();
+  const prompt: Prompt = { t: NOW - 3 * 60 * MIN, agent: null };
+  w.add(found('held', NOW - 3 * 60 * MIN, { inWindow: false, prompts: [prompt] }), 'asking');
+  let t = w.run(NOW, 2);
+  assert.ok(w.row('held', t).caughtUp);
+  w.add(found('held', NOW - 2 * 60 * MIN, { inWindow: false, prompts: [prompt], candidates: [] }), 'asking');
+  t = w.run(t, 2);
+  assert.notEqual(w.rows.rows(t).find((r) => r.found.id === 'held'), undefined, 'held by its verdict and its standing prompt');
+  (w.pipes.get('held') as FakePipe).set('open');
+  t = w.run(t, 2);
+  assert.equal(w.rows.rows(t).find((r) => r.found.id === 'held'), undefined, 'answered: no longer held');
+});
+
+test('DA-3: a clock that steps back makes discovery and the deep pass due at once', () => {
+  // Control (mutant "a clock step back waits out the step"): discovery would not run for the hour.
+  const w = world();
+  let runs = 0;
+  const run = w.rows['options'].discovery.run;
+  (w.rows['options'] as { discovery: { run: typeof run } }).discovery.run = (now, windowMs) => {
+    runs += 1;
+    return run(now, windowMs);
+  };
+  w.add(found('a', NOW - MIN));
+  w.rows.pass(NOW);
+  w.rows.pass(NOW - 60 * MIN);
+  assert.equal(runs, 2);
+});
+
+test('DA-3: a row is kept as it was while its folder cannot be listed', () => {
+  // Control (mutant "a listing failure drops its rows"): every row under it would go, pipelines and all.
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  let t = w.run(NOW, 1);
+  const pipe = w.pipes.get('a');
+  w.list.delete('a');
+  (w.rows['options'].discovery as { failed: ReadonlySet<string> }).failed = new Set(['-w']);
+  t = w.run(t, 1);
+  assert.equal(w.row('a', t)?.pipeline, pipe, 'kept, same pipeline');
+  (w.rows['options'].discovery as { failed: ReadonlySet<string> }).failed = new Set();
+  t = w.run(t, 1);
+  assert.equal(w.rows.rows(t).find((r) => r.found.id === 'a'), undefined, 'listed and absent: gone');
+});
+
+test('DA-3: settled facts are taken once per clock, however often a sort compares them', () => {
+  // Control (mutant "settled facts are taken at every comparison"): health is read per comparison.
+  let reads = 0;
+  const w = world();
+  const health = w.rows['options'].health;
+  (w.rows['options'] as { health: typeof health }).health = (p) => {
+    reads += 1;
+    return health(p);
+  };
+  for (let n = 0; n < 30; n += 1) w.add(found(id(n), NOW - n * 1000));
+  const t = w.run(NOW, 1);
+  reads = 0;
+  w.rows.rows(t + 1);
+  w.rows.rows(t + 1);
+  assert.ok(reads <= 30, `${reads} reads for 30 rows sorted twice at one clock`);
+});
+
+test('DA-3: a row released with bytes it had not read stays grown and is read again', () => {
+  // Controls (mutants "a release counts the files' size as read", "a backlog left at release is not growth").
+  const w = world();
+  w.add(found('late', NOW), 'ended');
+  for (let n = 0; n < DEEP_ROWS - 1; n += 1) w.add(found(id(n), NOW - MIN - n * 1000));
+  let t = w.run(NOW, 1);
+  assert.ok(w.row('late', t).caughtUp);
+  // A resume lands after its last read, before it gives its slot up to a newer row.
+  w.sizes.set('late', 500);
+  w.add(found('newer', t));
+  t = w.run(t, 1);
+  const late = w.row('late', t);
+  assert.equal(late.pipeline, undefined);
+  assert.equal(late.grown, true, 'the unread resume counts as growth');
+  t = w.run(t + MIN_HOLD_MS, 2);
+  assert.equal(w.opened.filter((o) => o === 'late').length, 2, 'read again (and, ended still, it gives the slot up again)');
+});
+
+test('DA-3: a row given up before it caught up keeps its grown mark; one given up with a backlog is grown', () => {
+  // Controls (mutants "a release clears grown", "a backlog left at release is not growth").
+  const w = world();
+  w.add(found('a', NOW - MIN), 'open', 64 * READ_BUDGET);
+  const t = w.run(NOW, 1);
+  const row = w.row('a', t);
+  assert.ok(row.pipeline !== undefined && !row.caughtUp);
+  row.grown = true;
+  (w.rows as unknown as { release(r: Row, now: number): void }).release(row, t);
+  assert.equal(row.grown, true, 'half-read: still grown');
+  const v = world();
+  v.add(found('b', NOW - MIN), 'open', 10);
+  const u = v.run(NOW, 1);
+  const b = v.row('b', u);
+  const pipe = v.pipes.get('b') as FakePipe;
+  assert.ok(pipe.caughtUp);
+  pipe.backlog = 64 * READ_BUDGET;
+  v.run(u, 1);
+  assert.equal(b.more, true);
+  (v.rows as unknown as { release(r: Row, now: number): void }).release(b, u + DEEP_MS);
+  assert.equal(b.grown, true, 'released with a backlog it had not read');
+});
+
+test('DA-3: within a group a row that needs a read takes a slot, but not from a holder of under MIN_HOLD_MS', () => {
+  // Controls (mutants "a row that needs a read waits its turn by recency", "a new holder gives its slot up at once").
+  const w = world();
+  for (let n = 0; n < DEEP_ROWS; n += 1) w.add(found(id(n), NOW - n * 1000));
+  let t = w.run(NOW, 1);
+  w.add(found('cold', NOW - 2 * 60 * MIN));
+  t = w.run(t, 1);
+  assert.equal(w.row('cold', t).pipeline, undefined, 'the holders took their slots under MIN_HOLD_MS ago');
+  t = w.run(NOW + MIN_HOLD_MS, 1);
+  assert.notEqual(w.row('cold', t).pipeline, undefined, 'never read: it outranks the read rows of its group');
+});
+
+test('DA-3: on a cold wide window every row is read once', () => {
+  // Control (the run #71 simulation): ranked by recency alone, the 70 rows below the first 50 are never read.
+  const w = world();
+  for (let n = 0; n < 120; n += 1) w.add(found(id(n), NOW - 10 * MIN - n * 1000));
+  const t = w.run(NOW, 40);
+  const unread = w.rows.rows(t).filter((r) => w.rows.settled(r, t) === undefined).map((r) => r.found.id);
+  assert.deepEqual(unread, []);
+});
+
+test('DA-3: a headless burst builds pipelines at most once per slot per MIN_HOLD_MS', () => {
+  // Control (mutant "a new holder gives its slot up at once"): 111 live writers churned 841 builds in 60 s.
+  const w = world();
+  for (let n = 0; n < 111; n += 1) w.add(found(id(n), NOW - n * 1000, { headless: true, entrypoint: 'sdk-cli' }));
+  let t = w.run(NOW, 1);
+  const first = w.opened.length;
+  for (let k = 0; k < 30; k += 1) {
+    for (let n = 0; n < 111; n += 1) {
+      w.sizes.set(id(n), (w.sizes.get(id(n)) ?? 0) + 1);
+      w.add(found(id(n), t - ((n * 7 + k) % 111) * 10, { headless: true, entrypoint: 'sdk-cli' }));
+    }
+    t = w.run(t, 1);
+  }
+  const built = w.opened.length - first;
+  assert.ok(built <= DEEP_ROWS * 2 + 61, `${built} builds in 60 s`);
+});
+
+test('DA-3: a caught-up candidate with a backlog is judged only once it reads to the end', () => {
+  // Control (mutant "a candidate is judged while its step returns more"): it would be dismissed on a half read.
+  const w = world();
+  const prompt: Prompt = { t: NOW - 3 * 60 * MIN, agent: null };
+  w.add(found('cand', NOW - 3 * 60 * MIN, { inWindow: false, prompts: [prompt] }), 'asking', 10);
+  let t = w.run(NOW, 1);
+  const pipe = w.pipes.get('cand') as FakePipe;
+  assert.ok(pipe.caughtUp);
+  assert.equal(w.dismissed.length, 0, 'confirmed: it asks');
+  // Answered, with a backlog its step cannot finish: what it shows mid-read is not a verdict.
+  pipe.set('open');
+  pipe.backlog = 64 * READ_BUDGET;
+  t = w.run(t, 1);
+  assert.equal(w.dismissed.length, 0, 'mid-backlog: not judged');
+  pipe.backlog = 0;
+  t = w.run(t, 1);
+  assert.deepEqual(w.dismissed.map((d) => d.id), ['cand']);
+});
+
+test('DA-3: among rows that need you, interactive comes before headless', () => {
+  // Control (mutant "needs you ignores headless").
+  const w = world();
+  w.add(found('cli', NOW - 40 * MIN), 'asking');
+  w.add(found('sdk', NOW - MIN, { headless: true, entrypoint: 'sdk-cli' }), 'asking');
+  const t = w.run(NOW, 2);
+  assert.deepEqual(w.rows.rows(t).map((r) => r.found.id), ['cli', 'sdk']);
+});
+
+test('DA-3: pass reports a change when a candidate is dismissed and when discovery moves a row', () => {
+  // Controls (mutants "a dismissal is no change", "a moved row is no change").
+  const w = world();
+  w.add(found('a', NOW - MIN, { prompts: [{ t: NOW - MIN, agent: null }] }), 'asking');
+  let t = w.run(NOW, 1);
+  (w.pipes.get('a') as FakePipe).set('open');
+  assert.equal(w.rows.pass(t).changed, true, 'answered: the candidate is dismissed, with no byte read');
+  t += DEEP_MS;
+  w.add(found('a', t), 'open');
+  assert.equal(w.rows.pass(t).changed, true, 'its recency moved');
 });

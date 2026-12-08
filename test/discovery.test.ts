@@ -2,7 +2,7 @@
 // per-prompt dismissals. Each test names its control; those that need a code change are mutants in
 // `test/mutants.ts` under the same words.
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
@@ -139,7 +139,8 @@ test('DA-3: no candidate from a prompt its asker wrote past, from a spool ending
   const old = NOW - 3 * HOUR;
   s.session(SID, old + MIN);
   s.spool(SID, [{ event: 'PermissionRequest', t: old }]);
-  assert.deepEqual(ids(s.discovery().run(NOW, WINDOW)), [], 'the main thread wrote after its prompt');
+  // The prompt stays on the screen's list, which a hold runs on; it is no candidate, since its asker wrote since.
+  assert.deepEqual(s.discovery().run(NOW, WINDOW)[0]?.candidates, [], 'the main thread wrote after its prompt');
   const t = store();
   t.session(SID, old - MIN);
   t.spool(SID, [{ event: 'PermissionRequest', t: old }, { event: 'SessionEnd', t: old + MIN }]);
@@ -147,7 +148,7 @@ test('DA-3: no candidate from a prompt its asker wrote past, from a spool ending
   const u = store();
   u.session(SID, old - MIN);
   u.spool(SID, [{ event: 'PermissionRequest', t: old, agent: AGENT }]);
-  assert.deepEqual(ids(u.discovery().run(NOW, WINDOW)), [], 'no agent file');
+  assert.deepEqual(u.discovery().run(NOW, WINDOW)[0]?.candidates, [], 'no agent file');
   const v = store();
   v.session(SID, old - 2 * MIN);
   v.spool(SID, [{ event: 'SessionEnd', t: old - MIN }, { event: 'PermissionRequest', t: old }]);
@@ -215,5 +216,73 @@ test('DA-3: a spool whose size and mtime are unchanged is not read again; its pr
   s.touch(path, before.mtimeMs);
   assert.equal(d.run(NOW, WINDOW)[0]?.prompts.length, 1, 'the cached prompts');
   s.touchMain(SID, old + MIN);
-  assert.deepEqual(ids(d.run(NOW, WINDOW)), [], 'judged again against the asker’s file');
+  assert.deepEqual(d.run(NOW, WINDOW)[0]?.candidates, [], 'judged again against the asker’s file');
+});
+
+// --- run #71's fixes --------------------------------------------------------------------------------
+
+test('DA-3: a spool that could not be read is screened again, not cached as empty', () => {
+  // Control (mutant "a failed screen is cached"): with its size and mtime unchanged it would stay empty.
+  const s = store();
+  const old = NOW - 3 * HOUR;
+  s.session(SID, old - MIN);
+  s.spool(SID, [{ event: 'PermissionRequest', t: old }]);
+  const path = s.spoolPath(SID);
+  const d = s.discovery();
+  chmodSync(path, 0o000);
+  try {
+    assert.deepEqual(ids(d.run(NOW, WINDOW)), [], 'unreadable this run');
+  } finally {
+    chmodSync(path, 0o600);
+  }
+  assert.deepEqual(d.run(NOW, WINDOW)[0]?.prompts, [{ t: old, agent: null }]);
+});
+
+test('DA-3: a prompt stamped after its spool’s mtime is taken at the mtime', () => {
+  // Control (mutant "a prompt's time is not clamped"): a clock set back since would hold it 24 h past a future time.
+  const s = store();
+  const at = NOW - 3 * HOUR;
+  s.session(SID, at - 2 * MIN);
+  s.spool(SID, [{ event: 'PermissionRequest', t: NOW + 5 * HOUR }], at);
+  assert.deepEqual(s.discovery().run(NOW, WINDOW)[0]?.prompts, [{ t: at, agent: null }]);
+});
+
+test('DA-3: a session held past the slack counts its agents and its spool in its recency', () => {
+  // Control (mutant "a held session's agents are not counted").
+  const s = store();
+  const old = NOW - WINDOW - DISCOVERY_SLACK_MS - 2 * HOUR;
+  s.session(SID, old);
+  s.agent(SID, AGENT, old + MIN);
+  s.spool(SID, [{ event: 'PermissionRequest', t: old + 2 * MIN, agent: AGENT }]);
+  const [held] = s.discovery().run(NOW, WINDOW);
+  assert.equal(held?.agents, 1);
+  assert.equal(held?.recency, old + 2 * MIN);
+  assert.deepEqual(held?.candidates, [{ t: old + 2 * MIN, agent: AGENT }]);
+});
+
+test('DA-3: a listing that fails for a reason other than absence is reported, not read as no sessions', () => {
+  // Control (mutant "a listing failure reads as empty").
+  const s = store();
+  s.session(SID, NOW - MIN);
+  const slug = join(s.mainPath(SID), '..');
+  const d = s.discovery();
+  chmodSync(slug, 0o000);
+  try {
+    assert.deepEqual(ids(d.run(NOW, WINDOW)), []);
+    assert.deepEqual([...d.failed], ['-w']);
+  } finally {
+    chmodSync(slug, 0o700);
+  }
+  assert.deepEqual(ids(d.run(NOW, WINDOW)), [SID]);
+  assert.deepEqual([...d.failed], []);
+});
+
+test('DA-3: an entrypoint found with no timestamped line takes the birthtime past 256 KB', () => {
+  // Control (mutant "an entrypoint read keeps a null first-line time").
+  const s = store();
+  const head = line({ type: 'mode', entrypoint: 'cli' });
+  s.session(SID, NOW - MIN, head + padTo(ENTRYPOINT_READ + 10, head));
+  const [one] = s.discovery().run(NOW, WINDOW);
+  assert.equal(one?.entrypoint, 'cli');
+  assert.equal(one?.firstLineAt, statSync(s.mainPath(SID)).birthtimeMs);
 });

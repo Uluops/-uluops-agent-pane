@@ -63,6 +63,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pass spends at most `READ_BUDGET` in two halves: rows not yet caught up in slot order up to half, caught-up rows
   up to `WARM_STEP` (256 KB) each from what is left, then the rows not yet caught up from any remainder. Entering a
   session, the extra pipeline beyond 50 and failed rows are DA-5's.
+- **DA-3 after its review (run #71; dashboard spec 0.1.19, DB-118..DB-123)** (`src/dashboard_rows.ts`).
+  - *The hold rests on the pipeline's verdict, not on candidacy.* A session past the window stays listed while its
+    settled facts ask and a prompt of the screen's list stands. The build had held it only while the prompt was
+    newer than its asker's file, so a main `AskUserQuestion` standing through a background report (which writes the
+    main file) left the list one window after its last write. `Found` now carries `prompts` (the screen's list) and
+    `candidates` (those newer than their asker's file) apart. A row with no settled facts is a candidate on any
+    standing prompt of the list (DB-123), so a restart reads such a session once rather than leaving it unlisted.
+  - *Slots* (DB-118): within a group, a row never read or grown since release ranks above the read rows, so every
+    listed row is read at least once; a caught-up holder of under `MIN_HOLD_MS` (30 s) gives its slot only to a
+    higher group. Run #71 simulated 841 pipeline builds in 60 s for a 111-session headless burst, and 70 of 120 rows
+    never read on a cold wide window, under the order as first built.
+  - *The grown rule* measures what a row had read (its files' size at the last read to the end, spool included), so a
+    resume written between that read and the release counts; a row given up with a backlog is grown at once, and one
+    given up before it caught up keeps its mark.
+  - *Faults:* a wall clock that steps back makes discovery and the deep pass due at once (before, both waited out the
+    step); a folder that cannot be listed for a reason other than its absence is reported in `Discovery.failed` and
+    its rows are kept, not dropped with their pipelines; a spool that cannot be read is screened again, not cached as
+    empty; a prompt stamped after its spool's mtime is taken at the mtime.
+  - *Cost:* settled facts are taken once per clock (a sort no longer re-settles a row per comparison; run #71
+    measured 28-130 ms a pass on a wide store).
+  - *Smaller:* a held session past the slack counts its agents and its spool's mtime; an entrypoint found with no
+    timestamped line in 256 KB takes the birthtime; `pass` reports a change when a candidate is dismissed or a row
+    moves; the settled record carries `error` (DB-119), kept in last known state.
+  - The entered row and per-row failure containment in `Rows` are DA-5's (DB-120).
 - **`Ingest.poll` and `Pipeline.step` say how many bytes they read** (`src/ingest.ts`, `src/pipeline.ts`), so the
   deep pass can spend its budget across rows. The spool's bytes now count against what the poll reports; nothing
   read after the spool, so no read changes.
