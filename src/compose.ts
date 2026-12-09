@@ -210,3 +210,19 @@ export function composeCanvas(placed: readonly PaintedPane[], line: string, view
   // header span carries the state or emphasis, never a role, so no role is left unsettled.
   return { chars: canvas, marks: marks as (CellMark | null)[][] };
 }
+
+/**
+ * The dashboard's list (DB-104): its header and rows, each line cut to the width with its spans cut alike, as
+ * row 0 is above. No pane is drawn here, so a list span never meets a pane's cell, and a span carries the state
+ * or emphasis, never a role.
+ */
+export function composeList(lines: readonly string[], spans: readonly (readonly HeaderSpan[])[], viewport: Viewport): Canvas {
+  const { cols, rows } = viewport;
+  const canvas: Row[] = Array.from({ length: rows }, () => Array.from({ length: cols }, () => ' '));
+  const marks: Marks[] = Array.from({ length: rows }, () => Array.from({ length: cols }, () => null));
+  for (let y = 0; y < Math.min(rows, lines.length); y += 1) {
+    const [text, cut] = fitted(lines[y] as string, cols, spans[y]);
+    put(canvas, marks, 0, y, text, cut);
+  }
+  return { chars: canvas, marks: marks as (CellMark | null)[][] };
+}

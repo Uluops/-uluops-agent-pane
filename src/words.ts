@@ -70,6 +70,55 @@ export const TAPE: Readonly<Record<string, string>> = { read: '·', search: '∘
  *  band, so the two never share a place. */
 export const BAND_MARKS = { spark: '▁▂▃▄▅▆▇', open: '▬', stop: '■', held: '⏸', writing: '⋯' } as const;
 
+/** The dashboard list's spec-owned words (dashboard §5.1): the door line's parts, the zones and the marks the list
+ *  draws. A theme cannot re-word them, since they are constants. Only {@link LIST_FENCED}, the distinctive phrases,
+ *  join the fence (DB-125): an agent's title is a fenced slot that the list draws beside them, so a title spelling
+ *  `your turn` would read as the list's own word; `back`, `last` and `ask(s)` stay out, since fencing them would
+ *  refuse an ordinary label such as `Last call`. */
+export const LIST_WORDS = {
+  mainThread: 'main thread',
+  asks: 'asks',
+  ask: 'ask',
+  working: 'working',
+  nothingWorking: 'nothing working',
+  turnOver: 'turn over',
+  back: 'back',
+  sincePrompt: 'since your prompt',
+  last: 'last',
+  nothingWaiting: 'nothing waiting',
+  noRoom: 'no room for details',
+  waiting: 'WAITING ON YOU',
+  rest: 'EVERYTHING ELSE',
+  asking: 'asking',
+  yourTurn: 'your turn',
+  stalled: 'stalled',
+  headless: 'headless',
+  ended: 'ended',
+  unknown: 'unknown',
+  counting: 'counting',
+  agents: 'agents',
+  agentTok: 'agent tok',
+  failed: 'failed to read',
+  error: 'error',
+  older: 'older',
+} as const;
+
+/** The list's phrases the theme fence refuses in a slot (DB-125). */
+export const LIST_FENCED: readonly string[] = [
+  LIST_WORDS.asking,
+  LIST_WORDS.yourTurn,
+  LIST_WORDS.mainThread,
+  LIST_WORDS.nothingWorking,
+  LIST_WORDS.nothingWaiting,
+  LIST_WORDS.turnOver,
+  LIST_WORDS.sincePrompt,
+  LIST_WORDS.noRoom,
+];
+
+/** The list's marks (dashboard §5.1, §5.2): the grid's own where they mean the same (DB-108, DB-115), and the
+ *  provisional strip and fold glyphs, chosen at the live-frame read (DB-9, DB-95). */
+export const LIST_MARKS = { asking: '⏸', stalled: '◌', yourTurn: '›', live: '●', open: '–', fault: '◇', foldShut: '+', foldOpen: '−' } as const;
+
 /** Where a fit cut text (`cells.ts`). */
 export const CUT = '…';
 
@@ -94,6 +143,7 @@ export const PANE_WORDS: readonly string[] = [
       SOURCE_UNKNOWN,
       ...Object.values(BODY_HEADS),
       ...Object.values(COUNT_WORDS),
+      ...LIST_FENCED,
     ].map(lower),
   ),
 ].sort();

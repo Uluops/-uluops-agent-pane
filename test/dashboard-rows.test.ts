@@ -57,7 +57,7 @@ const row = (facts: Facts, over: { main?: Partial<MainFacts>; turn?: Partial<Tur
   turn: { ...NO_TURN, ...over.turn },
   title: undefined,
 });
-const needs = (over: Partial<Needs>): Needs => ({ ended: null, mainPrompts: [], agentPrompts: [], agentStalled: false, turn: NO_TURN, mainActiveAt: null, ...over });
+const needs = (over: Partial<Needs>): Needs => ({ ended: null, mainPrompts: [], agentPrompts: [], stalls: [], turn: NO_TURN, mainActiveAt: null, ...over });
 
 // --- asking, stalled, your turn -------------------------------------------------------------------
 
@@ -79,9 +79,16 @@ test('DA-3: stalled is quiet past 10 min, not asking and not ended; an end clear
   const facts = factsOf(spawn('a', 1000), call('a', 1100));
   assert.equal(stalled(needsOf(facts, QUIET, NO_TURN, 1100 + 10 * MIN)), true);
   assert.equal(stalled(needsOf(facts, QUIET, NO_TURN, 1100 + 9 * MIN)), false);
-  assert.equal(stalled(needs({ agentStalled: true, mainPrompts: [5] })), false, 'asking comes first');
+  assert.equal(stalled(needs({ stalls: [1], mainPrompts: [5] })), false, 'asking comes first');
   assert.equal(asking(needs({ mainPrompts: [5], ended: { t: 9, reason: 'exit' } })), false);
-  assert.equal(stalled(needs({ agentStalled: true, ended: { t: 9, reason: 'exit' } })), false);
+  assert.equal(stalled(needs({ stalls: [1], ended: { t: 9, reason: 'exit' } })), false);
+});
+
+test('DA-4: a stall is kept as the agent\'s last event time, so its age advances in a released row', () => {
+  // Control (mutant "a stall's time is the prompt's clock, not the agent's last event"): taken at the clock, a
+  // released row's stall would read as starting when the row was last read.
+  const facts = factsOf(spawn('a', 1000), call('a', 1100), spawn('b', 1200), call('b', 1300));
+  assert.deepEqual([...needsOf(facts, QUIET, NO_TURN, 1300 + 20 * MIN).stalls].sort((x, y) => x - y), [1100, 1300]);
 });
 
 test('DA-3: a turn-end line with a background agent pending is not your turn', () => {
@@ -98,7 +105,7 @@ test('DA-3: an asking, stalled or ended session is never your turn', () => {
   const turn = { ...NO_TURN, endedAt: 2000 };
   assert.equal(yourTurn(needs({ turn, mainPrompts: [2500] }), 3000), false);
   assert.equal(yourTurn(needs({ turn, agentPrompts: [[2500]] }), 3000), false);
-  assert.equal(yourTurn(needs({ turn, agentStalled: true }), 3000), false);
+  assert.equal(yourTurn(needs({ turn, stalls: [1] }), 3000), false);
   assert.equal(yourTurn(needs({ turn, ended: { t: 2500, reason: 'exit' } }), 3000), false);
 });
 

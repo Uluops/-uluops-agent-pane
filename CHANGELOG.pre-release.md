@@ -13,6 +13,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The dashboard's list, header and list key as a pure stage** (new `src/dashboard_view.ts`, in `STAGES`;
+  `listRowOf` in `src/dashboard_rows.ts`; dashboard spec DA-4, §5.1–§5.3, DB-76..DB-81, DB-83..DB-86,
+  DB-90, DB-92..DB-117). Read by nothing yet: the `Dashboard` view (DA-5) and the CLI (DA-6) draw it.
+  `listRowOf` takes a row's settled facts at the dashboard's clock to the stage's input: its state (asking,
+  your turn, stalled by settled facts; live or open by recency when it has none, so a counting row is never
+  in a waiting group; ended by a standing end; a failed row never needs you) and its ages already formatted,
+  the row's in `sessions`' form and a prompt's, a stall's and a turn's in D147's, so the stage reads no clock.
+  `listFrame` draws the header row and the list: six groups under two zone rules (`WAITING ON YOU`, bold while
+  anything waits and muted otherwise, with `nothing waiting` when empty; `EVERYTHING ELSE`, muted), newest
+  first-line time first within a group; cells in DB-78's order (mark, id, title, attention, counts, spend,
+  age), a waiting row with no age; the attention lead (`main ⏸ BLOCKED`, an agent's `⏸ BLOCKED`, `◌ n stalled`,
+  `› your turn`, a hook fault, a muted `✖ error`, then the newest working agent on a live row); narrowing by
+  spend, the finished count, the title to its floor, then age; the cap of 20 protecting asking, your turn,
+  stalled, then failed and hook-fault rows, with `+n older`; the headless row by its worst state with sums
+  marked `~`; the ended fold, failed and hook-fault rows above it; door lines from one generator (long words
+  at 120 columns and up, cut by DB-84's order, never between a `+` and its number); the height rule (all,
+  your turn's only, or none, and the rule says `no room for details`); the fleet strip; the header's
+  narrowing; and the list key behind `?`. Spend reads `412k agent tok`, the spec's whole thousands, not the
+  meter's `412.0k`. The list's words are `LIST_WORDS` in `words.ts`, kept out of the theme fence: fencing
+  `back` and `last` would refuse ordinary theme labels. After review run #73 (tag `da4rev-1208-957ca7`: code-auditor,
+  logic-error-detector, a general-purpose reviewer): an ended failed or hook-fault row is protected by the cap, as
+  `n unknown` needs; an expanded headless session that asks draws its own door line; the fold counts and sums
+  interactive sessions only, and an expanded ended headless session is drawn inside it, or in the ended group when
+  no interactive row has ended; the headless row leads with its worst need, never the first row given; counts take
+  `~` only from a short sum (a one-session sum included), and a row's own spend only from an estimated meter;
+  header notices take the view line's rank (`noticeRank`, `INFO` now exported from `view_line.ts`); clock forms are
+  taken by meaning; a cut never ends on a `+` standing alone; a NaN scroll or turn draws as 0; an empty window keeps
+  both rules; the key fits 80 columns; and `ListFrame.holders` names the stop that hides each folded session, for
+  DA-5's cursor.
+- **The list's distinctive phrases join the theme fence** (`src/words.ts`; dashboard DB-125). `LIST_FENCED`
+  (`asking`, `your turn`, `main thread`, `nothing working`, `nothing waiting`, `turn over`, `since your prompt`,
+  `no room for details`) is in `PANE_WORDS`, so a theme title, drawn beside them on the list, cannot spell one.
+  `back`, `last` and `ask(s)` stay out: fencing them would refuse ordinary labels such as `Last call`. A theme slot
+  holding one of these phrases now fails to load where it loaded before.
+- **A muted carrier for the list** (`src/style.ts`, `src/compose.ts`; DB-104). `EmphasisMark` takes `muted`,
+  drawn in the fixed grey an unpainted pane's muted words use, and in the terminal's own ink at 16 colours (a
+  stated limit, as D262's grey). `composeList` lays the list's lines with their spans, cut with the line; it
+  draws no pane, so no pane cell can take a list span.
 - **A session's needs, counts, spend and door facts as one settled record** (`src/derive.ts`, new
   `src/dashboard_rows.ts`; dashboard spec DA-3 part 1, §0, DB-28, DB-59, DB-63, DB-64, DB-66, DB-79..DB-81,
   DB-87, DB-101, DB-102, DB-105, DB-106). Read by nothing yet (the dashboard's rows, DA-3 parts 2 and 3; its
@@ -598,6 +636,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`Needs.agentStalled` is `Needs.stalls`, each stalled agent's last event time** (`src/derive.ts`; DA-4). The
+  list's `◌ n stalled <age>` needs a count and an age, which a flag cannot keep in a released row's last known
+  state; the age is the oldest stall's, as the grid dates a stall from the agent's last event. `stalled()` reads
+  `stalls.length > 0`.
+- **The DA-0 header fixture reads the header's words** (`test/canvas.test.ts`): `⚠ 2 asking · 40s` for
+  `⚠ 2 need you`, as §7's DA-4 row asks.
 - **The view line's counts come from `agentCounts`** (`src/derive.ts`, `src/frame.ts`; dashboard DB-28): the
   grid's `n running · n finished`, moved out of `frame()` so the dashboard's counts cell reads the same
   function. Same numbers: each agent after the session's end, finished or not.

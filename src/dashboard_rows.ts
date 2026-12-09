@@ -4,16 +4,21 @@
 import { readdirSync, readSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { spawnOrder } from './arrange.js';
-import { agentCounts, asking, atEnd, derive, finished, needsOf, stalled, stoppedAt, type MainFacts, type Needs, type Signal } from './derive.js';
+import { agentCounts, asking, atEnd, derive, finished, needsOf, newestPrompt, stalled, stoppedAt, yourTurn, type MainFacts, type Needs, type Signal } from './derive.js';
+import { age } from './apply_layout.js';
 import type { AgentFacts, Facts } from './fold.js';
 import type { TurnFacts } from './ingest.js';
-import { project, type FindingsState, type ViewHealth } from './project.js';
+import { project, type ViewHealth } from './project.js';
+import type { Back, DoorFacts, Findings, ListRow, ListState, Spend } from './dashboard_view.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
 import { isDoc, lineTime } from './gate.js';
 import { closeQuietly, safeOpen, statOf } from './safe_open.js';
-import { AGENT_FILE, SESSION_ID, SLUG, type Session } from './sessions.js';
+import { AGENT_FILE, SESSION_ID, SLUG, sessionAge, type Session } from './sessions.js';
 import { spoolPath } from './spool.js';
 import { READ_BUDGET } from './tail.js';
+
+/** The door facts' value types live with the stage that words them (`dashboard_view.ts`), since a stage imports only stages. */
+export type { Back, DoorFacts, Findings, Spend } from './dashboard_view.js';
 
 /** Working titles a row keeps for its door line (DB-87). */
 export const DOOR_TITLES = 4;
@@ -25,50 +30,6 @@ const NAMELESS: readonly unknown[] = ['?', 'unknown'];
 export interface Titles {
   readonly themes: readonly Candidate[];
   readonly archetypes: ReadonlyMap<unknown, Theme>;
-}
-
-/** An agent's findings as the grid reads them (`project.ts`): its state, and while `known` its count and whether it was cut. */
-export interface Findings {
-  readonly state: FindingsState;
-  readonly count: number;
-  readonly cut: boolean;
-}
-
-/** What came back this turn (§0): the agents back since your last typed prompt and their findings, as counts. */
-export interface Back {
-  readonly count: number;
-  /** Back agents whose findings are `known`, and the sum of their counts. */
-  readonly known: number;
-  readonly reported: number;
-  /** Back agents whose report is not yet read, and those whose findings are `unavailable`: the uncounted. */
-  readonly pending: number;
-  readonly unavailable: number;
-  /** Some known count was cut, so the sum is a floor. */
-  readonly cut: boolean;
-}
-
-/**
- * The door line's facts as values (DB-80, DB-87, DB-101, DB-105, DB-106): DA-4 words them. An asking row's hold
- * no totals: `back` and `last` are null whenever the row asks.
- */
-export interface DoorFacts {
-  /** Who asks: the main thread, and the asking agents' count with the title of the one when it is one. */
-  readonly asks: { readonly main: boolean; readonly agents: number; readonly agent: string | null };
-  /** The working set (§0): `working` or `long_tool` active, neither `blocked` nor `stalled`. Titles newest spawn
-   *  first, at most `DOOR_TITLES`, untitled agents left out of the titles and kept in the count. */
-  readonly working: { readonly titles: readonly string[]; readonly count: number };
-  /** The at-work cell (DB-79): the newest spawn among the working set, null when it has no title. */
-  readonly newest: string | null;
-  readonly back: Back | null;
-  /** The last agent back: the latest `stoppedAt` this turn, with its own findings. */
-  readonly last: { readonly title: string | null; readonly findings: Findings } | null;
-}
-
-/** A row's spend (DB-1): the agents' summed `total_effective`; `estimated` when any meter is, `available` false when none is. */
-export interface Spend {
-  readonly total: number;
-  readonly estimated: boolean;
-  readonly available: boolean;
 }
 
 /** Everything a row draws from its settled facts. Kept whole as the last known state when the row gives its pipeline up. */
@@ -762,4 +723,66 @@ export class Rows {
 
 function compare(a: Rank, b: Rank): number {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3];
+}
+
+// --- The list's rows (dashboard §5.1): a row's settled facts as the list stage draws them ------------------------
+
+/** What a row's pipeline cannot say of itself: it threw (§5.6), or a session hook fault says a BLOCKED may be lost (DB-34). */
+export interface RowFaults {
+  readonly failed: boolean;
+  readonly hookFault: string | null;
+}
+
+const blockAge = (now: number, t: number) => age(Math.max(0, Math.floor((now - t) / 1000))) as string;
+const oldest = (times: readonly number[]) => (times.length === 0 ? null : Math.min(...times));
+
+/**
+ * A row as the list draws it, at `now`, the dashboard's clock (§0): its state by its settled facts, or by recency
+ * when it has none, so a counting row is never asking, your turn or stalled (DB-29, DB-52); a failed row needs you
+ * never (§5.6). Ages are formatted here, so the list stage reads no clock: the row's in `sessions`' form, a prompt's,
+ * a stall's and a turn's in D147's.
+ */
+export function listRowOf(row: Row, settled: Settled | undefined, now: number, faults: RowFaults): ListRow {
+  const { found } = row;
+  const needs = settled?.needs;
+  const byRecency: ListState = now - found.recency < LIVE_MS ? 'live' : 'open';
+  let state: ListState = byRecency;
+  if (needs !== undefined && needs.ended !== null) state = 'ended';
+  else if (needs !== undefined && !faults.failed) {
+    if (asking(needs)) state = 'asking';
+    else if (stalled(needs)) state = 'stalled';
+    else if (yourTurn(needs, now)) state = 'your-turn';
+  }
+  const ago = (t: number | null) => (t === null ? null : blockAge(now, t));
+  const prompt = needs === undefined ? null : newestPrompt(needs);
+  return {
+    id: found.id,
+    title: settled?.title ?? null,
+    slug: found.slug,
+    headless: found.headless,
+    state,
+    settled: settled !== undefined,
+    stale: settled !== undefined && !row.caughtUp,
+    failed: faults.failed,
+    hookFault: faults.hookFault,
+    recency: found.recency,
+    firstLineAt: found.firstLineAt,
+    endedAt: needs?.ended?.t ?? null,
+    promptAt: prompt,
+    ages: {
+      row: sessionAge(now - found.recency),
+      ended: needs?.ended === null || needs === undefined ? null : sessionAge(now - needs.ended.t),
+      mainBlocked: ago(oldest(needs?.mainPrompts ?? [])),
+      agentBlocked: ago(oldest(needs?.agentPrompts.flat() ?? [])),
+      stalled: ago(oldest(needs?.stalls ?? [])),
+      turn: ago(needs?.turn.endedAt ?? null),
+      prompt: ago(prompt),
+    },
+    stalls: needs?.stalls.length ?? 0,
+    error: settled?.error ?? false,
+    counts: settled === undefined ? null : { running: settled.running, finished: settled.finished },
+    agents: found.agents,
+    spend: settled?.spend ?? null,
+    door: settled?.door ?? null,
+  };
 }
