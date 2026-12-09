@@ -25,7 +25,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   deep pass skips the entered row. A step that throws is caught inside the pass: the row drops its pipeline, shows
   its last known state marked `⚠ failed to read`, and is rebuilt once its files grow past their size at the throw,
   at most once a minute (`RETRY_MS`), or at once when entered; a pipeline build that throws is marked the same way.
-  An entered pipeline or grid that throws (step, draw or key) leaves to the list with the row marked. On the list,
+  An entered pipeline that throws leaves to the list with the row failed; an entered grid that throws drawing or on a
+  key leaves with the row's pipeline and settled facts kept, so it still asks, counts and sorts, marked `⚠ view
+  failed` where a hook fault shows (after any need, and in `n unknown`) until a good draw inside (Alex 2026-12-09,
+  run #74). On the list,
   ↑↓ walk the stops (session rows, the headless row, the fold), clamped at the ends; ⏎ enters a session or opens
   and shuts the headless row or the fold; `?` toggles the list's key, and while it shows any other key only puts
   it away; ←→, the page keys and `esc` do nothing. The cursor follows its session id: behind a shut fold or inside
@@ -38,10 +41,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   floor, and, while its pipeline catches up, the row's last known counts beside `catching up`. The header carries
   the machine-wide hook notices (`machineNotices` in `tty.ts`); a row carries its session's own fault, `hooks
   silent` or `hooks failed to record`. `Follower.health` is now the shared `healthOf`. Spec-silent calls: the
-  cursor clamps rather than wraps; the list's key swallows the next key; a grid throw drops a sound pipeline and
-  rebuilds it by §5.6's rule; the title takes the slug's floor (`LABEL_FLOOR`); a row whose files vanish while
-  entered leaves the list while its view keeps what it folded. The fake store the rows tests used moved to
-  `test/rows-fixture.ts`.
+  cursor clamps rather than wraps; the list's key swallows the next key; the title takes the slug's floor (`LABEL_FLOOR`); a row whose files vanish while
+  entered leaves the list while its view keeps what it folded; a failed row keeps no last known state of the
+  pipeline that threw, so one never released sits by recency. The fake store the rows tests used moved to
+  `test/rows-fixture.ts`. After review run #74 (tag `da5rev-1209-de473a`: code-auditor, logic-error-detector, a
+  general-purpose reviewer): a row whose facts will not settle is failed inside `Rows.settled`, so a sort, a draw or
+  the entered view's count never stops the dashboard, and an entered row that fails there leaves its view; a read
+  fault fails the row before leaving, so no healthy holder gives its slot up for it; the entered row stays listed
+  while discovery still finds it, window or not, comes back as itself if dropped, and `⚠ n elsewhere` compares
+  sessions by id; leaving refreshes the entered row's read bookkeeping; entering the row already entered changes
+  nothing; what the entered line is told, and the hook markers, are taken once a tick; a failed row keeps its cause;
+  a dismissal that cannot be stored no longer fails a row; `HookWatch.failures` takes no id for the machine's marker;
+  a `health` option replaces a test-only branch.
 
 - **The dashboard's list, header and list key as a pure stage** (new `src/dashboard_view.ts`, in `STAGES`;
   `listRowOf` in `src/dashboard_rows.ts`; dashboard spec DA-4, §5.1–§5.3, DB-76..DB-81, DB-83..DB-86,

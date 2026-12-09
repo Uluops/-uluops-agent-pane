@@ -17,7 +17,7 @@ import { READ_BUDGET } from '../src/tail.js';
 import { ARCHETYPES, Follower, type EnteredContext, type FollowerSeed, type HookWatch } from '../src/tty.js';
 import { viewLine } from '../src/view_line.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
-import { found, held, id, MIN, NOW, world, type FakePipe } from './rows-fixture.js';
+import { found, HEALTHY, held, id, MIN, NOW, world, type FakePipe } from './rows-fixture.js';
 import { tempDir } from './tmp.js';
 
 const VIEW = { cols: 120, rows: 40 };
@@ -63,6 +63,7 @@ function dash(w: ReturnType<typeof world>, hooks?: HookWatch) {
     clock: () => t,
     since: '1h',
     rows: w.options,
+    health: () => HEALTHY,
     ...(hooks === undefined ? {} : { hooks }),
     enter: (pipeline, seed) => {
       const view = new FakeView(pipeline, seed);
@@ -238,24 +239,211 @@ test('DA-5: entering a failed row rebuilds it at once', () => {
   assert.equal(s.d.rows.row('a')?.failed, undefined);
 });
 
-test('DA-5: the entered pipeline or grid throwing leaves to the list with the row marked', () => {
+test('DA-5: the entered pipeline throwing leaves to the list with the row failed', () => {
   // Control (mutant "an entered step's throw is not caught"): it would reach `run`'s guard and stop the dashboard.
-  for (const where of ['step', 'draw', 'press'] as const) {
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  const s = dash(w);
+  s.tick(1);
+  s.keys('open');
+  (s.views[0] as FakeView).throws = 'step';
+  assert.doesNotThrow(() => s.tick(1));
+  assert.equal(s.d.inside, null, 'back on the list');
+  assert.notEqual(s.d.rows.row('a')?.failed, undefined, 'the row failed');
+  assert.match(s.d.rows.row('a')?.failed?.cause ?? '', /Error: step/, 'its cause kept');
+  assert.equal(s.d.cursorAt, 'a', 'the cursor on it');
+});
+
+test('DA-5: the entered grid throwing keeps the row’s facts: it still asks, marked view failed, until a good draw (Alex 2026-12-09)', () => {
+  // Controls: a grid throw failing the row (mutant "a grid throw fails the row") drops it out of `⚠ n asking`; no
+  // mark (mutant "a grid throw leaves no mark"); a mark that a good draw keeps (mutant "a good draw keeps the mark").
+  for (const where of ['draw', 'press'] as const) {
     const w = world();
-    w.add(found('a', NOW - MIN));
+    w.add(found('a', NOW - MIN), 'asking');
     const s = dash(w);
     s.tick(1);
     s.keys('open');
+    const own = w.pipes.get('a');
     const view = s.views[0] as FakeView;
     view.throws = where;
+    let lines: readonly string[] = [];
     assert.doesNotThrow(() => {
       if (where === 'press') s.keys('next');
-      s.tick(1);
+      lines = s.tick(1);
     }, where);
     assert.equal(s.d.inside, null, `${where}: back on the list`);
-    assert.notEqual(s.d.rows.row('a')?.failed, undefined, `${where}: the row marked`);
-    assert.equal(s.d.cursorAt, 'a', `${where}: the cursor on it`);
+    const row = s.d.rows.row('a');
+    assert.equal(row?.failed, undefined, `${where}: not failed`);
+    assert.equal(row?.pipeline, own, `${where}: its pipeline kept`);
+    assert.match(lines[0] ?? '', /⚠ 1 asking/, `${where}: still counted`);
+    // A need leads the attention cell, so on an asking row the mark shows as `n unknown`, as a hook fault does (DB-34).
+    assert.match(lines[0] ?? '', /1 unknown/, `${where}: marked`);
+    (w.pipes.get('a') as FakePipe).set('open');
+    assert.match(s.tick(1).join('\n'), /⚠ view failed/, `${where}: with no need, the mark itself`);
+    (w.pipes.get('a') as FakePipe).set('asking', s.t);
+    s.keys('open');
+    const again = s.views[1] as FakeView;
+    assert.notEqual(again, undefined, 'entered again');
+    s.tick(1);
+    s.keys('close');
+    assert.doesNotMatch(s.tick(1).join('\n'), /view failed/, `${where}: a good draw cleared the mark`);
   }
+});
+
+test('DA-5: a session whose facts will not settle fails that row, never the dashboard, nor the session you are in', () => {
+  // Control (mutant "settle is not contained"): the throw reaches `run`'s guard from the sort, the draw or the entered
+  // view's count, and stops the dashboard.
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  w.add(found('b', NOW - 2 * MIN));
+  const s = dash(w);
+  s.tick(2);
+  cursorTo(s, 'a');
+  s.keys('open');
+  Object.defineProperty(w.pipes.get('b') as FakePipe, 'facts', { get: () => { throw new Error('bad facts in b'); } });
+  assert.doesNotThrow(() => {
+    s.tick(1);
+    s.d.draw(VIEW, s.t + 7);
+  });
+  assert.equal(s.d.inside, 'a', 'the session you are in is untouched');
+  assert.equal(s.d.rows.row('a')?.failed, undefined);
+  assert.match(s.d.rows.row('b')?.failed?.cause ?? '', /bad facts in b/, 'the row whose facts threw');
+  s.keys('close');
+  assert.doesNotThrow(() => s.tick(1), 'the list draws it');
+});
+
+test('DA-5: the entered session’s own facts not settling leaves to the list with it failed', () => {
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  const s = dash(w);
+  s.tick(1);
+  s.keys('open');
+  Object.defineProperty(w.pipes.get('a') as FakePipe, 'facts', { get: () => { throw new Error('bad facts in a'); } });
+  assert.doesNotThrow(() => s.tick(1));
+  assert.equal(s.d.inside, null);
+  assert.notEqual(s.d.rows.row('a')?.failed, undefined);
+});
+
+test('DA-5: a read fault in an entered row beyond the 50 releases no other holder', () => {
+  // Control (mutant "a fault leaves before it fails"): leaving first counts the pipeline that threw as the 51st and
+  // releases the lowest healthy holder, which is then read again from nothing.
+  const w = world();
+  for (let n = 0; n < DEEP_ROWS; n += 1) w.add(found(id(n), NOW - 2 * MIN - n * 1000), 'open', 64 * READ_BUDGET);
+  w.add(found('x', NOW - 3 * MIN, { firstLineAt: NOW }), 'open', 64 * READ_BUDGET);
+  const s = dash(w);
+  s.tick(2);
+  cursorTo(s, 'x');
+  s.keys('open');
+  assert.equal(s.held(), DEEP_ROWS + 1);
+  const opened = w.opened.length;
+  (s.views[0] as FakeView).throws = 'step';
+  s.tick(1);
+  assert.equal(s.d.inside, null);
+  assert.equal(s.held(), DEEP_ROWS, 'back to 50: the 50 holders kept theirs');
+  assert.equal(w.opened.length, opened, 'no holder released and read again');
+});
+
+test('DA-5: leaving releases the lowest holder by plain order, which need not be the row left', () => {
+  // Control (mutant "leaving releases the row left"): the row left would lose its pipeline though another ranks lower.
+  const w = world();
+  for (let n = 0; n < DEEP_ROWS; n += 1) w.add(found(id(n), NOW - 3 * MIN - n * 1000), 'open', 64 * READ_BUDGET);
+  // Oldest at the first fill, so it gets no slot; then newer than every holder, so above the lowest, while DB-51 keeps
+  // the unread holders in theirs (same group).
+  w.add(found('x', NOW - 9 * MIN, { firstLineAt: NOW }), 'open', 64 * READ_BUDGET);
+  const s = dash(w);
+  s.tick(2);
+  w.add(found('x', NOW - 2 * MIN, { firstLineAt: NOW }), 'open', 64 * READ_BUDGET);
+  s.tick(1);
+  assert.equal(s.d.rows.row('x')?.pipeline, undefined);
+  cursorTo(s, 'x');
+  s.keys('open');
+  s.keys('close');
+  assert.equal(s.held(), DEEP_ROWS);
+  assert.notEqual(s.d.rows.row('x')?.pipeline, undefined, 'the row left keeps its pipeline');
+  assert.equal(s.d.rows.row(id(DEEP_ROWS - 1))?.pipeline, undefined, 'the lowest gave its slot up');
+});
+
+test('DA-5: an entered session that leaves the window stays listed, with one pipeline, and never counts itself', () => {
+  // Controls: discovery dropping it (mutant "the entered row is not kept listed") builds a second pipeline when it is
+  // found again; counting by Row object (mutant "elsewhere compares rows, not sessions") counts it once it asks.
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  const s = dash(w);
+  s.tick(1);
+  s.keys('open');
+  const row = s.d.rows.row('a');
+  const opened = w.opened.length;
+  w.add(found('a', NOW - MIN, { inWindow: false }));
+  s.tick(2);
+  assert.equal(s.d.rows.row('a'), row, 'still listed, the same row');
+  (w.pipes.get('a') as FakePipe).set('asking', s.t);
+  w.add(found('a', s.t, { inWindow: true }));
+  s.tick(2);
+  assert.equal(w.opened.length, opened, 'no second pipeline');
+  assert.equal((s.views[0] as FakeView).context(s.t).elsewhere, 0, 'not an other session');
+});
+
+test('DA-5: entering the row already entered changes nothing; the pipeline beyond the 50 stays beyond', () => {
+  // Control (mutant "re-entry resets the extra pipeline"): it would count as slotted, and the table never returns to 50.
+  const w = world();
+  for (let n = 0; n < DEEP_ROWS; n += 1) w.add(found(id(n), NOW - 3 * MIN - n * 1000), 'open', 64 * READ_BUDGET);
+  w.add(found('x', NOW - 2 * MIN), 'open', 64 * READ_BUDGET);
+  const s = dash(w);
+  s.tick(2);
+  s.d.rows.enter('x', s.t);
+  const pipe = s.d.rows.row('x')?.pipeline;
+  assert.equal(s.d.rows.enter('x', s.t), pipe, 'the same pipeline');
+  s.d.rows.leave(s.t);
+  assert.equal(s.held(), DEEP_ROWS);
+});
+
+test('DA-5: a row read while entered leaves as read: caught up, it is not ranked as grown', () => {
+  // Control (mutant "leaving keeps the entered row's bookkeeping"): a grown mark from before would rank it by recency.
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  const s = dash(w);
+  s.tick(1);
+  const row = s.d.rows.row('a');
+  (s.d.rows as unknown as { release(r: unknown, now: number): void }).release(row, s.t);
+  if (row !== undefined) row.grown = true;
+  s.keys('open');
+  s.tick(2);
+  assert.equal(row?.caughtUp, true);
+  s.keys('close');
+  assert.equal(row?.grown, false);
+});
+
+test('DA-5: a dismissal that cannot be stored does not fail the row', () => {
+  // Control (mutant "a dismiss throw fails the row"): a store write would read as the session's own read failing.
+  const w = world();
+  w.add(found('c', NOW - 30 * MIN, { prompts: [{ t: NOW - 30 * MIN, agent: null }] }), 'open');
+  const options = { ...w.options, discovery: { ...w.options.discovery, dismiss: () => { throw new Error('store'); } } };
+  let t = NOW;
+  const d = new Dashboard({ clock: () => t, since: '1h', rows: options, health: () => HEALTHY, enter: (p, seed) => new FakeView(p, seed) });
+  for (let k = 0; k < 4; k += 1, t += DEEP_MS) d.step();
+  assert.equal(d.rows.row('c')?.failed, undefined);
+});
+
+test('DA-5: hook markers are read once a tick, not once a draw; a silent session marks its row', () => {
+  // Controls: reading the markers per draw (mutant "hook markers are read per draw"); never asking the pipeline
+  // whether hooks were silent (mutant "hooks silent is never asked").
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  w.add(found('b', NOW - 2 * MIN));
+  const reads = new Map<string | undefined, number>();
+  const failures = (sid?: string) => {
+    reads.set(sid, (reads.get(sid) ?? 0) + 1);
+    return { session: undefined, machine: undefined };
+  };
+  const s = dash(w, { state: () => 'ok', failures });
+  s.tick(1);
+  (w.pipes.get('b') as FakePipe).isSilent = true;
+  reads.clear();
+  s.tick(1);
+  s.d.draw(VIEW, s.t + 1);
+  const lines = s.d.draw(VIEW, s.t + 2).join('\n');
+  assert.equal(reads.get('a'), 1, 'one read of a’s markers across three draws');
+  assert.match(lines, /⚠ hooks silent/);
 });
 
 // --- keys and the cursor (§5.3, DB-76, DB-85, DB-98, DB-113, DB-124) ---------------------------------------------
@@ -288,6 +476,25 @@ test('DA-5: a lone agent’s pane, opened by itself, is not something esc closes
   assert.equal(of({ selected: null }), false);
   assert.equal(of({ selected: 'agent-gone' }), false, 'no such agent');
   assert.equal(of({ key: true }), true, 'the grid’s key');
+  // A pane the person chose, of an agent that is there.
+  const chosen = { binding: { label: '-w', sessionId: 'cccccccc-0000-4000-8000-000000000009' }, facts: { instances: new Map([['agent-1', {}]]) } } as unknown as Pipeline;
+  assert.equal(new Follower(chosen, [], {}, { ui: { selected: 'agent-1' } }).closable, true, 'a chosen pane');
+});
+
+test('DA-5: a Follower tells the view line what the dashboard says: elsewhere, the title, and last known counts while catching up', () => {
+  // Control (mutant "Follower.draw ignores the context"): the dashboard's word would never reach the line.
+  const dir = realpathSync(tempDir('agent-pane-dash-'));
+  const sid = 'cccccccc-0000-4000-8000-00000000000a';
+  const transcript = join(dir, `${sid}.jsonl`);
+  writeFileSync(transcript, '');
+  const pipeline = new Pipeline({ source: 'flag', sessionId: sid, label: '-w', transcript, present: true });
+  const context = (): EnteredContext => ({ elsewhere: 2, title: 'Fix the build', known: { running: 3, finished: 5 } });
+  const view = new Follower(pipeline, [], {}, { context });
+  const before = view.draw(VIEW, NOW)[0] ?? '';
+  assert.match(before, /^cccccccc Fix the build · ⚠ 2 elsewhere/);
+  assert.match(before, /catching up · 3 running · 5 finished/, 'replaying: the row’s last known counts');
+  view.step();
+  assert.match(view.draw(VIEW, NOW)[0] ?? '', /0 running · 0 finished/, 'caught up: its own');
 });
 
 test('DA-5: re-entering a session restores its grid cursor', () => {
@@ -424,7 +631,7 @@ test('DA-5: with the fold open, or as a fault row above it, a session that ends 
 
 test('DA-5: the entered view counts other sessions asking, leaving itself and failed rows out', () => {
   // Controls: counting the entered row (mutant "elsewhere counts the session you are in"), counting a failed row
-  // (mutant "elsewhere counts a failed row"), counting stalled or your-turn rows (the count is asking only, DB-59).
+  // (mutant "elsewhere counts a failed row"), counting a your-turn row (the count is asking only, DB-59).
   const w = world();
   w.add(found('in', NOW - MIN), 'asking');
   w.add(found('x', NOW - 2 * MIN), 'asking');
@@ -497,8 +704,10 @@ test('DA-5: the entered view is handed the row’s last known counts while its p
   w.add(found('a', NOW - MIN), 'open', 4 * READ_BUDGET);
   cursorTo(s, 'a');
   s.keys('open');
+  if (row?.last !== undefined) row.last = { ...row.last, running: 2, finished: 5 };
+  s.d.step(); // the line is told what a tick took
   const view = s.views[0] as FakeView;
-  assert.deepEqual(view.context(s.t).known, { running: 0, finished: 0 });
+  assert.deepEqual(view.context(s.t).known, { running: 2, finished: 5 });
   for (let k = 0; k < 6 && view.replaying; k += 1) s.tick(1);
   assert.equal(view.replaying, false);
   assert.equal(view.context(s.t).known, null, 'caught up: its own');

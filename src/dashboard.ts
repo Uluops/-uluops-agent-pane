@@ -11,7 +11,13 @@ import { asking } from './derive.js';
 import type { Action, Ui } from './interact.js';
 import { Pipeline } from './pipeline.js';
 import { screenRows } from './style.js';
+import type { ViewHealth } from './project.js';
+import { clean } from './sanitize.js';
+import type { HookFailures } from './spool.js';
 import { ARCHETYPES, Follower, healthOf, machineNotices, Surround, TURN_MS, type EnteredContext, type FollowerSeed, type FollowOptions, type View } from './tty.js';
+
+/** What a grid throw was, kept for diagnosis. */
+const causeText = (error: unknown) => clean(error instanceof Error ? `${error.name}: ${error.message}` : String(error), 200);
 
 /** What an entered session's view must give besides `View`: whether `esc` has a pane or key to close (§5.3), and the
  *  cursor to keep for the row when it is left. `Follower` is one. */
@@ -29,11 +35,15 @@ export interface DashboardOptions extends FollowOptions {
   readonly rows: Pick<RowsOptions, 'discovery' | 'open' | 'windowMs' | 'sizeOf'>;
   /** The view over an entered row's pipeline. Absent, a `Follower` with this dashboard's looks. */
   readonly enter?: (pipeline: RowPipeline, seed: FollowerSeed) => EnteredView;
+  /** A row's read health. Absent, `healthOf` over the session's own `Pipeline`. */
+  readonly health?: (pipeline: RowPipeline, surround: Surround) => ViewHealth;
 }
 
 /** A session hook fault (DB-34): what a row's attention cell says when a BLOCKED may be lost. */
 const HOOKS_SILENT = 'hooks silent';
 const HOOKS_FAILED = 'hooks failed to record';
+/** The entered grid threw drawing or on a key (run #74, Alex 2026-12-09): the row keeps its facts, marked. */
+const VIEW_FAILED = 'view failed';
 
 export class Dashboard implements View {
   readonly rows: Rows;
@@ -53,6 +63,12 @@ export class Dashboard implements View {
   private last: ListFrame | null = null;
   /** Each row's grid cursor, kept while you are out (§3). */
   private readonly cursors = new Map<string, Ui>();
+  /** Rows whose grid threw, by session id, with the cause: marked on the list, cleared by the next good draw inside. */
+  private readonly viewFailed = new Map<string, string>();
+  /** What the entered view's line is told, taken once a tick at the tick's clock (§0 The clock, run #74). */
+  private told: EnteredContext | null = null;
+  /** Hook failure markers, read once a tick per session (§3), not once a draw. */
+  private markers = new Map<string, HookFailures | undefined>();
 
   constructor(private readonly options: DashboardOptions) {
     this.clock = options.clock;
@@ -61,11 +77,7 @@ export class Dashboard implements View {
     const surround = this.surround;
     this.rows = new Rows({
       ...options.rows,
-      // A pipeline that is not a session's own (a test's) has no read health to give: only the hooks speak for it.
-      health: (pipeline) =>
-        pipeline instanceof Pipeline
-          ? healthOf(pipeline, surround)
-          : { tokens: true, hooks: ['ok', 'drift', 'outdated'].includes(surround.hooksNow), skipped: new Map(), lostBlocks: new Map(), versions: new Map() },
+      health: (pipeline) => (options.health === undefined ? healthOf(pipeline as Pipeline, surround) : options.health(pipeline, surround)),
       titles: { themes: options.themes ?? [], archetypes: ARCHETYPES },
     });
     this.enterView =
@@ -98,30 +110,48 @@ export class Dashboard implements View {
   step(): { readonly more: boolean; readonly changed: boolean } {
     const now = this.clock();
     this.surround.tick();
+    this.markers = new Map();
     let more = false;
     let changed = false;
     const inside = this.entered;
     if (inside !== null) {
       try {
         ({ more, changed } = inside.view.step());
-      } catch {
-        this.fault(now);
+      } catch (error) {
+        this.readFault(now, error);
         more = false;
         changed = true;
       }
     }
     changed = this.rows.pass(now).changed || changed;
+    // The pass can fail the entered row (its facts would not settle): its view's pipeline is gone, so the view leaves.
+    if (this.dropped(now)) {
+      more = false;
+      changed = true;
+    }
+    this.told = this.entered === null ? null : this.context(this.entered.row, now);
     return { more, changed };
   }
 
+  /** The entered row failed outside its view (§5.6): back to the list, the row marked. */
+  private dropped(now: number): boolean {
+    const inside = this.entered;
+    if (inside === null || (inside.row.failed === undefined && inside.row.pipeline !== undefined)) return false;
+    this.leave(now);
+    return true;
+  }
+
   draw(viewport: Viewport, wallMs: number): readonly string[] {
+    this.dropped(wallMs);
     const inside = this.entered;
     if (inside !== null) {
       try {
-        return inside.view.draw(viewport, wallMs);
-      } catch {
-        // The entered grid threw: the view leaves to the list with that row marked (§5.6).
-        this.fault(wallMs);
+        const rows = inside.view.draw(viewport, wallMs);
+        this.viewFailed.delete(inside.row.found.id);
+        return rows;
+      } catch (error) {
+        // The entered grid threw: back to the list with the row marked (§5.6); its facts stay (Alex 2026-12-09).
+        this.viewFault(wallMs, error);
       }
     }
     return this.drawList(viewport, wallMs);
@@ -130,15 +160,15 @@ export class Dashboard implements View {
   press(action: Action): void {
     const inside = this.entered;
     if (inside !== null) {
-      // `esc` closes an open pane or the grid's key first; with neither, it goes back to the list (§5.3).
-      if (action === 'close' && !inside.view.closable) {
-        this.leave(this.clock());
-        return;
-      }
       try {
+        // `esc` closes an open pane or the grid's key first; with neither, it goes back to the list (§5.3).
+        if (action === 'close' && !inside.view.closable) {
+          this.leave(this.clock());
+          return;
+        }
         inside.view.press(action);
-      } catch {
-        this.fault(this.clock());
+      } catch (error) {
+        this.viewFault(this.clock(), error);
       }
       return;
     }
@@ -188,11 +218,14 @@ export class Dashboard implements View {
     const pipeline = this.rows.enter(id, now);
     const row = this.rows.row(id);
     if (pipeline === undefined || row === undefined) return;
-    const seed: FollowerSeed = { ui: this.cursors.get(id) ?? {}, surround: this.surround, context: (wallMs) => this.context(row, wallMs) };
+    // The view's line is told what the last tick took (§0 The clock): a draw never sorts or settles the other rows.
+    const seed: FollowerSeed = { ui: this.cursors.get(id) ?? {}, surround: this.surround, context: () => this.told ?? this.context(row, now) };
     try {
       this.entered = { row, view: this.enterView(pipeline, seed) };
-    } catch {
-      this.rows.fail(row, now);
+      this.told = this.context(row, now);
+    } catch (error) {
+      this.entered = null;
+      this.rows.fail(row, now, error);
       this.rows.leave(now);
     }
   }
@@ -201,26 +234,49 @@ export class Dashboard implements View {
   private leave(now: number): void {
     const inside = this.entered;
     if (inside === null) return;
-    // What survives a leave is the grid's cursor: `esc` closed any pane before it (§3).
-    const cursor = inside.view.selection.cursor;
+    // What survives a leave is the grid's cursor: `esc` closed any pane before it (§3). A view that cannot say where
+    // its cursor is keeps the one it was entered with.
+    let cursor: string | null | undefined;
+    try {
+      cursor = inside.view.selection.cursor;
+    } catch {
+      cursor = this.cursors.get(inside.row.found.id)?.cursor;
+    }
     this.cursors.set(inside.row.found.id, cursor === undefined ? {} : { cursor });
     this.entered = null;
+    this.told = null;
     this.rows.leave(now);
     this.cursor = inside.row.found.id;
   }
 
-  /** The entered pipeline, or its grid, threw: the row is marked and the view leaves to the list (§5.6). */
-  private fault(now: number): void {
+  /**
+   * The entered pipeline threw (§5.6): the row is failed first, so leaving neither counts nor settles the pipeline
+   * that threw, and no other holder gives its slot up for it (run #74).
+   */
+  private readFault(now: number, error: unknown): void {
     const inside = this.entered;
     if (inside === null) return;
+    this.rows.fail(inside.row, now, error);
     this.leave(now);
-    if (this.rows.row(inside.row.found.id) === inside.row) this.rows.fail(inside.row, now);
+  }
+
+  /**
+   * The entered grid threw drawing or on a key (Alex 2026-12-09, run #74): the pipeline read fine, so the row keeps
+   * it and its settled facts, and still asks, counts and sorts; it is marked `⚠ view failed`. Entering tries the grid
+   * again, and a good draw clears the mark.
+   */
+  private viewFault(now: number, error: unknown): void {
+    const inside = this.entered;
+    if (inside === null) return;
+    this.viewFailed.set(inside.row.found.id, causeText(error));
+    this.leave(now);
   }
 
   /** What the entered view's line needs that its pipeline cannot say (§3, §5.4), at the dashboard's clock. */
   private context(row: Row, wallMs: number): EnteredContext {
+    // By session id: the entered session is never an other, whatever Row object stands for it (run #74).
     const elsewhere = this.rows.rows(wallMs).filter((other) => {
-      if (other === row || other.failed !== undefined) return false;
+      if (other.found.id === row.found.id || other.failed !== undefined) return false;
       const settled = this.rows.settled(other, wallMs);
       return settled !== undefined && asking(settled.needs);
     }).length;
@@ -235,7 +291,10 @@ export class Dashboard implements View {
   }
 
   private hookFault(row: Row, now: number): string | null {
-    if (this.surround.failures(row.found.id)?.session !== undefined) return HOOKS_FAILED;
+    if (this.viewFailed.has(row.found.id)) return VIEW_FAILED;
+    const id = row.found.id;
+    if (!this.markers.has(id)) this.markers.set(id, this.surround.failures(id));
+    if (this.markers.get(id)?.session !== undefined) return HOOKS_FAILED;
     const { pipeline } = row;
     if (this.surround.hooksNow === 'ok' && pipeline !== undefined && pipeline.caughtUp && pipeline.silent?.(now, this.surround.installedAt()) === true) return HOOKS_SILENT;
     return null;
@@ -261,7 +320,9 @@ export class Dashboard implements View {
       this.cursor = cursor;
       frame = frameAt(cursor);
     }
-    if (cursor !== null) this.place = Math.max(0, frame.stops.indexOf(cursor));
+    // A frame with no stops keeps the place: rows that come back put the cursor where it was (run #74).
+    const at = cursor === null ? -1 : frame.stops.indexOf(cursor);
+    if (at >= 0) this.place = at;
     this.scroll = frame.scroll;
     this.last = frame;
     return screenRows(composeList(frame.lines, frame.spans, viewport), this.options.depth ?? 'none');

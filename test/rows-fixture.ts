@@ -36,6 +36,11 @@ export class FakePipe implements RowPipeline {
   }
   /** Called inside a step, as a write landing during the read would be. */
   during: (() => void) | undefined;
+  /** D151's witness, as a session's own `Pipeline` gives it (DB-34). */
+  isSilent = false;
+  silent(): boolean {
+    return this.isSilent;
+  }
   /** Set, the next step throws it (§5.6). */
   throws: Error | undefined;
   step(budget: number) {

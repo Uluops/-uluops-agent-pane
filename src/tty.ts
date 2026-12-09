@@ -102,7 +102,8 @@ export function viewOf(read: BodyRead, stopped: boolean, asked?: Source): Report
 export interface HookWatch {
   state(): HookState;
   installedAt?(): number | undefined;
-  failures?(sessionId: string): HookFailures;
+  /** Without a session id, the machine-wide marker alone. */
+  failures?(sessionId?: string): HookFailures;
 }
 
 /**
@@ -135,7 +136,7 @@ export class Surround {
     return this.hooks?.installedAt?.();
   }
 
-  failures(sessionId: string): HookFailures | undefined {
+  failures(sessionId?: string): HookFailures | undefined {
     return this.hooks?.failures?.(sessionId);
   }
 
@@ -167,8 +168,7 @@ export function healthOf(pipeline: Pipeline, surround: Surround): ViewHealth {
  */
 export function machineNotices(surround: Surround, wallMs: number): ViewNotice[] {
   const state = surround.hooksNow;
-  // No session's marker: an id that is no session reads the machine's alone.
-  const machine = surround.failures('')?.machine;
+  const machine = surround.failures()?.machine;
   const failedAt = machine !== undefined && machine >= surround.openedAt ? machine : undefined;
   return [
     ...(state === 'drift' ? [HOOK_DRIFT] : []),
