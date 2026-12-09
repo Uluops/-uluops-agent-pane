@@ -434,9 +434,13 @@ test('DA-5: the entered view counts other sessions asking, leaving itself and fa
   w.sizes.set('z', 1);
   const s = dash(w);
   s.tick(1);
-  (w.pipes.get('z') as FakePipe).throws = new Error('bad');
-  (w.pipes.get('z') as FakePipe).backlog = 1;
+  // `z` asks by its last known state, then fails: a failed row needs you never (§5.6), whatever it last showed.
+  const z = s.d.rows.row('z');
+  (s.d.rows as unknown as { release(r: unknown, now: number): void }).release(z, s.t);
+  assert.equal(z?.last?.needs.mainPrompts.length, 1, 'last known: asking');
+  s.d.rows.fail(z as never, s.t);
   s.tick(1);
+  assert.notEqual(z?.failed, undefined);
   cursorTo(s, 'in');
   s.keys('open');
   assert.equal(s.d.inside, 'in');
@@ -505,12 +509,14 @@ test('DA-5: the header shows machine-wide hook notices; a session’s own failur
   w.add(found('a', NOW - MIN));
   w.add(found('b', NOW - 2 * MIN));
   // After the dashboard started, so a machine-wide marker this new would show: only its kind keeps it off the header.
-  const hooks: HookWatch = { state: () => 'drift', failures: (sid) => ({ session: sid === 'a' ? NOW + 1000 : undefined, machine: undefined }) };
-  const s = dash(w, hooks);
+  // Hooks otherwise sound, so no other notice holds the header's one slot.
+  const failures = (sid: string) => ({ session: sid === 'a' ? NOW + 1000 : undefined, machine: undefined });
+  const s = dash(w, { state: () => 'ok', failures });
   const lines = s.tick(1);
-  assert.match(lines[0] ?? '', /hooks changed since install/);
-  assert.doesNotMatch(lines[0] ?? '', /failed to record/);
+  assert.doesNotMatch(lines[0] ?? '', /failed to record/, 'not the header');
   assert.match(lines.join('\n'), /⚠ hooks failed to record/, 'on its row');
+  const drift = dash(w, { state: () => 'drift', failures });
+  assert.match(drift.tick(1)[0] ?? '', /hooks changed since install/, 'a machine-wide notice is the header’s');
 });
 
 test('DA-5: the dashboard’s step returns the entered pipeline’s more alone', () => {
