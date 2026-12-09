@@ -42,6 +42,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   taken by meaning; a cut never ends on a `+` standing alone; a NaN scroll or turn draws as 0; an empty window keeps
   both rules; the key fits 80 columns; and `ListFrame.holders` names the stop that hides each folded session, for
   DA-5's cursor.
+- **The list's distinctive phrases join the theme fence** (`src/words.ts`; dashboard DB-125). `LIST_FENCED`
+  (`asking`, `your turn`, `main thread`, `nothing working`, `nothing waiting`, `turn over`, `since your prompt`,
+  `no room for details`) is in `PANE_WORDS`, so a theme title, drawn beside them on the list, cannot spell one.
+  `back`, `last` and `ask(s)` stay out: fencing them would refuse ordinary labels such as `Last call`. A theme slot
+  holding one of these phrases now fails to load where it loaded before.
 - **A muted carrier for the list** (`src/style.ts`, `src/compose.ts`; DB-104). `EmphasisMark` takes `muted`,
   drawn in the fixed grey an unpainted pane's muted words use, and in the terminal's own ink at 16 colours (a
   stated limit, as D262's grey). `composeList` lays the list's lines with their spans, cut with the line; it

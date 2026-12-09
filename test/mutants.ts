@@ -8446,4 +8446,5 @@ function count(value: number): string {
   { file: VIEW, name: `run #73: a NaN scroll is used as given`, from: `let scroll = Math.min(whole(view.scroll), Math.max(0, body.length - room));`, to: `let scroll = Math.min(Math.max(0, view.scroll), Math.max(0, body.length - room));` },
   { file: VIEW, name: `run #73: an empty window drops its rules`, from: `    body.push(rule(W.waiting, cols, MUTED), plain(\`\${' '.repeat(INDENT)}\${W.nothingWaiting}\`), rule(W.rest, cols, MUTED));\n`, to: `` },
   { file: VIEW, name: `run #73: holders leave out the shut fold`, from: `    if (u.kind === 'fold' && !view.foldOpen) for (const r of [...u.rows, ...u.tucked]) holders.set(r.id, FOLD_STOP);\n`, to: `` },
+  { file: WORDS, name: `DB-125: the list's phrases are not fenced`, from: `      ...LIST_FENCED,\n`, to: `` },
 ];

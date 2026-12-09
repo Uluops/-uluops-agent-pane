@@ -450,7 +450,7 @@ function lineOf(d: Drawn, c: Columns, cursor: boolean): Cell {
 /** Who asks, long and short (§5.1's table). */
 function asker(asks: DoorFacts['asks'], long: boolean): string {
   const one = asks.agent === null ? `1 agent` : clean(asks.agent);
-  const main = long ? 'main thread' : 'main';
+  const main = long ? W.mainThread : 'main';
   if (asks.main && asks.agents === 0) return `${main} ${W.asks}`;
   if (asks.main) return `${main} ${long ? 'and' : '+'} ${asks.agents === 1 ? one : `${asks.agents} agents`} ${W.ask}`;
   return asks.agents === 1 ? `${one} ${W.asks}` : `${asks.agents} agents ${W.ask}`;

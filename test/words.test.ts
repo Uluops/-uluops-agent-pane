@@ -52,10 +52,11 @@ const brief = (theme: Doc): string[] => fence(theme).map(({ at: where, detail })
 test('the fence vocabulary is pinned: a word or mark added to words.ts is a deliberate edit', () => {
   // Changing either list changes which themes load whole: name the effect in the changelog.
   assert.deepEqual(PANE_WORDS, [
-    'activity', 'blocked', 'done', 'error', 'failed', 'failing', 'files', 'final text', 'findings', 'handback',
-    'in tool', 'interrupted', 'no report', 'not counted', 'pending', 'read', 'read with no stop', 'ready',
-    'report', 'report unavailable', 'reported', 'session ended', 'source unknown', 'stalled', 'tokens', 'tools',
-    'transcript tail', 'waited', 'working', 'written',
+    'activity', 'asking', 'blocked', 'done', 'error', 'failed', 'failing', 'files', 'final text', 'findings', 'handback',
+    'in tool', 'interrupted', 'main thread', 'no report', 'no room for details', 'not counted', 'nothing waiting',
+    'nothing working', 'pending', 'read', 'read with no stop', 'ready', 'report', 'report unavailable', 'reported',
+    'session ended', 'since your prompt', 'source unknown', 'stalled', 'tokens', 'tools', 'transcript tail', 'turn over',
+    'waited', 'working', 'written', 'your turn',
   ]);
   // In UTF-16 order, as `sort()` leaves it.
   assert.deepEqual(PANE_MARKS, ['#', '+', '~', '·', '—', '…', '›', '↓', '∘', '⋯', '⏸', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█', '■', '▪', '▬', '▲', '○', '◌', '●', '◷', '⚠', '✖', '✻']);
@@ -135,6 +136,9 @@ test('d8: the fence, one rule at a time, each with the part that trips it remove
     ['/voice/labels/findings', 'transcript  tail', '"transcript tail" is a pane word', 'transcript'],
     ['/voice/labels/findings', 'FINAL-TEXT', '"final text" is a pane word', 'FINAL'],
     ['/status_words/working', 'done', '"done" is a pane word', 'pondering'],
+    // The dashboard list's distinctive phrases (DB-125): a title drawn beside them must not spell one.
+    ['/display/title', 'Your Turn', '"your turn" is a pane word', 'Your'],
+    ['/display/title', 'Main thread', '"main thread" is a pane word', 'Main'],
   ];
   for (const [where, refused, says, plain] of cases) {
     assert.deepEqual(brief(at(SOCRATES, where, refused)), [`${where} ${says}`], refused);
@@ -150,6 +154,9 @@ test('d8: substrings, prose fields and same values pass; prose is still fenced f
     ['/voice/labels/findings', 'ALREADY READABLE'],
     ['/voice/labels/findings', 'éready'],
     ['/voice/labels/findings', 'REPORTING'],
+    // The list's ordinary words stay out of the fence (DB-125).
+    ['/display/title', 'Last call'],
+    ['/display/title', 'Back office'],
     // Words are not checked in the prose fields.
     ['/display/epigraph', 'Read what was written.'],
     ['/voice/closing', 'The report is ready.'],
