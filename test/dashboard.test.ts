@@ -281,12 +281,14 @@ test('DA-5: the entered grid throwing keeps the row’s facts: it still asks, ma
     (w.pipes.get('a') as FakePipe).set('open');
     assert.match(s.tick(1).join('\n'), /⚠ view failed/, `${where}: with no need, the mark itself`);
     (w.pipes.get('a') as FakePipe).set('asking', s.t);
+    (w.pipes.get('a') as FakePipe).set('open');
     s.keys('open');
-    const again = s.views[1] as FakeView;
-    assert.notEqual(again, undefined, 'entered again');
+    assert.notEqual(s.views[1], undefined, 'entered again');
     s.tick(1);
     s.keys('close');
-    assert.doesNotMatch(s.tick(1).join('\n'), /view failed/, `${where}: a good draw cleared the mark`);
+    const after = s.tick(1).join('\n');
+    assert.doesNotMatch(after, /view failed/, `${where}: a good draw cleared the mark`);
+    assert.doesNotMatch(after.split('\n')[0] ?? '', /unknown/, `${where}: and the header vouches again`);
   }
 });
 
@@ -328,19 +330,24 @@ test('DA-5: a read fault in an entered row beyond the 50 releases no other holde
   // Control (mutant "a fault leaves before it fails"): leaving first counts the pipeline that threw as the 51st and
   // releases the lowest healthy holder, which is then read again from nothing.
   const w = world();
-  for (let n = 0; n < DEEP_ROWS; n += 1) w.add(found(id(n), NOW - 2 * MIN - n * 1000), 'open', 64 * READ_BUDGET);
-  w.add(found('x', NOW - 3 * MIN, { firstLineAt: NOW }), 'open', 64 * READ_BUDGET);
+  for (let n = 0; n < DEEP_ROWS; n += 1) w.add(found(id(n), NOW - 3 * MIN - n * 1000), 'open', 64 * READ_BUDGET);
+  // Slotless at the first fill, then newer than every holder: the lowest holder by plain order is another row.
+  w.add(found('x', NOW - 9 * MIN, { firstLineAt: NOW }), 'open', 64 * READ_BUDGET);
   const s = dash(w);
   s.tick(2);
+  w.add(found('x', NOW - 2 * MIN, { firstLineAt: NOW }), 'open', 64 * READ_BUDGET);
+  s.tick(1);
   cursorTo(s, 'x');
   s.keys('open');
   assert.equal(s.held(), DEEP_ROWS + 1);
+  const lowest = s.d.rows.row(id(DEEP_ROWS - 1))?.pipeline;
   const opened = w.opened.length;
   (s.views[0] as FakeView).throws = 'step';
   s.tick(1);
   assert.equal(s.d.inside, null);
   assert.equal(s.held(), DEEP_ROWS, 'back to 50: the 50 holders kept theirs');
   assert.equal(w.opened.length, opened, 'no holder released and read again');
+  assert.equal(s.d.rows.row(id(DEEP_ROWS - 1))?.pipeline, lowest, 'the lowest holder kept its own');
 });
 
 test('DA-5: leaving releases the lowest holder by plain order, which need not be the row left', () => {
@@ -383,13 +390,33 @@ test('DA-5: an entered session that leaves the window stays listed, with one pip
   assert.equal((s.views[0] as FakeView).context(s.t).elsewhere, 0, 'not an other session');
 });
 
+test('DA-5: an entered session whose files vanish leaves the list; found again, it comes back as itself', () => {
+  // Control (mutant "a dropped entered row comes back as a new row"): a second Row builds a second pipeline.
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  const s = dash(w);
+  s.tick(1);
+  s.keys('open');
+  const row = s.d.rows.row('a');
+  const opened = w.opened.length;
+  w.list.delete('a');
+  s.tick(1);
+  assert.equal(s.d.rows.row('a'), undefined, 'gone from the list (§5.6)');
+  assert.equal(s.d.inside, 'a', 'the view keeps what it folded');
+  w.list.set('a', found('a', s.t));
+  s.tick(1);
+  assert.equal(s.d.rows.row('a'), row, 'the same row');
+  assert.equal(w.opened.length, opened, 'no second pipeline');
+});
+
 test('DA-5: entering the row already entered changes nothing; the pipeline beyond the 50 stays beyond', () => {
   // Control (mutant "re-entry resets the extra pipeline"): it would count as slotted, and the table never returns to 50.
   const w = world();
   for (let n = 0; n < DEEP_ROWS; n += 1) w.add(found(id(n), NOW - 3 * MIN - n * 1000), 'open', 64 * READ_BUDGET);
-  w.add(found('x', NOW - 2 * MIN), 'open', 64 * READ_BUDGET);
+  w.add(found('x', NOW - 9 * MIN), 'open', 64 * READ_BUDGET);
   const s = dash(w);
   s.tick(2);
+  assert.equal(s.d.rows.row('x')?.pipeline, undefined, 'slotless, so its pipeline is the one beyond the 50');
   s.d.rows.enter('x', s.t);
   const pipe = s.d.rows.row('x')?.pipeline;
   assert.equal(s.d.rows.enter('x', s.t), pipe, 'the same pipeline');
