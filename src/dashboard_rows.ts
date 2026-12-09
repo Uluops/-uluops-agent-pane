@@ -441,11 +441,15 @@ export const DEEP_MS = 2000;
 export const POLL_MS = 250;
 /** A caught-up holder that has held its slot less than this gives it up only to a higher group (DB-118). */
 export const MIN_HOLD_MS = 30_000;
+/** A row whose pipeline threw is rebuilt at most this often, once its files have grown past their size at the throw (§5.6). */
+export const RETRY_MS = 60_000;
 
 /** What a row's pipeline must give: `Pipeline` has it. */
 export interface RowPipeline extends Readable {
   readonly caughtUp: boolean;
   step(budget: number): { readonly more: boolean; readonly changed: boolean; readonly bytes: number };
+  /** D151's witness, where the pipeline has one: a person answered a prompt the spool holds none for (DB-34). */
+  silent?(nowMs: number, since?: number): boolean;
 }
 
 /** What the rows need from outside: building a pipeline, its health, the themes, and discovery. */
@@ -478,6 +482,9 @@ export class Row {
   readToEnd = false;
   /** Settled facts taken at one clock, so a sort or a pass reads them once (run #71). */
   memo: { readonly now: number; readonly settled: Settled | undefined } | undefined;
+  /** Its pipeline threw (§5.6): its files' bytes then, and when. Rebuilt once they have grown, at most every
+   *  `RETRY_MS`, or at once when entered (DB-55). Meanwhile it shows its last known state, marked. */
+  failed: { readonly size: number; readonly at: number } | undefined;
 
   constructor(public found: Found) {}
 
@@ -507,8 +514,86 @@ export class Rows {
   private readonly byId = new Map<string, Row>();
   private discoveredAt = -Infinity;
   private deepAt = -Infinity;
+  /** The row a view has entered (DB-47, DB-55): never released, never stepped by the deep pass. */
+  private inside: Row | undefined;
+  /** The entered row's pipeline is the one beyond the 50: it held no slot, or the order took its slot. */
+  private extra = false;
 
   constructor(private readonly options: RowsOptions) {}
+
+  /** A listed row by its session id. */
+  row(id: string): Row | undefined {
+    return this.byId.get(id);
+  }
+
+  /** The row a view has entered, while it is listed or not. */
+  get entered(): Row | undefined {
+    return this.inside;
+  }
+
+  /**
+   * A view enters a row (§5.1 Entering, DB-47, DB-55): a slot it holds is kept, and a row without one holds a pipeline
+   * beyond the 50. A failed row is rebuilt at once. Gives the pipeline, or undefined when building it threw (the row is
+   * marked failed again).
+   */
+  enter(id: string, now: number): RowPipeline | undefined {
+    const row = this.byId.get(id);
+    if (row === undefined) return undefined;
+    if (this.inside !== undefined && this.inside !== row) this.leave(now);
+    if (row.failed !== undefined) {
+      row.failed = undefined;
+      row.pipeline = undefined;
+    }
+    this.extra = row.pipeline === undefined;
+    if (row.pipeline === undefined && !this.open(row, now)) {
+      this.extra = false;
+      return undefined;
+    }
+    this.inside = row;
+    return row.pipeline;
+  }
+
+  /**
+   * The view leaves (§5.1 Entering, DB-55): a pipeline held beyond the 50 joins the order, and the lowest holder by
+   * plain order gives a slot up, which may be the row just left, past DB-51's protection, so the table returns to 50.
+   */
+  leave(now: number): void {
+    const row = this.inside;
+    const extra = this.extra;
+    this.inside = undefined;
+    this.extra = false;
+    if (row === undefined || !extra || row.pipeline === undefined) return;
+    const held = this.rows(now).filter((r) => r.pipeline !== undefined);
+    if (held.length > DEEP_ROWS) this.release(held[held.length - 1] as Row, now);
+  }
+
+  /**
+   * A row's pipeline threw (§5.6): it is dropped, and the row shows its last known state marked failed, in its state
+   * group, until its files grow past what they hold now. A pipeline given up before it caught up leaves no state of
+   * its own (DB-29). The entered row is the view's to leave.
+   */
+  fail(row: Row, now: number): void {
+    row.failed = { size: this.sizeOf(row.found), at: now };
+    row.pipeline = undefined;
+    row.more = false;
+    row.readToEnd = false;
+    row.memo = undefined;
+    if (row === this.inside) this.extra = false;
+  }
+
+  /** Builds a row's pipeline; a build that throws marks it failed (§5.6). */
+  private open(row: Row, now: number): boolean {
+    try {
+      row.pipeline = this.options.open(row.found);
+    } catch {
+      this.fail(row, now);
+      return false;
+    }
+    row.heldSince = now;
+    row.more = false;
+    row.memo = undefined;
+    return true;
+  }
 
   /** The listed rows, best first by the slot order. Each row's rank is taken once per call. */
   rows(now: number): Row[] {
@@ -537,7 +622,7 @@ export class Rows {
       changed = this.discover(now) || changed;
       this.discoveredAt = now;
     }
-    const behind = [...this.byId.values()].some((row) => row.pipeline !== undefined && (!row.caughtUp || row.more));
+    const behind = [...this.byId.values()].some((row) => row !== this.inside && row.pipeline !== undefined && (!row.caughtUp || row.more));
     if (now < this.deepAt || now - this.deepAt >= (behind ? POLL_MS : DEEP_MS)) {
       changed = this.deep(now) || changed;
       this.deepAt = now;
@@ -567,6 +652,8 @@ export class Rows {
       row.found = one;
       row.readToEnd = false;
       if (row.pipeline === undefined && row.releasedSize !== undefined && this.sizeOf(one) > row.releasedSize) row.grown = true;
+      // A failed row is rebuilt once its files grow past their size at the throw, at most every RETRY_MS (§5.6).
+      if (row.failed !== undefined && (now < row.failed.at || now - row.failed.at >= RETRY_MS) && this.sizeOf(one) > row.failed.size) row.failed = undefined;
     }
     for (const [id, row] of this.byId) {
       // Unread this run: kept as it was, but not forever: a folder that stays unreadable lets its rows go once they are
@@ -614,29 +701,31 @@ export class Rows {
    */
   private fill(now: number): void {
     const order = this.rows(now);
-    let holders = order.filter((r) => r.pipeline !== undefined).length;
+    // The entered row's pipeline beyond the 50 holds no slot (DB-55).
+    const slotted = (r: Row) => r.pipeline !== undefined && !(r === this.inside && this.extra);
+    let holders = order.filter(slotted).length;
     // The order is taken once; a row released here ranks as needing a read at once, and would otherwise take the next
     // holder's slot in the same fill (run #72).
     const released = new Set<Row>();
     for (const row of order) {
-      if (row.pipeline !== undefined || released.has(row)) continue;
+      if (row.pipeline !== undefined || released.has(row) || row.failed !== undefined) continue;
       if (holders >= DEEP_ROWS) {
-        const held = order.filter((r) => r.pipeline !== undefined);
+        const held = order.filter(slotted);
         const lowest = held[held.length - 1] as Row;
         const mine = this.rank(row, now);
         const theirs = this.rank(lowest, now);
         if (compare(mine, theirs) >= 0) break; // Rows come best first: none after this one ranks higher.
         const settledIn = lowest.caughtUp && now - lowest.heldSince >= MIN_HOLD_MS;
         if (!settledIn && mine[0] >= theirs[0]) break;
-        this.release(lowest, now);
-        released.add(lowest);
+        // The entered row is never released: the slot the order takes from it, its pipeline becomes the one beyond.
+        if (lowest === this.inside) this.extra = true;
+        else {
+          this.release(lowest, now);
+          released.add(lowest);
+        }
         holders -= 1;
       }
-      row.pipeline = this.options.open(row.found);
-      row.heldSince = now;
-      row.more = false;
-      row.memo = undefined;
-      holders += 1;
+      if (this.open(row, now)) holders += 1;
     }
   }
 
@@ -662,7 +751,7 @@ export class Rows {
    * rows not yet caught up read on from any remainder. Then each candidate read to the end is judged.
    */
   private deep(now: number): boolean {
-    const order = this.rows(now).filter((row) => row.pipeline !== undefined);
+    const order = this.rows(now).filter((row) => row.pipeline !== undefined && row !== this.inside);
     const cold = order.filter((row) => !row.caughtUp);
     const warm = order.filter((row) => row.caughtUp);
     let left = READ_BUDGET;
@@ -671,7 +760,15 @@ export class Rows {
       if (budget <= 0 || row.pipeline === undefined) return;
       // Sized before the read: a write landing during it counts as unread, so the error falls toward one more read (run #72).
       const before = this.sizeOf(row.found);
-      const result = row.pipeline.step(budget);
+      let result: ReturnType<RowPipeline['step']>;
+      try {
+        result = row.pipeline.step(budget);
+      } catch {
+        // A throwing step must not escape the pass (DB-120): the row is marked, and the others read on.
+        this.fail(row, now);
+        changed = true;
+        return;
+      }
       left -= result.bytes;
       row.more = result.more;
       row.memo = undefined;
@@ -690,7 +787,14 @@ export class Rows {
     }
     for (const row of warm) step(row, Math.min(WARM_STEP, left));
     for (const row of cold) if (!row.caughtUp) step(row, left);
-    for (const row of order) changed = this.judge(row, now) || changed;
+    for (const row of order) {
+      try {
+        changed = this.judge(row, now) || changed;
+      } catch {
+        this.fail(row, now);
+        changed = true;
+      }
+    }
     return changed;
   }
 

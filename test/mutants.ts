@@ -30,6 +30,7 @@ const FRAME = 'src/frame.ts';
 const WAVE = 'src/wave.ts';
 const ROWS = 'src/dashboard_rows.ts';
 const VIEW = 'src/dashboard_view.ts';
+const DASH = 'src/dashboard.ts';
 // No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
 // must-die control refuses them. Spawned tests in `test/cli.test.ts` hold the CLI.
 const TTY = 'src/tty.ts';
@@ -5503,7 +5504,7 @@ function count(value: number): string {
   { file: INGEST, name: `a text-only request is never read`, from: `const watched = tools || text.includes('"usage"') ||`, to: `const watched = tools ||` },
   { file: INGEST, name: `a text line is gated`, from: `    if (tools) this.gate.checkMain(line);`, to: `    this.gate.checkMain(line);` },
   { file: VIEW_LINE, name: `the main prompt is never drawn`, from: `  if (view.mainBlocked !== undefined && view.mainBlocked !== null) parts.push(\`main ⏸ BLOCKED \${view.mainBlocked}\`);
-  const faults`, to: `  const faults` },
+`, to: `` },
   { file: INSTALL, name: `the target's own work tree is not checked`, from: `if (own !== undefined && !isNvmClone(own)) return refuse('in_work_tree');`, to: `` },
   { file: INSTALL, name: `every work tree is nvm's clone`, from: `return lstatSync(join(tree, 'nvm.sh'), { throwIfNoEntry: false }) !== undefined;`, to: `return true;` },
   // D151 part 2.
@@ -8337,7 +8338,7 @@ function count(value: number): string {
   { file: ROWS, name: `DA-3: a candidate is never dismissed (DB-49)`, from: `    this.options.discovery.dismiss(row.found.id, row.found.prompts);\n`, to: `` },
   { file: ROWS, name: `DA-3: a candidate is judged before it reads to the end (DB-43)`, from: `if (row.found.prompts.length === 0 || !row.caughtUp || !row.readToEnd) return false;`, to: `if (row.found.prompts.length === 0) return false;` },
   { file: ROWS, name: `DA-3: caught-up rows read first (DB-54)`, from: `const cold = order.filter((row) => !row.caughtUp);\n    const warm = order.filter((row) => row.caughtUp);`, to: `const cold = order.filter((row) => row.caughtUp);\n    const warm = order.filter((row) => !row.caughtUp);` },
-  { file: ROWS, name: `DA-3: rows read in recency order`, from: `const order = this.rows(now).filter((row) => row.pipeline !== undefined);`, to: `const order = this.rows(now).filter((row) => row.pipeline !== undefined).sort((a, b) => b.found.recency - a.found.recency);` },
+  { file: ROWS, name: `DA-3: rows read in recency order`, from: `const order = this.rows(now).filter((row) => row.pipeline !== undefined && row !== this.inside);`, to: `const order = this.rows(now).filter((row) => row.pipeline !== undefined && row !== this.inside).sort((a, b) => b.found.recency - a.found.recency);` },
   { file: ROWS, name: `DA-3: the slot order is recency alone`, from: `    const headless = found.headless ? 1 : 0;\n`, to: `    return [0, 0, 0, -found.recency];\n    const headless = found.headless ? 1 : 0;\n` },
   { file: ROWS, name: `DA-3: the cold half has no bound`, from: `step(row, Math.min(left, coldLeft));`, to: `step(row, left);` },
   { file: ROWS, name: `DA-3: a caught-up row reads past WARM_STEP`, from: `for (const row of warm) step(row, Math.min(WARM_STEP, left));`, to: `for (const row of warm) step(row, left);` },
@@ -8383,7 +8384,7 @@ function count(value: number): string {
   { file: ROWS, name: `DA-3: an unlistable subagents folder reads as none`, from: `      if (listed === undefined) this.unknownNow.add(id);\n`, to: `` },
   { file: ROWS, name: `DA-3: heldSince is not re-based on a step back`, from: `    if (now < this.discoveredAt || now < this.deepAt) for (const row of this.byId.values()) row.heldSince = Math.min(row.heldSince, now);\n`, to: `` },
   { file: ROWS, name: `DA-3: the deep pass waits out a clock step back`, from: `if (now < this.deepAt || now - this.deepAt`, to: `if (now - this.deepAt` },
-  { file: ROWS, name: `DA-3: a row released in a fill can take a slot back in it`, from: `if (row.pipeline !== undefined || released.has(row)) continue;`, to: `if (row.pipeline !== undefined) continue;` },
+  { file: ROWS, name: `DA-3: a row released in a fill can take a slot back in it`, from: `if (row.pipeline !== undefined || released.has(row) || row.failed !== undefined) continue;`, to: `if (row.pipeline !== undefined || row.failed !== undefined) continue;` },
   { file: ROWS, name: `DA-3: candidates ignore the read key (DB-118)`, from: `return [1, 0, read, -found.recency];`, to: `return [1, 0, 0, -found.recency];` },
   { file: ROWS, name: `DA-3: an unread row is kept forever`, from: ` && now - row.found.recency < this.options.windowMs + BLOCKED_HOLD_MS;`, to: `;` },
   { file: ROWS, name: `DA-3: an unknown session is dropped`, from: ` || unknown.has(id))`, to: `)` },
@@ -8447,4 +8448,34 @@ function count(value: number): string {
   { file: VIEW, name: `run #73: an empty window drops its rules`, from: `    body.push(rule(W.waiting, cols, MUTED), plain(\`\${' '.repeat(INDENT)}\${W.nothingWaiting}\`), rule(W.rest, cols, MUTED));\n`, to: `` },
   { file: VIEW, name: `run #73: holders leave out the shut fold`, from: `    if (u.kind === 'fold' && !view.foldOpen) for (const r of [...u.rows, ...u.tucked]) holders.set(r.id, FOLD_STOP);\n`, to: `` },
   { file: WORDS, name: `DB-125: the list's phrases are not fenced`, from: `      ...LIST_FENCED,\n`, to: `` },
+  // DA-5 (dashboard §3, §5.1 Entering, §5.3, §5.4, §5.6): entering, the extra pipeline, failure, keys, the cursor, the view line.
+  { file: ROWS, name: `DA-5: entering frees the slot`, from: `    this.extra = row.pipeline === undefined;\n`, to: `    if (row.pipeline !== undefined) this.release(row, now);\n    this.extra = true;\n` },
+  { file: ROWS, name: `DA-5: leaving releases nothing`, from: `    if (held.length > DEEP_ROWS) this.release(held[held.length - 1] as Row, now);`, to: `` },
+  { file: ROWS, name: `DA-5: leaving spares a holder not caught up`, from: `    if (held.length > DEEP_ROWS) this.release(held[held.length - 1] as Row, now);`, to: `    if (held.length > DEEP_ROWS && (held[held.length - 1] as Row).caughtUp) this.release(held[held.length - 1] as Row, now);` },
+  { file: ROWS, name: `DA-5: the order releases the entered row`, from: `        if (lowest === this.inside) this.extra = true;\n        else {`, to: `        {` },
+  { file: ROWS, name: `DA-5: the deep pass reads the entered row`, from: `const order = this.rows(now).filter((row) => row.pipeline !== undefined && row !== this.inside);`, to: `const order = this.rows(now).filter((row) => row.pipeline !== undefined);` },
+  { file: ROWS, name: `DA-5: a step's throw escapes the pass`, from: `      try {\n        result = row.pipeline.step(budget);\n      } catch {\n        // A throwing step must not escape the pass (DB-120): the row is marked, and the others read on.\n        this.fail(row, now);\n        changed = true;\n        return;\n      }`, to: `      result = row.pipeline.step(budget);` },
+  { file: ROWS, name: `DA-5: a failed row is rebuilt without growing`, from: `(now < row.failed.at || now - row.failed.at >= RETRY_MS) && this.sizeOf(one) > row.failed.size) row.failed = undefined;`, to: `(now < row.failed.at || now - row.failed.at >= RETRY_MS)) row.failed = undefined;` },
+  { file: ROWS, name: `DA-5: a failed row is rebuilt at once on growth`, from: `(now < row.failed.at || now - row.failed.at >= RETRY_MS) && this.sizeOf(one) > row.failed.size) row.failed = undefined;`, to: `this.sizeOf(one) > row.failed.size) row.failed = undefined;` },
+  { file: ROWS, name: `DA-5: a failed row takes a slot at once`, from: `if (row.pipeline !== undefined || released.has(row) || row.failed !== undefined) continue;`, to: `if (row.pipeline !== undefined || released.has(row)) continue;` },
+  { file: ROWS, name: `DA-5: entering keeps the failed mark`, from: `    if (row.failed !== undefined) {\n      row.failed = undefined;\n      row.pipeline = undefined;\n    }\n`, to: `` },
+  { file: DASH, name: `DA-5: an entered step's throw is not caught`, from: `      try {\n        ({ more, changed } = inside.view.step());\n      } catch {\n        this.fault(now);\n        more = false;\n        changed = true;\n      }`, to: `      ({ more, changed } = inside.view.step());` },
+  { file: DASH, name: `DA-5: an entered draw's throw is not caught`, from: `      try {\n        return inside.view.draw(viewport, wallMs);\n      } catch {`, to: `      {\n        return inside.view.draw(viewport, wallMs);\n      } {` },
+  { file: DASH, name: `DA-5: esc always leaves`, from: `if (action === 'close' && !inside.view.closable) {`, to: `if (action === 'close') {` },
+  { file: DASH, name: `DA-5: leaving keeps no cursor`, from: `this.cursors.set(inside.row.found.id, cursor === undefined ? {} : { cursor });`, to: `this.cursors.set(inside.row.found.id, {});` },
+  { file: DASH, name: `DA-5: the cursor follows its place`, from: `    if (cursor !== null && frame.stops.includes(cursor)) return cursor;\n`, to: `` },
+  { file: DASH, name: `DA-5: landing ignores the holders`, from: `    if (holder !== undefined && frame.stops.includes(holder)) return holder;\n`, to: `` },
+  { file: DASH, name: `DA-5: any fold takes the cursor`, from: `    if (cursor !== null && frame.stops.includes(cursor)) return cursor;\n`, to: `    if (cursor !== null && frame.stops.includes(cursor) && !frame.stops.includes(FOLD_STOP)) return cursor;\n    if (frame.stops.includes(FOLD_STOP)) return FOLD_STOP;\n` },
+  { file: DASH, name: `DA-5: elsewhere counts the session you are in`, from: `      if (other === row || other.failed !== undefined) return false;`, to: `      if (other.failed !== undefined) return false;` },
+  { file: DASH, name: `DA-5: elsewhere counts a failed row`, from: `      if (other === row || other.failed !== undefined) return false;`, to: `      if (other === row) return false;` },
+  { file: DASH, name: `DA-5: no last known counts`, from: `const known = row.caughtUp || row.last === undefined ? null : { running: row.last.running, finished: row.last.finished };`, to: `const known = null;` },
+  { file: DASH, name: `DA-5: the deep pass's more asks for a re-poll`, from: `    changed = this.rows.pass(now).changed || changed;\n    return { more, changed };`, to: `    changed = this.rows.pass(now).changed || changed;\n    return { more: more || this.rows.rows(now).some((r) => r.pipeline !== undefined && !r.caughtUp), changed };` },
+  { file: DASH, name: `DA-5: the list's key passes keys through`, from: `    if (this.key) {\n      this.key = false;\n      return;\n    }`, to: `    if (this.key) this.key = false;` },
+  { file: TTY, name: `DA-5: a session's own failure marks the header`, from: `  const machine = surround.failures('')?.machine;`, to: `  const machine = surround.failures('')?.machine ?? surround.failures('a')?.session;` },
+  { file: TTY, name: `DA-5: closable without the agent`, from: `return key === true || (selected !== undefined && selected !== null && this.pipeline.facts.instances.has(selected));`, to: `return key === true || (selected !== undefined && selected !== null);` },
+  { file: VIEW_LINE, name: `DA-5: elsewhere is a notice`, from: "  if (view.elsewhere !== undefined && view.elsewhere > 0) parts.push(`⚠ ${view.elsewhere} elsewhere`);\n  const notes = [...view.notices].sort(", to: "  const notes = [...view.notices, ...(view.elsewhere !== undefined && view.elsewhere > 0 ? [{ kind: 'session', text: `${view.elsewhere} elsewhere` }] : [])].sort(" },
+  { file: VIEW_LINE, name: `DA-5: elsewhere is dropped from the view line`, from: "  if (view.elsewhere !== undefined && view.elsewhere > 0) parts.push(`⚠ ${view.elsewhere} elsewhere`);\n", to: "" },
+  { file: VIEW_LINE, name: `DA-5: a title keeps its tail`, from: `fit(title, budget)`, to: `fitTail(title, budget)` },
+  { file: FRAME, name: `DA-5: the view line ignores the last known counts`, from: `const counts = status.replaying && status.known !== undefined && status.known !== null ? status.known : agentCounts(facts);`, to: `const counts = agentCounts(facts);` },
+  { file: FRAME, name: `DA-5: Status.elsewhere is dropped`, from: `      elsewhere: status.elsewhere ?? 0,\n`, to: `` },
 ];

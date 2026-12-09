@@ -32,6 +32,12 @@ export interface Status {
   readonly keys?: boolean;
   /** The view line's clock, its forms widest first, formatted by the shell from `now` (`clockForms`). Absent, none. */
   readonly clock?: readonly string[];
+  /** Other listed sessions asking, on a dashboard (dashboard §3, §5.4): handed to `ViewState.elsewhere`. */
+  readonly elsewhere?: number;
+  /** The session's title, on a dashboard (§5.1 Identity): handed to `ViewState.title`. */
+  readonly title?: string | null;
+  /** A dashboard row's last known counts (§0): while replaying, the view line reads them, not a half-read fold's. */
+  readonly known?: { readonly running: number; readonly finished: number } | null;
 }
 
 export interface Looks {
@@ -230,7 +236,7 @@ export function frame(
   } catch {
     hinted = false;
   }
-  const counts = agentCounts(facts);
+  const counts = status.replaying && status.known !== undefined && status.known !== null ? status.known : agentCounts(facts);
   const gone = standingEnd(facts, status.mainActive ?? null);
   const notices = [...status.notices, ...(gone === null ? [] : [{ kind: 'ended', text: `session ended: ${gone.reason}` }])];
   const line = viewLine(
@@ -244,6 +250,8 @@ export function frame(
       notices,
       turn: status.turn ?? 0,
       mainBlocked: status.mainBlocked ?? null,
+      elsewhere: status.elsewhere ?? 0,
+      title: status.title ?? null,
       keys: status.keys ?? true,
       keyHint: hinted,
       ...(status.clock === undefined ? {} : { clock: status.clock }),
