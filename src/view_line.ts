@@ -3,11 +3,11 @@
 import { cells, fit, fitTail } from './cells.js';
 
 /** Most severe first. A kind this list doesn't know ranks last: a notice added later must not stop the line. */
-const NOTICE_RANK: readonly string[] = ['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'dropped', 'overridden'];
+export const NOTICE_RANK: readonly string[] = ['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'dropped', 'overridden'];
 /** Information, not a fault: it takes the slot only when nothing is wrong, and carries no ⚠, so ⚠
  *  always means look (D135). Pieces of information take turns with each other, `hooks` first (D169).
  *  A theme field the fence dropped is information too: the theme loaded (recorder spec §6.5). */
-const INFO: readonly string[] = ['hooks', 'dropped', 'overridden'];
+export const INFO: readonly string[] = ['hooks', 'dropped', 'overridden'];
 /** The keys that work, when there is room (spec §7.5); quitting alone when there isn't, since that is
  *  the one a person must find. */
 const KEYS = ['   ←→ pane  ⏎ open  esc back  q quit', '   q quit'];
@@ -51,13 +51,14 @@ export interface ViewState {
 /** The least space between what the line says and its clock. */
 const CLOCK_GAP = 3;
 
-function rank({ kind }: ViewNotice): number {
+/** A notice's place, worst first: the view line's and the dashboard header's one order (§5.2). */
+export function noticeRank({ kind }: ViewNotice): number {
   const at = kind === undefined ? -1 : NOTICE_RANK.indexOf(kind);
   return at === -1 ? NOTICE_RANK.length : at;
 }
 
 export function viewLine(view: ViewState, cols: number): string {
-  const notes = [...view.notices].sort((a, b) => rank(a) - rank(b));
+  const notes = [...view.notices].sort((a, b) => noticeRank(a) - noticeRank(b));
   const parts: string[] = [];
   // Before the notice: a prompt standing open now is what to act on, it is short, and it shows only
   // while it stands. A guess notice can run past a line on its own (D147).

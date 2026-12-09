@@ -6,7 +6,7 @@ import { cells, fit, fitTail } from './cells.js';
 import type { FindingsState } from './project.js';
 import { clean } from './sanitize.js';
 import type { HeaderMark, HeaderSpan } from './style.js';
-import { LABEL_CELLS, LABEL_FLOOR, type ViewNotice } from './view_line.js';
+import { INFO, LABEL_CELLS, LABEL_FLOOR, noticeRank, type ViewNotice } from './view_line.js';
 import { COUNT_WORDS, CUT, LIST_MARKS, LIST_WORDS as W } from './words.js';
 
 /** Rows the list shows before `+n older`: `sessions`' `SESSIONS_SHOWN` (`sessions.ts`), which a stage cannot import (DB-71). */
@@ -137,12 +137,18 @@ export interface ListView {
   readonly scroll: number;
 }
 
+/** Lines are the cells' text with no cut: at very narrow widths a row can run past `cols`, and `composeList` cuts it
+ *  there, with its spans (§5.1 Narrowing: "a line still too long is cut at the width"). */
 export interface ListFrame {
   readonly lines: readonly string[];
   readonly spans: readonly (readonly HeaderSpan[])[];
   /** The cursor's stops in display order: session rows, the headless row and the fold, never a rule or a door line. */
   readonly stops: readonly string[];
   readonly scroll: number;
+  /** Listed sessions drawn as no row of their own, by the stop that holds them: `FOLD_STOP` behind the shut fold,
+   *  `HEADLESS_STOP` inside the shut headless row. DA-5 lands a cursor or an entered session there (DB-98); an id in
+   *  neither `stops` nor here was cut by the cap or has left the list. */
+  readonly holders: ReadonlyMap<string, string>;
 }
 
 // --- Units: what takes a place in the list -------------------------------------------------------------
@@ -150,7 +156,7 @@ export interface ListFrame {
 type Unit =
   | { readonly kind: 'row'; readonly row: ListRow; readonly expanded: boolean }
   | { readonly kind: 'headless'; readonly rows: readonly ListRow[] }
-  | { readonly kind: 'fold'; readonly rows: readonly ListRow[] };
+  | { readonly kind: 'fold'; readonly rows: readonly ListRow[]; readonly tucked: readonly ListRow[] };
 
 const BOLD: HeaderMark = { emphasis: 'bold' };
 const MUTED: HeaderMark = { emphasis: 'muted' };
@@ -171,15 +177,18 @@ function stopOf(unit: Unit): string {
 /**
  * Every unit in display order (§5.1): the six groups; within one, newest first-line time first. The headless row sits
  * in the group of its worst state, by its newest session (DB-97); expanded headless rows sit by their own (DB-107).
- * Ended interactive rows fold, fault rows apart and just above the fold line (DB-85, DB-98); an expanded ended headless
- * session folds too (DB-113). The open fold's rows follow its line.
+ * Ended interactive rows fold, fault rows apart and just above the fold line (DB-85, DB-98). The fold holds interactive
+ * sessions only: its line, count and sums are theirs. An expanded ended headless session is drawn inside the open fold
+ * and hidden behind a shut one (DB-113), never counted in it (run #73); with no interactive row ended there is no fold,
+ * and it sits in the ended group as any expanded row does (DB-107).
  */
 function units(view: ListView): Unit[] {
   const headless = view.rows.filter((r) => r.headless);
   const loose: Unit[] = [];
   const folded: ListRow[] = [];
+  const tucked: ListRow[] = [];
   const consider = (row: ListRow, expanded: boolean) => {
-    if (row.state === 'ended' && !faulty(row)) folded.push(row);
+    if (row.state === 'ended' && !faulty(row)) (expanded ? tucked : folded).push(row);
     else loose.push({ kind: 'row', row, expanded });
   };
   for (const row of view.rows) if (!row.headless) consider(row, false);
@@ -187,18 +196,22 @@ function units(view: ListView): Unit[] {
     loose.push({ kind: 'headless', rows: headless });
     if (view.headlessOpen) for (const row of headless) consider(row, true);
   }
+  if (folded.length === 0) for (const row of tucked) loose.push({ kind: 'row', row, expanded: true });
   const time = (u: Unit) => (u.kind === 'row' ? (u.row.firstLineAt ?? -Infinity) : u.kind === 'headless' ? newest(u.rows) : -Infinity);
   loose.sort((a, b) => rank(stateOf(a)) - rank(stateOf(b)) || time(b) - time(a) || stopOf(a).localeCompare(stopOf(b)));
   if (folded.length === 0) return loose;
   const order = (a: ListRow, b: ListRow) => (b.firstLineAt ?? -Infinity) - (a.firstLineAt ?? -Infinity) || a.id.localeCompare(b.id);
   const inside = [...folded].sort(order);
-  return [...loose, { kind: 'fold', rows: inside }, ...(view.foldOpen ? inside.map((row): Unit => ({ kind: 'row', row, expanded: row.headless })) : [])];
+  const under = [...tucked].sort(order);
+  const open = view.foldOpen ? [...inside.map((row): Unit => ({ kind: 'row', row, expanded: false })), ...under.map((row): Unit => ({ kind: 'row', row, expanded: true }))] : [];
+  return [...loose, { kind: 'fold', rows: inside, tucked: under }, ...open];
 }
 
-/** The cap's protection (DB-71, DB-113): asking, then your turn, then stalled, then failed and hook-fault rows; an
- *  expanded headless row and the fold are not protected. */
+/** The cap's protection (DB-71, DB-113): asking, then your turn, then stalled, then failed and hook-fault rows, ended
+ *  ones included, since they stay outside the fold so `n unknown` points at rows you can see (DB-69, DB-98); an expanded
+ *  headless row, the fold and the fold's rows are not protected. */
 function protection(unit: Unit): number {
-  if (unit.kind === 'fold' || (unit.kind === 'row' && (unit.expanded || unit.row.state === 'ended'))) return 4;
+  if (unit.kind === 'fold' || (unit.kind === 'row' && (unit.expanded || (unit.row.state === 'ended' && !faulty(unit.row))))) return 4;
   const rows = unit.kind === 'row' ? [unit.row] : unit.rows;
   const at = ['asking', 'your-turn', 'stalled'].indexOf(worst(rows));
   return at >= 0 ? at : rows.some(faulty) ? 3 : 4;
@@ -207,7 +220,8 @@ function protection(unit: Unit): number {
 /** Sessions a unit left out stands for: a shut fold or a folded headless row hides its sessions in one line. */
 function sessions(unit: Unit, view: ListView): number {
   if (unit.kind === 'row') return 1;
-  return (unit.kind === 'headless' ? view.headlessOpen : view.foldOpen) ? 0 : unit.rows.length;
+  if (unit.kind === 'headless') return view.headlessOpen ? 0 : unit.rows.length;
+  return view.foldOpen ? 0 : unit.rows.length + unit.tucked.length;
 }
 
 /** The units the cap keeps, in display order, and the sessions left out (§5.1 Cap). */
@@ -266,16 +280,19 @@ export function tokens(value: number): string {
   return `${(value / 1_000_000).toFixed(1)}M`;
 }
 
-/** A sum's mark: `~` when any meter is estimated, when some rows have no settled facts, or when any is a last known state (DB-58). */
-const approx = (rows: readonly ListRow[]) => rows.some((r) => !r.settled || r.stale || r.spend?.estimated === true);
+/** A sum is short when some of its sessions have no settled facts or show a last known state (DB-58): its counts and
+ *  spend read `~`. A row's own spend reads `~` only for an estimated meter (§5.1 Spend), as do a sum's. */
+const short = (rows: readonly ListRow[]) => rows.some((r) => !r.settled || r.stale);
+const estimated = (rows: readonly ListRow[]) => rows.some((r) => r.spend?.estimated === true);
 
-function spendOf(rows: readonly ListRow[]): string {
+/** @param unit The headless row or the fold, whatever its size: a one-session sum is still a sum (run #73). */
+function spendOf(rows: readonly ListRow[], unit: boolean): string {
   const known = rows.filter((r) => r.settled && r.spend !== null);
   if (known.length === 0) return W.counting;
   const spends = known.map((r) => r.spend as Spend);
   if (!spends.some((s) => s.available)) return `— ${W.agentTok}`;
   const total = spends.reduce((sum, s) => sum + (s.available ? s.total : 0), 0);
-  return `${approx(rows) ? '~' : ''}${tokens(total)} ${W.agentTok}`;
+  return `${estimated(rows) || (unit && short(rows)) ? '~' : ''}${tokens(total)} ${W.agentTok}`;
 }
 
 interface Counts {
@@ -283,10 +300,10 @@ interface Counts {
   readonly finished: string | null;
 }
 
-function countsOf(rows: readonly ListRow[]): Counts {
+function countsOf(rows: readonly ListRow[], unit: boolean): Counts {
   const known = rows.filter((r) => r.settled && r.counts !== null);
   if (known.length === 0) return { running: `${rows.reduce((sum, r) => sum + r.agents, 0)} ${W.agents}`, finished: null };
-  const mark = rows.length > 1 && approx(rows) ? '~' : '';
+  const mark = unit && short(rows) ? '~' : '';
   const sum = (key: 'running' | 'finished') => known.reduce((s, r) => s + (r.counts as NonNullable<ListRow['counts']>)[key], 0);
   return { running: `${mark}${sum('running')}`, finished: `${mark}${sum('finished')}` };
 }
@@ -322,8 +339,8 @@ function drawn(unit: Unit, view: ListView, cols: number): Drawn {
       id: row.id.slice(0, 8),
       name: identity(row, cols),
       attention: attention(row),
-      counts: countsOf([row]),
-      spend: spendOf([row]),
+      counts: countsOf([row], false),
+      spend: spendOf([row], false),
       age: WAITING.includes(row.state) ? '' : row.ages.row,
       muted: row.state === 'ended',
     };
@@ -331,16 +348,17 @@ function drawn(unit: Unit, view: ListView, cols: number): Drawn {
   const { rows } = unit;
   if (unit.kind === 'headless') {
     const state = worst(rows);
-    const lead = rows.filter((r) => r.state === state || r.failed).map(attention)[0];
+    const needy = state === 'asking' || state === 'stalled' ? rows.find((r) => r.state === state && !r.failed) : undefined;
+    const lead = needy ?? rows.find((r) => r.failed);
     const age = [...rows].sort((a, b) => b.recency - a.recency)[0] as ListRow;
     return {
       unit,
       mark: markOf(state),
       id: '',
       name: { text: `${rows.length} ${W.headless}`, tail: false },
-      attention: (['asking', 'stalled'] as ListState[]).includes(state) || rows.some((r) => r.failed) ? (lead ?? plain('')) : plain(''),
-      counts: countsOf(rows),
-      spend: spendOf(rows),
+      attention: lead === undefined ? plain('') : attention(lead),
+      counts: countsOf(rows, true),
+      spend: spendOf(rows, true),
       age: WAITING.includes(state) ? '' : age.ages.row,
       muted: state === 'ended',
     };
@@ -352,8 +370,8 @@ function drawn(unit: Unit, view: ListView, cols: number): Drawn {
     id: '',
     name: { text: `${view.foldOpen ? LIST_MARKS.foldOpen : LIST_MARKS.foldShut} ${rows.length} ${W.ended}`, tail: false },
     attention: plain(''),
-    counts: countsOf(rows),
-    spend: spendOf(rows),
+    counts: countsOf(rows, true),
+    spend: spendOf(rows, true),
     age: last.ages.ended ?? last.ages.row,
     muted: true,
   };
@@ -461,16 +479,23 @@ function word(back: Back, findings: Findings): string | null {
   return `${findings.count}${findings.cut ? '+' : ''} ${COUNT_WORDS.reported}`;
 }
 
-/** A line cut at its end with `…`, never between a `+` and its number (DB-84). */
+/** A line cut at its end with `…`, never between a `+` and its number (DB-84), and never on a `+` standing alone,
+ *  which reads as a cut count (`main +…`, run #73). */
 function cutLine(text: string, room: number): string {
   if (cells(text) <= room) return text;
   const shown = fit(text, room);
-  const kept = shown.slice(0, -CUT.length);
+  let kept = shown.slice(0, -CUT.length);
   const next = text.slice(kept.length);
   const start = kept.lastIndexOf(' ') + 1;
   const token = kept.slice(start) + next.slice(0, Math.max(0, next.search(/\s|$/)));
-  return !next.startsWith(' ') && token.includes('+') ? `${kept.slice(0, start).trimEnd()}${CUT}` : shown;
+  if (!next.startsWith(' ') && token.includes('+')) kept = kept.slice(0, start);
+  kept = kept.trimEnd();
+  if (kept.endsWith('+')) kept = kept.slice(0, kept.lastIndexOf(' ') + 1).trimEnd();
+  return `${kept}${CUT}`;
 }
+
+/** A caller's index as a whole number: NaN, an infinity or a negative reads as 0, so a bad value draws, never blanks. */
+const whole = (n: number | undefined) => (n !== undefined && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
 
 /**
  * A waiting row's door line (§5.1, DB-101): its parts in priority order, long words at `WIDE` columns and up, short
@@ -478,7 +503,7 @@ function cutLine(text: string, room: number): string {
  * first, the findings, then the line from its end. Null when the row draws none (DB-96).
  */
 export function doorLine(row: ListRow, cols: number): string | null {
-  if (!WAITING.includes(row.state) || row.headless) return null;
+  if (!WAITING.includes(row.state)) return null;
   if (!row.settled || row.door === null) return W.counting;
   const long = cols >= WIDE;
   const room = cols - INDENT;
@@ -503,7 +528,6 @@ export function doorLine(row: ListRow, cols: number): string | null {
 /** The keys, long then short (DB-28, DB-103). */
 const LIST_KEYS = ['   ↑↓ ⏎ ? key  q quit', '   ⏎ ? q'];
 const CLOCK_GAP = 3;
-const INFO: readonly string[] = ['hooks', 'dropped', 'overridden'];
 
 /** A strip glyph (DB-86, DB-95, DB-107): asking first, since the header counts it; then a fault, since a failed row never
  *  asks (§5.6) and `n unknown` counts it; then the row's state, the headless row's worst. */
@@ -537,13 +561,15 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell {
   const strip = all
     .filter((u) => !(u.kind === 'row' && u.expanded) && u.kind !== 'fold' && stateOf(u) !== 'ended')
     .map((u) => glyph(u.kind === 'row' ? [u.row] : u.rows));
-  const notes = view.notices.map((n) => ({ ...n, text: clean(n.text) }));
+  const notes = view.notices.map((n) => ({ ...n, text: clean(n.text) })).sort((a, b) => noticeRank(a) - noticeRank(b));
   const faults = notes.filter((n) => n.kind === undefined || !INFO.includes(n.kind));
   const turning = faults.length > 0 ? faults : notes;
-  const at = turning.length === 0 ? 0 : (view.turn ?? 0) % turning.length;
+  const at = turning.length === 0 ? 0 : whole(view.turn) % turning.length;
   const shown = turning[at];
   const notice = shown === undefined ? null : `${faults.length > 0 ? '⚠ ' : ''}${shown.text}${turning.length > 1 ? ` (${at + 1}/${turning.length})` : ''}`;
-  const clocks = (view.clock ?? []).filter((c) => c !== '');
+  const given = (view.clock ?? []).filter((c) => c !== '');
+  // The forms by meaning, not by index: the widest, then the narrowest (the time alone), then none (DB-103).
+  const clocks = [given[0], given[given.length - 1]];
 
   /** One narrowing step: the keys' form, the long window, the clock's form, the strip's glyphs, `n your turn`, the title. */
   interface Step {
@@ -609,16 +635,21 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell {
 /** The list's key, behind `?` (§5.3): the marks, the count, the words a row and a door line use. */
 export const LIST_KEY: readonly string[] = [
   ` ${LIST_MARKS.asking} ${W.asking}: a prompt waits on you; ⚠ n ${W.asking} counts these alone`,
-  ` ${LIST_MARKS.yourTurn} ${W.yourTurn}: the turn is over and nothing runs`,
+  ` ${LIST_MARKS.yourTurn} ${W.yourTurn}: the turn has ended and waits for your prompt`,
   ` ${LIST_MARKS.stalled} ${W.stalled}: an agent quiet 10 min; marked, not counted`,
   ` ${LIST_MARKS.live} at work: written in the last 10 min`,
-  ` strip: one glyph per session not ended; ${LIST_MARKS.open} open, ${LIST_MARKS.fault} failed or a hook fault`,
-  ` ${W.counting}: not read yet · ${W.agents}: files found before a read · catching up: being read`,
-  ` ${W.agentTok}: the agents' tokens, not the main thread's · ~ estimated or partly unread`,
-  ` n ${W.headless}: headless sessions, one row, ⏎ opens · ${LIST_MARKS.foldShut} n ${W.ended}: ended sessions, ⏎ opens`,
-  ` n ${W.unknown}: rows the header cannot vouch for (counting, failed, a hook fault)`,
-  ` door lines: ${W.asks}, ${W.working}, ${W.nothingWorking}, ${W.turnOver}, ${W.back} ${W.sincePrompt}, ${W.last}`,
-  ` findings: 31 ${COUNT_WORDS.reported}, 31+ a floor, ${COUNT_WORDS.pending}, ${COUNT_WORDS.uncounted} · ${W.noRoom}: a taller pane shows them`,
+  ` strip: a glyph per session not ended; ${LIST_MARKS.open} open, ${LIST_MARKS.fault} failed or hook fault`,
+  ` ${W.counting}: not read yet · ${W.agents}: files found before a read`,
+  ` catching up: the entered session is still being read`,
+  ` ${W.agentTok}: the agents' tokens, not the main thread's`,
+  ` ~ on spend: a meter estimated; on a sum: some sessions unread or not current`,
+  ` n ${W.headless}: headless sessions in one row · ⏎ opens it`,
+  ` ${LIST_MARKS.foldShut} n ${W.ended}: ended sessions in one line · ⏎ opens it`,
+  ` n ${W.unknown}: rows the header cannot vouch for: counting, failed, hook fault`,
+  ` door lines: ${W.asks}, ${W.working}, ${W.nothingWorking}, ${W.turnOver},`,
+  `   ${W.back} ${W.sincePrompt}, ${W.last}`,
+  ` findings: 31 ${COUNT_WORDS.reported}, 31+ a floor, ${COUNT_WORDS.pending}, ${COUNT_WORDS.uncounted}`,
+  ` ${W.noRoom}: door lines left out; a taller pane shows them`,
 ];
 
 // --- The frame -----------------------------------------------------------------------------------------------
@@ -639,10 +670,21 @@ export function listFrame(view: ListView, cols: number, height: number): ListFra
   const top = header(view, all, cols);
   const { shown, older } = capped(all, view);
   const stops = shown.map(stopOf);
+  const holders = new Map<string, string>();
+  for (const u of all) {
+    if (u.kind === 'headless' && !view.headlessOpen) for (const r of u.rows) holders.set(r.id, HEADLESS_STOP);
+    if (u.kind === 'fold' && !view.foldOpen) for (const r of [...u.rows, ...u.tucked]) holders.set(r.id, FOLD_STOP);
+  }
   const body: Cell[] = [];
+  // Where the cursor's row sits in the body, recorded as it is pushed (run #73: sniffing text took the fold line for a
+  // door line). Its door line needs no keeping: door lines draw only when every waiting row and its door line fit in
+  // body lines 1 to height − 3 (the height rule above), so with the cursor's row in view its door line is too.
+  let cursorAt = -1;
   if (view.key) {
     body.push(...LIST_KEY.map(plain));
   } else if (view.rows.length === 0) {
+    // The rules stay even with nothing listed, so the zones never move (DB-77).
+    body.push(rule(W.waiting, cols, MUTED), plain(`${' '.repeat(INDENT)}${W.nothingWaiting}`), rule(W.rest, cols, MUTED));
     body.push(plain(`${' '.repeat(INDENT)}no sessions in the last ${clean(view.since)}`));
   } else {
     const waiting = shown.filter((u) => WAITING.includes(stateOf(u)));
@@ -660,7 +702,9 @@ export function listFrame(view: ListView, cols: number, height: number): ListFra
     if (waiting.length === 0) body.push(plain(`${' '.repeat(INDENT)}${W.nothingWaiting}`));
     for (const d of cells_) {
       if (d.unit === rest[0]) body.push(rule(W.rest, cols, MUTED));
-      body.push(lineOf(d, cols_, stopOf(d.unit) === view.cursor));
+      const mine = stopOf(d.unit) === view.cursor;
+      if (mine) cursorAt = body.length;
+      body.push(lineOf(d, cols_, mine));
       const door = doors.get(d.unit) ?? null;
       const kind = stateOf(d.unit);
       if (door !== null && (show === 'all' || (show === 'your-turn' && kind === 'your-turn'))) {
@@ -672,11 +716,10 @@ export function listFrame(view: ListView, cols: number, height: number): ListFra
   }
   // The cursor's row, and its door line when it draws one, stay in view.
   const room = Math.max(0, height - 1);
-  const at = view.key ? -1 : body.findIndex((line) => line.text.startsWith('▸'));
-  const span = at >= 0 && body[at + 1]?.text.startsWith(' '.repeat(INDENT)) === true && body[at + 1]?.spans[0]?.mark === MUTED ? 2 : 1;
-  let scroll = Math.min(Math.max(0, view.scroll), Math.max(0, body.length - room));
+  const at = cursorAt;
+  let scroll = Math.min(whole(view.scroll), Math.max(0, body.length - room));
   if (at >= 0 && at < scroll) scroll = at;
-  if (at >= 0 && at + span > scroll + room) scroll = Math.max(0, at + span - room);
+  if (at >= 0 && at + 1 > scroll + room) scroll = Math.max(0, at + 1 - room);
   const visible = body.slice(scroll, scroll + room);
-  return { lines: [top.text, ...visible.map((l) => l.text)], spans: [top.spans, ...visible.map((l) => l.spans)], stops, scroll };
+  return { lines: [top.text, ...visible.map((l) => l.text)], spans: [top.spans, ...visible.map((l) => l.spans)], stops, scroll, holders };
 }

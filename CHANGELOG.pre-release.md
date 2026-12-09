@@ -32,7 +32,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   your turn's only, or none, and the rule says `no room for details`); the fleet strip; the header's
   narrowing; and the list key behind `?`. Spend reads `412k agent tok`, the spec's whole thousands, not the
   meter's `412.0k`. The list's words are `LIST_WORDS` in `words.ts`, kept out of the theme fence: fencing
-  `back` and `last` would refuse ordinary theme labels.
+  `back` and `last` would refuse ordinary theme labels. After review run #73 (tag `da4rev-1208-957ca7`: code-auditor,
+  logic-error-detector, a general-purpose reviewer): an ended failed or hook-fault row is protected by the cap, as
+  `n unknown` needs; an expanded headless session that asks draws its own door line; the fold counts and sums
+  interactive sessions only, and an expanded ended headless session is drawn inside it, or in the ended group when
+  no interactive row has ended; the headless row leads with its worst need, never the first row given; counts take
+  `~` only from a short sum (a one-session sum included), and a row's own spend only from an estimated meter;
+  header notices take the view line's rank (`noticeRank`, `INFO` now exported from `view_line.ts`); clock forms are
+  taken by meaning; a cut never ends on a `+` standing alone; a NaN scroll or turn draws as 0; an empty window keeps
+  both rules; the key fits 80 columns; and `ListFrame.holders` names the stop that hides each folded session, for
+  DA-5's cursor.
 - **A muted carrier for the list** (`src/style.ts`, `src/compose.ts`; DB-104). `EmphasisMark` takes `muted`,
   drawn in the fixed grey an unpainted pane's muted words use, and in the terminal's own ink at 16 colours (a
   stated limit, as D262's grey). `composeList` lays the list's lines with their spans, cut with the line; it

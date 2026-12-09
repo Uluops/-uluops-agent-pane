@@ -89,9 +89,12 @@ test('DA-4: WAITING ON YOU is bold with a waiting row and muted with none; EVERY
   assert.equal(styleOf({ emphasis: 'bold' }, 'truecolor').fg, undefined);
 });
 
-test('DA-4: an empty window reads no sessions in the last <since>', () => {
+test('DA-4: an empty window keeps both rules and reads no sessions in the last <since> (DB-77; run #73: rules dropped)', () => {
   const f = frame(view([], { since: '3d' }));
-  assert.deepEqual(body(f), [`${' '.repeat(INDENT)}no sessions in the last 3d`]);
+  assert.equal(rule(f, 'WAITING ON YOU'), 1);
+  assert.equal(f.lines[2], `${' '.repeat(INDENT)}nothing waiting`);
+  assert.equal(rule(f, 'EVERYTHING ELSE'), 3);
+  assert.equal(f.lines[4], `${' '.repeat(INDENT)}no sessions in the last 3d`);
   assert.deepEqual(f.stops, []);
 });
 
@@ -372,6 +375,9 @@ test('DA-4: a door line narrows by DB-84\'s order and never cuts a + from its nu
   assert.equal(doorLine(ask, 120), 'main thread asks · working: Dieter Rams, chain-tracer +1');
   assert.equal(doorLine(ask, room('main asks · Dieter Rams +2…')), 'main asks · Dieter Rams +2…', 'a cut after +2 keeps it whole');
   assert.equal(doorLine(ask, room('main asks · Dieter Rams +…')), 'main asks · Dieter Rams…', 'a cut inside +2 drops it whole');
+  const many = ASK({ main: true, agents: 0, agent: null }, ['Dieter Rams'], 13);
+  assert.equal(doorLine(many, 80), 'main asks · Dieter Rams +12 working');
+  assert.equal(doorLine(many, room('main asks · Dieter Rams +1…')), 'main asks · Dieter Rams…', 'a cut inside +12 never reads +1');
 });
 
 // --- The height rule ---------------------------------------------------------------------------------------------
@@ -446,7 +452,7 @@ test('DA-4: strip glyphs: ⏸ attention, – muted, ◇ for a failed or hook-fau
   assert.deepEqual(marked(f, 0, '–'), { emphasis: 'muted' });
 });
 
-test('DA-4: no strip or fold glyph means one thing here and another in the header, or looks like it (DB-108; control: · for open)', () => {
+test('DA-4: strip glyphs differ by code point and avoid the header\'s own marks (DB-95; control: · for open). Look-alikes (– − —) are for the live-frame read, DB-115', () => {
   const glyphs = [LIST_MARKS.asking, LIST_MARKS.yourTurn, LIST_MARKS.stalled, LIST_MARKS.live, LIST_MARKS.open, LIST_MARKS.fault];
   assert.equal(new Set(glyphs).size, glyphs.length, 'every strip glyph differs, so NO_COLOR still tells them apart');
   for (const g of [LIST_MARKS.open, LIST_MARKS.fault]) assert.ok(!['·', '?', '○', '—', '-', '⚠', '…'].includes(g), g);
@@ -586,4 +592,113 @@ test('DA-4: a row showing its last known state is stale; its sums take ~ (DB-58)
 
 test('DA-4: REST_MIN, STRIP_MAX and the cap are the spec\'s constants', () => {
   assert.deepEqual([REST_MIN, STRIP_MAX, LIST_SHOWN], [3, 20, 20]);
+});
+
+// --- Review run #73 (tag da4rev-1208-957ca7): each fix with its control ---------------------------------------------
+
+test('run #73: a failed or hook-fault row that has ended is kept above the cap (DB-69, DB-98; control: ended unprotected)', () => {
+  const live = Array.from({ length: 20 }, (_, n) => row({ id: sid(`a${String(n).padStart(7, '0')}`) }));
+  const bad = row({ id: sid('0f0f0f0f'), state: 'ended', failed: true, firstLineAt: 0 });
+  const hook = row({ id: sid('0e0e0e0e'), state: 'ended', hookFault: 'hooks failed to record', firstLineAt: 0 });
+  const f = frame(view([...live, bad, hook]), 120, 80);
+  assert.ok(f.stops.includes(bad.id) && f.stops.includes(hook.id));
+  assert.match(f.lines[0] as string, /2 unknown/);
+  assert.equal(f.lines.at(-1), `${' '.repeat(INDENT)}+2 older`, 'two live rows give way instead');
+});
+
+test('run #73: an expanded headless session that asks draws its own door line (DB-97, DB-107; control: headless rows draw none)', () => {
+  const ask = row({ id: sid('d1d1d1d1'), headless: true, state: 'asking', ages: { agentBlocked: '9s' }, door: { ...NO_DOOR, asks: { main: false, agents: 1, agent: 'Explore' } } });
+  assert.equal(doorLine(ask, 120), 'Explore asks · nothing working');
+  const f = frame(view([ask], { headlessOpen: true }));
+  assert.equal(f.lines[indexOf(f, ask.id) + 1], `${' '.repeat(INDENT)}Explore asks · nothing working`);
+  const shut = frame(view([ask]));
+  assert.ok(!shut.lines.some((l) => l.includes('Explore asks')), 'the summary row draws none');
+});
+
+test('run #73: the fold counts interactive sessions only; an expanded ended headless session is drawn inside it, never summed (DB-85, DB-113)', () => {
+  const live = row({ id: sid('01010101') });
+  const ghost = row({ id: sid('d9d9d9d9'), headless: true, state: 'ended', endedAt: 5, counts: { running: 0, finished: 7 } });
+  const alone = frame(view([live, ghost], { headlessOpen: true }));
+  assert.ok(!alone.lines.some((l) => / \d+ ended/.test(l)), 'no interactive row ended: no fold');
+  assert.ok(indexOf(alone, ghost.id) > indexOf(alone, live.id), 'it sits in the ended group');
+  const ended = row({ id: sid('e1e1e1e1'), state: 'ended', endedAt: 9, counts: { running: 0, finished: 3 } });
+  const shut = frame(view([live, ghost, ended], { headlessOpen: true }));
+  assert.match(shut.lines.find((l) => l.slice(INDENT).startsWith('+ 1 ended')) as string, / 0 running · 3 finished /);
+  assert.equal(indexOf(shut, ghost.id), -1, 'hidden behind the shut fold');
+  assert.equal(shut.holders.get(ghost.id), FOLD_STOP);
+  const open = frame(view([live, ghost, ended], { headlessOpen: true, foldOpen: true }));
+  const fold = open.lines.findIndex((l) => l.slice(INDENT).startsWith('− 1 ended'));
+  assert.deepEqual([indexOf(open, ended.id), indexOf(open, ghost.id)], [fold + 1, fold + 2]);
+});
+
+test('run #73: the headless row leads with its worst need, then a failure, whatever the input order (DB-21)', () => {
+  const ask = row({ id: sid('d1d1d1d1'), headless: true, state: 'asking', ages: { agentBlocked: '9s' } });
+  const bad = row({ id: sid('d2d2d2d2'), headless: true, state: 'open', failed: true });
+  const work = row({ id: sid('d3d3d3d3'), headless: true, state: 'live', door: { ...NO_DOOR, working: { titles: ['Explore'], count: 1 }, newest: 'Explore' } });
+  const lineFor = (rows: ListRow[]) => frame(view(rows)).lines.find((l) => /\d headless/.test(l)) as string;
+  for (const rows of [[ask, bad], [bad, ask]]) assert.match(lineFor(rows), /⏸ BLOCKED 9s/);
+  for (const rows of [[work, bad], [bad, work]]) assert.match(lineFor(rows), /⚠ failed to read/);
+});
+
+test('run #73: counts take ~ only from a short sum, a sum of one included; spend from a meter, or a short sum (DB-58, §5.1 Spend)', () => {
+  const est = row({ id: sid('d1d1d1d1'), headless: true, state: 'open', spend: { total: 9000, estimated: true, available: true } });
+  assert.match(frame(view([est, { ...est, id: sid('d2d2d2d2') }])).lines.find((l) => l.includes('2 headless')) as string, / 2 running · 4 finished +~18k agent tok/);
+  const staleOne = row({ id: sid('e1e1e1e1'), state: 'ended', stale: true });
+  assert.match(frame(view([staleOne])).lines.find((l) => l.includes('1 ended')) as string, /~1 running · ~2 finished +~12k agent tok/);
+  const released = row({ id: sid('01010101'), stale: true });
+  assert.match(lineOf(frame(view([released])), released.id) as string, / 1 running · 2 finished +12k agent tok/, 'a row\'s own spend: a meter only');
+});
+
+test('run #73: the cursor\'s row stays in view above the fold at any height (control: the fold line read as a door line)', () => {
+  const live = row({ id: sid('01010101') });
+  const ended = row({ id: sid('e1e1e1e1'), state: 'ended' });
+  for (const height of [2, 3, 4]) {
+    const f = frame(view([live, ended], { cursor: live.id }), 80, height);
+    assert.ok(f.lines.some((l) => l.startsWith('▸')), `${height}: ${f.lines.join(' | ')}`);
+  }
+});
+
+test('run #73: the list key fits 80 columns', () => {
+  for (const line of LIST_KEY) assert.ok(cells(line) <= 80, `${cells(line)}: ${line}`);
+});
+
+test('run #73: header notices take the view line\'s rank (§5.2; control: input order)', () => {
+  const f = frame(view([row()], { notices: [{ kind: 'report', text: 'report unreadable' }, { kind: 'source', text: 'source unknown' }] }));
+  assert.match(f.lines[0] as string, /⚠ source unknown \(1\/2\)/);
+});
+
+test('run #73: clock forms are taken by meaning: one form is the time, kept before the strip goes (DB-103)', () => {
+  const rows = sheet();
+  for (const clock of [['08:54'], ['', '08:54']]) {
+    for (let w = 120; w >= 40; w -= 1) {
+      const l = frame(view(rows, { clock }), w).lines[0] as string;
+      if (/⏸››◌/.test(l) || /⏸\+\d/.test(l)) assert.ok(l.endsWith('08:54'), `${JSON.stringify(clock)} at ${w}: ${l}`);
+    }
+  }
+});
+
+test('run #73: a cut never ends on a + standing alone (control: main +…)', () => {
+  const r = ASK({ main: true, agents: 2, agent: null }, []);
+  for (let room = 4; room <= 26; room += 1) {
+    const line = doorLine(r, INDENT + room) as string;
+    assert.doesNotMatch(line, /\+\s*…$/, `${room}: ${line}`);
+    assert.ok(cells(line) <= room, `${room}: ${line}`);
+  }
+});
+
+test('run #73: a NaN or negative scroll or turn draws as 0 (control: NaN blanks the list)', () => {
+  const f = frame(view(sheet(), { scroll: Number.NaN, turn: Number.NaN, notices: [{ kind: 'drift', text: 'hooks refused' }] }), 120, 10);
+  assert.equal(f.scroll, 0);
+  assert.equal(f.lines.length, 10);
+  assert.match(f.lines[0] as string, /hooks refused/);
+  assert.equal(frame(view(sheet(), { scroll: -4 }), 120, 10).scroll, 0);
+});
+
+test('run #73: holders name the stop that holds each folded session, for DA-5 (DB-98)', () => {
+  const rows = sheet();
+  const f = frame(view(rows));
+  for (const r of rows.filter((x) => x.headless)) assert.equal(f.holders.get(r.id), HEADLESS_STOP);
+  for (const r of rows.filter((x) => x.state === 'ended')) assert.equal(f.holders.get(r.id), FOLD_STOP);
+  assert.equal(f.holders.size, 5);
+  assert.equal(frame(view(rows, { headlessOpen: true, foldOpen: true })).holders.size, 0);
 });
