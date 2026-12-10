@@ -254,9 +254,11 @@ test('DA-5: the entered pipeline throwing leaves to the list with the row failed
   assert.equal(s.d.cursorAt, 'a', 'the cursor on it');
 });
 
-test('DA-5: the entered grid throwing keeps the row’s facts: it still asks, marked view failed, until a good draw (Alex 2026-12-09)', () => {
+test('DA-5: the entered grid throwing keeps the row’s facts: it still asks, marked view failed beside its need, until a good draw (Alex 2026-12-09)', () => {
   // Controls: a grid throw failing the row (mutant "a grid throw fails the row") drops it out of `⚠ n asking`; no
-  // mark (mutant "a grid throw leaves no mark"); a mark that a good draw keeps (mutant "a good draw keeps the mark").
+  // mark (mutant "a grid throw leaves no mark"); a mark that a good draw keeps (mutant "a good draw keeps the mark");
+  // the mark only where no need leads (mutant "view failed hides behind a need"); counted in `n unknown` (mutant
+  // "view failed counts as unknown").
   for (const where of ['draw', 'press'] as const) {
     const w = world();
     w.add(found('a', NOW - MIN), 'asking');
@@ -276,12 +278,10 @@ test('DA-5: the entered grid throwing keeps the row’s facts: it still asks, ma
     assert.equal(row?.failed, undefined, `${where}: not failed`);
     assert.equal(row?.pipeline, own, `${where}: its pipeline kept`);
     assert.match(lines[0] ?? '', /⚠ 1 asking/, `${where}: still counted`);
-    // A need leads the attention cell, so on an asking row the mark shows as `n unknown`, as a hook fault does (DB-34).
-    assert.match(lines[0] ?? '', /1 unknown/, `${where}: marked`);
+    assert.doesNotMatch(lines[0] ?? '', /unknown/, `${where}: the header vouches for its facts (run #75)`);
+    assert.match(lines.join('\n'), /main ⏸ BLOCKED \S+ · ⚠ view failed/, `${where}: marked beside its need`);
     (w.pipes.get('a') as FakePipe).set('open');
-    assert.match(s.tick(1).join('\n'), /⚠ view failed/, `${where}: with no need, the mark itself`);
-    (w.pipes.get('a') as FakePipe).set('asking', s.t);
-    (w.pipes.get('a') as FakePipe).set('open');
+    assert.match(s.tick(1).join('\n'), /⚠ view failed/, `${where}: with no need, the mark alone`);
     s.keys('open');
     assert.notEqual(s.views[1], undefined, 'entered again');
     s.tick(1);
@@ -370,24 +370,80 @@ test('DA-5: leaving releases the lowest holder by plain order, which need not be
   assert.equal(s.d.rows.row(id(DEEP_ROWS - 1))?.pipeline, undefined, 'the lowest gave its slot up');
 });
 
-test('DA-5: an entered session that leaves the window stays listed, with one pipeline, and never counts itself', () => {
-  // Controls: discovery dropping it (mutant "the entered row is not kept listed") builds a second pipeline when it is
-  // found again; counting by Row object (mutant "elsewhere compares rows, not sessions") counts it once it asks.
+test('DA-5: an entered session past the window that discovery still finds stays listed, with one pipeline', () => {
+  // Control (mutant "the entered row is not kept listed"): dropped, it would come back as a fresh row the order
+  // gives a second pipeline. Discovery finds a session past the window only by a standing prompt of the screen's list;
+  // this one is not a candidate (its asker wrote since) and does not ask, so `listed` alone would drop it.
   const w = world();
   w.add(found('a', NOW - MIN));
   const s = dash(w);
   s.tick(1);
   s.keys('open');
   const row = s.d.rows.row('a');
-  const opened = w.opened.length;
-  w.add(found('a', NOW - MIN, { inWindow: false }));
+  w.add(found('a', NOW - 3 * 60 * MIN, { inWindow: false, prompts: [{ t: NOW - 4 * 60 * MIN, agent: null }], candidates: [] }));
   s.tick(2);
   assert.equal(s.d.rows.row('a'), row, 'still listed, the same row');
-  (w.pipes.get('a') as FakePipe).set('asking', s.t);
-  w.add(found('a', s.t, { inWindow: true }));
+});
+
+test('DA-5: an entered row that drops off the list holds no slot: the table returns to 50 when it is left', () => {
+  // Control (mutant "a dropped entered row keeps its slot"): found again it counts as slotted, and 51 pipelines stay.
+  const w = world();
+  for (let n = 0; n < DEEP_ROWS; n += 1) w.add(found(id(n), NOW - 3 * MIN - n * 1000, n === 0 ? { firstLineAt: NOW } : {}));
+  w.add(found('x', NOW - 9 * MIN));
+  const s = dash(w);
+  s.tick(3);
+  cursorTo(s, id(0));
+  s.keys('open');
+  assert.equal(s.held(), DEEP_ROWS, 'entered with its own slot');
+  w.list.delete(id(0));
+  s.at(s.t + MIN_HOLD_MS);
   s.tick(2);
-  assert.equal(w.opened.length, opened, 'no second pipeline');
-  assert.equal((s.views[0] as FakeView).context(s.t).elsewhere, 0, 'not an other session');
+  assert.notEqual(s.d.rows.row('x')?.pipeline, undefined, 'its slot went to the next row');
+  w.list.set(id(0), found(id(0), s.t, { firstLineAt: NOW }));
+  s.tick(2);
+  s.keys('close');
+  s.tick(2);
+  assert.equal(s.held(), DEEP_ROWS, 'back to 50');
+});
+
+test('DA-5: a failed candidate’s prompts are never dismissed on facts that would not settle, and it stays listed', () => {
+  // Controls: judging a failed row (mutant "judge dismisses a failed row") dismisses a standing BLOCKED for good;
+  // dropping a failed past-window row (mutant "listed drops a failed row") takes it off the list.
+  const w = world();
+  const prompts = [{ t: NOW - 3 * 60 * MIN, agent: null }];
+  w.add(found('c', NOW - 3 * 60 * MIN, { inWindow: false, prompts }), 'asking', 4096);
+  const s = dash(w);
+  s.tick(1);
+  const pipe = w.pipes.get('c') as FakePipe;
+  // The facts break during the read, so the verdict's own settle is the first to meet them.
+  pipe.during = () => Object.defineProperty(pipe, 'facts', { get: () => { throw new Error('bad facts'); }, configurable: true });
+  const dismissed = (w as unknown as { dismissed: { id: string }[] }).dismissed;
+  s.tick(3);
+  assert.notEqual(s.d.rows.row('c')?.failed, undefined, 'failed');
+  assert.deepEqual(dismissed, [], 'nothing dismissed');
+  assert.deepEqual(s.d.rows.row('c')?.found.prompts, prompts, 'its prompts stand');
+  s.at(s.t + 2 * RETRY_MS);
+  s.tick(2);
+  assert.notEqual(s.d.rows.row('c'), undefined, 'still listed');
+});
+
+test('DA-5: leaving does not count bytes written after the view’s last read as read', () => {
+  // Control (mutant "leave sizes the files at leaving"): released before the next deep step, the row would not read
+  // as grown, and a line written just before esc would never be read.
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  w.sizes.set('a', 100);
+  const s = dash(w);
+  s.tick(1);
+  const row = s.d.rows.row('a');
+  const before = row?.readSize;
+  s.keys('open');
+  s.tick(1);
+  w.sizes.set('a', 160);
+  s.keys('close');
+  assert.equal(row?.readSize, before, 'what it had read is left to the next deep step');
+  (s.d.rows as unknown as { release(r: unknown, now: number): void }).release(row, s.t);
+  assert.equal(row?.grown, true, 'released, it reads as grown');
 });
 
 test('DA-5: an entered session whose files vanish leaves the list; found again, it comes back as itself', () => {
@@ -441,7 +497,8 @@ test('DA-5: a row read while entered leaves as read: caught up, it is not ranked
 });
 
 test('DA-5: a dismissal that cannot be stored does not fail the row', () => {
-  // Control (mutant "a dismiss throw fails the row"): a store write would read as the session's own read failing.
+  // Control (mutant "a dismiss throw escapes the pass"): the store's throw would stop the dashboard; before run #74 it
+  // failed the row instead, as if the session's own read had.
   const w = world();
   w.add(found('c', NOW - 30 * MIN, { prompts: [{ t: NOW - 30 * MIN, agent: null }] }), 'open');
   const options = { ...w.options, discovery: { ...w.options.discovery, dismiss: () => { throw new Error('store'); } } };

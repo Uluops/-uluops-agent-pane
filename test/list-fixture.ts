@@ -24,6 +24,7 @@ export function row(over: Partial<Omit<ListRow, 'ages'>> & { readonly ages?: Par
     stale: false,
     failed: false,
     hookFault: null,
+    viewFailed: false,
     recency: 1000,
     firstLineAt: 1000,
     endedAt: null,

@@ -42,8 +42,6 @@ export interface DashboardOptions extends FollowOptions {
 /** A session hook fault (DB-34): what a row's attention cell says when a BLOCKED may be lost. */
 const HOOKS_SILENT = 'hooks silent';
 const HOOKS_FAILED = 'hooks failed to record';
-/** The entered grid threw drawing or on a key (run #74, Alex 2026-12-09): the row keeps its facts, marked. */
-const VIEW_FAILED = 'view failed';
 
 export class Dashboard implements View {
   readonly rows: Rows;
@@ -124,12 +122,13 @@ export class Dashboard implements View {
       }
     }
     changed = this.rows.pass(now).changed || changed;
-    // The pass can fail the entered row (its facts would not settle): its view's pipeline is gone, so the view leaves.
+    // What the line is told is taken first: it settles the entered row at this clock, and can fail it (run #75).
+    this.told = this.entered === null ? null : this.context(this.entered.row, now);
+    // The pass, or that count, can fail the entered row (its facts would not settle): its view's pipeline is gone.
     if (this.dropped(now)) {
       more = false;
       changed = true;
     }
-    this.told = this.entered === null ? null : this.context(this.entered.row, now);
     return { more, changed };
   }
 
@@ -261,8 +260,9 @@ export class Dashboard implements View {
   }
 
   /**
-   * The entered grid threw drawing or on a key (Alex 2026-12-09, run #74): the pipeline read fine, so the row keeps
-   * it and its settled facts, and still asks, counts and sorts; it is marked `⚠ view failed`. Entering tries the grid
+   * The entered grid threw drawing or on a key (Alex 2026-12-09, runs #74, #75): the pipeline read fine, so the row
+   * keeps it and its settled facts, and still asks, counts and sorts; `⚠ view failed` is drawn beside its attention
+   * lead, need or not, and it is not in `n unknown`, since the header vouches for its facts. Entering tries the grid
    * again, and a good draw clears the mark.
    */
   private viewFault(now: number, error: unknown): void {
@@ -287,11 +287,10 @@ export class Dashboard implements View {
 
   /** A row's faults (§5.6, DB-34): its pipeline threw, or a session hook fault says a BLOCKED may be lost. */
   private faults(row: Row, now: number): RowFaults {
-    return { failed: row.failed !== undefined, hookFault: this.hookFault(row, now) };
+    return { failed: row.failed !== undefined, hookFault: this.hookFault(row, now), viewFailed: this.viewFailed.has(row.found.id) };
   }
 
   private hookFault(row: Row, now: number): string | null {
-    if (this.viewFailed.has(row.found.id)) return VIEW_FAILED;
     const id = row.found.id;
     if (!this.markers.has(id)) this.markers.set(id, this.surround.failures(id));
     if (this.markers.get(id)?.session !== undefined) return HOOKS_FAILED;

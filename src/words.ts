@@ -99,6 +99,7 @@ export const LIST_WORDS = {
   agents: 'agents',
   agentTok: 'agent tok',
   failed: 'failed to read',
+  viewFailed: 'view failed',
   error: 'error',
   older: 'older',
 } as const;

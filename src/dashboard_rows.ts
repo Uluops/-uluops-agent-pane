@@ -566,12 +566,11 @@ export class Rows {
     this.inside = undefined;
     this.extra = false;
     if (row === undefined) return;
-    // The deep pass skipped it while entered, so what it says of its reading is what the view's steps left (run #74):
-    // caught up, it is read to now, and ranks by its settled facts, not as grown.
+    // The deep pass skipped it while entered (run #74): caught up, its pipeline has read its files, so it ranks by its
+    // settled facts, not as grown. What it has read is left to the next deep step's before-read size, so a write
+    // between the view's last step and leaving still counts as unread if it is released first (run #75).
     if (row.pipeline !== undefined && row.pipeline.caughtUp) {
       row.grown = false;
-      row.readSize = this.sizeOf(row.found);
-      row.more = false;
       row.memo = undefined;
     }
     if (!extra || row.pipeline === undefined) return;
@@ -686,6 +685,8 @@ export class Rows {
       // The entered row stays listed while discovery still finds it, window or not: a second Row would build a second
       // pipeline for the session you are in (run #74). Files that vanish take it off the list (§5.6).
       if (unread || (seen.has(id) && (row === this.inside || this.listed(row, now)))) continue;
+      // Off the list, the entered row holds no slot: its pipeline is the one beyond the 50 until it leaves (run #75).
+      if (row === this.inside) this.extra = true;
       this.byId.delete(id);
       changed = true;
     }
@@ -707,7 +708,10 @@ export class Rows {
     const { found } = row;
     if (found.inWindow || this.candidate(row)) return true;
     if (found.prompts.length === 0) return false;
+    // A failed row cannot confirm or dismiss its prompts: held while they stand, counted in `n unknown` (§5.6, run #75).
+    if (row.failed !== undefined) return true;
     const settled = this.settled(row, now);
+    if (row.failed !== undefined) return true;
     return settled !== undefined && asking(settled.needs);
   }
 
@@ -824,6 +828,8 @@ export class Rows {
   private judge(row: Row, now: number): boolean {
     if (row.found.prompts.length === 0 || !row.caughtUp || !row.readToEnd) return false;
     const settled = this.settled(row, now);
+    // Facts that would not settle are no verdict: a failed row's prompts are never dismissed on them (run #75).
+    if (row.failed !== undefined) return false;
     if (settled !== undefined && asking(settled.needs)) return false; // Confirmed: held while a prompt of its list stands.
     // A dismissal that cannot be stored is no fault of the session's read (run #74): its prompts stay, judged again.
     try {
@@ -865,6 +871,8 @@ function compare(a: Rank, b: Rank): number {
 export interface RowFaults {
   readonly failed: boolean;
   readonly hookFault: string | null;
+  /** The entered grid threw while the read was sound (Alex 2026-12-09): marked beside the lead, facts kept. */
+  readonly viewFailed?: boolean;
 }
 
 const blockAge = (now: number, t: number) => age(Math.max(0, Math.floor((now - t) / 1000))) as string;
@@ -899,6 +907,7 @@ export function listRowOf(row: Row, settled: Settled | undefined, now: number, f
     stale: settled !== undefined && !row.caughtUp,
     failed: faults.failed,
     hookFault: faults.hookFault,
+    viewFailed: faults.viewFailed === true,
     recency: found.recency,
     firstLineAt: found.firstLineAt,
     endedAt: needs?.ended?.t ?? null,

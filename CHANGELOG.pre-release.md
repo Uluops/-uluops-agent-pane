@@ -26,9 +26,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its last known state marked `⚠ failed to read`, and is rebuilt once its files grow past their size at the throw,
   at most once a minute (`RETRY_MS`), or at once when entered; a pipeline build that throws is marked the same way.
   An entered pipeline that throws leaves to the list with the row failed; an entered grid that throws drawing or on a
-  key leaves with the row's pipeline and settled facts kept, so it still asks, counts and sorts, marked `⚠ view
-  failed` where a hook fault shows (after any need, and in `n unknown`) until a good draw inside (Alex 2026-12-09,
-  run #74). On the list,
+  key leaves with the row's pipeline and settled facts kept, so it still asks, counts and sorts, with `⚠ view
+  failed` drawn beside its attention lead, need or not, until a good draw inside; it is not in `n unknown`, since the
+  header vouches for its facts (Alex 2026-12-09, runs #74 and #75; `ListRow.viewFailed`, `LIST_WORDS.viewFailed`, a
+  line in the list's key). On the list,
   ↑↓ walk the stops (session rows, the headless row, the fold), clamped at the ends; ⏎ enters a session or opens
   and shuts the headless row or the fold; `?` toggles the list's key, and while it shows any other key only puts
   it away; ←→, the page keys and `esc` do nothing. The cursor follows its session id: behind a shut fold or inside
@@ -48,11 +49,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   general-purpose reviewer): a row whose facts will not settle is failed inside `Rows.settled`, so a sort, a draw or
   the entered view's count never stops the dashboard, and an entered row that fails there leaves its view; a read
   fault fails the row before leaving, so no healthy holder gives its slot up for it; the entered row stays listed
-  while discovery still finds it, window or not, comes back as itself if dropped, and `⚠ n elsewhere` compares
-  sessions by id; leaving refreshes the entered row's read bookkeeping; entering the row already entered changes
+  while discovery finds it (past the window that is only by a standing prompt; a session past the window with none
+  is not found and leaves the list while you are in it), and comes back as itself if found again, its pipeline then
+  the one beyond the 50; `⚠ n elsewhere` compares sessions by id; leaving clears the entered row's grown mark when its pipeline has caught up, and leaves what it has read to the
+  next deep step's before-read size; entering the row already entered changes
   nothing; what the entered line is told, and the hook markers, are taken once a tick; a failed row keeps its cause;
   a dismissal that cannot be stored no longer fails a row; `HookWatch.failures` takes no id for the machine's marker;
-  a `health` option replaces a test-only branch.
+  a `health` option replaces a test-only branch. After confirmation run #75 (tag `da5conf-1209-956506`: a
+  logic-error-detector, a general-purpose reviewer): a row whose facts would not settle is never judged, so its
+  prompts are not dismissed on a failed read, and a failed row stays listed while its prompts stand (§5.6's stated
+  limit); a dropped entered row's pipeline is the one beyond the 50; leave no longer sizes the files; what the entered
+  line is told is taken before the check that leaves a failed entered row.
 
 - **The dashboard's list, header and list key as a pure stage** (new `src/dashboard_view.ts`, in `STAGES`;
   `listRowOf` in `src/dashboard_rows.ts`; dashboard spec DA-4, §5.1–§5.3, DB-76..DB-81, DB-83..DB-86,
