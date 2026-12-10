@@ -102,7 +102,8 @@ export function viewOf(read: BodyRead, stopped: boolean, asked?: Source): Report
 export interface HookWatch {
   state(): HookState;
   installedAt?(): number | undefined;
-  failures?(sessionId: string): HookFailures;
+  /** Without a session id, the machine-wide marker alone. */
+  failures?(sessionId?: string): HookFailures;
 }
 
 /**
@@ -135,13 +136,47 @@ export class Surround {
     return this.hooks?.installedAt?.();
   }
 
-  failures(sessionId: string): HookFailures | undefined {
+  failures(sessionId?: string): HookFailures | undefined {
     return this.hooks?.failures?.(sessionId);
   }
 
   versionOf(id: string): string | null {
     return this.versions?.versionOf(id) ?? null;
   }
+}
+
+/** A pipeline's health as a view reads it: its skipped and failed counts, whether hooks speak for it, version labels. */
+export function healthOf(pipeline: Pipeline, surround: Surround): ViewHealth {
+  const { tokens, skipped, lostBlocks } = pipeline.health;
+  const all = new Map<string, number>();
+  for (const part of [skipped, pipeline.facts.skipped, pipeline.failed]) add(all, part);
+  // A drifted hook still runs, so its records still say waits; so does one in the old format. A dead one is the same as none.
+  const hookState = surround.hooksNow;
+  const hooks = hookState === 'ok' || hookState === 'drift' || hookState === 'outdated';
+  const versions = new Map<string, string>();
+  for (const id of pipeline.facts.instances.keys()) {
+    const version = surround.versionOf(id);
+    if (version !== null) versions.set(id, version);
+  }
+  return { tokens, hooks, skipped: all, lostBlocks, versions };
+}
+
+/**
+ * The machine-wide hook notices, with the view line's kinds (dashboard §5.2, DB-34): the dashboard header's. A
+ * machine-wide failure counts only when newer than the view, as on the view line, since it may be another day's.
+ * `hooks silent` and a session's own failure are a row's, not the machine's.
+ */
+export function machineNotices(surround: Surround, wallMs: number): ViewNotice[] {
+  const state = surround.hooksNow;
+  const machine = surround.failures()?.machine;
+  const failedAt = machine !== undefined && machine >= surround.openedAt ? machine : undefined;
+  return [
+    ...(state === 'drift' ? [HOOK_DRIFT] : []),
+    ...(state === 'refused' ? [HOOK_REFUSED] : []),
+    ...(state === 'outdated' ? [HOOK_OUTDATED] : []),
+    ...(failedAt === undefined ? [] : [hookFailed(age(Math.max(0, Math.floor((wallMs - failedAt) / 1000))) ?? '0s')]),
+    ...(state === 'none' || state === 'dead' ? [NO_HOOKS] : []),
+  ];
 }
 
 /** What `run` drives: one poll, whether it is replaying, a frame, and a key against the last frame. */
@@ -157,6 +192,16 @@ export interface View {
 export interface FollowerSeed {
   readonly ui?: Ui;
   readonly surround?: Surround;
+  /** What a dashboard knows of the entered session that its pipeline cannot say, read at each draw (dashboard §3,
+   *  §5.4): other sessions asking, the row's title, and its last known counts while the pipeline catches up. */
+  readonly context?: (wallMs: number) => EnteredContext;
+}
+
+/** A dashboard's word on the session it has entered (dashboard §0, §5.1 Identity, §5.4). */
+export interface EnteredContext {
+  readonly elsewhere: number;
+  readonly title: string | null;
+  readonly known: { readonly running: number; readonly finished: number } | null;
 }
 
 /** One session's view over a `Pipeline` it is given: the cursor, the open pane's body, and the frame last
@@ -174,6 +219,7 @@ export class Follower implements View {
   /** Ticked by this view's own step only when it is this view's own. */
   private readonly ownSurround: boolean;
   private readonly themeNotices: readonly ViewNotice[];
+  private readonly context: FollowerSeed['context'];
 
   constructor(
     readonly pipeline: Pipeline,
@@ -189,6 +235,7 @@ export class Follower implements View {
     this.depth = options.depth ?? 'none';
     this.looks = { layout: options.plain === true ? { ...DEFAULT_LAYOUT, voice: false } : DEFAULT_LAYOUT, themes: options.themes ?? [], archetypes: ARCHETYPES };
     this.themeNotices = options.themeNotices ?? [];
+    this.context = seed.context;
   }
 
   get replaying(): boolean {
@@ -234,19 +281,14 @@ export class Follower implements View {
   }
 
   health(): ViewHealth {
-    const { pipeline, surround } = this;
-    const { tokens, skipped, lostBlocks } = pipeline.health;
-    const all = new Map<string, number>();
-    for (const part of [skipped, pipeline.facts.skipped, pipeline.failed]) add(all, part);
-    // A drifted hook still runs, so its records still say waits; so does one in the old format. A dead one is the same as none.
-    const hookState = surround.hooksNow;
-    const hooks = hookState === 'ok' || hookState === 'drift' || hookState === 'outdated';
-    const versions = new Map<string, string>();
-    for (const id of pipeline.facts.instances.keys()) {
-      const version = surround.versionOf(id);
-      if (version !== null) versions.set(id, version);
-    }
-    return { tokens, hooks, skipped: all, lostBlocks, versions };
+    return healthOf(this.pipeline, this.surround);
+  }
+
+  /** `esc` has something to close here: an open pane the person chose, or the grid's key (dashboard §5.3). A lone
+   *  agent's pane, which `arrange` opens by itself, is not one: there `esc` leaves at once. */
+  get closable(): boolean {
+    const { key, selected } = this.ui;
+    return key === true || (selected !== undefined && selected !== null && this.pipeline.facts.instances.has(selected));
   }
 
   /**
@@ -293,7 +335,9 @@ export class Follower implements View {
     const since = mainBlock(pipeline.mainThread);
     const mainBlocked = since === null ? null : age(Math.max(0, Math.floor((now - since) / 1000)));
     const status = { session: pipeline.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, mainActive: mainActivityAt(pipeline.mainThread), clock: clockForms(now) };
-    this.last = frame(pipeline.facts, this.health(), now, viewport, this.ui, status, this.looks, this.bodies(now));
+    const context = this.context?.(wallMs);
+    const told = context === undefined ? status : { ...status, elsewhere: context.elsewhere, title: context.title, known: context.known };
+    this.last = frame(pipeline.facts, this.health(), now, viewport, this.ui, told, this.looks, this.bodies(now));
     return screenRows(this.last.canvas, this.depth);
   }
 

@@ -89,6 +89,9 @@ export interface ListRow {
   readonly failed: boolean;
   /** A session hook fault saying a BLOCKED may be lost, as its notice text (DB-34), or null. */
   readonly hookFault: string | null;
+  /** The entered grid threw drawing or on a key while its read was sound (Alex 2026-12-09): the row keeps its facts
+   *  and its place, so the header vouches for it, and `⚠ view failed` is drawn beside whatever leads its attention. */
+  readonly viewFailed: boolean;
   /** Times, for order only: recency, the first line, the standing end, the newest standing prompt. */
   readonly recency: number;
   readonly firstLineAt: number | null;
@@ -251,8 +254,16 @@ function markOf(state: ListState): string {
   return state === 'asking' ? LIST_MARKS.asking : state === 'stalled' ? LIST_MARKS.stalled : state === 'your-turn' ? LIST_MARKS.yourTurn : state === 'live' ? LIST_MARKS.live : ' ';
 }
 
-/** The attention cell (DB-21, DB-78, DB-79): the worst need, your turn, a hook fault, a muted error, or at work. */
+/** The attention cell (DB-21, DB-78, DB-79): the worst need, your turn, a hook fault, a muted error, or at work; a
+ *  grid that threw is marked beside it, need or not (Alex 2026-12-09, run #75). */
 function attention(row: ListRow): Cell {
+  const lead = leadOf(row);
+  if (!row.viewFailed) return lead;
+  const mark = `⚠ ${W.viewFailed}`;
+  return lead.text === '' ? plain(mark) : { text: `${lead.text} · ${mark}`, spans: lead.spans };
+}
+
+function leadOf(row: ListRow): Cell {
   const { ages } = row;
   if (row.failed) return plain(`⚠ ${W.failed}`);
   if (!row.settled) return plain(W.counting);
@@ -646,6 +657,7 @@ export const LIST_KEY: readonly string[] = [
   ` n ${W.headless}: headless sessions in one row · ⏎ opens it`,
   ` ${LIST_MARKS.foldShut} n ${W.ended}: ended sessions in one line · ⏎ opens it`,
   ` n ${W.unknown}: rows the header cannot vouch for: counting, failed, hook fault`,
+  ` ⚠ ${W.viewFailed}: the grid failed to draw; its facts still count · ⏎ retries`,
   ` door lines: ${W.asks}, ${W.working}, ${W.nothingWorking}, ${W.turnOver},`,
   `   ${W.back} ${W.sincePrompt}, ${W.last}`,
   ` findings: 31 ${COUNT_WORDS.reported}, 31+ a floor, ${COUNT_WORDS.pending}, ${COUNT_WORDS.uncounted}`,

@@ -604,7 +604,7 @@ export class HookWatch {
   ) {}
 
   /** When a hook last failed to record a payload, in ms, by scope: this session's marker and the machine's. */
-  failures(sessionId: string): HookFailures {
+  failures(sessionId?: string): HookFailures {
     return this.panes === undefined ? { session: undefined, machine: undefined } : hookFailures(this.panes, sessionId);
   }
 

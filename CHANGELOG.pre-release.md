@@ -13,6 +13,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The `Dashboard` view** (new `src/dashboard.ts`; `Rows` in `src/dashboard_rows.ts`; `ViewState.elsewhere` and
+  `.title` in `src/view_line.ts`; `Status.elsewhere`, `.title` and `.known` in `src/frame.ts`; dashboard spec DA-5,
+  §3, §5.1 Entering, §5.3, §5.4, §5.6, DB-24, DB-47, DB-55, DB-85, DB-98, DB-113, DB-120, DB-124). Read by nothing
+  yet: the CLI opens it in DA-6. It implements `View`: each tick it reads the hook state once, steps the entered
+  pipeline with its own budget, then runs `Rows.pass`; its `more` is the entered pipeline's alone, so a deep pass
+  never asks for a 0 ms re-poll. Entering a row hands a `Follower` that row's own pipeline (no second read): a row
+  holding a slot keeps it, and when the order would take it, its pipeline becomes the one beyond the 50; a row
+  without one, or a failed row, gets a pipeline beyond the 50 at once. Leaving puts that pipeline back in the
+  order and the lowest holder by plain order gives a slot up, past DB-51's protection, the row left included. The
+  deep pass skips the entered row. A step that throws is caught inside the pass: the row drops its pipeline, shows
+  its last known state marked `⚠ failed to read`, and is rebuilt once its files grow past their size at the throw,
+  at most once a minute (`RETRY_MS`), or at once when entered; a pipeline build that throws is marked the same way.
+  An entered pipeline that throws leaves to the list with the row failed; an entered grid that throws drawing or on a
+  key leaves with the row's pipeline and settled facts kept, so it still asks, counts and sorts, with `⚠ view
+  failed` drawn beside its attention lead, need or not, until a good draw inside; it is not in `n unknown`, since the
+  header vouches for its facts (Alex 2026-12-09, runs #74 and #75; `ListRow.viewFailed`, `LIST_WORDS.viewFailed`, a
+  line in the list's key). On the list,
+  ↑↓ walk the stops (session rows, the headless row, the fold), clamped at the ends; ⏎ enters a session or opens
+  and shuts the headless row or the fold; `?` toggles the list's key, and while it shows any other key only puts
+  it away; ←→, the page keys and `esc` do nothing. The cursor follows its session id: behind a shut fold or inside
+  the shut headless row it lands on that line (`ListFrame.holders`, DB-124); with the fold open, or as a fault row
+  above it, it stays; a session gone from the list gives it to the stop now at its place. Inside, `esc` closes an
+  open pane or the grid's key first (`Follower.closable`: a lone agent's pane, opened by itself, does not count)
+  and otherwise returns to the list, keeping the grid's cursor for the next entry. The entered view line gains the
+  fixed part `⚠ n elsewhere` (other listed sessions asking, failed rows left out) after `main ⏸ BLOCKED` and ahead
+  of the notice slot, the session's title in the label's place, cut from its end under the label's quarter and
+  floor, and, while its pipeline catches up, the row's last known counts beside `catching up`. The header carries
+  the machine-wide hook notices (`machineNotices` in `tty.ts`); a row carries its session's own fault, `hooks
+  silent` or `hooks failed to record`. `Follower.health` is now the shared `healthOf`. Spec-silent calls: the
+  cursor clamps rather than wraps; the list's key swallows the next key; the title takes the slug's floor (`LABEL_FLOOR`); a row whose files vanish while
+  entered leaves the list while its view keeps what it folded; a failed row keeps no last known state of the
+  pipeline that threw, so one never released sits by recency. The fake store the rows tests used moved to
+  `test/rows-fixture.ts`. After review run #74 (tag `da5rev-1209-de473a`: code-auditor, logic-error-detector, a
+  general-purpose reviewer): a row whose facts will not settle is failed inside `Rows.settled`, so a sort, a draw or
+  the entered view's count never stops the dashboard, and an entered row that fails there leaves its view; a read
+  fault fails the row before leaving, so no healthy holder gives its slot up for it; the entered row stays listed
+  while discovery finds it (past the window that is only by a standing prompt; a session past the window with none
+  is not found and leaves the list while you are in it), and comes back as itself if found again, its pipeline then
+  the one beyond the 50; `⚠ n elsewhere` compares sessions by id; leaving clears the entered row's grown mark when its pipeline has caught up, and leaves what it has read to the
+  next deep step's before-read size; entering the row already entered changes
+  nothing; what the entered line is told, and the hook markers, are taken once a tick; a failed row keeps its cause;
+  a dismissal that cannot be stored no longer fails a row; `HookWatch.failures` takes no id for the machine's marker;
+  a `health` option replaces a test-only branch. After confirmation run #75 (tag `da5conf-1209-956506`: a
+  logic-error-detector, a general-purpose reviewer): a row whose facts would not settle is never judged, so its
+  prompts are not dismissed on a failed read, and a failed row stays listed while its prompts stand (§5.6's stated
+  limit); a dropped entered row's pipeline is the one beyond the 50; leave no longer sizes the files; what the entered
+  line is told is taken before the check that leaves a failed entered row.
+
 - **The dashboard's list, header and list key as a pure stage** (new `src/dashboard_view.ts`, in `STAGES`;
   `listRowOf` in `src/dashboard_rows.ts`; dashboard spec DA-4, §5.1–§5.3, DB-76..DB-81, DB-83..DB-86,
   DB-90, DB-92..DB-117). Read by nothing yet: the `Dashboard` view (DA-5) and the CLI (DA-6) draw it.

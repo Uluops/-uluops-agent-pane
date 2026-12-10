@@ -36,6 +36,12 @@ export interface ViewState {
   /** The main thread's open prompt, by age (`20s`, `14m`), or null (D147). It has no pane, so this is
    *  the only place it can show. */
   readonly mainBlocked?: string | null;
+  /** Other listed sessions asking, on a dashboard (dashboard §5.4, DB-24, DB-59): a fixed part after a main
+   *  BLOCKED and ahead of the notice slot, shown only while it holds. No notice: nothing turns it out. */
+  readonly elsewhere?: number;
+  /** The session's title, on a dashboard (dashboard §5.1 Identity, DB-11): drawn in the label's place, cut from
+   *  its end, as the list cuts it. Absent or empty, the label stands. */
+  readonly title?: string | null;
   /** Which fault the slot shows, counting from the worst: the shell turns it every few seconds, so
    *  every fault can be read (D118, D131, D135). Taken modulo the count. */
   readonly turn?: number;
@@ -58,11 +64,13 @@ export function noticeRank({ kind }: ViewNotice): number {
 }
 
 export function viewLine(view: ViewState, cols: number): string {
-  const notes = [...view.notices].sort((a, b) => noticeRank(a) - noticeRank(b));
   const parts: string[] = [];
   // Before the notice: a prompt standing open now is what to act on, it is short, and it shows only
   // while it stands. A guess notice can run past a line on its own (D147).
   if (view.mainBlocked !== undefined && view.mainBlocked !== null) parts.push(`main ⏸ BLOCKED ${view.mainBlocked}`);
+  // The session you are in comes first, then the others asking. The notice after it gives way first on a narrow line.
+  if (view.elsewhere !== undefined && view.elsewhere > 0) parts.push(`⚠ ${view.elsewhere} elsewhere`);
+  const notes = [...view.notices].sort((a, b) => noticeRank(a) - noticeRank(b));
   const faults = notes.filter((note) => note.kind === undefined || !INFO.includes(note.kind));
   const turning = faults.length > 0 ? faults : notes;
   const at = turning.length === 0 ? 0 : (view.turn ?? 0) % turning.length;
@@ -83,8 +91,13 @@ export function viewLine(view: ViewState, cols: number): string {
   const quarter = Math.min(LABEL_CELLS, Math.floor(cols / 4));
   const room = cols - cells(view.session.slice(0, 8)) - 1 - cells(` · ${parts.join(' · ')}`);
   const budget = faults.length > 0 ? quarter : Math.min(quarter, room);
+  // A title, on a dashboard, stands in the label's place: cut from its end, where a slug keeps its tail, and by the
+  // same floor (dashboard §5.1 Identity).
+  const title = view.title ?? '';
+  const titled = title === '' ? null : cells(title) <= budget ? title : budget < LABEL_FLOOR ? '' : fit(title, budget);
   const label = cells(view.label) <= budget ? view.label : budget < LABEL_FLOOR ? '' : fitTail(view.label, budget);
-  parts.unshift(label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`);
+  if (titled !== null) parts.unshift(titled === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${titled}`);
+  else parts.unshift(label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`);
   const text = parts.join(' · ');
   const offers = view.keyHint === true ? HINTED : KEYS;
   const pick = (room: number) => (view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= room) ?? ''));
