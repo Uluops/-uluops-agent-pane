@@ -31,6 +31,7 @@ const WAVE = 'src/wave.ts';
 const ROWS = 'src/dashboard_rows.ts';
 const VIEW = 'src/dashboard_view.ts';
 const DASH = 'src/dashboard.ts';
+const COMMAND = 'src/command.ts';
 // No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
 // must-die control refuses them. Spawned tests in `test/cli.test.ts` hold the CLI.
 const TTY = 'src/tty.ts';
@@ -7754,7 +7755,7 @@ function count(value: number): string {
   {
     file: SPOOL,
     name: `the bound session's stand-in is swept`,
-    from: `|| id === keep) continue;`,
+    from: `|| keep.has(id)) continue;`,
     to: `) continue;`,
   },
   {
@@ -8503,4 +8504,22 @@ function count(value: number): string {
   { file: ROWS, name: `run #75: leave sizes the files at leaving`, from: `      row.grown = false;\n      row.memo = undefined;\n    }`, to: `      row.grown = false;\n      row.readSize = this.sizeOf(row.found);\n      row.memo = undefined;\n    }` },
   { file: VIEW, name: `run #75: view failed hides behind a need`, from: `  return lead.text === '' ? plain(mark) : { text: \`\${lead.text} · \${mark}\`, spans: lead.spans };`, to: `  return lead.text === '' ? plain(mark) : lead;` },
   { file: VIEW, name: `run #75: view failed counts as unknown`, from: `const faulty = (row: ListRow) => row.failed || row.hookFault !== null;`, to: `const faulty = (row: ListRow) => row.failed || row.hookFault !== null || row.viewFailed;` },
+  // DA-6 (dashboard spec §5.5): the command line's decisions, and the dashboard's spool retention.
+  { file: COMMAND, name: `DA-6: no arguments off a terminal is refused`, from: `  if (args.length === 0 && !terminal) return { kind: 'usage' };\n`, to: `` },
+  { file: COMMAND, name: `DA-6: the dashboard opens off a terminal`, from: `  if (!terminal) return { kind: 'refused', text: DASHBOARD_NO_TTY };\n`, to: `` },
+  { file: COMMAND, name: `DA-6: the default window is 2h`, from: `export const DEFAULT_WINDOW = '1h';`, to: `export const DEFAULT_WINDOW = '2h';` },
+  { file: COMMAND, name: `DA-6: --all opens the dashboard`, from: `const given = flags(args, ['--since'], ['--plain', '--no-mouse']);`, to: `const given = flags(args, ['--since'], ['--plain', '--no-mouse', '--all']);` },
+  { file: COMMAND, name: `DA-6: --plain is dropped`, from: `plain: given.has('--plain')`, to: `plain: false` },
+  { file: COMMAND, name: `DA-6: --no-mouse is dropped`, from: `mouse: !given.has('--no-mouse')`, to: `mouse: true` },
+  { file: COMMAND, name: `DA-6: a bad window opens the dashboard`, from: `  if (windowMs === undefined) return { kind: 'refused', text: SINCE_REFUSED };\n`, to: `` },
+  { file: COMMAND, name: `DA-6: a word opens the dashboard`, from: `return first === undefined || (first.startsWith('--') &&`, to: `return first === undefined || (true &&` },
+  { file: COMMAND, name: `DA-6: the terminal is checked before the window`, from: `  const windowMs = parseSince(since);\n  if (windowMs === undefined) return { kind: 'refused', text: SINCE_REFUSED };\n  if (!terminal) return { kind: 'refused', text: DASHBOARD_NO_TTY };`, to: `  if (!terminal) return { kind: 'refused', text: DASHBOARD_NO_TTY };\n  const windowMs = parseSince(since);\n  if (windowMs === undefined) return { kind: 'refused', text: SINCE_REFUSED };` },
+  { file: DASH, name: `DA-6: the dashboard sweeps before discovery`, from: `    changed = this.rows.pass(now).changed || changed;\n    this.retain(now);\n`, to: `    this.retain(now);\n    changed = this.rows.pass(now).changed || changed;\n` },
+  { file: DASH, name: `DA-6: the dashboard sweeps every tick`, from: `    if (this.sweptAt !== null && now >= this.sweptAt && now - this.sweptAt < SWEEP_MS) return;\n`, to: `` },
+  { file: DASH, name: `DA-6: a clock stepped back waits the hour`, from: `this.sweptAt !== null && now >= this.sweptAt && now`, to: `this.sweptAt !== null && now` },
+  { file: DASH, name: `DA-6: a failed sweep stops the dashboard`, from: `    try {\n      sweep(now, keep);\n    } catch {\n      // Swept again at the next hour.\n    }`, to: `    sweep(now, keep);` },
+  { file: DASH, name: `DA-6: a failed sweep is tried every tick`, from: `    this.sweptAt = now;\n    try {`, to: `    try {` },
+  { file: ROWS, name: `DA-6: retention sweeps while a folder is unread`, from: `    if (this.options.discovery.failed.size > 0) return undefined;\n`, to: `` },
+  { file: ROWS, name: `DA-6: retention keeps only the listed rows`, from: `    if (this.inside !== undefined) ids.add(this.inside.found.id);\n`, to: `` },
+  { file: SPOOL, name: `DA-6: a kept session's folder is swept`, from: `    if (keep.has(entry.name)) continue; // A session being read stays, however old its spool.\n`, to: `` },
 ];

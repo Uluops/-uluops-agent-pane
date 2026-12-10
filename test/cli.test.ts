@@ -33,6 +33,17 @@ test('an unknown argument exits 2 and is not echoed', () => {
   assert.ok(!r.stderr.includes('planted'));
 });
 
+// DA-6 (dashboard spec §5.5, DB-10). Control: before the dashboard, this printed `no such command`.
+test('agent-pane --since 2h off a terminal exits 2 with the dashboard’s own refusal, and no arguments is still usage', () => {
+  const r = run('--since', '2h');
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr, 'agent-pane: the dashboard draws to a terminal; stdin and stdout must both be one (agent-pane sessions lists sessions to a pipe)\n');
+  assert.doesNotMatch(r.stderr, /no such command/);
+  for (const flag of ['--plain', '--no-mouse']) assert.match(run(flag).stderr, /the dashboard draws to a terminal/, flag);
+  assert.deepEqual([run().status, run().stderr], [0, '']);
+});
+
 test('-V, -h and --help answer like their long forms', () => {
   assert.equal(run('-V').stdout, `${manifest.version}\n`);
   assert.match(run('-h').stdout, /^Usage: agent-pane/);
@@ -204,6 +215,10 @@ test('every usage error is one fixed line that names the mistake, exits 2, and p
     [['follow', '--nosuch'], /follow takes --session/],
     [['sessions', '--nosuch'], /sessions takes --since/],
     [['sessions', 'extra'], /sessions takes --since/],
+    [['--nosuch'], /opens the dashboard/],
+    [['--all'], /--all is for sessions/],
+    [['--since', '2x'], /--since takes a whole number/],
+    [['--since', '2h'], /the dashboard draws to a terminal/],
   ];
   for (const [args, expected] of cases) {
     const r = runIn(home, ...args);

@@ -308,18 +308,19 @@ function sessionTime(panes: string, sessionId: string): number | undefined {
 /**
  * Retention (§5.3): only real directories under the data root whose names match the id pattern are
  * touched, and nothing is followed. `'all'` removes every one (uninstall). Returns
- * how many went. A data root that is a link is left alone. `keep` names a session whose folder is never
- * removed (the follower's bound session, read right after the sweep). A session's age is `sessionTime`:
+ * how many went. A data root that is a link is left alone. `keep` names the sessions whose folders are never
+ * removed: the follower's bound session, read right after the sweep, or every session the dashboard lists
+ * (dashboard spec §5.5), whose window can reach past `RETENTION_MS`. A session's age is `sessionTime`:
  * its folder and its stand-in go together. Stand-ins are not counted: they are a session's marker, not
  * its spool.
  */
-export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 'all' = RETENTION_MS, keep?: string): number {
+export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 'all' = RETENTION_MS, keep: ReadonlySet<string> = new Set()): number {
   const removed = sweepFolders(panes, nowMs, olderThanMs, keep);
   sweepStandIns(panes, nowMs, olderThanMs, keep);
   return removed;
 }
 
-function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all', keep: string | undefined): number {
+function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all', keep: ReadonlySet<string>): number {
   const root = dataRoot(panes);
   let entries;
   try {
@@ -331,7 +332,7 @@ function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all',
   let removed = 0;
   for (const entry of entries) {
     if (!entry.isDirectory() || !SESSION_ID.test(entry.name)) continue;
-    if (entry.name === keep) continue; // The session the follower is bound to stays, however old its spool.
+    if (keep.has(entry.name)) continue; // A session being read stays, however old its spool.
     const dir = join(root, entry.name);
     try {
       if (olderThanMs !== 'all' && nowMs - Math.max(touched(dir), standInTime(panes, entry.name) ?? -Infinity) < olderThanMs) continue;
@@ -347,7 +348,7 @@ function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all',
  * The stand-ins' share of retention: regular files named for a valid id, in a panes root that is a real
  * directory, aged by `sessionTime`, so a live session's folder keeps its stand-in.
  */
-function sweepStandIns(panes: string, nowMs: number, olderThanMs: number | 'all', keep: string | undefined): void {
+function sweepStandIns(panes: string, nowMs: number, olderThanMs: number | 'all', keep: ReadonlySet<string>): void {
   let entries;
   try {
     if (!lstatSync(panes).isDirectory()) return;
@@ -357,7 +358,7 @@ function sweepStandIns(panes: string, nowMs: number, olderThanMs: number | 'all'
   }
   for (const entry of entries) {
     const id = STAND_IN.exec(entry.name)?.[1];
-    if (!entry.isFile() || id === undefined || !SESSION_ID.test(id) || id === keep) continue;
+    if (!entry.isFile() || id === undefined || !SESSION_ID.test(id) || keep.has(id)) continue;
     const file = join(panes, entry.name);
     try {
       if (olderThanMs === 'all' || nowMs - (sessionTime(panes, id) ?? lstatSync(file).mtimeMs) >= olderThanMs) unlinkSync(file);

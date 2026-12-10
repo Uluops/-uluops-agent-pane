@@ -533,6 +533,17 @@ export class Rows {
   }
 
   /**
+   * Every session listed, and the entered one listed or not: the spools retention keeps (§5.5). Undefined while the
+   * last discovery could not list a folder: its sessions are unknown, not gone, and a sweep could take their spools.
+   */
+  ids(): ReadonlySet<string> | undefined {
+    if (this.options.discovery.failed.size > 0) return undefined;
+    const ids = new Set(this.byId.keys());
+    if (this.inside !== undefined) ids.add(this.inside.found.id);
+    return ids;
+  }
+
+  /**
    * A view enters a row (§5.1 Entering, DB-47, DB-55): a slot it holds is kept, and a row without one holds a pipeline
    * beyond the 50. A failed row is rebuilt at once. Gives the pipeline, or undefined when building it threw (the row is
    * marked failed again).

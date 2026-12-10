@@ -13,6 +13,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`agent-pane` with no arguments opens the dashboard** (dashboard spec DA-6, §5.5, D308, DB-10, DB-16; new
+  `src/command.ts`; `src/cli.ts`, `src/spool.ts`, `src/dashboard.ts`, `src/dashboard_rows.ts`). On a terminal, the
+  bare command opens the `Dashboard` over sessions active in the last `1h` (`DEFAULT_WINDOW`); `--since <age>` widens
+  the window by `sessions`' rule (N + 1 units) and is refused with `sessions`' own text when bad; `--plain` and
+  `--no-mouse` work as in `follow`; `--all` is `sessions`' alone and is refused here. Each listed session's pipeline
+  is bound as `--session` binds one (source `flag`) and reads the spool discovery found. Off a terminal, no arguments
+  still prints usage and exits 0; any argument is refused with the dashboard's text (`the dashboard draws to a
+  terminal …`), exit 2, where it used to say `no such command`. A mistake in the flags or the window is named before
+  the missing terminal. `finish()` now exits hard after any view, the dashboard included, since a view holds stdin
+  open. The decisions live in `src/command.ts`, not `cli.ts`, because the CLI's tests spawn the built binary and the
+  mutant runner cannot reach it; `follow` and `sessions` take `flags()` and `SINCE_REFUSED` from it, so the window's
+  refusal text has one home. `follow` and the dashboard share the theme loading and the terminal run (`looks`,
+  `drawn` in `cli.ts`); a failure prints `dashboard stopped:` or `follow stopped:` as before.
+- **Spool retention inside the dashboard** (§5.5). `Dashboard` takes a `sweep` option and calls it after the first
+  tick's discovery, then hourly by its own clock (`SWEEP_MS`), keeping every listed session and the entered one
+  (`Rows.ids()`), so a `--since` past `RETENTION_MS` never deletes a listed session's spool. A clock stepped back
+  makes it due at once. A sweep that throws is swallowed and tried again in an hour: housekeeping is no reason to
+  stop the dashboard. Spec-silent call: **while the last discovery could not list a folder (or the projects root),
+  no sweep runs**, since that folder's sessions are unknown, not gone, and a sweep could take their spools; the
+  next pass that lists everything sweeps. Stated limit: a folder that stays unreadable defers the dashboard's
+  retention for as long (`follow` still sweeps at its start).
+
 - **The `Dashboard` view** (new `src/dashboard.ts`; `Rows` in `src/dashboard_rows.ts`; `ViewState.elsewhere` and
   `.title` in `src/view_line.ts`; `Status.elsewhere`, `.title` and `.known` in `src/frame.ts`; dashboard spec DA-5,
   §3, §5.1 Entering, §5.3, §5.4, §5.6, DB-24, DB-47, DB-55, DB-85, DB-98, DB-113, DB-120, DB-124). Read by nothing
@@ -684,6 +706,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`sweepSpools` takes a set of session ids to keep** (`keep: ReadonlySet<string>`, default empty), in place of one
+  id (dashboard spec DA-6, §5.5). `follow` passes its bound session as a one-item set; uninstall passes none.
 - **`Needs.agentStalled` is `Needs.stalls`, each stalled agent's last event time** (`src/derive.ts`; DA-4). The
   list's `◌ n stalled <age>` needs a count and an age, which a flag cannot keep in a released row's last known
   state; the age is the oldest stall's, as the grid dates a stall from the agent's last event. `stalled()` reads
