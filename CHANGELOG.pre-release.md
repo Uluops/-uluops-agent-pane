@@ -684,6 +684,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Scrolling an open pane draws about five times faster** (`src/cells.ts`; Alex 2026-12-10: fast wheel scrolling
+  lagged, the text near the edge moving at once and the rest following in chunks). Every draw wraps the open report
+  again, and `wrap` measured the line it was building on every word (`cells(line)`), and each growing prefix of a
+  long word, so it was quadratic in a line's length; every character also went through a Unicode-class regex. Now
+  `wrap` and `pieces` carry the line's width, and `width` answers 1 without the regex below U+0300 (no combining mark
+  or wide character is there). Measured on a live 35-agent session at 200×60: an open-pane draw from p50 16.1 ms to
+  2.9 ms, a scroll step from 15.5 ms to 2.8 ms; the grid's draw from 4.6 to 4.0 ms. A draw slower than the wheel's
+  reports let them pile up, and each later read carried several, so the view jumped in chunks. Output is unchanged:
+  50,000 random strings (ASCII, wide, combining and hidden marks, long words, indents) wrap and measure the same
+  as before at random widths. Not changed: a frame is still a whole repaint, about 13.7 KB at 200×60, of which one
+  scroll step changes 38 of 60 rows.
 - **`Needs.agentStalled` is `Needs.stalls`, each stalled agent's last event time** (`src/derive.ts`; DA-4). The
   list's `◌ n stalled <age>` needs a count and an age, which a flag cannot keep in a released row's last known
   state; the age is the oldest stall's, as the grid dates a stall from the agent's last event. `stalled()` reads
