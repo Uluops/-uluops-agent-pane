@@ -2,7 +2,9 @@
 // `test/cli.test.ts`; these hold the decisions themselves, where the mutant runner can reach them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, DEFAULT_WINDOW, forDashboard, SINCE_REFUSED } from '../src/command.js';
+import { bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, onTerminal, SINCE_REFUSED } from '../src/command.js';
+import type { Binding } from '../src/binding.js';
+import { found } from './rows-fixture.js';
 import { parseSince } from '../src/sessions.js';
 
 test('DA-6: no arguments or flags are the dashboard’s; a word, --help and --version are not', () => {
@@ -49,4 +51,41 @@ test('DA-6: a bad window is refused with sessions’ text; a bad flag, a repeat 
       assert.deepEqual(dashboardCall(args, terminal, parseSince), { kind: 'refused', text: DASHBOARD_USAGE }, args.join(' '));
   }
   assert.match(DASHBOARD_USAGE, /--all is for sessions/, 'DB-16');
+});
+
+// Review run #76 (general-purpose F1): the wiring `cli.ts` used to build inline, where any edit survived the suite.
+test('DA-6: both stdin and stdout must be terminals', () => {
+  assert.equal(onTerminal({ isTTY: true }, { isTTY: true }), true);
+  assert.equal(onTerminal({ isTTY: true }, {}), false, 'stdout piped');
+  assert.equal(onTerminal({}, { isTTY: true }), false, 'stdin piped');
+  assert.equal(onTerminal({ isTTY: false }, { isTTY: false }), false);
+});
+
+test('DA-6: the dashboard is built with the call’s window, the sweep it is given, and flag-bound pipelines over the spool found', () => {
+  const call = dashboardCall(['--since', '3d'], true, parseSince);
+  assert.equal(call.kind, 'open');
+  if (call.kind !== 'open') return;
+  const built: { binding: Binding; spool: string | undefined }[] = [];
+  const sweep = () => undefined;
+  const discovery = { run: () => [], dismiss: () => undefined, failed: new Set<string>(), unknown: new Set<string>() };
+  const setup = dashboardSetup(call, {
+    discovery,
+    pipeline: (binding, spool) => {
+      built.push({ binding, spool });
+      return {} as never;
+    },
+    sweep,
+  });
+  assert.equal(setup.since, '3d');
+  assert.equal(setup.rows.windowMs, parseSince('3d'), 'the call’s window, not the default');
+  assert.equal(setup.rows.discovery, discovery);
+  assert.equal(setup.sweep, sweep, 'retention is wired');
+  setup.rows.open(found('cccccccc-0000-4000-8000-000000000001', 0, { slug: '-Users-x', transcript: '/p/-Users-x/c.jsonl', spool: '/panes/data/c/spool.jsonl' }));
+  assert.deepEqual(built, [
+    {
+      binding: { source: 'flag', sessionId: 'cccccccc-0000-4000-8000-000000000001', label: '-Users-x', transcript: '/p/-Users-x/c.jsonl', present: true },
+      spool: '/panes/data/c/spool.jsonl',
+    },
+  ]);
+  assert.deepEqual(bindingOf(found('a', 0)).source, 'flag', '§5.5');
 });

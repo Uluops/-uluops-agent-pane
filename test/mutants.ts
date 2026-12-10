@@ -8522,4 +8522,11 @@ function count(value: number): string {
   { file: ROWS, name: `DA-6: retention sweeps while a folder is unread`, from: `    if (this.options.discovery.failed.size > 0) return undefined;\n`, to: `` },
   { file: ROWS, name: `DA-6: retention keeps only the listed rows`, from: `    if (this.inside !== undefined) ids.add(this.inside.found.id);\n`, to: `` },
   { file: SPOOL, name: `DA-6: a kept session's folder is swept`, from: `    if (keep.has(entry.name)) continue; // A session being read stays, however old its spool.\n`, to: `` },
+  // Review run #76: the dashboard's wiring, moved out of `cli.ts` so these can be held.
+  { file: COMMAND, name: `run #76: one terminal is enough`, from: `return stdin.isTTY === true && stdout.isTTY === true;`, to: `return stdin.isTTY === true || stdout.isTTY === true;` },
+  { file: COMMAND, name: `run #76: the dashboard binds as a guess`, from: `return { source: 'flag', sessionId: found.id,`, to: `return { source: 'guess', sessionId: found.id,` },
+  { file: COMMAND, name: `run #76: the default window is wired`, from: `windowMs: call.windowMs },`, to: `windowMs: 7_200_000 },` },
+  { file: COMMAND, name: `run #76: no sweep is wired`, from: `    sweep: parts.sweep,\n`, to: `` },
+  { file: COMMAND, name: `run #76: the pipeline gets no spool`, from: `parts.pipeline(bindingOf(found), found.spool)`, to: `parts.pipeline(bindingOf(found), undefined)` },
+  { file: COMMAND, name: `run #76: the label is the id`, from: `label: found.slug,`, to: `label: found.id,` },
 ];

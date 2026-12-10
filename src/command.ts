@@ -1,7 +1,10 @@
 // What the command line asks for, decided apart from `cli.ts` (dashboard spec §5.5, D308): the binary's tests spawn
 // the built `dist/cli.js`, which the mutant runner's copy does not mutate, so a decision made in `cli.ts` can carry
-// no mutant. This module holds the decisions and their fixed texts; `cli.ts` does the I/O. It imports nothing, so
-// `hook`, loaded on every permission prompt, never loads it.
+// no mutant. This module holds the decisions and their fixed texts, and how the dashboard is put together (review
+// run #76: wiring left in `cli.ts` could be broken with every test passing); `cli.ts` does the I/O. It imports types
+// only, so loading it loads nothing else, and `hook`, loaded on every permission prompt, never loads it.
+import type { Binding } from './binding.js';
+import type { Found, RowPipeline, RowsOptions } from './dashboard_rows.js';
 
 /** The dashboard's window when `--since` is not given (D308). */
 export const DEFAULT_WINDOW = '1h';
@@ -55,4 +58,37 @@ export function dashboardCall(args: readonly string[], terminal: boolean, parseS
   if (windowMs === undefined) return { kind: 'refused', text: SINCE_REFUSED };
   if (!terminal) return { kind: 'refused', text: DASHBOARD_NO_TTY };
   return { kind: 'open', since, windowMs, plain: given.has('--plain'), mouse: !given.has('--no-mouse') };
+}
+
+/** Something that is or is not a terminal: `process.stdin`, `process.stdout`. */
+export interface MaybeTerminal {
+  readonly isTTY?: boolean;
+}
+
+/** The dashboard draws to a terminal and reads its keys from one: both must be (§5.5, as `follow`). */
+export function onTerminal(stdin: MaybeTerminal, stdout: MaybeTerminal): boolean {
+  return stdin.isTTY === true && stdout.isTTY === true;
+}
+
+/** A listed session's pipeline is bound as `--session` binds one (§5.5: source `flag`). */
+export function bindingOf(found: Found): Binding {
+  return { source: 'flag', sessionId: found.id, label: found.slug, transcript: found.transcript, present: true };
+}
+
+/** What `cli.ts` builds the dashboard from, apart from the looks it shares with `follow`. */
+export interface DashboardParts {
+  readonly discovery: RowsOptions['discovery'];
+  /** A session's pipeline over its binding and the spool discovery found. */
+  readonly pipeline: (binding: Binding, spool: string | undefined) => RowPipeline;
+  /** Retention: sweeps what is older than `RETENTION_MS`, keeping the sessions named. */
+  readonly sweep: (now: number, keep: ReadonlySet<string>) => void;
+}
+
+/** The dashboard's own options for a call that opens it (§5.5): its window as typed and in ms, its rows, its sweep. */
+export function dashboardSetup(call: Extract<DashboardCall, { kind: 'open' }>, parts: DashboardParts) {
+  return {
+    since: call.since,
+    rows: { discovery: parts.discovery, open: (found: Found) => parts.pipeline(bindingOf(found), found.spool), windowMs: call.windowMs },
+    sweep: parts.sweep,
+  };
 }

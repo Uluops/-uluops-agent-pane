@@ -25,7 +25,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   open. The decisions live in `src/command.ts`, not `cli.ts`, because the CLI's tests spawn the built binary and the
   mutant runner cannot reach it; `follow` and `sessions` take `flags()` and `SINCE_REFUSED` from it, so the window's
   refusal text has one home. `follow` and the dashboard share the theme loading and the terminal run (`looks`,
-  `drawn` in `cli.ts`); a failure prints `dashboard stopped:` or `follow stopped:` as before.
+  `drawn` in `cli.ts`); a failure prints `dashboard stopped:` or `follow stopped:` as before. After review run #76:
+  how the dashboard is put together (`onTerminal`, `bindingOf`, `dashboardSetup`) moved into `command.ts` too, since
+  wiring left in `cli.ts` (the terminal test, the window, the sweep, the binding) could be broken with every test
+  passing; the signal handlers and the exit backstop are registered before `run` takes the terminal, so a signal
+  during the first tick (the dashboard's first discovery and sweep) stops the view and restores the terminal instead
+  of killing the process on the alternate screen (`follow` gains the same); and the hard exit waits for stderr to
+  drain, at most a second, so `stopped:` is not cut short on a macOS pipe.
 - **Spool retention inside the dashboard** (§5.5). `Dashboard` takes a `sweep` option and calls it after the first
   tick's discovery, then hourly by its own clock (`SWEEP_MS`), keeping every listed session and the entered one
   (`Rows.ids()`), so a `--since` past `RETENTION_MS` never deletes a listed session's spool. A clock stepped back

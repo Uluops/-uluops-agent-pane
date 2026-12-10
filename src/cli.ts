@@ -351,7 +351,17 @@ async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View
     // No controlling terminal: stdout stands.
   }
   viewRan = true;
-  const shell = run(
+  // The terminal is restored before the process goes, whichever way it goes. Registered before `run`, which takes the
+  // terminal and runs the first tick at once: a signal during that tick (the dashboard's first discovery and sweep)
+  // waits for it, then stops the view, instead of killing the process on the alternate screen (review run #76). A
+  // handler runs only once this synchronous code has returned, so `shell` is set by then.
+  let shell: import('./tty.js').Running | undefined;
+  const stop = (code: number) => shell?.stop(code);
+  const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]];
+  for (const [signal, code] of signals) process.once(signal, () => stop(code));
+  // A backstop for any way out that skipped the rest: the terminal is given back once, whatever ran first.
+  process.once('exit', () => stop(1));
+  shell = run(
     {
       screen,
       keyboard: process.stdin,
@@ -364,11 +374,6 @@ async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View
     },
     view,
   );
-  // The terminal is restored before the process goes, whichever way it goes.
-  const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]];
-  for (const [signal, code] of signals) process.once(signal, () => shell.stop(code));
-  // A backstop for any way out that skipped the rest: the terminal is given back once, whatever ran first.
-  process.once('exit', () => shell.stop(1));
   const code = await shell.done;
   // Not fixed text: an internal error can carry a path. It passes `clean` and is capped all the same.
   if (code === 1) process.stderr.write(`agent-pane: ${name} stopped: ${clean(String(shell.failure()), FAILURE_CAP)}\n`);
@@ -381,9 +386,8 @@ async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View
  * Retention runs inside the dashboard, after its first discovery (§5.5).
  */
 async function dashboard(args: readonly string[]): Promise<number> {
-  const [{ dashboardCall }, { parseSince, resolveRoots }] = await Promise.all([import('./command.js'), import('./sessions.js')]);
-  const terminal = process.stdout.isTTY === true && process.stdin.isTTY === true;
-  const call = dashboardCall(args, terminal, parseSince);
+  const [{ dashboardCall, dashboardSetup, onTerminal }, { parseSince, resolveRoots }] = await Promise.all([import('./command.js'), import('./sessions.js')]);
+  const call = dashboardCall(args, onTerminal(process.stdin, process.stdout), parseSince);
   if (call.kind === 'usage') {
     process.stdout.write(USAGE);
     return 0;
@@ -402,13 +406,11 @@ async function dashboard(args: readonly string[]): Promise<number> {
   const view = new Dashboard({
     ...(await looks(panes, call.plain)),
     clock: () => Date.now(),
-    since: call.since,
-    rows: {
+    ...dashboardSetup(call, {
       discovery: new Discovery(resolveRoots(process.env, homedir()).projects, panes),
-      open: (found) => new Pipeline({ source: 'flag', sessionId: found.id, label: found.slug, transcript: found.transcript, present: true }, found.spool),
-      windowMs: call.windowMs,
-    },
-    sweep: (now, keep) => spool.sweepSpools(panes, now, undefined, keep),
+      pipeline: (binding, spoolAt) => new Pipeline(binding, spoolAt),
+      sweep: (now, keep) => spool.sweepSpools(panes, now, undefined, keep),
+    }),
   });
   return drawn('dashboard', view, call.mouse);
 }
@@ -486,8 +488,14 @@ process.stderr.on('error', (error: NodeJS.ErrnoException) => {
 
 function finish(code: number): void {
   process.exitCode = code;
-  // A view holds stdin open; once it has ended there is nothing left to wait for (the dashboard too, §5.5).
-  if (process.argv[2] === 'follow' || viewRan) process.exit(code);
+  // A view holds stdin open; once it has ended there is nothing left to wait for (the dashboard too, §5.5). The exit
+  // waits for stderr first: on macOS a pipe takes writes asynchronously, and `stopped:` could be cut (review run #76).
+  // A stderr that never drains is not waited on past a second.
+  if (process.argv[2] === 'follow' || viewRan) {
+    const out = () => process.exit(code);
+    setTimeout(out, 1000);
+    process.stderr.write('', out);
+  }
 }
 
 /**
