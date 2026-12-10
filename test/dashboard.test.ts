@@ -427,6 +427,22 @@ test('DA-5: a failed candidate’s prompts are never dismissed on facts that wou
   assert.notEqual(s.d.rows.row('c'), undefined, 'still listed');
 });
 
+test('DA-5: a failed row past the window stays listed while a prompt of its list stands, whatever it last showed', () => {
+  // Control (mutant "listed drops a failed row"): its last known state does not ask and its prompt is no candidate
+  // (its asker wrote since), so `listed` would drop it, and with it the `n unknown` that says it cannot be vouched for.
+  const w = world();
+  w.add(found('r', NOW - MIN));
+  const s = dash(w);
+  s.tick(1);
+  const row = s.d.rows.row('r');
+  (s.d.rows as unknown as { release(r: unknown, now: number): void }).release(row, s.t);
+  assert.notEqual(row?.last, undefined, 'a last known state that does not ask');
+  w.add(found('r', NOW - 3 * 60 * MIN, { inWindow: false, prompts: [{ t: NOW - 4 * 60 * MIN, agent: null }], candidates: [] }));
+  s.d.rows.fail(row as never, s.t);
+  s.tick(2);
+  assert.equal(s.d.rows.row('r'), row, 'still listed');
+});
+
 test('DA-5: leaving does not count bytes written after the view’s last read as read', () => {
   // Control (mutant "leave sizes the files at leaving"): released before the next deep step, the row would not read
   // as grown, and a line written just before esc would never be read.
