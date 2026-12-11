@@ -49,7 +49,8 @@ export type ProvenanceRefusal =
   | 'node_layout' // node isn't `<prefix>/bin/node`
   | 'not_global' // the package isn't that node's own global install, by real path
   | 'prefix_mismatch' // it is a global install, under another prefix than node's (a distro node with npm's /usr/local)
-  | 'in_work_tree' // node or package sits under the work tree holding cwd, or under any work tree but nvm's own (D155)
+  | 'cwd_work_tree' // node or package sits under the work tree holding cwd: no exemption (D144, D312 review)
+  | 'in_work_tree' // node or package sits under any work tree but nvm's clone (D155) or Homebrew's prefix-clone (D312)
   | 'unsafe_path' // a path holds a shell metacharacter
   | OwnerRefusal; // D295: node or the package is owned by neither the user nor root, or group- or other-writable
 
@@ -102,14 +103,19 @@ function isNvmClone(tree: string): boolean {
  * D181's layout inside a work tree. Exempt that tree only as D181's prefix: its root holds Homebrew's
  * `Library/Homebrew/brew.sh` AND is the prefix whose `bin/node` resolves to the running node. The marker
  * alone exempts nothing; Intel's and Linuxbrew's clone is `<prefix>/Homebrew`, a sibling, and never needed this.
+ * The marker must be a regular file, and no work tree may enclose the prefix: a Homebrew clone vendored
+ * inside a project is that project's, and the nearest-tree walk would otherwise stop at the clone (review
+ * run d312rev, circumvention A2, A5).
  */
 function isHomebrewPrefix(tree: string, prefix: string | undefined): boolean {
   if (prefix === undefined || tree !== prefix) return false;
   try {
-    return lstatSync(join(tree, 'Library', 'Homebrew', 'brew.sh'), { throwIfNoEntry: false }) !== undefined;
+    if (lstatSync(join(tree, 'Library', 'Homebrew', 'brew.sh'), { throwIfNoEntry: false })?.isFile() !== true) return false;
   } catch {
     return false;
   }
+  const above = dirname(tree);
+  return above === tree || workTreeOf(above) === undefined;
 }
 
 /** What D295's owner test reads of a path. A parameter so a test can name another owner without root. */
@@ -212,7 +218,7 @@ export function provenance(execPath: string, packageDir: string, cwd: string, st
   const script = join(pkg, 'dist', 'cli.js');
   if (real(script) !== script) return refuse('not_global'); // A linked cli.js is not the package's own.
   const tree = workTreeOf(cwd);
-  if (tree !== undefined && (isUnder(node, tree) || isUnder(pkg, tree))) return refuse('in_work_tree');
+  if (tree !== undefined && (isUnder(node, tree) || isUnder(pkg, tree))) return refuse('cwd_work_tree');
   // D155: the target's own work tree, whatever `cwd` is: the fence above is cleared by `cd ~`. Exempt:
   // nvm's clone (D155) and Homebrew's prefix-clone in D181's layout (D312). The cwd fence above has no exemption.
   for (const place of [dirname(node), pkg]) {

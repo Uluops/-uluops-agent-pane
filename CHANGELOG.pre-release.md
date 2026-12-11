@@ -1932,8 +1932,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `lib/node_modules/` are untracked, the argument that exempted nvm's clone. The marker elsewhere in a tree, on a
   tree above the prefix, or on a prefix outside D181's layout exempts nothing. The cwd fence keeps no exemption,
   so install run from inside `/opt/homebrew` still refuses. A test with the real layout fails on the old code.
-  The exemption has the same limit as nvm's: a work tree can plant the marker, but only in this layout, where the
-  person already runs that `node` from that prefix.
+  Review run d312rev (circumvention-forecaster, general-purpose) tightened it: the marker must be a regular file, and
+  no work tree may enclose the prefix (a Homebrew clone vendored inside a project would otherwise be exempt, since
+  the nearest-tree walk stops at it). The `in_work_tree` refusal is split: the cwd half is now `cwd_work_tree`, and
+  its text says to run install from another folder; the target half's text names Homebrew among the nodes that work.
+  The exemption has nvm's limit: a work tree can plant the marker and layout, and a person who runs install with
+  that tree's `cli.js` gets the hook pointed into it, after which D150's pin refuses any rewrite of the package.
 
 - **Help among the dashboard's or `follow`'s flags prints usage, first or not** (DA-7, tracker 874c58e3, review runs
   #76 and #77; `src/command.ts`, `src/cli.ts`). `agent-pane --plain --help`, `--help --plain`, `-h --since 2h` and

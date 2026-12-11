@@ -62,7 +62,8 @@ const NOT_INSTALLED: Readonly<Record<Exclude<ProvenanceRefusal, OwnerRefusal>, s
   not_global: "this copy is not the running node's own global install; install the package with that node's npm (npm install -g), then run that copy",
   prefix_mismatch:
     "npm installed this copy under a different prefix from the running node's; install it with the npm that came with this node, or use a node from nvm or nodejs.org",
-  in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org)',
+  cwd_work_tree: 'the node or package to install sits inside the git work tree you are running this from; run it again from a folder outside that tree, such as your home folder',
+  in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org, Homebrew)',
   unsafe_path: 'the install path holds a shell metacharacter',
 };
 
