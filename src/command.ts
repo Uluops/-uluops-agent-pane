@@ -45,12 +45,15 @@ export type DashboardCall =
   | { readonly kind: 'open'; readonly since: string; readonly windowMs: number; readonly plain: boolean; readonly mouse: boolean };
 
 /**
- * The dashboard's arguments (§5.5, DB-10, DB-16). No terminal and no arguments prints usage, as before the dashboard;
+ * The dashboard's arguments (§5.5, DB-10, DB-16). No terminal and no arguments prints usage, as before the dashboard,
+ * and so does `--help` or `-h` anywhere among the flags (DA-7);
  * any argument off a terminal is refused with the dashboard's text, after the flags and the window are checked, so a
  * mistake is named first. `parseSince` is passed in, keeping this module free of imports.
  */
 export function dashboardCall(args: readonly string[], terminal: boolean, parseSince: (text: string) => number | undefined): DashboardCall {
   if (args.length === 0 && !terminal) return { kind: 'usage' };
+  // Asked for help among the dashboard's flags (`--plain --help`): help, wherever it stands (DA-7, issue 874c58e3).
+  if (args.includes('--help') || args.includes('-h')) return { kind: 'usage' };
   const given = flags(args, ['--since'], ['--plain', '--no-mouse']);
   if (given === undefined) return { kind: 'refused', text: DASHBOARD_USAGE };
   const since = given.get('--since') ?? DEFAULT_WINDOW;

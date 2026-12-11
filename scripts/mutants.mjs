@@ -25,7 +25,8 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const here = process.cwd();
-const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json'];
+// README.md: `test/readme.test.ts` holds its usage block to the built `--help` (DA-7).
+const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json', 'README.md'];
 const RUN_MS = 60_000;
 
 function checkoutHash() {

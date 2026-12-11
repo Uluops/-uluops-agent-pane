@@ -8,7 +8,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OwnerMember, OwnerRefusal, ProvenanceRefusal } from './install.js';
 
-const USAGE = `Usage: agent-pane follow [--session <id>] [--label <name>] [--plain] [--no-mouse]
+const USAGE = `Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
+                              the dashboard: sessions active in the last 1h, or --since;
+                              ⏎ enters one, esc comes back, q quits; needs a terminal
+       agent-pane follow [--session <id>] [--label <name>] [--plain] [--no-mouse]
                               a pane per subagent of one session; q quits; the wheel scrolls
                               an open pane, and --no-mouse leaves the mouse to the terminal;
                               --plain is plain words, and NO_COLOR=1 turns colour off

@@ -13,6 +13,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The README documents the dashboard, and a test holds its usage block to `--help`** (dashboard spec DA-7, §7;
+  `README.md`, `src/cli.ts`, new `test/readme.test.ts`). `USAGE` leads with the dashboard's form,
+  `agent-pane [--since <age>] [--plain] [--no-mouse]`; before this, `--help` named no way to open it. The README
+  gains the usage block, a Dashboard section (the zones and marks, the count as asking only, second lines and
+  their findings words, the header and fleet strip, the headless row and the ended fold, `counting`, `n agents`,
+  `agent tok`, `n unknown`, `⚠ failed to read`, `⚠ view failed`, `+n older`, the 24 h hold, the stated limits
+  of §5.1 and §5.3, no-TTY behaviour, retention), `⚠ n elsewhere` in the view-line table, the entered session in
+  Which session, the window's N + 1 rule in Sessions, and retention by any reader (DB-131, DB-132) in Hooks.
+  The intro and First frame now start from the dashboard. `test/readme.test.ts` spawns the built `--help` and
+  requires exactly one README block equal to it; its control rebuilds the pre-DA-7 usage from the output and
+  shows the extractor finds it and the equality rejects it. The frame shown is rendered by `listFrame` from
+  `test/list-fixture.ts`'s sheet at 80 columns, not drawn by hand: the spec's frames are illustrations
+  (§5.1), and the rendered one differs from them (`0m` for a live row's age where the spec drew `now`; the
+  title column one cell wider). The mutant runner now copies `README.md` into its temp tree, which the new test reads;
+  three DA-7 mutants pin the help rule below (18 of 18 `command.ts` mutants killed, 2,011 anchors).
+
 - **`agent-pane` with no arguments opens the dashboard** (dashboard spec DA-6, §5.5, D308, DB-10, DB-16; new
   `src/command.ts`; `src/cli.ts`, `src/spool.ts`, `src/dashboard.ts`, `src/dashboard_rows.ts`). On a terminal, the
   bare command opens the `Dashboard` over sessions active in the last `1h` (`DEFAULT_WINDOW`); `--since <age>` widens
@@ -1903,6 +1919,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   spool line arriving more than 5 s after its answer also reads silent until it lands.
 
 ### Fixed
+
+- **`agent-pane --plain --help` prints usage instead of refusing** (DA-7, tracker 874c58e3, review run #76;
+  `src/command.ts`). `--help` or `-h` anywhere among the dashboard's flags returns usage, exit 0, on a
+  terminal or off and ahead of any refusal: a bad window or `--all` beside `--help` still gets help.
+  Spec-silent: §5.5 lists the dashboard's flags and does not mention help among them; the issue offered this
+  as optional. `follow --plain --help` is unchanged (a usage error, as before).
 
 - **`main ⏸ BLOCKED` shows again: a call no longer closes a main prompt** (`src/derive.ts`;
   dashboard spec DB-74, C-9 lab probe 2026-12-06, specs `50b97e2a`). D152 read a main `tool_use` stamped

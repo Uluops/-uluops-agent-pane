@@ -1,9 +1,13 @@
 # @uluops/agent-pane
 
 A pane per subagent of a Claude Code session, in the terminal: who it is, its status, tokens, what
-it has read and written, and what it is doing now.
+it has read and written, and what it is doing now. Over them, a list of your recent sessions that says
+which ones wait on you.
 
-**Status: early build, the walking skeleton.** `agent-pane follow` draws one session's subagents as
+**Status: early build, the walking skeleton.** `agent-pane` alone opens the dashboard: the sessions
+active in the last hour, those asking for an answer or waiting for your prompt at the top, and `⏎` to
+enter one ([The dashboard](#the-dashboard)). Inside a session, and under `agent-pane follow`, which
+draws one session for its whole life, the session's subagents are drawn as
 rows, tiles, cards and larger panes, by how many fit, in one design for every agent. A theme you put
 in `~/.uluops/panes/` sets an agent's title, words and glyph, the open pane's ground and ink, and the
 cursor border's accent, which also colours the agent's glyph and title, the captions, the meter's bar
@@ -39,13 +43,15 @@ refuses. A `node` from nvm, nodejs.org or Homebrew works. Once the package is pu
 ### First frame
 
 1. Start a Claude Code session and give it something that runs subagents.
-2. In a second terminal, `cd` to the folder that session was started in and run `agent-pane follow`.
-   From another folder, find the session with `agent-pane sessions --folder <that folder>` and pass
-   `--session <id>`.
-3. A pane appears for each subagent as it starts. `→` `←` move, `⏎` opens one, `esc` goes back,
-   `q` quits.
+2. In a second terminal, run `agent-pane`. The session is on the list; `↑` `↓` move to it and `⏎`
+   enters it.
+3. A pane appears for each subagent as it starts. `→` `←` move, `⏎` opens one, `esc` goes back, and
+   `esc` again returns to the list. `q` quits.
 
-`follow` reads the session's transcripts and needs nothing else. The hooks are optional and add only
+To watch one session and nothing else, `cd` to the folder it was started in and run
+`agent-pane follow`, or pass `--session <id>` from anywhere.
+
+The dashboard and `follow` read the sessions' transcripts and need nothing else. The hooks are optional and add only
 `BLOCKED` and the session's end, when it ends by a way that runs them ([Hooks](#hooks)).
 
 ### Upgrade
@@ -73,6 +79,161 @@ Run `agent-pane hooks uninstall` first, if you installed them, then
 removes them.
 
 ## Use
+
+`agent-pane --help` prints:
+
+```text
+Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
+                              the dashboard: sessions active in the last 1h, or --since;
+                              ⏎ enters one, esc comes back, q quits; needs a terminal
+       agent-pane follow [--session <id>] [--label <name>] [--plain] [--no-mouse]
+                              a pane per subagent of one session; q quits; the wheel scrolls
+                              an open pane, and --no-mouse leaves the mouse to the terminal;
+                              --plain is plain words, and NO_COLOR=1 turns colour off
+                              exits 0, 2 on a refusal, 1 on an internal failure, 128+n on signal n
+       agent-pane sessions [--since <age>] [--folder <path>] [--all]
+                              list sessions, newest first: id, age, agents, folder; the newest
+                              20 unless --all; --since 3d is the age column's units (m, h, d);
+                              --folder . is sessions launched from this folder
+       agent-pane hooks install|uninstall
+                              add or remove the two hooks that show BLOCKED and the session's end
+       agent-pane init theme <name>
+                              write a starter theme for the agent <name> into ~/.uluops/panes/
+       agent-pane validate <file>
+                              check a theme; in a folder follow reads, name what it overrides
+                              exits 0 when it loads, 2 when it doesn't
+       agent-pane preview <file>
+                              print one frame of a sample run drawn with the theme
+       agent-pane -V, --version
+       agent-pane -h, --help
+```
+
+### The dashboard
+
+```bash
+agent-pane                    # sessions active in the last hour
+agent-pane --since 3d         # a wider window, in the age column's units: m, h or d
+agent-pane --plain            # plain words in the panes; --no-mouse as in follow
+```
+
+```text
+ AGENT PANE · last 1h · ⚠ 1 asking · 40s · 2 your turn  ⏸››◌●●–   ⏎ ? q    08:54
+ WAITING ON YOU ────────────────────────────────────────────────────────────────
+▸ ⏸ 8c1f0a2e Dashboard spec review  main ⏸ BLOCKED 40s   3 running
+             main asks · Dieter Rams +2 working
+  › 2b77e910 Fix the label floor    › your turn 4m       0 running
+             3 back, 31 reported · last: docs-validator, 13 reported
+  › 5d0c3b41 C-9 lab probe          › your turn 11m      0 running
+             1 back, not counted · last: general-purpose
+ EVERYTHING ELSE ───────────────────────────────────────────────────────────────
+  ◌ 91aa07c2 Ecosystem calibration  ◌ 1 stalled 14m      1 running   14m
+  ● 87725eec -Users-aself-uluops    Dieter Rams working  1 running    0m
+  ● e4d29b10 …uops-specifications   Explore +1 working   2 running    0m
+             3 headless                                  0 running   31m
+             + 2 ended                                   0 running   48m
+```
+
+One row a session, newest first within its group. `⏎` enters the session under the cursor: the same
+grid `follow` draws, with the view line it draws. `esc` returns to the list, once no pane or key is
+open. Entering changes what the pane shows, never what the session does.
+
+| Key | On the list |
+|---|---|
+| `↑` `↓`, the wheel | move the cursor over sessions, the headless row and the ended fold; never onto a rule or a second line |
+| `⏎` | enter the session; on the headless row or the fold, open or shut it |
+| `?` | the list's key: what every mark and word means; any other key puts it away |
+| `q`, ctrl-c | quit |
+
+Inside a session the keys are `follow`'s ([below](#follow-one-session)), and `esc` with nothing open
+goes back to the list.
+
+**Which sessions.** Those active within the window, `--since`, default `1h`, by the age column's rule
+(see [Sessions](#sessions)): an age is shown in whole units, so `1h` lists every session whose age
+reads `1h` or less, up to just under two hours. A session's age is the time since anything of it
+was last written: its transcript, a subagent's, or its hook spool. A session asking for an answer
+stays listed past the window for 24 hours from its prompt, whether or not anything writes. At most 20
+rows show, those waiting on you first; `+n older` counts the rest.
+
+**The two zones.** `WAITING ON YOU` holds the sessions asking and those whose turn it is, and keeps
+its rule with `nothing waiting` under it when there are none, so the rest of the list does not jump
+at every prompt. `EVERYTHING ELSE` holds the rest: stalled, at work, open, then the headless row and
+the ended fold. A row's first cell is its mark:
+
+| Mark | The session |
+|---|---|
+| `⏸` | is asking: a permission prompt or question stands, in the main thread or an agent (needs the hooks, see [Hooks](#hooks)) |
+| `›` | is your turn: the main thread finished its turn with nothing left running, and waits for your prompt |
+| `◌` | has a stalled agent, quiet 10 minutes. Marked, not counted: it is mostly a session that was killed |
+| `●` | is at work: written in the last 10 minutes, and none of the above |
+| blank | is open (not ended, quieter than 10 minutes) or ended |
+
+Then the session id's first eight characters; its title (Claude Code's title for the session, else its
+folder, cut keeping its tail); what it needs, with the age that matters (`main ⏸ BLOCKED 40s`, `◌ 1
+stalled 14m`, `› your turn 4m`), or on an at-work row the newest working agent (`Explore +1
+working`); `n running · n finished`; the agents' tokens (`412k agent tok`); and the age. A waiting row
+leaves its age blank, since the need already carries one. A narrow terminal drops the tokens, then the
+finished count, then shortens the title.
+
+**Second lines.** An asking row says who asks and who is working (`main thread asks · working: Dieter
+Rams, chain-tracer, Explore`). A your-turn row with agents back since your last prompt says what came
+back: `turn over · 3 back since your prompt, 31 reported · last: docs-validator, 13 reported`. The
+findings words are the grid's: `reported` is the agents' own count, `31+ reported` a floor when an agent
+back was not counted or its count was cut, `pending` while a report is unread, and `not counted` when
+none could be. Below 120 columns the lines take their short forms, as in the frame. When the pane is
+too short for every second line, the asking rows' go first, then all of them, and the zone's rule
+reads `WAITING ON YOU · no room for details`.
+
+**The header** replaces the view line while the list shows. `⚠ 1 asking · 40s` counts the sessions
+asking and gives the newest prompt's age; your turn is shown as `2 your turn`, plain, and stalled is
+not counted. Then the fleet strip: one glyph per listed session that has not ended, in the list's
+order, the marks above plus `–` open and `◇` a session that could not be read, so a short pane still
+says what is asking when the rows have scrolled off. The hook notices are the view line's
+([The view line](#the-view-line)), faults ahead of the title. `n unknown` after the window counts
+the sessions the header cannot vouch for: not read yet, failed, or with a hook fault. Narrowing, the
+keys shorten first, then the window, then the date; the asking count goes last.
+
+**Other rows.**
+- `counting` is a session not read yet, and its counts read `n agents`, the agent files found.
+- `3 headless` folds the sessions run without a terminal into one row (Claude Code marks them with an
+  `sdk-` entrypoint; `sdk-cli` is the only one seen): its counts summed, its mark the worst of them.
+  `⏎` lists them as ordinary rows.
+- `+ 2 ended` folds the ended sessions into one line at the foot, with their counts summed and the
+  newest end's age. `⏎` opens it (`− 2 ended`).
+- `~` before a row's tokens means an agent's meter was estimated; before a sum, that some of its
+  sessions were not read, or were read earlier and not since.
+- `⚠ failed to read`: the session's transcript could not be read. It is read again when it grows, at
+  most once a minute, or at once when you enter it. `⚠ view failed`: the grid could not be drawn; the
+  row still counts, and entering tries again.
+
+**Inside a session**, the view line carries `⚠ n elsewhere` while another listed session is asking.
+Your turn is a list state: inside a session the main thread reads as it does under `follow`.
+
+**What it cannot tell.**
+- A session killed (`kill -9`, a crash) writes no end. It reads open, or `›` if it died at its turn,
+  until it leaves the window; a prompt it died at stays asking, and counted, for 24 hours from the
+  prompt, since an age cannot tell a dead session from one waiting overnight.
+- `›` stays from your prompt until the reply's first line, a few seconds. It shows falsely while a turn
+  waits to resume on something other than an agent or a young background command: a hook, a scheduled
+  task, or a background command older than 10 minutes. A background command younger than that holds
+  `›` off, so a server started in the background delays it by up to 10 minutes.
+- Claude Code Desktop sessions (`claude-desktop`) write no turn-end line, so they never show `›`;
+  after each turn they read `●` for 10 minutes, then open.
+- A session resumed after it ended reads ended until its first reply, or, with hooks, its first prompt.
+- `agent tok` leaves out the main thread and cache reads, so a session that worked inline reads cheap.
+- A quiet header also reads quiet when prompts are approved unread or permissions are widened: it
+  counts prompts standing, not risk taken. An agent looping on a failing command keeps writing and
+  reads at work.
+- A lone `esc` is told from an escape sequence by where the terminal's chunk ends, so on a slow link a
+  split arrow key can take you back to the list.
+
+**Retention.** Every hour, and once at start, the dashboard clears hook records older than seven days,
+keeping every session it lists. If a clear fails, it says so once on quit, on stderr.
+
+Off a terminal, `agent-pane` with no arguments prints the usage and exits 0, as `--help` does
+anywhere among its flags; with other arguments it is refused, exit 2, and points at
+`agent-pane sessions` for a pipe. `--all` is `sessions`' alone.
+
+### Follow one session
 
 ```bash
 agent-pane follow                      # started from inside a session: that session
@@ -272,6 +433,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | It says | Meaning |
 |---|---|
 | `main ⏸ BLOCKED 20s` | a prompt in the main thread, which has no pane; shown ahead of anything else (see [Hooks](#hooks)) |
+| `⚠ 2 elsewhere` | in a session entered from the dashboard: other listed sessions are asking. It follows `main ⏸ BLOCKED` and comes before any notice; `esc` takes you to them |
 | `no hooks` | no hook entry is installed, so `BLOCKED` can't show, and a session's end shows only when its transcript records one (see [Hooks](#hooks)). It shows with or without a subagent: the hooks speak for the main thread too |
 | `hooks outdated: …` | the entry is in an older format and still runs |
 | `n themes overridden` | see [Themes](#themes) |
@@ -284,6 +446,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 
 ### Which session
 
+- A session entered from the dashboard is the one entered: nothing is guessed.
 - `--session <id>` wins.
 - Started from inside a session, `follow` binds to it by the `CLAUDE_CODE_SESSION_ID` that Claude
   Code sets in every process it starts. The variable is undocumented, so a test checks it, but only
@@ -313,7 +476,9 @@ agent-pane sessions --folder ~/work/app     # launched from that folder exactly;
 ```
 
 One line a session, newest first: the id's first eight characters, age, agent count, and the folder
-it launched from. Without `--all` it prints the newest 20 that pass the filters and says on stderr
+it launched from. An age is printed in whole units, rounded down, so `--since 3d` reaches back to just
+under four days: everything the column would print as `3d` or less. The dashboard's `--since` reads the
+same way. Without `--all` it prints the newest 20 that pass the filters and says on stderr
 how many older ones it left out (`31 older: --all`), so a pipe gets only the lines. `--folder`
 matches the whole folder name, never part of it: a scratchpad's folder name contains your home path,
 so a part match on a project's name would list every scratchpad too. The path is resolved through
@@ -345,7 +510,12 @@ appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's nam
 name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool input, no path. Install
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
-account or API key is needed. Spools untouched for seven days go when a follower starts. A session
+account or API key is needed. Spools untouched for seven days are removed by whatever reads them: by
+`follow` when it starts, and by the dashboard once it has listed the sessions and hourly after. A reader
+first marks what it shows as fresh (`follow` its session, the dashboard every session it lists), so
+a session open in one view is not cleared by another. A clear that fails is said once, on stderr,
+when the view quits (`old hook records in ~/.uluops/panes/data could not be cleared (EACCES); …`);
+nothing on screen depends on it. A session
 already running when you install may not get the hooks until it restarts, and if it doesn't, its first
 answered prompt shows `hooks silent`. A hook added mid-session to a project's `settings.local.json` did
 take effect at once (a `PostToolUse` hook, print mode, Claude Code 2.1.316), but

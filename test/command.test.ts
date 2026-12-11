@@ -37,6 +37,14 @@ test('DA-6: --since, --plain and --no-mouse reach the dashboard', () => {
   assert.deepEqual(dashboardCall(['--no-mouse'], true, parseSince), { kind: 'open', since: '1h', windowMs: parseSince('1h'), plain: false, mouse: false });
 });
 
+test('DA-7: --help or -h among the dashboard’s flags is usage, on a terminal or off, ahead of any refusal (issue 874c58e3)', () => {
+  for (const terminal of [true, false]) {
+    for (const args of [['--plain', '--help'], ['--help', '--plain'], ['--since', '2h', '-h'], ['--since', '2x', '--help'], ['--all', '-h']]) {
+      assert.deepEqual(dashboardCall(args, terminal, parseSince), { kind: 'usage' }, `${terminal} ${args.join(' ')}`);
+    }
+  }
+});
+
 test('DA-6: with arguments and no terminal, the dashboard refuses with its own text', () => {
   assert.deepEqual(dashboardCall(['--since', '2h'], false, parseSince), { kind: 'refused', text: DASHBOARD_NO_TTY });
   assert.deepEqual(dashboardCall(['--plain'], false, parseSince), { kind: 'refused', text: DASHBOARD_NO_TTY });
