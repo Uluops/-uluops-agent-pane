@@ -2,19 +2,21 @@
 // `test/cli.test.ts`; these hold the decisions themselves, where the mutant runner can reach them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, onTerminal, SINCE_REFUSED, sweepFailedText } from '../src/command.js';
+import { asksHelp, bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, onTerminal, SINCE_REFUSED, sweepFailedText } from '../src/command.js';
 import type { Binding } from '../src/binding.js';
 import { found } from './rows-fixture.js';
 import { parseSince } from '../src/sessions.js';
 
-test('DA-6: no arguments or flags are the dashboard’s; a word, --help and --version are not', () => {
+test('DA-6: no arguments or flags are the dashboard’s, help among them too; a word and --version are not', () => {
   assert.equal(forDashboard([]), true);
   assert.equal(forDashboard(['--since', '2h']), true);
   assert.equal(forDashboard(['--plain']), true);
   assert.equal(forDashboard(['--all']), true, 'refused by the dashboard’s own text, not as a stranger');
   assert.equal(forDashboard(['follow']), false);
   assert.equal(forDashboard(['sessions', '--since', '2h']), false);
-  assert.equal(forDashboard(['--help', 'x']), false);
+  // Review run #77: help first among flags is the dashboard's, which answers it with usage (alone, `main` answers it).
+  assert.equal(forDashboard(['--help', '--plain']), true);
+  assert.equal(forDashboard(['-h', '--since', '2h']), true);
   assert.equal(forDashboard(['--version', 'x']), false);
   assert.equal(forDashboard(['-x']), false);
 });
@@ -35,6 +37,19 @@ test('DA-6: --since, --plain and --no-mouse reach the dashboard', () => {
     mouse: false,
   });
   assert.deepEqual(dashboardCall(['--no-mouse'], true, parseSince), { kind: 'open', since: '1h', windowMs: parseSince('1h'), plain: false, mouse: false });
+});
+
+test('DA-7: --help or -h among the dashboard’s flags is usage, on a terminal or off, ahead of any refusal (issue 874c58e3)', () => {
+  for (const terminal of [true, false]) {
+    for (const args of [['--plain', '--help'], ['--help', '--plain'], ['--since', '2h', '-h'], ['--since', '2x', '--help'], ['--all', '-h']]) {
+      assert.deepEqual(dashboardCall(args, terminal, parseSince), { kind: 'usage' }, `${terminal} ${args.join(' ')}`);
+    }
+  }
+});
+
+test('run #77: asksHelp finds --help or -h anywhere, and nothing else (control: a first-position-only check dies)', () => {
+  for (const args of [['--help'], ['-h'], ['--plain', '--help'], ['--session', 'x', '-h']]) assert.equal(asksHelp(args), true, args.join(' '));
+  for (const args of [[], ['--plain'], ['--helpful'], ['-H'], ['help']]) assert.equal(asksHelp(args), false, args.join(' '));
 });
 
 test('DA-6: with arguments and no terminal, the dashboard refuses with its own text', () => {

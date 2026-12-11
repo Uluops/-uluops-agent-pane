@@ -253,8 +253,27 @@ export function hookFailures(panes: string, sessionId?: string): HookFailures {
   return { session: times.length === 0 ? undefined : Math.max(...times), machine: readMarker(markerPath(panes)) };
 }
 
+/**
+ * What a sweep could not clear (review run #77): the first failure's code, kept so a reader can say on quit that
+ * old records were left (DB-132). Before, every error was swallowed and the quit line could never print. Two codes
+ * are not failures: `ENOENT`, something already gone (another sweep, a race), and `ENOTEMPTY`, a folder holding
+ * what is not ours, which the sweep leaves by design. Neither leaves anything the sweep was due to clear.
+ */
+export interface SweepFault {
+  code: string | null;
+}
+
+const NOT_FAILURES: readonly string[] = ['ENOENT', 'ENOTEMPTY'];
+
+function noteFault(fault: SweepFault | undefined, error: unknown): void {
+  if (fault === undefined || fault.code !== null) return;
+  const code = (error as { code?: unknown } | null)?.code;
+  const text = typeof code === 'string' ? code : 'unknown';
+  if (!NOT_FAILURES.includes(text)) fault.code = text;
+}
+
 /** Removes one session's spool folder: the spool and its marker if each is a regular file, then the folder if empty. */
-function removeSpool(dir: string): boolean {
+function removeSpool(dir: string, fault?: SweepFault): boolean {
   try {
     for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {
       const file = join(dir, name);
@@ -262,7 +281,8 @@ function removeSpool(dir: string): boolean {
     }
     rmdirSync(dir); // Fails on anything left inside: that is not ours.
     return true;
-  } catch {
+  } catch (error) {
+    noteFault(fault, error);
     return false;
   }
 }
@@ -314,9 +334,15 @@ function sessionTime(panes: string, sessionId: string): number | undefined {
  * its folder and its stand-in go together. Stand-ins are not counted: they are a session's marker, not
  * its spool.
  */
-export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 'all' = RETENTION_MS, keep: ReadonlySet<string> = new Set()): number {
-  const removed = sweepFolders(panes, nowMs, olderThanMs, keep);
-  sweepStandIns(panes, nowMs, olderThanMs, keep);
+export function sweepSpools(
+  panes: string,
+  nowMs: number,
+  olderThanMs: number | 'all' = RETENTION_MS,
+  keep: ReadonlySet<string> = new Set(),
+  fault?: SweepFault,
+): number {
+  const removed = sweepFolders(panes, nowMs, olderThanMs, keep, fault);
+  sweepStandIns(panes, nowMs, olderThanMs, keep, fault);
   return removed;
 }
 
@@ -349,19 +375,26 @@ export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number
 }
 
 /** Retention for a reader (§5.5): the sessions it reads kept fresh, then everything older than `RETENTION_MS` swept,
- *  those sessions kept. `follow` runs it at its start; the dashboard after its first discovery, then hourly. */
+ *  those sessions kept. `follow` runs it at its start; the dashboard after its first discovery, then hourly. The
+ *  sweep runs to its end; if anything due could not be cleared, it then throws an error carrying the first failure's
+ *  code, which each reader keeps for its line on quit (DB-132, review run #77). `keepFresh` stays silent: its
+ *  failure leaves nothing uncleared. */
 export function retainSpools(panes: string, nowMs: number, keep: ReadonlySet<string>): number {
   keepFresh(panes, keep, nowMs);
-  return sweepSpools(panes, nowMs, RETENTION_MS, keep);
+  const fault: SweepFault = { code: null };
+  const removed = sweepSpools(panes, nowMs, RETENTION_MS, keep, fault);
+  if (fault.code !== null) throw Object.assign(new Error(`spool sweep left records (${fault.code})`), { code: fault.code });
+  return removed;
 }
 
-function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all', keep: ReadonlySet<string>): number {
+function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all', keep: ReadonlySet<string>, fault?: SweepFault): number {
   const root = dataRoot(panes);
   let entries;
   try {
     if (!lstatSync(root).isDirectory()) return 0;
     entries = readdirSync(root, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    noteFault(fault, error);
     return 0;
   }
   let removed = 0;
@@ -371,10 +404,11 @@ function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all',
     const dir = join(root, entry.name);
     try {
       if (olderThanMs !== 'all' && nowMs - Math.max(touched(dir), standInTime(panes, entry.name) ?? -Infinity) < olderThanMs) continue;
-    } catch {
+    } catch (error) {
+      noteFault(fault, error);
       continue;
     }
-    if (removeSpool(dir)) removed += 1;
+    if (removeSpool(dir, fault)) removed += 1;
   }
   return removed;
 }
@@ -383,12 +417,13 @@ function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all',
  * The stand-ins' share of retention: regular files named for a valid id, in a panes root that is a real
  * directory, aged by `sessionTime`, so a live session's folder keeps its stand-in.
  */
-function sweepStandIns(panes: string, nowMs: number, olderThanMs: number | 'all', keep: ReadonlySet<string>): void {
+function sweepStandIns(panes: string, nowMs: number, olderThanMs: number | 'all', keep: ReadonlySet<string>, fault?: SweepFault): void {
   let entries;
   try {
     if (!lstatSync(panes).isDirectory()) return;
     entries = readdirSync(panes, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    noteFault(fault, error);
     return;
   }
   for (const entry of entries) {
@@ -397,8 +432,9 @@ function sweepStandIns(panes: string, nowMs: number, olderThanMs: number | 'all'
     const file = join(panes, entry.name);
     try {
       if (olderThanMs === 'all' || nowMs - (sessionTime(panes, id) ?? lstatSync(file).mtimeMs) >= olderThanMs) unlinkSync(file);
-    } catch {
-      // Gone already, or not ours to remove: the next sweep tries again.
+    } catch (error) {
+      // Gone already (not a failure), or not ours to remove: the next sweep tries again, and the reader says so on quit.
+      noteFault(fault, error);
     }
   }
 }

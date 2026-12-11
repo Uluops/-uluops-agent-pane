@@ -20,10 +20,19 @@ test('--version prints the manifest version and exits 0', () => {
   assert.equal(r.stdout, `${manifest.version}\n`);
 });
 
-test('no arguments prints usage and exits 0', () => {
+test('no arguments off a terminal prints usage, led by the dashboard, and exits 0 (DA-7)', () => {
   const r = run();
   assert.equal(r.status, 0);
-  assert.match(r.stdout, /^Usage: agent-pane/);
+  assert.match(r.stdout, /^Usage: agent-pane \[--since <age>\] \[--plain\] \[--no-mouse\]\n/);
+  assert.match(r.stdout, /^ {7}agent-pane follow /m);
+});
+
+test('--help among the dashboard’s or follow’s flags, first or not, prints usage and exits 0 (DA-7, issue 874c58e3, review run #77)', () => {
+  for (const args of [['--plain', '--help'], ['--since', '2h', '-h'], ['--no-mouse', '--help'], ['--help', '--plain'], ['-h', '--plain'], ['-h', '-h'], ['follow', '--plain', '--help'], ['follow', '--session', 'x', '-h']]) {
+    const r = run(...args);
+    assert.deepEqual([r.status, r.stderr], [0, ''], args.join(' '));
+    assert.equal(r.stdout, run('--help').stdout, args.join(' '));
+  }
 });
 
 test('an unknown argument exits 2 and is not echoed', () => {
@@ -75,7 +84,8 @@ test('follow --help and -h print usage and exit 0', () => {
   for (const flag of ['--help', '-h']) {
     const r = run('follow', flag);
     assert.equal(r.status, 0, flag);
-    assert.match(r.stdout, /^Usage: agent-pane follow/);
+    assert.equal(r.stdout, run('--help').stdout, flag);
+    assert.match(r.stdout, /^ {7}agent-pane follow \[--session <id>\]/m, flag);
   }
 });
 

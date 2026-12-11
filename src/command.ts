@@ -33,10 +33,19 @@ export function flags(args: readonly string[], known: readonly string[], bare: r
   return out;
 }
 
-/** The arguments the dashboard reads: none, or flags. A first argument that is a word is a command. */
+/** Help asked for anywhere among a command's flags (DA-7, issue 874c58e3, review run #77). */
+export function asksHelp(args: readonly string[]): boolean {
+  return args.includes('--help') || args.includes('-h');
+}
+
+/**
+ * The arguments the dashboard reads: none, or flags. A first argument that is a word is a command. `--help` or `-h`
+ * first with more after it is the dashboard's too, so `--help --plain` gets help as `--plain --help` does (review
+ * run #77: it went to the command table and was refused); alone, `main` answers it before this is asked.
+ */
 export function forDashboard(args: readonly string[]): boolean {
   const [first] = args;
-  return first === undefined || (first.startsWith('--') && first !== '--help' && first !== '--version');
+  return first === undefined || ((first.startsWith('--') || first === '-h') && first !== '--version');
 }
 
 export type DashboardCall =
@@ -45,12 +54,15 @@ export type DashboardCall =
   | { readonly kind: 'open'; readonly since: string; readonly windowMs: number; readonly plain: boolean; readonly mouse: boolean };
 
 /**
- * The dashboard's arguments (§5.5, DB-10, DB-16). No terminal and no arguments prints usage, as before the dashboard;
+ * The dashboard's arguments (§5.5, DB-10, DB-16). No terminal and no arguments prints usage, as before the dashboard,
+ * and so does `--help` or `-h` anywhere among the flags (DA-7);
  * any argument off a terminal is refused with the dashboard's text, after the flags and the window are checked, so a
  * mistake is named first. `parseSince` is passed in, keeping this module free of imports.
  */
 export function dashboardCall(args: readonly string[], terminal: boolean, parseSince: (text: string) => number | undefined): DashboardCall {
   if (args.length === 0 && !terminal) return { kind: 'usage' };
+  // Asked for help among the dashboard's flags (`--plain --help`): help, wherever it stands (DA-7, issue 874c58e3).
+  if (asksHelp(args)) return { kind: 'usage' };
   const given = flags(args, ['--since'], ['--plain', '--no-mouse']);
   if (given === undefined) return { kind: 'refused', text: DASHBOARD_USAGE };
   const since = given.get('--since') ?? DEFAULT_WINDOW;

@@ -13,6 +13,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The README documents the dashboard, and a test holds its usage block to `--help`** (dashboard spec DA-7, §7;
+  review run #77; `README.md`, `src/cli.ts`, new `test/readme.test.ts`). `USAGE` leads with the dashboard's form,
+  `agent-pane [--since <age>] [--plain] [--no-mouse]`, with the window's units; the exit codes move to a closing
+  line covering the dashboard and `follow`, and `-h, --help` says it works among their flags. Before this, `--help`
+  named no way to open the dashboard. The README gains the usage block and a Dashboard section: the frame, the
+  keys, the marks with what they cannot tell beside them, a row's cells, second lines, the header and fleet strip,
+  and the window, cap, folds and fault marks. Review run #77 (five reviewers) found the first draft repeated the
+  on-screen `?` key, Hooks and Sessions and put the limits last, past where readers stop (bored-observer,
+  Epicurus); Alex chose to cut and reorder, so each rule now has one home and is linked: the window's N + 1 rule in
+  Sessions, retention in its own Hooks paragraph, the findings words in Reading a pane, the word glossary behind
+  `?`. Also: `⚠ n elsewhere` in the view-line table, with `main ⏸ BLOCKED` and it stated as not notices (the
+  table and the "shown only when nothing is wrong" rule disagreed, run #77 C5); the entered session in Which
+  session; `sessions --since 3d`'s comment no longer says "every row" (it is capped at 20 without `--all`, C1);
+  First frame no longer says the hooks add "only" BLOCKED and the end (they also give `waited`, C3). The frame is
+  rendered by `listFrame` from `test/list-fixture.ts`'s sheet at 80 columns, not drawn by hand: run #77 matched it
+  byte for byte. `test/readme.test.ts` spawns the built `--help` and requires exactly one README block equal to it;
+  its control rebuilds the pre-DA-7 usage and shows the extractor finds it and the equality rejects it, and main's
+  README fails it. The mutant runner now copies `README.md` into its temp tree, which the new test reads.
 - **`agent-pane` with no arguments opens the dashboard** (dashboard spec DA-6, §5.5, D308, DB-10, DB-16; new
   `src/command.ts`; `src/cli.ts`, `src/spool.ts`, `src/dashboard.ts`, `src/dashboard_rows.ts`). On a terminal, the
   bare command opens the `Dashboard` over sessions active in the last `1h` (`DEFAULT_WINDOW`); `--since <age>` widens
@@ -1904,6 +1922,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Help among the dashboard's or `follow`'s flags prints usage, first or not** (DA-7, tracker 874c58e3, review runs
+  #76 and #77; `src/command.ts`, `src/cli.ts`). `agent-pane --plain --help`, `--help --plain`, `-h --since 2h` and
+  `follow --plain --help` each print usage and exit 0, where all were refused with exit 2. `asksHelp` finds `--help`
+  or `-h` anywhere; `dashboardCall` asks it ahead of any refusal, so a bad window or `--all` beside it still gets
+  help. The first DA-7 build tested `dashboardCall` alone and missed that `forDashboard` sent a first `--help` or
+  `-h` to the command table (run #77, general-purpose, probed); the CLI tests now spawn both orders. Spec-silent:
+  §5.5 lists the dashboard's flags and does not mention help among them.
+- **A spool sweep that could not clear something now says so on quit** (review run #77, Alex: make it report;
+  `src/spool.ts`). DB-132's quit line (`old hook records … could not be cleared (<code>)`) could never print:
+  `retainSpools` and everything under it caught every filesystem error, so the dashboard's and `follow`'s catch
+  never saw one and only tests that injected a throwing sweep reached the line. The sweep now runs to its end,
+  keeps the first failure's code (`SweepFault`), and `retainSpools` throws it afterwards. `ENOENT` (already gone,
+  a race) and `ENOTEMPTY` (a folder holding what is not ours, left by design) are not failures, or a foreign file
+  would print the line every hour; `keepFresh` stays silent, since its failure leaves nothing uncleared.
+  `sweepSpools` without a `SweepFault`, as `hooks uninstall` calls it, still never throws. Test: a real store with
+  a folder whose spool cannot be unlinked throws `EACCES` after sweeping the rest; it fails on main's `spool.ts`.
+- **The list's `?` key says the fleet strip is a glyph per row, not per session** (review run #77;
+  `src/dashboard_view.ts`). The headless row is one glyph by its worst state (§5.2), so the old line miscounted
+  whenever headless sessions were listed.
 - **`main ⏸ BLOCKED` shows again: a call no longer closes a main prompt** (`src/derive.ts`;
   dashboard spec DB-74, C-9 lab probe 2026-12-06, specs `50b97e2a`). D152 read a main `tool_use` stamped
   up to 5 s before a prompt as that prompt's answer, because D149 had measured the asking call's line

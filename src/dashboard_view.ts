@@ -649,7 +649,7 @@ export const LIST_KEY: readonly string[] = [
   ` ${LIST_MARKS.yourTurn} ${W.yourTurn}: the turn has ended and waits for your prompt`,
   ` ${LIST_MARKS.stalled} ${W.stalled}: an agent quiet 10 min; marked, not counted`,
   ` ${LIST_MARKS.live} at work: written in the last 10 min`,
-  ` strip: a glyph per session not ended; ${LIST_MARKS.open} open, ${LIST_MARKS.fault} failed or hook fault`,
+  ` strip: a glyph per row not ended; ${LIST_MARKS.open} open, ${LIST_MARKS.fault} failed or hook fault`,
   ` ${W.counting}: not read yet · ${W.agents}: files found before a read`,
   ` catching up: the entered session is still being read`,
   ` ${W.agentTok}: the agents' tokens, not the main thread's`,
