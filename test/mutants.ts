@@ -3691,7 +3691,7 @@ function count(value: number): string {
   {
     file: CELLS,
     name: `wide counts as one`,
-    from: `return isWide(char.codePointAt(0) as number) ? 2 : 1;`,
+    from: `return isWide(code) ? 2 : 1;`,
     to: `return 1;`,
   },
   {
@@ -4666,8 +4666,8 @@ function count(value: number): string {
   {
     file: CELLS,
     name: `wrap forgets the space`,
-    from: `cells(line) + 1 + cells(word) > room`,
-    to: `cells(line) + cells(word) > room`,
+    from: `used + 1 + size > room`,
+    to: `used + size > room`,
   },
   {
     file: CELLS,
@@ -4678,7 +4678,7 @@ function count(value: number): string {
   {
     file: CELLS,
     name: `a long word overruns`,
-    from: `    if (cells(word) > room) {`,
+    from: `    if (size > room) {`,
     to: `    if (false) {`,
   },
   {
@@ -4813,14 +4813,14 @@ function count(value: number): string {
   {
     file: CELLS,
     name: `a long word starts on a line of its own`,
-    from: `const left = line === '' ? room : room - cells(line) - 1;`,
+    from: `const left = line === '' ? room : room - used - 1;`,
     to: `const left = line === '' ? room : 0;`,
   },
   {
     file: CELLS,
     name: `a wide character takes one free cell`,
-    from: `cells(chars.slice(0, taken + 1).join('')) <= left`,
-    to: `Array.from(chars.slice(0, taken + 1).join('')).length <= left`,
+    from: `firstCells + cells(chars[taken] as string) <= left`,
+    to: `firstCells + 1 <= left`,
   },
   {
     file: SANITIZE,
