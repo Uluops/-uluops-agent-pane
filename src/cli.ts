@@ -305,12 +305,21 @@ async function follow(args: readonly string[]): Promise<number> {
   }
   const label = given.get('--label');
   const panes = spool.panesRoot(homedir());
-  // Retention runs at follower start (§5.3); the bound session's spool is read next, so it stays.
-  spool.sweepSpools(panes, Date.now(), undefined, new Set([result.binding.sessionId]));
+  // Retention runs at follower start (§5.3); the bound session's spool is read next, so it stays, and is kept fresh
+  // for every other process's sweep (review run #76). A sweep that fails is housekeeping: follow goes on, and says
+  // so on quit, as the dashboard does.
+  let sweepFailed: string | null = null;
+  try {
+    spool.retainSpools(panes, Date.now(), new Set([result.binding.sessionId]));
+  } catch (error) {
+    sweepFailed = (await import('./dashboard.js')).errorCode(error);
+  }
   const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
   const options: import('./tty.js').FollowOptions = { ...(label === undefined ? {} : { label }), ...(await looks(panes, given.has('--plain'))) };
   // One pipeline, one view over it (dashboard spec §3): the view's start and its hooks are its own.
-  return drawn('follow', new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options), !given.has('--no-mouse'));
+  const code = await drawn('follow', new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options), !given.has('--no-mouse'));
+  if (sweepFailed !== null) process.stderr.write(`agent-pane: ${(await import('./command.js')).sweepFailedText(sweepFailed)}\n`);
+  return code;
 }
 
 /** What a view draws with, shared by `follow` and the dashboard (§3 Theme): themes load once, here (§8.4.2), the
@@ -386,7 +395,7 @@ async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View
  * Retention runs inside the dashboard, after its first discovery (§5.5).
  */
 async function dashboard(args: readonly string[]): Promise<number> {
-  const [{ dashboardCall, dashboardSetup, onTerminal }, { parseSince, resolveRoots }] = await Promise.all([import('./command.js'), import('./sessions.js')]);
+  const [{ dashboardCall, dashboardSetup, onTerminal, sweepFailedText }, { parseSince, resolveRoots }] = await Promise.all([import('./command.js'), import('./sessions.js')]);
   const call = dashboardCall(args, onTerminal(process.stdin, process.stdout), parseSince);
   if (call.kind === 'usage') {
     process.stdout.write(USAGE);
@@ -409,10 +418,13 @@ async function dashboard(args: readonly string[]): Promise<number> {
     ...dashboardSetup(call, {
       discovery: new Discovery(resolveRoots(process.env, homedir()).projects, panes),
       pipeline: (binding, spoolAt) => new Pipeline(binding, spoolAt),
-      sweep: (now, keep) => spool.sweepSpools(panes, now, undefined, keep),
+      sweep: (now, keep) => spool.retainSpools(panes, now, keep),
     }),
   });
-  return drawn('dashboard', view, call.mouse);
+  const code = await drawn('dashboard', view, call.mouse);
+  // After the terminal is restored, so it stays on screen (review run #76).
+  if (view.sweepFailed !== null) process.stderr.write(`agent-pane: ${sweepFailedText(view.sweepFailed)}\n`);
+  return code;
 }
 
 /** D178. Lines go to stdout, one a session, so a pipe gets only those; what the cut left out is said on stderr. */

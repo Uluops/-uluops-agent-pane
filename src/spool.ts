@@ -3,7 +3,7 @@
 // `0700` and files `0600`; an existing symlink at the data root, the session folder or the file is
 // refused (D98: `O_NOFOLLOW` guards the leaf, and each directory is lstat'd before it's used). The
 // panes root itself is resolved once, so a dotfile-managed `~/.uluops/panes` works (D91).
-import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, lutimesSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { cells } from './cells.js';
 import { closeQuietly, safeOpen } from './safe_open.js';
@@ -318,6 +318,41 @@ export function sweepSpools(panes: string, nowMs: number, olderThanMs: number | 
   const removed = sweepFolders(panes, nowMs, olderThanMs, keep);
   sweepStandIns(panes, nowMs, olderThanMs, keep);
   return removed;
+}
+
+/**
+ * A reader keeps the folders of the sessions it reads fresh (Alex 2026-12-10, review run #76): retention judges a
+ * session by its folder's time among others (`touched()`), so a folder set to now is one no process sweeps for
+ * `RETENTION_MS`, whoever sweeps and whatever that process lists. Without it, a dashboard's hourly sweep took the
+ * spool of an old session a `follow` elsewhere was reading, and a `follow` starting took a wide dashboard's listed
+ * spools. Only the folder is set, never the spool file: discovery dates a session by the file (recency, the prompt
+ * screen), so setting the file would make an old session look new. Real directories only, a link never followed
+ * (`lutimesSync`), and nothing is created: a session with no folder has no spool to keep.
+ */
+export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number): void {
+  const root = dataRoot(panes);
+  try {
+    if (!lstatSync(root).isDirectory()) return;
+  } catch {
+    return;
+  }
+  const at = nowMs / 1000;
+  for (const id of ids) {
+    if (!SESSION_ID.test(id)) continue;
+    const dir = join(root, id);
+    try {
+      if (lstatSync(dir).isDirectory()) lutimesSync(dir, at, at);
+    } catch {
+      // Gone, or not ours to set: retention then judges it by what it has.
+    }
+  }
+}
+
+/** Retention for a reader (§5.5): the sessions it reads kept fresh, then everything older than `RETENTION_MS` swept,
+ *  those sessions kept. `follow` runs it at its start; the dashboard after its first discovery, then hourly. */
+export function retainSpools(panes: string, nowMs: number, keep: ReadonlySet<string>): number {
+  keepFresh(panes, keep, nowMs);
+  return sweepSpools(panes, nowMs, RETENTION_MS, keep);
 }
 
 function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all', keep: ReadonlySet<string>): number {

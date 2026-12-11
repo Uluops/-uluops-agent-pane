@@ -1,15 +1,15 @@
 // DA-6 (dashboard spec §5.5): the dashboard's spool retention. It sweeps once its first discovery has listed sessions,
 // then hourly, keeping every listed session, so a `--since` past `RETENTION_MS` never takes a listed session's spool.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { Dashboard, SWEEP_MS } from '../src/dashboard.js';
+import { Dashboard, errorCode, SWEEP_MS } from '../src/dashboard.js';
 import { DEEP_MS, Discovery, type Found } from '../src/dashboard_rows.js';
 import { Pipeline } from '../src/pipeline.js';
 import { parseSince } from '../src/sessions.js';
-import { RETENTION_MS, sweepSpools } from '../src/spool.js';
+import { keepFresh, RETENTION_MS, retainSpools, sweepSpools } from '../src/spool.js';
 import { found, HEALTHY, MIN, NOW, world } from './rows-fixture.js';
 
 const DAY = 24 * 60 * MIN;
@@ -120,6 +120,35 @@ test('DA-6: a sweep that throws leaves the dashboard running, and is tried again
   assert.equal(calls, 2);
 });
 
+test('DA-6, review run #76: a failed sweep is kept as its code for the line on quit, and a later good sweep clears it', () => {
+  // Controls: mutants "a failed sweep is not recorded" and "a good sweep keeps the failure".
+  const w = world();
+  w.add(found('a', NOW - 2 * MIN));
+  let fail: Error | undefined = Object.assign(new Error('EACCES: permission denied, rmdir \'/Users/someone/.uluops/panes/data/x\''), { code: 'EACCES' });
+  const s = swept(w, () => {
+    if (fail !== undefined) throw fail;
+  });
+  assert.equal(s.d.sweepFailed, null, 'none before the first sweep');
+  s.step();
+  assert.equal(s.d.sweepFailed, 'EACCES', 'the code, never the message with its path');
+  fail = undefined;
+  s.at(NOW + SWEEP_MS);
+  s.step();
+  assert.equal(s.d.sweepFailed, null, 'cleared: the records did get cleared');
+  fail = new Error('no code');
+  s.at(NOW + 2 * SWEEP_MS);
+  s.step();
+  assert.equal(s.d.sweepFailed, 'error');
+});
+
+test('DA-6, review run #76: errorCode gives a system error code or `error`, never text a path could hide in', () => {
+  assert.equal(errorCode(Object.assign(new Error('x'), { code: 'ENOTEMPTY' })), 'ENOTEMPTY');
+  assert.equal(errorCode(Object.assign(new Error('x'), { code: '/etc/passwd' })), 'error');
+  assert.equal(errorCode(Object.assign(new Error('x'), { code: 13 })), 'error');
+  assert.equal(errorCode('EACCES'), 'error');
+  assert.equal(errorCode(null), 'error');
+});
+
 test('DA-6: sweepSpools keeps every session in the set it is given', () => {
   const panes = realpathSync(tempDir('agent-pane-retention-'));
   const ids = ['cccccccc-0000-4000-8000-00000000000a', 'cccccccc-0000-4000-8000-00000000000b', 'cccccccc-0000-4000-8000-00000000000c'];
@@ -182,12 +211,49 @@ test('DA-6: with --since past RETENTION_MS, a listed session older than it keeps
       windowMs,
     },
     health: () => HEALTHY,
-    sweep: (now, keep) => sweepSpools(s.panes, now, undefined, keep),
+    sweep: (now, keep) => retainSpools(s.panes, now, keep),
   });
   d.step();
   assert.deepEqual(d.rows.rows(s.now).map((r) => r.found.id), [LISTED]);
   assert.equal(existsSync(s.spools.get(LISTED) as string), true, 'kept: listed');
   assert.equal(existsSync(s.spools.get(UNLISTED) as string), false, 'swept: the sweep ran');
+  // Kept fresh for every other process (review run #76): a follow starting elsewhere, keeping only its own session.
+  assert.equal(sweepSpools(s.panes, s.now, undefined, new Set()), 0);
+  assert.equal(existsSync(s.spools.get(LISTED) as string), true, 'another process’s sweep keeps it');
+  // Only the folder was set: discovery still dates the session by its files, eight days back.
+  d.step();
+  assert.equal(d.rows.row(LISTED)?.found.recency, s.now - 8 * DAY, 'recency unmoved');
+  assert.equal(statSync(s.spools.get(LISTED) as string).mtimeMs, s.now - 8 * DAY, 'the spool file untouched');
+});
+
+test('DA-6, review run #76: a reader’s retention keeps an old session’s spool from another process’s sweep', () => {
+  // Control: the sweep alone (before the ruling) keeps the folder from its own process's sweep only.
+  for (const fresh of [true, false]) {
+    const s = oldStore();
+    const keep = new Set([LISTED]);
+    if (fresh) retainSpools(s.panes, s.now, keep);
+    else sweepSpools(s.panes, s.now, undefined, keep);
+    assert.equal(existsSync(s.spools.get(LISTED) as string), true, 'its own sweep keeps it either way');
+    sweepSpools(s.panes, s.now + DAY, undefined, new Set());
+    assert.equal(existsSync(s.spools.get(LISTED) as string), fresh, fresh ? 'kept fresh' : 'the other process takes it');
+  }
+});
+
+test('DA-6, review run #76: keepFresh sets real session folders only, creates nothing and follows no link', () => {
+  const s = oldStore();
+  const folder = join(s.panes, 'data', LISTED);
+  const linked = 'cccccccc-0000-4000-8000-000000000103';
+  const target = join(s.panes, 'elsewhere');
+  mkdirSync(target);
+  const old = (s.now - 30 * DAY) / 1000;
+  utimesSync(target, old, old);
+  symlinkSync(target, join(s.panes, 'data', linked));
+  const missing = 'cccccccc-0000-4000-8000-000000000104';
+  keepFresh(s.panes, new Set([LISTED, linked, missing, '../x']), s.now);
+  assert.equal(lstatSync(folder).mtimeMs, s.now, 'the folder is now');
+  assert.equal(statSync(s.spools.get(LISTED) as string).mtimeMs, s.now - 8 * DAY, 'its spool file is not');
+  assert.equal(statSync(target).mtimeMs, s.now - 30 * DAY, 'a linked folder is not followed');
+  assert.equal(existsSync(join(s.panes, 'data', missing)), false, 'nothing is created');
 });
 
 test('DA-6: the same store swept before any discovery loses the listed session’s spool', () => {

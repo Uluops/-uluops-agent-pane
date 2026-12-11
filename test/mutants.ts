@@ -8517,7 +8517,7 @@ function count(value: number): string {
   { file: DASH, name: `DA-6: the dashboard sweeps before discovery`, from: `    changed = this.rows.pass(now).changed || changed;\n    this.retain(now);\n`, to: `    this.retain(now);\n    changed = this.rows.pass(now).changed || changed;\n` },
   { file: DASH, name: `DA-6: the dashboard sweeps every tick`, from: `    if (this.sweptAt !== null && now >= this.sweptAt && now - this.sweptAt < SWEEP_MS) return;\n`, to: `` },
   { file: DASH, name: `DA-6: a clock stepped back waits the hour`, from: `this.sweptAt !== null && now >= this.sweptAt && now`, to: `this.sweptAt !== null && now` },
-  { file: DASH, name: `DA-6: a failed sweep stops the dashboard`, from: `    try {\n      sweep(now, keep);\n    } catch {\n      // Swept again at the next hour.\n    }`, to: `    sweep(now, keep);` },
+  { file: DASH, name: `DA-6: a failed sweep stops the dashboard`, from: `    try {\n      sweep(now, keep);\n      this.sweepFault = null;\n    } catch (error) {\n      this.sweepFault = errorCode(error);\n    }`, to: `    sweep(now, keep);\n    this.sweepFault = null;` },
   { file: DASH, name: `DA-6: a failed sweep is tried every tick`, from: `    this.sweptAt = now;\n    try {`, to: `    try {` },
   { file: ROWS, name: `DA-6: retention sweeps while a folder is unread`, from: `    if (this.options.discovery.failed.size > 0) return undefined;\n`, to: `` },
   { file: ROWS, name: `DA-6: retention keeps only the listed rows`, from: `    if (this.inside !== undefined) ids.add(this.inside.found.id);\n`, to: `` },
@@ -8529,4 +8529,10 @@ function count(value: number): string {
   { file: COMMAND, name: `run #76: no sweep is wired`, from: `    sweep: parts.sweep,\n`, to: `` },
   { file: COMMAND, name: `run #76: the pipeline gets no spool`, from: `parts.pipeline(bindingOf(found), found.spool)`, to: `parts.pipeline(bindingOf(found), undefined)` },
   { file: COMMAND, name: `run #76: the label is the id`, from: `label: found.slug,`, to: `label: found.id,` },
+  // Review run #76, Alex's ruling: a reader keeps the folders of the sessions it reads fresh.
+  { file: SPOOL, name: `run #76: retention keeps nothing fresh`, from: `  keepFresh(panes, keep, nowMs);\n`, to: `` },
+  { file: SPOOL, name: `run #76: keepFresh sets the spool file`, from: `      if (lstatSync(dir).isDirectory()) lutimesSync(dir, at, at);`, to: `      if (lstatSync(dir).isDirectory()) lutimesSync(join(dir, SPOOL_FILE), at, at);` },
+  { file: DASH, name: `run #76: a failed sweep is not recorded`, from: `      this.sweepFault = errorCode(error);\n`, to: `` },
+  { file: DASH, name: `run #76: a good sweep keeps the failure`, from: `      sweep(now, keep);\n      this.sweepFault = null;\n`, to: `      sweep(now, keep);\n` },
+  { file: DASH, name: `run #76: the failure carries its message`, from: `  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(code) ? code : 'error';`, to: `  return error instanceof Error ? error.message : 'error';` },
 ];

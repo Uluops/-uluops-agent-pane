@@ -16,6 +16,12 @@ import { clean } from './sanitize.js';
 import type { HookFailures } from './spool.js';
 import { ARCHETYPES, Follower, healthOf, machineNotices, Surround, TURN_MS, type EnteredContext, type FollowerSeed, type FollowOptions, type View } from './tty.js';
 
+/** A failure's error code alone: a message can carry a path, and the line on quit names the folder itself. */
+export const errorCode = (error: unknown): string => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(code) ? code : 'error';
+};
+
 /** What a grid throw was, kept for diagnosis. */
 const causeText = (error: unknown) => clean(error instanceof Error ? `${error.name}: ${error.message}` : String(error), 200);
 
@@ -37,7 +43,8 @@ export interface DashboardOptions extends FollowOptions {
   readonly enter?: (pipeline: RowPipeline, seed: FollowerSeed) => EnteredView;
   /** A row's read health. Absent, `healthOf` over the session's own `Pipeline`. */
   readonly health?: (pipeline: RowPipeline, surround: Surround) => ViewHealth;
-  /** Spool retention (§5.5): sweeps what is older than `RETENTION_MS`, keeping the sessions named. Absent, none. */
+  /** Spool retention (§5.5): keeps the sessions named fresh, then sweeps what is older than `RETENTION_MS`, keeping
+   *  them (`retainSpools`). Absent, none. */
   readonly sweep?: (now: number, keep: ReadonlySet<string>) => void;
 }
 
@@ -74,6 +81,8 @@ export class Dashboard implements View {
   private markers = new Map<string, HookFailures | undefined>();
   /** When the spools were last swept; none until the first discovery has listed sessions (§5.5). */
   private sweptAt: number | null = null;
+  /** Why the last sweep failed, as its error code; null when it succeeded or none has run. */
+  private sweepFault: string | null = null;
 
   constructor(private readonly options: DashboardOptions) {
     this.clock = options.clock;
@@ -91,6 +100,11 @@ export class Dashboard implements View {
         if (!(pipeline instanceof Pipeline)) throw new Error('an entered row has no session pipeline');
         return new Follower(pipeline, [], options, seed);
       });
+  }
+
+  /** The last sweep's failure, as an error code (`EACCES`), or null: said once on quit (§5.5, review run #76). */
+  get sweepFailed(): string | null {
+    return this.sweepFault;
   }
 
   /** The session entered, if any. */
@@ -146,7 +160,8 @@ export class Dashboard implements View {
    * would delete. Each pass runs discovery first when due, and the first pass always does, so this runs after it. A
    * clock stepped back makes it due at once. While discovery could not list a folder, the sweep waits for a pass that
    * could: the listed set is not known. A sweep that throws is tried again in an hour: retention is housekeeping, and
-   * no reason to stop the dashboard.
+   * no reason to stop the dashboard. Its error code is kept for the line printed on quit, not drawn: a failed sweep
+   * changes nothing on screen (Alex 2026-12-10, review run #76). A later sweep that succeeds clears it.
    */
   private retain(now: number): void {
     const { sweep } = this.options;
@@ -157,8 +172,9 @@ export class Dashboard implements View {
     this.sweptAt = now;
     try {
       sweep(now, keep);
-    } catch {
-      // Swept again at the next hour.
+      this.sweepFault = null;
+    } catch (error) {
+      this.sweepFault = errorCode(error);
     }
   }
 

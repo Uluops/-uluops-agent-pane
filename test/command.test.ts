@@ -2,7 +2,7 @@
 // `test/cli.test.ts`; these hold the decisions themselves, where the mutant runner can reach them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, onTerminal, SINCE_REFUSED } from '../src/command.js';
+import { bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, onTerminal, SINCE_REFUSED, sweepFailedText } from '../src/command.js';
 import type { Binding } from '../src/binding.js';
 import { found } from './rows-fixture.js';
 import { parseSince } from '../src/sessions.js';
@@ -88,4 +88,8 @@ test('DA-6: the dashboard is built with the call’s window, the sweep it is giv
     },
   ]);
   assert.deepEqual(bindingOf(found('a', 0)).source, 'flag', '§5.5');
+});
+
+test('DA-6, review run #76: the line on quit names the folder, the code and what was not affected', () => {
+  assert.equal(sweepFailedText('EACCES'), 'old hook records in ~/.uluops/panes/data could not be cleared (EACCES); what was shown was not affected');
 });

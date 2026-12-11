@@ -60,6 +60,15 @@ export function dashboardCall(args: readonly string[], terminal: boolean, parseS
   return { kind: 'open', since, windowMs, plain: given.has('--plain'), mouse: !given.has('--no-mouse') };
 }
 
+/**
+ * Said once on quit when the last spool sweep failed (Alex 2026-12-10, review run #76): not on the header, where every
+ * notice is about what is on screen and a failed sweep changes nothing there. Its one effect is old hook records left
+ * on disk, so the line names the folder, gives the code, and says what was not affected.
+ */
+export function sweepFailedText(code: string): string {
+  return `old hook records in ~/.uluops/panes/data could not be cleared (${code}); what was shown was not affected`;
+}
+
 /** Something that is or is not a terminal: `process.stdin`, `process.stdout`. */
 export interface MaybeTerminal {
   readonly isTTY?: boolean;
@@ -80,7 +89,7 @@ export interface DashboardParts {
   readonly discovery: RowsOptions['discovery'];
   /** A session's pipeline over its binding and the spool discovery found. */
   readonly pipeline: (binding: Binding, spool: string | undefined) => RowPipeline;
-  /** Retention: sweeps what is older than `RETENTION_MS`, keeping the sessions named. */
+  /** Retention: keeps the sessions named fresh and sweeps what is older than `RETENTION_MS` (`retainSpools`). */
   readonly sweep: (now: number, keep: ReadonlySet<string>) => void;
 }
 

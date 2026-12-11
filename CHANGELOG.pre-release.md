@@ -35,11 +35,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Spool retention inside the dashboard** (§5.5). `Dashboard` takes a `sweep` option and calls it after the first
   tick's discovery, then hourly by its own clock (`SWEEP_MS`), keeping every listed session and the entered one
   (`Rows.ids()`), so a `--since` past `RETENTION_MS` never deletes a listed session's spool. A clock stepped back
-  makes it due at once. A sweep that throws is swallowed and tried again in an hour: housekeeping is no reason to
-  stop the dashboard. Spec-silent call: **while the last discovery could not list a folder (or the projects root),
+  makes it due at once. A sweep that throws is tried again in an hour: housekeeping is no reason to stop the
+  dashboard. Its error code (never its message, which can carry a path) is kept, and if the last sweep failed, one
+  line goes to stderr on quit, after the terminal is restored: `old hook records in ~/.uluops/panes/data could not be
+  cleared (EACCES); what was shown was not affected`. Not on the header (Alex 2026-12-10, review run #76): every header
+  notice is about what is on screen, and a failed sweep changes nothing there. `follow`'s start sweep says the same
+  on quit instead of ending `follow` with `failed:`. Today `sweepSpools` catches every filesystem error itself, so the
+  line is for the day that changes. Spec-silent call: **while the last discovery could not list a folder (or the projects root),
   no sweep runs**, since that folder's sessions are unknown, not gone, and a sweep could take their spools; the
   next pass that lists everything sweeps. Stated limit: a folder that stays unreadable defers the dashboard's
   retention for as long (`follow` still sweeps at its start).
+- **A reader keeps the spools it reads fresh** (`keepFresh`, `retainSpools` in `src/spool.ts`; Alex 2026-12-10, review
+  run #76). Each process's keep set covered only its own sessions: a dashboard's hourly sweep took the spool of an old
+  session a `follow` elsewhere was reading, and a `follow` starting took the listed spools of a dashboard open with a
+  wide `--since`. Now retention first sets the folder time of every session it keeps to now (`lutimesSync`, real
+  directories only, nothing created), then sweeps; retention ages a session by its folder among others, so a session
+  being read is one no process sweeps for `RETENTION_MS`. `follow` runs it at its start, the dashboard after its first
+  discovery and hourly. Only the folder is set, never the spool file, which discovery dates sessions by (recency, the
+  prompt screen): an old session does not start to look new. Stated limit: a `follow` left open more than seven days
+  on a session that writes nothing refreshes only at its start, so another process's sweep can take its spool.
 
 - **The `Dashboard` view** (new `src/dashboard.ts`; `Rows` in `src/dashboard_rows.ts`; `ViewState.elsewhere` and
   `.title` in `src/view_line.ts`; `Status.elsewhere`, `.title` and `.known` in `src/frame.ts`; dashboard spec DA-5,
