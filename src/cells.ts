@@ -53,15 +53,23 @@ function isWide(code: number): boolean {
   return false;
 }
 
+/** Below U+0300 nothing is a combining mark (`ZERO`) or wide (`WIDE` starts at U+1100): one cell, untested. Every
+ *  draw measures the open report's text again, and the regex test per character was most of its cost. */
+const PLAIN_BELOW = 0x300;
+
 function width(char: string): number {
+  const code = char.codePointAt(0) as number;
+  if (code < PLAIN_BELOW) return 1;
   // A hidden mark (U+034F, U+FE0F, U+180B) is `Mn`, so it measured 0 here while `compose` drew it as `�`:
   // three of them pushed a state cell three cells off the pane (run #33's finding, d13(b)).
   if (ZERO.test(char)) return hasHidden(char) ? 1 : 0;
-  return isWide(char.codePointAt(0) as number) ? 2 : 1;
+  return isWide(code) ? 2 : 1;
 }
 
 export function cells(text: string): number {
-  return Array.from(text).reduce((sum, char) => sum + width(char), 0);
+  let sum = 0;
+  for (const char of text) sum += width(char);
+  return sum;
 }
 
 /** Cuts to `limit` cells from the left, marking the cut with `…`, which never overruns the limit. */
@@ -97,13 +105,17 @@ export function fitTail(text: string, limit: number): string {
 function pieces(word: string, width: number): string[] {
   const out: string[] = [];
   let piece = '';
+  let used = 0;
   for (const raw of word) {
     const char = cells(raw) > width ? fit(raw, width) : raw;
-    if (piece !== '' && cells(piece + char) > width) {
+    const size = cells(char);
+    if (piece !== '' && used + size > width) {
       out.push(piece);
       piece = '';
+      used = 0;
     }
     piece += char;
+    used += size;
   }
   return piece === '' ? out : [...out, piece];
 }
@@ -122,25 +134,38 @@ export function wrap(text: string, width: number): string[] {
   if (words.length === 0) return [''];
   const out: string[] = [];
   let line = '';
+  // The line's width, carried rather than measured again per word: measuring it each time made a wrap quadratic in
+  // its line's length, and the open pane wraps its whole report on every draw (a scroll included).
+  let used = 0;
   for (const word of words) {
-    if (cells(word) > room) {
+    const size = cells(word);
+    if (size > room) {
       // Too long for any line: it starts where it stands, in what this line has left, so a list
       // item's mark doesn't sit alone above its path.
-      const left = line === '' ? room : room - cells(line) - 1;
+      const left = line === '' ? room : room - used - 1;
       // Whole characters only: one too wide for what is left moves down with the rest.
       const chars = Array.from(word);
       let taken = 0;
-      while (taken < chars.length && cells(chars.slice(0, taken + 1).join('')) <= left) taken += 1;
+      let firstCells = 0;
+      while (taken < chars.length && firstCells + cells(chars[taken] as string) <= left) {
+        firstCells += cells(chars[taken] as string);
+        taken += 1;
+      }
       const first = chars.slice(0, taken).join('');
       const head = first === '' ? line : line === '' ? first : `${line} ${first}`;
       const tail = pieces(chars.slice(taken).join(''), room);
       if (head !== '') out.push(indent + head);
       out.push(...tail.slice(0, -1).map((piece) => indent + piece));
       line = tail.at(-1) ?? '';
-    } else if (line !== '' && cells(line) + 1 + cells(word) > room) {
+      used = cells(line);
+    } else if (line !== '' && used + 1 + size > room) {
       out.push(indent + line);
       line = word;
-    } else line = line === '' ? word : `${line} ${word}`;
+      used = size;
+    } else {
+      used = line === '' ? size : used + 1 + size;
+      line = line === '' ? word : `${line} ${word}`;
+    }
   }
   return line === '' && out.length > 0 ? out : [...out, indent + line];
 }
