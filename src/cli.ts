@@ -265,25 +265,12 @@ async function hooksRun(args: readonly string[]): Promise<number> {
   return 0;
 }
 
-/** `--flag value` pairs, each at most once. Undefined for anything else, so a typo isn't ignored. */
-function flags(args: readonly string[], known: readonly string[], bare: readonly string[]): Map<string, string> | undefined {
-  const out = new Map<string, string>();
-  for (let n = 0; n < args.length; n += 1) {
-    const name = args[n] as string;
-    if (bare.includes(name) && !out.has(name)) out.set(name, '');
-    // A value that looks like a flag is a flag someone forgot the value for: `--label --plain` is a usage error.
-    else if (known.includes(name) && !out.has(name) && n + 1 < args.length && !(args[n + 1] as string).startsWith('--'))
-      out.set(name, args[(n += 1)] as string);
-    else return undefined;
-  }
-  return out;
-}
-
 async function follow(args: readonly string[]): Promise<number> {
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
     process.stdout.write(USAGE);
     return 0;
   }
+  const { flags } = await import('./command.js');
   const given = flags(args, ['--session', '--label'], ['--plain', '--no-mouse']);
   if (given === undefined) {
     process.stderr.write("agent-pane: follow takes --session <id>, --label <name>, --plain and --no-mouse, each at most once; a value can't start with --\n");
@@ -293,19 +280,13 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices, REFUSAL_TEXT }, { clean }, { resolveRoots, realpathOrSelf }, { depthOf }, { descriptorScreen, Follower, run }, { watchHooks }, spool, themes, versions, { Pipeline }] =
-    await Promise.all([
-      import('./binding.js'),
-      import('./sanitize.js'),
-      import('./sessions.js'),
-      import('./style.js'),
-      import('./tty.js'),
-      import('./install.js'),
-      import('./spool.js'),
-      import('./themes.js'),
-      import('./versions.js'),
-      import('./pipeline.js'),
-    ]);
+  const [{ bind, bindingNotices, REFUSAL_TEXT }, { resolveRoots }, { Follower }, spool, { Pipeline }] = await Promise.all([
+    import('./binding.js'),
+    import('./sessions.js'),
+    import('./tty.js'),
+    import('./spool.js'),
+    import('./pipeline.js'),
+  ]);
   const engineSession = process.env['CLAUDE_CODE_SESSION_ID'];
   // The ancestry is read only when there is a variable to vouch for (D146), and never under `--session`.
   const vouch = engineSession !== undefined && engineSession !== '' && !given.has('--session');
@@ -324,20 +305,51 @@ async function follow(args: readonly string[]): Promise<number> {
   }
   const label = given.get('--label');
   const panes = spool.panesRoot(homedir());
-  spool.sweepSpools(panes, Date.now(), undefined, result.binding.sessionId); // Retention runs at follower start (§5.3); the bound session's spool is read next, so it stays.
+  // Retention runs at follower start (§5.3); the bound session's spool is read next, so it stays, and is kept fresh
+  // for every other process's sweep (review run #76). A sweep that fails is housekeeping: follow goes on, and says
+  // so on quit, as the dashboard does.
+  let sweepFailed: string | null = null;
+  try {
+    spool.retainSpools(panes, Date.now(), new Set([result.binding.sessionId]));
+  } catch (error) {
+    sweepFailed = (await import('./dashboard.js')).errorCode(error);
+  }
   const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
-  // Themes load once, here (§8.4.2): the person's own, which must be theirs, then the package's.
+  const options: import('./tty.js').FollowOptions = { ...(label === undefined ? {} : { label }), ...(await looks(panes, given.has('--plain'))) };
+  // One pipeline, one view over it (dashboard spec §3): the view's start and its hooks are its own.
+  const code = await drawn('follow', new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options), !given.has('--no-mouse'));
+  if (sweepFailed !== null) process.stderr.write(`agent-pane: ${(await import('./command.js')).sweepFailedText(sweepFailed)}\n`);
+  return code;
+}
+
+/** What a view draws with, shared by `follow` and the dashboard (§3 Theme): themes load once, here (§8.4.2), the
+ *  person's own, which must be theirs, then the package's; the colour depth; hook state; the spawn versions. */
+async function looks(panes: string, plain: boolean): Promise<import('./tty.js').FollowOptions> {
+  const [{ realpathOrSelf }, { depthOf }, { watchHooks }, themes, versions] = await Promise.all([
+    import('./sessions.js'),
+    import('./style.js'),
+    import('./install.js'),
+    import('./themes.js'),
+    import('./versions.js'),
+  ]);
   const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
   const shipped = themes.loadThemes(realpathOrSelf(SHIPPED_THEMES), { source: 'shipped' });
-  const options: import('./tty.js').FollowOptions = {
-    ...(label === undefined ? {} : { label }),
-    ...(given.has('--plain') ? { plain: true } : {}),
+  return {
+    ...(plain ? { plain: true } : {}),
     depth: depthOf(process.env),
     hooks: watchHooks(process.env, homedir()),
     themes: [...own.themes, ...shipped.themes],
     themeNotices: themes.noticesOf([own, shipped]),
     versions: new versions.SpawnVersions(versions.spawnsPath(homedir()), versions.agentsRoot(homedir())),
   };
+}
+
+/** A view has taken the terminal: `finish()` exits hard, since the view holds stdin open (§5.5). */
+let viewRan = false;
+
+/** Runs a view on the terminal until it quits, and says why when it failed. */
+async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View, mouse: boolean): Promise<number> {
+  const [{ clean }, { descriptorScreen, run }] = await Promise.all([import('./sanitize.js'), import('./tty.js')]);
   // Frames go through a non-blocking descriptor on the terminal, so a hung-up terminal fails a write
   // instead of freezing the process (see `descriptorScreen`). No terminal to open: stdout, as before.
   let screen: import('./tty.js').Screen = process.stdout;
@@ -347,33 +359,77 @@ async function follow(args: readonly string[]): Promise<number> {
   } catch {
     // No controlling terminal: stdout stands.
   }
-  const view = run(
+  viewRan = true;
+  // The terminal is restored before the process goes, whichever way it goes. Registered before `run`, which takes the
+  // terminal and runs the first tick at once: a signal during that tick (the dashboard's first discovery and sweep)
+  // waits for it, then stops the view, instead of killing the process on the alternate screen (review run #76). A
+  // handler runs only once this synchronous code has returned, so `shell` is set by then.
+  let shell: import('./tty.js').Running | undefined;
+  const stop = (code: number) => shell?.stop(code);
+  const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]];
+  for (const [signal, code] of signals) process.once(signal, () => stop(code));
+  // A backstop for any way out that skipped the rest: the terminal is given back once, whatever ran first.
+  process.once('exit', () => stop(1));
+  shell = run(
     {
       screen,
       keyboard: process.stdin,
-      mouse: !given.has('--no-mouse'),
+      mouse,
       now: () => Date.now(),
       later: (next, ms) => {
         const timer = setTimeout(next, ms);
         return { cancel: () => clearTimeout(timer) };
       },
     },
-    // One pipeline, one view over it (dashboard spec §3): the view's start and its hooks are its own.
-    new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options),
+    view,
   );
-  // The terminal is restored before the process goes, whichever way it goes.
-  const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]];
-  for (const [signal, code] of signals) process.once(signal, () => view.stop(code));
-  // A backstop for any way out that skipped the rest: the terminal is given back once, whatever ran first.
-  process.once('exit', () => view.stop(1));
-  const code = await view.done;
+  const code = await shell.done;
   // Not fixed text: an internal error can carry a path. It passes `clean` and is capped all the same.
-  if (code === 1) process.stderr.write(`agent-pane: follow stopped: ${clean(String(view.failure()), FAILURE_CAP)}\n`);
+  if (code === 1) process.stderr.write(`agent-pane: ${name} stopped: ${clean(String(shell.failure()), FAILURE_CAP)}\n`);
+  return code;
+}
+
+/**
+ * `agent-pane` alone, or with dashboard flags (dashboard spec §5.5, D308): the session dashboard on a terminal. Each
+ * listed session's pipeline is bound as `--session` binds one (source `flag`), reading the spool discovery found.
+ * Retention runs inside the dashboard, after its first discovery (§5.5).
+ */
+async function dashboard(args: readonly string[]): Promise<number> {
+  const [{ dashboardCall, dashboardSetup, onTerminal, sweepFailedText }, { parseSince, resolveRoots }] = await Promise.all([import('./command.js'), import('./sessions.js')]);
+  const call = dashboardCall(args, onTerminal(process.stdin, process.stdout), parseSince);
+  if (call.kind === 'usage') {
+    process.stdout.write(USAGE);
+    return 0;
+  }
+  if (call.kind === 'refused') {
+    process.stderr.write(`agent-pane: ${call.text}\n`);
+    return 2;
+  }
+  const [{ Dashboard }, { Discovery }, { Pipeline }, spool] = await Promise.all([
+    import('./dashboard.js'),
+    import('./dashboard_rows.js'),
+    import('./pipeline.js'),
+    import('./spool.js'),
+  ]);
+  const panes = spool.panesRoot(homedir());
+  const view = new Dashboard({
+    ...(await looks(panes, call.plain)),
+    clock: () => Date.now(),
+    ...dashboardSetup(call, {
+      discovery: new Discovery(resolveRoots(process.env, homedir()).projects, panes),
+      pipeline: (binding, spoolAt) => new Pipeline(binding, spoolAt),
+      sweep: (now, keep) => spool.retainSpools(panes, now, keep),
+    }),
+  });
+  const code = await drawn('dashboard', view, call.mouse);
+  // After the terminal is restored, so it stays on screen (review run #76).
+  if (view.sweepFailed !== null) process.stderr.write(`agent-pane: ${sweepFailedText(view.sweepFailed)}\n`);
   return code;
 }
 
 /** D178. Lines go to stdout, one a session, so a pipe gets only those; what the cut left out is said on stderr. */
 async function sessions(args: readonly string[]): Promise<number> {
+  const { flags, SINCE_REFUSED } = await import('./command.js');
   const given = flags(args, ['--since', '--folder'], ['--all']);
   if (given === undefined) {
     process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once; a value can't start with --\n");
@@ -383,7 +439,7 @@ async function sessions(args: readonly string[]): Promise<number> {
   const since = given.get('--since');
   const sinceMs = since === undefined ? undefined : parseSince(since);
   if (since !== undefined && sinceMs === undefined) {
-    process.stderr.write('agent-pane: --since takes a whole number and m, h or d, as the age column prints: 30m, 2h, 3d\n');
+    process.stderr.write(`agent-pane: ${SINCE_REFUSED}\n`);
     return 2;
   }
   const folder = given.get('--folder');
@@ -410,11 +466,17 @@ function main(args: readonly string[]): number | Promise<number> {
     process.stdout.write(`${version()}\n`);
     return 0;
   }
-  if (args.length === 0 || (args.length === 1 && (first === '--help' || first === '-h'))) {
+  if (args.length === 1 && (first === '--help' || first === '-h')) {
     process.stdout.write(USAGE);
     return 0;
   }
   if (first === 'hook' && args.length === 1) return import('./hook.js').then(({ hook }) => hook(process.stdin));
+  // No arguments, or flags: the dashboard, which prints usage off a terminal with none (§5.5, DB-10).
+  return import('./command.js').then(({ forDashboard }) => (forDashboard(args) ? dashboard(args) : command(args)));
+}
+
+function command(args: readonly string[]): number | Promise<number> {
+  const [first] = args;
   if (first === 'follow') return follow(args.slice(1));
   if (first === 'hooks') return hooksCommand(args.slice(1));
   if (first === 'init') return init(args.slice(1));
@@ -438,8 +500,14 @@ process.stderr.on('error', (error: NodeJS.ErrnoException) => {
 
 function finish(code: number): void {
   process.exitCode = code;
-  // A view holds stdin open; once it has ended there is nothing left to wait for.
-  if (process.argv[2] === 'follow') process.exit(code);
+  // A view holds stdin open; once it has ended there is nothing left to wait for (the dashboard too, §5.5). The exit
+  // waits for stderr first: on macOS a pipe takes writes asynchronously, and `stopped:` could be cut (review run #76).
+  // A stderr that never drains is not waited on past a second.
+  if (process.argv[2] === 'follow' || viewRan) {
+    const out = () => process.exit(code);
+    setTimeout(out, 1000);
+    process.stderr.write('', out);
+  }
 }
 
 /**

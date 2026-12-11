@@ -16,6 +16,12 @@ import { clean } from './sanitize.js';
 import type { HookFailures } from './spool.js';
 import { ARCHETYPES, Follower, healthOf, machineNotices, Surround, TURN_MS, type EnteredContext, type FollowerSeed, type FollowOptions, type View } from './tty.js';
 
+/** A failure's error code alone: a message can carry a path, and the line on quit names the folder itself. */
+export const errorCode = (error: unknown): string => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(code) ? code : 'error';
+};
+
 /** What a grid throw was, kept for diagnosis. */
 const causeText = (error: unknown) => clean(error instanceof Error ? `${error.name}: ${error.message}` : String(error), 200);
 
@@ -37,7 +43,13 @@ export interface DashboardOptions extends FollowOptions {
   readonly enter?: (pipeline: RowPipeline, seed: FollowerSeed) => EnteredView;
   /** A row's read health. Absent, `healthOf` over the session's own `Pipeline`. */
   readonly health?: (pipeline: RowPipeline, surround: Surround) => ViewHealth;
+  /** Spool retention (§5.5): keeps the sessions named fresh, then sweeps what is older than `RETENTION_MS`, keeping
+   *  them (`retainSpools`). Absent, none. */
+  readonly sweep?: (now: number, keep: ReadonlySet<string>) => void;
 }
+
+/** How often the dashboard sweeps the spools after its first (§5.5): hourly. */
+export const SWEEP_MS = 3_600_000;
 
 /** A session hook fault (DB-34): what a row's attention cell says when a BLOCKED may be lost. */
 const HOOKS_SILENT = 'hooks silent';
@@ -67,6 +79,10 @@ export class Dashboard implements View {
   private told: EnteredContext | null = null;
   /** Hook failure markers, read once a tick per session (§3), not once a draw. */
   private markers = new Map<string, HookFailures | undefined>();
+  /** When the spools were last swept; none until the first discovery has listed sessions (§5.5). */
+  private sweptAt: number | null = null;
+  /** Why the last sweep failed, as its error code; null when it succeeded or none has run. */
+  private sweepFault: string | null = null;
 
   constructor(private readonly options: DashboardOptions) {
     this.clock = options.clock;
@@ -84,6 +100,11 @@ export class Dashboard implements View {
         if (!(pipeline instanceof Pipeline)) throw new Error('an entered row has no session pipeline');
         return new Follower(pipeline, [], options, seed);
       });
+  }
+
+  /** The last sweep's failure, as an error code (`EACCES`), or null: said once on quit (§5.5, review run #76). */
+  get sweepFailed(): string | null {
+    return this.sweepFault;
   }
 
   /** The session entered, if any. */
@@ -122,6 +143,7 @@ export class Dashboard implements View {
       }
     }
     changed = this.rows.pass(now).changed || changed;
+    this.retain(now);
     // What the line is told is taken first: it settles the entered row at this clock, and can fail it (run #75).
     this.told = this.entered === null ? null : this.context(this.entered.row, now);
     // The pass, or that count, can fail the entered row (its facts would not settle): its view's pipeline is gone.
@@ -130,6 +152,30 @@ export class Dashboard implements View {
       changed = true;
     }
     return { more, changed };
+  }
+
+  /**
+   * Spool retention (§5.5): once the first discovery has listed sessions, then hourly, keeping every listed session. A
+   * sweep before it would keep nothing listed, and a `--since` past `RETENTION_MS` lists sessions whose spools it
+   * would delete. Each pass runs discovery first when due, and the first pass always does, so this runs after it. A
+   * clock stepped back makes it due at once. While discovery could not list a folder, the sweep waits for a pass that
+   * could: the listed set is not known. A sweep that throws is tried again in an hour: retention is housekeeping, and
+   * no reason to stop the dashboard. Its error code is kept for the line printed on quit, not drawn: a failed sweep
+   * changes nothing on screen (Alex 2026-12-10, review run #76). A later sweep that succeeds clears it.
+   */
+  private retain(now: number): void {
+    const { sweep } = this.options;
+    if (sweep === undefined) return;
+    if (this.sweptAt !== null && now >= this.sweptAt && now - this.sweptAt < SWEEP_MS) return;
+    const keep = this.rows.ids();
+    if (keep === undefined) return;
+    this.sweptAt = now;
+    try {
+      sweep(now, keep);
+      this.sweepFault = null;
+    } catch (error) {
+      this.sweepFault = errorCode(error);
+    }
   }
 
   /** The entered row failed outside its view (§5.6): back to the list, the row marked. */

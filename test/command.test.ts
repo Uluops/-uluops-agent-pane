@@ -1,0 +1,95 @@
+// DA-6 (dashboard spec §5.5, D308, DB-10, DB-16): what the command line asks for. `cli.ts` spawns are in
+// `test/cli.test.ts`; these hold the decisions themselves, where the mutant runner can reach them.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, onTerminal, SINCE_REFUSED, sweepFailedText } from '../src/command.js';
+import type { Binding } from '../src/binding.js';
+import { found } from './rows-fixture.js';
+import { parseSince } from '../src/sessions.js';
+
+test('DA-6: no arguments or flags are the dashboard’s; a word, --help and --version are not', () => {
+  assert.equal(forDashboard([]), true);
+  assert.equal(forDashboard(['--since', '2h']), true);
+  assert.equal(forDashboard(['--plain']), true);
+  assert.equal(forDashboard(['--all']), true, 'refused by the dashboard’s own text, not as a stranger');
+  assert.equal(forDashboard(['follow']), false);
+  assert.equal(forDashboard(['sessions', '--since', '2h']), false);
+  assert.equal(forDashboard(['--help', 'x']), false);
+  assert.equal(forDashboard(['--version', 'x']), false);
+  assert.equal(forDashboard(['-x']), false);
+});
+
+test('DA-6: the TTY branch: no arguments opens the dashboard on a terminal with the default window, prints usage off one', () => {
+  // Control: off a terminal, no arguments is usage (DB-10), never a refusal.
+  assert.deepEqual(dashboardCall([], false, parseSince), { kind: 'usage' });
+  assert.deepEqual(dashboardCall([], true, parseSince), { kind: 'open', since: DEFAULT_WINDOW, windowMs: parseSince('1h'), plain: false, mouse: true });
+  assert.equal(DEFAULT_WINDOW, '1h', 'D308');
+});
+
+test('DA-6: --since, --plain and --no-mouse reach the dashboard', () => {
+  assert.deepEqual(dashboardCall(['--since', '3d', '--plain', '--no-mouse'], true, parseSince), {
+    kind: 'open',
+    since: '3d',
+    windowMs: parseSince('3d'),
+    plain: true,
+    mouse: false,
+  });
+  assert.deepEqual(dashboardCall(['--no-mouse'], true, parseSince), { kind: 'open', since: '1h', windowMs: parseSince('1h'), plain: false, mouse: false });
+});
+
+test('DA-6: with arguments and no terminal, the dashboard refuses with its own text', () => {
+  assert.deepEqual(dashboardCall(['--since', '2h'], false, parseSince), { kind: 'refused', text: DASHBOARD_NO_TTY });
+  assert.deepEqual(dashboardCall(['--plain'], false, parseSince), { kind: 'refused', text: DASHBOARD_NO_TTY });
+});
+
+test('DA-6: a bad window is refused with sessions’ text; a bad flag, a repeat and --all with the dashboard’s usage', () => {
+  // A mistake is named before the missing terminal, on or off one.
+  for (const terminal of [true, false]) {
+    assert.deepEqual(dashboardCall(['--since', '2x'], terminal, parseSince), { kind: 'refused', text: SINCE_REFUSED });
+    assert.deepEqual(dashboardCall(['--since', '0h'], terminal, parseSince), { kind: 'refused', text: SINCE_REFUSED });
+    for (const args of [['--all'], ['--since'], ['--since', '--plain'], ['--plain', '--plain'], ['--session', 'x'], ['--plain', 'x']])
+      assert.deepEqual(dashboardCall(args, terminal, parseSince), { kind: 'refused', text: DASHBOARD_USAGE }, args.join(' '));
+  }
+  assert.match(DASHBOARD_USAGE, /--all is for sessions/, 'DB-16');
+});
+
+// Review run #76 (general-purpose F1): the wiring `cli.ts` used to build inline, where any edit survived the suite.
+test('DA-6: both stdin and stdout must be terminals', () => {
+  assert.equal(onTerminal({ isTTY: true }, { isTTY: true }), true);
+  assert.equal(onTerminal({ isTTY: true }, {}), false, 'stdout piped');
+  assert.equal(onTerminal({}, { isTTY: true }), false, 'stdin piped');
+  assert.equal(onTerminal({ isTTY: false }, { isTTY: false }), false);
+});
+
+test('DA-6: the dashboard is built with the call’s window, the sweep it is given, and flag-bound pipelines over the spool found', () => {
+  const call = dashboardCall(['--since', '3d'], true, parseSince);
+  assert.equal(call.kind, 'open');
+  if (call.kind !== 'open') return;
+  const built: { binding: Binding; spool: string | undefined }[] = [];
+  const sweep = () => undefined;
+  const discovery = { run: () => [], dismiss: () => undefined, failed: new Set<string>(), unknown: new Set<string>() };
+  const setup = dashboardSetup(call, {
+    discovery,
+    pipeline: (binding, spool) => {
+      built.push({ binding, spool });
+      return {} as never;
+    },
+    sweep,
+  });
+  assert.equal(setup.since, '3d');
+  assert.equal(setup.rows.windowMs, parseSince('3d'), 'the call’s window, not the default');
+  assert.equal(setup.rows.discovery, discovery);
+  assert.equal(setup.sweep, sweep, 'retention is wired');
+  setup.rows.open(found('cccccccc-0000-4000-8000-000000000001', 0, { slug: '-Users-x', transcript: '/p/-Users-x/c.jsonl', spool: '/panes/data/c/spool.jsonl' }));
+  assert.deepEqual(built, [
+    {
+      binding: { source: 'flag', sessionId: 'cccccccc-0000-4000-8000-000000000001', label: '-Users-x', transcript: '/p/-Users-x/c.jsonl', present: true },
+      spool: '/panes/data/c/spool.jsonl',
+    },
+  ]);
+  assert.deepEqual(bindingOf(found('a', 0)).source, 'flag', '§5.5');
+});
+
+test('DA-6, review run #76: the line on quit names the folder, the code and what was not affected', () => {
+  assert.equal(sweepFailedText('EACCES'), 'old hook records in ~/.uluops/panes/data could not be cleared (EACCES); what was shown was not affected');
+});

@@ -278,7 +278,7 @@ test('retention keeps the bound session\'s spool even when it is old; another ol
     appendSpool(panes, sid, spoolRecord(permission({ session_id: sid }), 1) as string);
     for (const p of [spoolPath(panes, sid) as string, join(dataRoot(panes), sid)]) utimesSync(p, old, old);
   }
-  assert.equal(sweepSpools(panes, now, RETENTION_MS, SID), 1);
+  assert.equal(sweepSpools(panes, now, RETENTION_MS, new Set([SID])), 1);
   assert.ok(existsSync(join(dataRoot(panes), SID)), 'the kept session survives');
   assert.equal(existsSync(join(dataRoot(panes), OTHER)), false, 'another one of the same age is removed');
 });
@@ -1605,7 +1605,7 @@ test('retention takes an old stand-in, keeps a fresh one and the bound session\'
   writeFileSync(join(panes, strays[0] as string), '1\n');
   mkdirSync(join(panes, strays[1] as string));
   for (const name of strays) utimesSync(join(panes, name), old, old);
-  assert.equal(sweepSpools(panes, now, undefined, THIRD), 0, 'stand-ins are not counted as spool folders');
+  assert.equal(sweepSpools(panes, now, undefined, new Set([THIRD])), 0, 'stand-ins are not counted as spool folders');
   assert.equal(existsSync(standInPath(panes, SID) as string), false, 'old: gone');
   assert.equal(existsSync(standInPath(panes, OTHER) as string), true, 'fresh: kept');
   assert.equal(existsSync(standInPath(panes, THIRD) as string), true, 'the bound session: kept');
@@ -1623,12 +1623,12 @@ test('a live session keeps its stand-in however old the stand-in is; once both a
   assert.equal(markHookFailed(panes, { standIn: SID }), true);
   utimesSync(standInPath(panes, SID) as string, old, old);
   // Another session's follower sweeps. The stand-in went on its own age alone (ship run #27, code-auditor).
-  sweepSpools(panes, now, undefined, OTHER);
+  sweepSpools(panes, now, undefined, new Set([OTHER]));
   assert.equal(existsSync(standInPath(panes, SID) as string), true, 'the session was touched: its stand-in stays');
   assert.equal(typeof hookFailures(panes, SID).session, 'number', 'and the view still shows it');
   utimesSync(spoolPath(panes, SID) as string, old, old);
   utimesSync(join(dataRoot(panes), SID), old, old);
-  assert.equal(sweepSpools(panes, now, undefined, OTHER), 1, 'all old: the folder goes');
+  assert.equal(sweepSpools(panes, now, undefined, new Set([OTHER])), 1, 'all old: the folder goes');
   assert.equal(existsSync(standInPath(panes, SID) as string), false, 'and its stand-in with it');
 });
 
@@ -1641,7 +1641,7 @@ test('a fresh stand-in keeps its session\'s old folder, as the session\'s own ma
   utimesSync(spoolPath(panes, SID) as string, old, old);
   utimesSync(join(dataRoot(panes), SID), old, old);
   assert.equal(markHookFailed(panes, { standIn: SID }), true); // Fresh: the session's latest failure.
-  assert.equal(sweepSpools(panes, now, undefined, OTHER), 0, 'the stand-in touched the session');
+  assert.equal(sweepSpools(panes, now, undefined, new Set([OTHER])), 0, 'the stand-in touched the session');
   assert.equal(existsSync(spoolPath(panes, SID) as string), true);
 });
 
