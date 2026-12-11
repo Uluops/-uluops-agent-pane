@@ -1922,6 +1922,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`hooks install` accepts Homebrew's `node` on Apple Silicon** (D312, tracker a07a48f1, found by the PC-1
+  friction census; `src/install.ts`, `README.md`). `/opt/homebrew` is itself the Homebrew/brew git clone, so
+  D155's target fence found a work tree above both the keg `node` and the global package and refused every
+  Homebrew install there with `in_work_tree`, while the README and D181 said Homebrew works. D181's tests kept
+  the Cellar outside a prefix with no `.git`, the Intel and Linuxbrew shape, so they passed. The fence now exempts
+  a work tree only when its root holds `Library/Homebrew/brew.sh` **and** it is D181's prefix, the one whose
+  `bin/node` resolves to the running node. Homebrew's `.gitignore` opens with `/*`, so `Cellar/` and
+  `lib/node_modules/` are untracked, the argument that exempted nvm's clone. The marker elsewhere in a tree, on a
+  tree above the prefix, or on a prefix outside D181's layout exempts nothing. The cwd fence keeps no exemption,
+  so install run from inside `/opt/homebrew` still refuses. A test with the real layout fails on the old code.
+  The exemption has the same limit as nvm's: a work tree can plant the marker, but only in this layout, where the
+  person already runs that `node` from that prefix.
+
 - **Help among the dashboard's or `follow`'s flags prints usage, first or not** (DA-7, tracker 874c58e3, review runs
   #76 and #77; `src/command.ts`, `src/cli.ts`). `agent-pane --plain --help`, `--help --plain`, `-h --since 2h` and
   `follow --plain --help` each print usage and exit 0, where all were refused with exit 2. `asksHelp` finds `--help`

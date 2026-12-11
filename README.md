@@ -555,7 +555,11 @@ as that `node`'s because the prefix's own `bin/node` leads to it. `brew upgrade 
 folder, so after one the view shows `no hooks` until you install again. Install also refuses when
 `node` or the package sits inside a git work tree, judged from their real paths, whichever folder
 you run it from: a `node` inside a project is one a sandboxed Bash can rewrite. nvm's own clone, a
-work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out of git. Install also
+work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out of git. So is Homebrew's
+prefix on Apple Silicon, which is itself Homebrew's clone (`/opt/homebrew/.git`, holding
+`Library/Homebrew/brew.sh`) and keeps `Cellar/` and `lib/node_modules/` out of git: only when that
+prefix is the one whose `bin/node` leads to the running `node`. Neither exemption applies to the folder
+you run install from: inside `~/.nvm` or `/opt/homebrew` it still refuses. Install also
 refuses a `node` or package that another user could change: owned by someone other than you or root,
 or writable by its group or by others. The second is what umask 002 (common on Linux, with a group of
 your own) gives an npm install; the refusal prints the `chmod go-w` that fixes it, since installing

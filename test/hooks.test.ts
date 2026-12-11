@@ -1314,6 +1314,69 @@ test('provenance: a prefix whose bin/node links to the running node is that node
   assert.equal(refusal(keg), 'in_work_tree');
 });
 
+test('Homebrew on Apple Silicon: the prefix is its own clone, exempt only as D181\'s prefix (D312)', () => {
+  // The real layout: /opt/homebrew is the Homebrew/brew clone, the keg is under it, bin/node links into
+  // it, and npm installs under it. D181's test above keeps the Cellar outside a .git-less prefix, which
+  // is why it passed while every real Apple Silicon install was refused (PC-1, tracker a07a48f1).
+  const root = tmp('brew-as');
+  const g = globalInstall(join(root, 'source'));
+  const layout = (name: string) => {
+    const prefix = join(root, name);
+    const keg = join(prefix, 'Cellar', 'node', '26.13.1', 'bin', 'node');
+    mkdirSync(dirname(keg), { recursive: true });
+    copyFileSync(realpathSync(g.node), keg);
+    chmodSync(keg, 0o755);
+    mkdirSync(join(prefix, 'bin'), { recursive: true });
+    symlinkSync(relative(join(prefix, 'bin'), keg), join(prefix, 'bin', 'node'));
+    const pkg = join(prefix, 'lib', 'node_modules', '@uluops', 'agent-pane');
+    cpSync(g.pkg, pkg, { recursive: true });
+    mkdirSync(join(prefix, '.git'));
+    return { prefix, keg, pkg, link: join(prefix, 'bin', 'node') };
+  };
+  const brewSh = (at: string) => {
+    mkdirSync(join(at, 'Library', 'Homebrew'), { recursive: true });
+    writeFileSync(join(at, 'Library', 'Homebrew', 'brew.sh'), '# brew\n');
+  };
+  const away = tmp('cwd');
+  const refusal = (node: string, pkg: string, cwd: string = away) => {
+    const p = provenance(node, pkg, cwd);
+    return p.ok ? 'ok' : p.refusal;
+  };
+  // Without Homebrew's marker the prefix is just a work tree: refused, as D155 says.
+  const bare = layout('bare');
+  assert.equal(refusal(bare.link, bare.pkg), 'in_work_tree', 'a prefix clone without brew.sh');
+  // With it, from ~, by the link or by the keg: ok, and the hook names the keg (D80, D181).
+  const brew = layout('homebrew');
+  brewSh(brew.prefix);
+  for (const node of [brew.link, brew.keg]) {
+    const p = provenance(node, brew.pkg, away);
+    assert.ok(p.ok, node);
+    assert.equal(p.target.node, realpathSync(brew.keg));
+  }
+  // The marker counts only at the root: one deeper in the tree exempts nothing.
+  const deep = layout('deep');
+  brewSh(join(deep.prefix, 'lib'));
+  assert.equal(refusal(deep.link, deep.pkg), 'in_work_tree', 'brew.sh below the root');
+  // The marker counts only on D181's prefix: a clone ABOVE the prefix, holding brew.sh, is a project.
+  const outer = join(root, 'outer');
+  const nested = layout(join('outer', 'nested'));
+  rmSync(join(nested.prefix, '.git'), { recursive: true });
+  mkdirSync(join(outer, '.git'));
+  brewSh(outer);
+  assert.equal(refusal(nested.link, nested.pkg), 'in_work_tree', 'brew.sh on a tree that is not the prefix');
+  // The marker counts only in D181's layout: node as <prefix>/bin/node itself, no keg link, is refused.
+  const plain = globalInstall(join(root, 'plain'));
+  mkdirSync(join(plain.prefix, '.git'));
+  brewSh(plain.prefix);
+  assert.equal(refusal(plain.node, plain.pkg), 'in_work_tree', 'brew.sh on a non-linked prefix');
+  // The cwd fence keeps no exemption: working inside Homebrew's own clone still refuses.
+  assert.equal(refusal(brew.link, brew.pkg, join(brew.prefix, 'Library', 'Homebrew')), 'in_work_tree', 'cwd inside the clone');
+  // A tap is a clone of its own inside it: cwd there is fenced by the tap, which holds neither target.
+  const tap = join(brew.prefix, 'Library', 'Taps', 'someone', 'homebrew-tap');
+  mkdirSync(join(tap, '.git'), { recursive: true });
+  assert.equal(refusal(brew.link, brew.pkg, tap), 'ok', 'cwd in a tap');
+});
+
 test('after `brew upgrade` deletes the keg a Homebrew install named, its hooks read dead until install runs again (D181)', () => {
   const root = tmp('upgrade');
   const g = globalInstall(join(root, 'source'));

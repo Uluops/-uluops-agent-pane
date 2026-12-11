@@ -96,6 +96,22 @@ function isNvmClone(tree: string): boolean {
   }
 }
 
+/**
+ * D312: Homebrew on Apple Silicon makes its prefix its own clone (`/opt/homebrew/.git`; its `.gitignore`
+ * opens with `/*`, so `Cellar/` and `lib/node_modules/` are untracked, as nvm's `versions/` are), which puts
+ * D181's layout inside a work tree. Exempt that tree only as D181's prefix: its root holds Homebrew's
+ * `Library/Homebrew/brew.sh` AND is the prefix whose `bin/node` resolves to the running node. The marker
+ * alone exempts nothing; Intel's and Linuxbrew's clone is `<prefix>/Homebrew`, a sibling, and never needed this.
+ */
+function isHomebrewPrefix(tree: string, prefix: string | undefined): boolean {
+  if (prefix === undefined || tree !== prefix) return false;
+  try {
+    return lstatSync(join(tree, 'Library', 'Homebrew', 'brew.sh'), { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 /** What D295's owner test reads of a path. A parameter so a test can name another owner without root. */
 export type OwnerStat = (path: string) => { readonly uid: number; readonly mode: number };
 /** D295: another user owns it, or its group or others can write it. Two refusals, since each has its own way out. */
@@ -192,14 +208,16 @@ export function provenance(execPath: string, packageDir: string, cwd: string, st
   // Debian's nodejs: node is /usr/bin/node, npm's global prefix /usr/local, which has no bin/node. The
   // copy is a real global install, so "install it globally" would repeat what the person just did (D148).
   if (pkg !== expected && !linked) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');
+  const brewPrefix = linked ? pkg.slice(0, -(sep + PACKAGE).length) : undefined;
   const script = join(pkg, 'dist', 'cli.js');
   if (real(script) !== script) return refuse('not_global'); // A linked cli.js is not the package's own.
   const tree = workTreeOf(cwd);
   if (tree !== undefined && (isUnder(node, tree) || isUnder(pkg, tree))) return refuse('in_work_tree');
-  // D155: the target's own work tree, whatever `cwd` is: the fence above is cleared by `cd ~`.
+  // D155: the target's own work tree, whatever `cwd` is: the fence above is cleared by `cd ~`. Exempt:
+  // nvm's clone (D155) and Homebrew's prefix-clone in D181's layout (D312). The cwd fence above has no exemption.
   for (const place of [dirname(node), pkg]) {
     const own = workTreeOf(place);
-    if (own !== undefined && !isNvmClone(own)) return refuse('in_work_tree');
+    if (own !== undefined && !isNvmClone(own) && !isHomebrewPrefix(own, brewPrefix)) return refuse('in_work_tree');
   }
   if (!SAFE_PATH.test(node) || !SAFE_PATH.test(script)) return refuse('unsafe_path');
   const owner = ownedSafely(node, pkg, stat);
