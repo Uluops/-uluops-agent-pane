@@ -7748,7 +7748,7 @@ function count(value: number): string {
   {
     file: SPOOL,
     name: `stand-ins are never swept`,
-    from: `  sweepStandIns(panes, nowMs, olderThanMs, keep);
+    from: `  sweepStandIns(panes, nowMs, olderThanMs, keep, fault);
 `,
     to: ``,
   },
@@ -8512,12 +8512,14 @@ function count(value: number): string {
   { file: COMMAND, name: `DA-6: --plain is dropped`, from: `plain: given.has('--plain')`, to: `plain: false` },
   { file: COMMAND, name: `DA-6: --no-mouse is dropped`, from: `mouse: !given.has('--no-mouse')`, to: `mouse: true` },
   { file: COMMAND, name: `DA-6: a bad window opens the dashboard`, from: `  if (windowMs === undefined) return { kind: 'refused', text: SINCE_REFUSED };\n`, to: `` },
-  { file: COMMAND, name: `DA-6: a word opens the dashboard`, from: `return first === undefined || (first.startsWith('--') &&`, to: `return first === undefined || (true &&` },
+  { file: COMMAND, name: `DA-6: a word opens the dashboard`, from: `return first === undefined || ((first.startsWith('--') || first === '-h') &&`, to: `return first === undefined || (true &&` },
+  { file: COMMAND, name: `run #77: -h first is not the dashboard's`, from: `(first.startsWith('--') || first === '-h')`, to: `first.startsWith('--')` },
   { file: COMMAND, name: `DA-6: the terminal is checked before the window`, from: `  const windowMs = parseSince(since);\n  if (windowMs === undefined) return { kind: 'refused', text: SINCE_REFUSED };\n  if (!terminal) return { kind: 'refused', text: DASHBOARD_NO_TTY };`, to: `  if (!terminal) return { kind: 'refused', text: DASHBOARD_NO_TTY };\n  const windowMs = parseSince(since);\n  if (windowMs === undefined) return { kind: 'refused', text: SINCE_REFUSED };` },
   // DA-7 (issue 874c58e3): --help among the dashboard's flags is usage, ahead of every refusal.
-  { file: COMMAND, name: `DA-7: --help among flags is refused`, from: `  if (args.includes('--help') || args.includes('-h')) return { kind: 'usage' };\n`, to: `` },
+  { file: COMMAND, name: `DA-7: --help among flags is refused`, from: `  if (asksHelp(args)) return { kind: 'usage' };\n`, to: `` },
   { file: COMMAND, name: `DA-7: -h among flags is not help`, from: `args.includes('--help') || args.includes('-h')`, to: `args.includes('--help')` },
-  { file: COMMAND, name: `DA-7: help is asked after the flags are checked`, from: `  if (args.includes('--help') || args.includes('-h')) return { kind: 'usage' };\n  const given = flags(args, ['--since'], ['--plain', '--no-mouse']);\n  if (given === undefined) return { kind: 'refused', text: DASHBOARD_USAGE };\n`, to: `  const given = flags(args, ['--since'], ['--plain', '--no-mouse']);\n  if (given === undefined) return { kind: 'refused', text: DASHBOARD_USAGE };\n  if (args.includes('--help') || args.includes('-h')) return { kind: 'usage' };\n` },
+  { file: COMMAND, name: `run #77: help only in first place`, from: `args.includes('--help') || args.includes('-h')`, to: `args[0] === '--help' || args[0] === '-h'` },
+  { file: COMMAND, name: `DA-7: help is asked after the flags are checked`, from: `  if (asksHelp(args)) return { kind: 'usage' };\n  const given = flags(args, ['--since'], ['--plain', '--no-mouse']);\n  if (given === undefined) return { kind: 'refused', text: DASHBOARD_USAGE };\n`, to: `  const given = flags(args, ['--since'], ['--plain', '--no-mouse']);\n  if (given === undefined) return { kind: 'refused', text: DASHBOARD_USAGE };\n  if (asksHelp(args)) return { kind: 'usage' };\n` },
   { file: DASH, name: `DA-6: the dashboard sweeps before discovery`, from: `    changed = this.rows.pass(now).changed || changed;\n    this.retain(now);\n`, to: `    this.retain(now);\n    changed = this.rows.pass(now).changed || changed;\n` },
   { file: DASH, name: `DA-6: the dashboard sweeps every tick`, from: `    if (this.sweptAt !== null && now >= this.sweptAt && now - this.sweptAt < SWEEP_MS) return;\n`, to: `` },
   { file: DASH, name: `DA-6: a clock stepped back waits the hour`, from: `this.sweptAt !== null && now >= this.sweptAt && now`, to: `this.sweptAt !== null && now` },
@@ -8533,6 +8535,11 @@ function count(value: number): string {
   { file: COMMAND, name: `run #76: no sweep is wired`, from: `    sweep: parts.sweep,\n`, to: `` },
   { file: COMMAND, name: `run #76: the pipeline gets no spool`, from: `parts.pipeline(bindingOf(found), found.spool)`, to: `parts.pipeline(bindingOf(found), undefined)` },
   { file: COMMAND, name: `run #76: the label is the id`, from: `label: found.slug,`, to: `label: found.id,` },
+  // Review run #77 (Alex: make it report): a sweep that could not clear something says so; gone and foreign are not failures.
+  { file: SPOOL, name: `run #77: a failed sweep is swallowed`, from: `  if (fault.code !== null) throw Object.assign(`, to: `  if (false) throw Object.assign(` },
+  { file: SPOOL, name: `run #77: a foreign folder is a failure`, from: `const NOT_FAILURES: readonly string[] = ['ENOENT', 'ENOTEMPTY'];`, to: `const NOT_FAILURES: readonly string[] = ['ENOENT'];` },
+  { file: SPOOL, name: `run #77: removeSpool notes nothing`, from: `  } catch (error) {\n    noteFault(fault, error);\n    return false;`, to: `  } catch (error) {\n    return false;` },
+  { file: SPOOL, name: `run #77: the throw stops the sweep at once`, from: `function noteFault(fault: SweepFault | undefined, error: unknown): void {\n  if (fault === undefined || fault.code !== null) return;`, to: `function noteFault(fault: SweepFault | undefined, error: unknown): void {\n  if (fault === undefined || fault.code !== null) return;\n  if (!['ENOENT', 'ENOTEMPTY'].includes(String((error as { code?: unknown }).code))) throw error;` },
   // Review run #76, Alex's ruling: a reader keeps the folders of the sessions it reads fresh.
   { file: SPOOL, name: `run #76: retention keeps nothing fresh`, from: `  keepFresh(panes, keep, nowMs);\n`, to: `` },
   { file: SPOOL, name: `run #76: keepFresh sets the spool file`, from: `      if (lstatSync(dir).isDirectory()) lutimesSync(dir, at, at);`, to: `      if (lstatSync(dir).isDirectory()) lutimesSync(join(dir, SPOOL_FILE), at, at);` },

@@ -27,8 +27,8 @@ test('no arguments off a terminal prints usage, led by the dashboard, and exits 
   assert.match(r.stdout, /^ {7}agent-pane follow /m);
 });
 
-test('--help among the dashboard’s flags prints usage and exits 0, not a refusal (DA-7, issue 874c58e3)', () => {
-  for (const args of [['--plain', '--help'], ['--since', '2h', '-h'], ['--no-mouse', '--help']]) {
+test('--help among the dashboard’s or follow’s flags, first or not, prints usage and exits 0 (DA-7, issue 874c58e3, review run #77)', () => {
+  for (const args of [['--plain', '--help'], ['--since', '2h', '-h'], ['--no-mouse', '--help'], ['--help', '--plain'], ['-h', '--plain'], ['-h', '-h'], ['follow', '--plain', '--help'], ['follow', '--session', 'x', '-h']]) {
     const r = run(...args);
     assert.deepEqual([r.status, r.stderr], [0, ''], args.join(' '));
     assert.equal(r.stdout, run('--help').stdout, args.join(' '));

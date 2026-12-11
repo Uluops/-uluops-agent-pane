@@ -9,13 +9,13 @@ import { fileURLToPath } from 'node:url';
 import type { OwnerMember, OwnerRefusal, ProvenanceRefusal } from './install.js';
 
 const USAGE = `Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
-                              the dashboard: sessions active in the last 1h, or --since;
-                              ⏎ enters one, esc comes back, q quits; needs a terminal
+                              the dashboard: sessions whose age reads 1h or less, or --since
+                              in the age column's units (30m, 2h, 3d); ⏎ enters one, esc comes
+                              back, q quits; --plain and --no-mouse as for follow
        agent-pane follow [--session <id>] [--label <name>] [--plain] [--no-mouse]
                               a pane per subagent of one session; q quits; the wheel scrolls
                               an open pane, and --no-mouse leaves the mouse to the terminal;
                               --plain is plain words, and NO_COLOR=1 turns colour off
-                              exits 0, 2 on a refusal, 1 on an internal failure, 128+n on signal n
        agent-pane sessions [--since <age>] [--folder <path>] [--all]
                               list sessions, newest first: id, age, agents, folder; the newest
                               20 unless --all; --since 3d is the age column's units (m, h, d);
@@ -30,7 +30,9 @@ const USAGE = `Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
        agent-pane preview <file>
                               print one frame of a sample run drawn with the theme
        agent-pane -V, --version
-       agent-pane -h, --help
+       agent-pane -h, --help        also among the dashboard's or follow's flags
+The dashboard and follow draw to a terminal. They exit 0, 2 on a refusal, 1 on an internal
+failure, 128+n on signal n.
 `;
 
 // Read from the shipped manifest, so the version printed is the version installed.
@@ -269,11 +271,12 @@ async function hooksRun(args: readonly string[]): Promise<number> {
 }
 
 async function follow(args: readonly string[]): Promise<number> {
-  if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+  const { asksHelp, flags } = await import('./command.js');
+  // Help anywhere among follow's flags, as the dashboard's (review run #77).
+  if (asksHelp(args)) {
     process.stdout.write(USAGE);
     return 0;
   }
-  const { flags } = await import('./command.js');
   const given = flags(args, ['--session', '--label'], ['--plain', '--no-mouse']);
   if (given === undefined) {
     process.stderr.write("agent-pane: follow takes --session <id>, --label <name>, --plain and --no-mouse, each at most once; a value can't start with --\n");

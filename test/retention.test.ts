@@ -1,7 +1,7 @@
 // DA-6 (dashboard spec §5.5): the dashboard's spool retention. It sweeps once its first discovery has listed sessions,
 // then hourly, keeping every listed session, so a `--since` past `RETENTION_MS` never takes a listed session's spool.
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
@@ -162,6 +162,44 @@ test('DA-6: sweepSpools keeps every session in the set it is given', () => {
   }
   assert.equal(sweepSpools(panes, Date.now(), undefined, new Set(ids.slice(0, 2))), 1);
   assert.deepEqual(ids.map((sid) => existsSync(join(panes, 'data', sid))), [true, true, false]);
+});
+
+test('run #77: retainSpools reports what it could not clear, after sweeping the rest; gone and foreign contents are not failures (control: every error swallowed, as before, never throws)', () => {
+  const panes = realpathSync(tempDir('agent-pane-retention-'));
+  const old = (Date.now() - 2 * RETENTION_MS) / 1000;
+  const make = (sid: string, extra?: string) => {
+    const dir = join(panes, 'data', sid);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'spool.jsonl'), '');
+    if (extra !== undefined) writeFileSync(join(dir, extra), '');
+    for (const name of ['spool.jsonl', ...(extra === undefined ? [] : [extra])]) utimesSync(join(dir, name), old, old);
+    utimesSync(dir, old, old);
+    return dir;
+  };
+  const locked = make('dddddddd-0000-4000-8000-00000000000a');
+  const foreign = make('dddddddd-0000-4000-8000-00000000000b', 'notes.txt');
+  const plain = make('dddddddd-0000-4000-8000-00000000000c');
+  chmodSync(locked, 0o500); // its spool cannot be unlinked: EACCES
+  utimesSync(locked, old, old);
+  try {
+    assert.throws(
+      () => retainSpools(panes, Date.now(), new Set()),
+      (error: unknown) => errorCode(error) === 'EACCES',
+    );
+    assert.equal(existsSync(plain), false, 'the rest was swept before it threw');
+    assert.equal(existsSync(join(foreign, 'notes.txt')), true, 'what is not ours is left');
+  } finally {
+    chmodSync(locked, 0o700);
+  }
+  // Nothing left that is due and ours: the foreign folder (ENOTEMPTY) is no failure, and neither is a clean pass.
+  rmSync(locked, { recursive: true });
+  // The first sweep removed the foreign folder's spool, which made the folder new: age it again, so this sweep tries it.
+  utimesSync(join(foreign, 'notes.txt'), old, old);
+  utimesSync(foreign, old, old);
+  assert.doesNotThrow(() => retainSpools(panes, Date.now(), new Set()));
+  assert.equal(existsSync(join(foreign, 'notes.txt')), true);
+  // Uninstall's sweep counts and never throws.
+  assert.equal(typeof sweepSpools(panes, Date.now(), 'all'), 'number');
 });
 
 // --- against a real store: Discovery, Pipeline and sweepSpools together ------------------------------------------
