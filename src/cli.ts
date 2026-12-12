@@ -62,7 +62,8 @@ const NOT_INSTALLED: Readonly<Record<Exclude<ProvenanceRefusal, OwnerRefusal>, s
   not_global: "this copy is not the running node's own global install; install the package with that node's npm (npm install -g), then run that copy",
   prefix_mismatch:
     "npm installed this copy under a different prefix from the running node's; install it with the npm that came with this node, or use a node from nvm or nodejs.org",
-  in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org)',
+  cwd_work_tree: 'the node or package to install sits inside the git work tree you are running this from; run it again from a folder outside that tree, such as your home folder',
+  in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org, Homebrew)',
   unsafe_path: 'the install path holds a shell metacharacter',
 };
 
@@ -78,7 +79,7 @@ const OWNER_REFUSED: Readonly<Record<OwnerRefusal, Readonly<Record<OwnerMember, 
     package: 'this package is owned by another user, neither you nor root; install it again with npm install -g, as yourself or as root',
   },
   shared_writable: {
-    node: 'node can be written by its group or by others (usual under umask 002); run chmod go-w "$(realpath "$(command -v node)")", then install the hooks again',
+    node: 'node can be written by its group or by others (usual under umask 002); run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
     package:
       'this package can be written by its group or by others (usual under umask 002); run chmod -R go-w "$(npm root -g)/@uluops/agent-pane", then install the hooks again',
   },

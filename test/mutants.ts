@@ -5182,7 +5182,7 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `no work-tree fence`,
-    from: `if (tree !== undefined && (isUnder(node, tree) || isUnder(pkg, tree))) return refuse('in_work_tree');`,
+    from: `if (tree !== undefined && (isUnder(node, tree) || isUnder(pkg, tree))) return refuse('cwd_work_tree');`,
     to: ``,
   },
   {
@@ -5506,7 +5506,14 @@ function count(value: number): string {
   { file: INGEST, name: `a text line is gated`, from: `    if (tools) this.gate.checkMain(line);`, to: `    this.gate.checkMain(line);` },
   { file: VIEW_LINE, name: `the main prompt is never drawn`, from: `  if (view.mainBlocked !== undefined && view.mainBlocked !== null) parts.push(\`main ⏸ BLOCKED \${view.mainBlocked}\`);
 `, to: `` },
-  { file: INSTALL, name: `the target's own work tree is not checked`, from: `if (own !== undefined && !isNvmClone(own)) return refuse('in_work_tree');`, to: `` },
+  { file: INSTALL, name: `the target's own work tree is not checked`, from: `if (own !== undefined && !isNvmClone(own) && !isHomebrewPrefix(own, brewPrefix)) return refuse('in_work_tree');`, to: `` },
+  // D312: Homebrew's prefix-clone is exempt only with its marker, only at the root, only as D181's prefix.
+  { file: INSTALL, name: `every work tree is Homebrew's prefix`, from: `if (lstatSync(join(tree, 'Library', 'Homebrew', 'brew.sh'), { throwIfNoEntry: false })?.isFile() !== true) return false;`, to: `` },
+  { file: INSTALL, name: `any path named brew.sh is the marker`, from: `?.isFile() !== true) return false;`, to: `=== undefined) return false;` },
+  { file: INSTALL, name: `an enclosing work tree is ignored`, from: `return above === tree || workTreeOf(above) === undefined;`, to: `return true;` },
+  { file: INSTALL, name: `brew.sh exempts a tree that is not the prefix`, from: `if (prefix === undefined || tree !== prefix) return false;`, to: `if (prefix === undefined) return false;` },
+  { file: INSTALL, name: `brew.sh exempts outside D181's layout`, from: `const brewPrefix = linked ? pkg.slice(0, -(sep + PACKAGE).length) : undefined;`, to: `const brewPrefix = pkg.slice(0, -(sep + PACKAGE).length);` },
+  { file: INSTALL, name: `Homebrew's exemption is never granted`, from: `&& !isHomebrewPrefix(own, brewPrefix)`, to: `` },
   { file: INSTALL, name: `every work tree is nvm's clone`, from: `return lstatSync(join(tree, 'nvm.sh'), { throwIfNoEntry: false }) !== undefined;`, to: `return true;` },
   // D151 part 2.
   { file: TTY, name: `a hung-up terminal is a failure`, from: `      if (terminalGone(error)) {`, to: `      if (false) {` },

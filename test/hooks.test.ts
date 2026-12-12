@@ -667,7 +667,8 @@ test('install refuses from inside the work tree that holds the install (D112, as
   mkdirSync(inside);
   const r = w.run(['hooks', 'install'], inside);
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /inside a git work tree; use a node installed outside any project \(nvm, nodejs\.org\)/);
+  // The cwd half has its own text: the way out is another folder, not another node (D312 review, G1).
+  assert.match(r.stderr, /sits inside the git work tree you are running this from; run it again from a folder outside that tree/);
   assert.equal(existsSync(w.settings), false);
 });
 
@@ -745,6 +746,21 @@ test('signing with ownerGuard refuses a file that fails D295 through the fd it h
   );
 });
 
+test('hooks install refuses a group-writable node with a chmod route covering its folder too (D295, run #78 A4)', () => {
+  const w = world();
+  // The fixture's node is a hard link to the real binary: chmod it and the real node changes. Use a copy.
+  rmSync(w.node);
+  copyFileSync(realpathSync(process.execPath), w.node);
+  chmodSync(w.node, 0o775);
+  const r = w.run(['hooks', 'install']);
+  assert.equal(r.status, 2);
+  assert.equal(
+    r.stderr,
+    'agent-pane: not installed: node can be written by its group or by others (usual under umask 002); run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again\n',
+  );
+  assert.equal(existsSync(w.settings), false);
+});
+
 test('hooks install refuses a group-writable package with the chmod route, writing nothing (D295)', () => {
   const w = world();
   chmodSync(w.cli, 0o664);
@@ -810,9 +826,9 @@ test('the fence is the work tree holding cwd: not every git root below it (2026-
     return p.ok ? 'ok' : p.refusal;
   };
   assert.equal(refusal(home), 'ok', 'from ~, the nvm clone below is not the work tree');
-  assert.equal(refusal(join(home, '.nvm')), 'in_work_tree');
+  assert.equal(refusal(join(home, '.nvm')), 'cwd_work_tree');
   mkdirSync(join(home, '.nvm', 'deep', 'er'), { recursive: true });
-  assert.equal(refusal(join(home, '.nvm', 'deep', 'er')), 'in_work_tree', 'the work tree is found above cwd');
+  assert.equal(refusal(join(home, '.nvm', 'deep', 'er')), 'cwd_work_tree', 'the work tree is found above cwd');
   // A worktree's .git is a file.
   const wt = join(root, 'wt');
   const gw = globalInstall(wt);
@@ -873,7 +889,7 @@ test('the target is fenced too: a node or package inside any git work tree is re
   mkdirSync(join(w.home, '.nvm', '.git'));
   const refused = w.run(['hooks', 'install']);
   assert.equal(refused.status, 2);
-  assert.match(refused.stderr, /the node or package to install sits inside a git work tree; use a node installed outside any project \(nvm, nodejs\.org\)/);
+  assert.match(refused.stderr, /the node or package to install sits inside a git work tree; use a node installed outside any project \(nvm, nodejs\.org, Homebrew\)/);
   assert.equal(existsSync(w.settings), false);
   writeFileSync(join(w.home, '.nvm', 'nvm.sh'), '# nvm\n');
   assert.equal(w.run(['hooks', 'install']).status, 0);
@@ -1312,6 +1328,78 @@ test('provenance: a prefix whose bin/node links to the running node is that node
   assert.equal(refusal(keg), 'ok');
   mkdirSync(join(prefix, '.git'));
   assert.equal(refusal(keg), 'in_work_tree');
+});
+
+test('Homebrew on Apple Silicon: the prefix is its own clone, exempt only as D181\'s prefix (D312)', () => {
+  // The real layout: /opt/homebrew is the Homebrew/brew clone, the keg is under it, bin/node links into
+  // it, and npm installs under it. D181's test above keeps the Cellar outside a .git-less prefix, which
+  // is why it passed while every real Apple Silicon install was refused (PC-1, tracker a07a48f1).
+  const root = tmp('brew-as');
+  const g = globalInstall(join(root, 'source'));
+  const layout = (name: string) => {
+    const prefix = join(root, name);
+    const keg = join(prefix, 'Cellar', 'node', '26.13.1', 'bin', 'node');
+    mkdirSync(dirname(keg), { recursive: true });
+    copyFileSync(realpathSync(g.node), keg);
+    chmodSync(keg, 0o755);
+    mkdirSync(join(prefix, 'bin'), { recursive: true });
+    symlinkSync(relative(join(prefix, 'bin'), keg), join(prefix, 'bin', 'node'));
+    const pkg = join(prefix, 'lib', 'node_modules', '@uluops', 'agent-pane');
+    cpSync(g.pkg, pkg, { recursive: true });
+    mkdirSync(join(prefix, '.git'));
+    return { prefix, keg, pkg, link: join(prefix, 'bin', 'node') };
+  };
+  const brewSh = (at: string) => {
+    mkdirSync(join(at, 'Library', 'Homebrew'), { recursive: true });
+    writeFileSync(join(at, 'Library', 'Homebrew', 'brew.sh'), '# brew\n');
+  };
+  const away = tmp('cwd');
+  const refusal = (node: string, pkg: string, cwd: string = away) => {
+    const p = provenance(node, pkg, cwd);
+    return p.ok ? 'ok' : p.refusal;
+  };
+  // Without Homebrew's marker the prefix is just a work tree: refused, as D155 says.
+  const bare = layout('bare');
+  assert.equal(refusal(bare.link, bare.pkg), 'in_work_tree', 'a prefix clone without brew.sh');
+  // With it, from ~, by the link or by the keg: ok, and the hook names the keg (D80, D181).
+  const brew = layout('homebrew');
+  brewSh(brew.prefix);
+  for (const node of [brew.link, brew.keg]) {
+    const p = provenance(node, brew.pkg, away);
+    assert.ok(p.ok, node);
+    assert.equal(p.target.node, realpathSync(brew.keg));
+  }
+  // The marker counts only at the root: one deeper in the tree exempts nothing.
+  const deep = layout('deep');
+  brewSh(join(deep.prefix, 'lib'));
+  assert.equal(refusal(deep.link, deep.pkg), 'in_work_tree', 'brew.sh below the root');
+  // The marker counts only on D181's prefix: a clone ABOVE the prefix, holding brew.sh, is a project.
+  const outer = join(root, 'outer');
+  const nested = layout(join('outer', 'nested'));
+  rmSync(join(nested.prefix, '.git'), { recursive: true });
+  mkdirSync(join(outer, '.git'));
+  brewSh(outer);
+  assert.equal(refusal(nested.link, nested.pkg), 'in_work_tree', 'brew.sh on a tree that is not the prefix');
+  // The marker counts only in D181's layout: node as <prefix>/bin/node itself, no keg link, is refused.
+  const plain = globalInstall(join(root, 'plain'));
+  mkdirSync(join(plain.prefix, '.git'));
+  brewSh(plain.prefix);
+  assert.equal(refusal(plain.node, plain.pkg), 'in_work_tree', 'brew.sh on a non-linked prefix');
+  // The cwd fence keeps no exemption: working inside Homebrew's own clone still refuses.
+  assert.equal(refusal(brew.link, brew.pkg, join(brew.prefix, 'Library', 'Homebrew')), 'cwd_work_tree', 'cwd inside the clone');
+  // A Homebrew clone vendored inside a project is the project's: an enclosing work tree voids the exemption (A2).
+  const vendored = layout(join('proj', 'vendor', 'homebrew'));
+  brewSh(vendored.prefix);
+  mkdirSync(join(root, 'proj', '.git'));
+  assert.equal(refusal(vendored.link, vendored.pkg), 'in_work_tree', 'a Homebrew clone inside a project');
+  // The marker must be a file: a folder named brew.sh exempts nothing (A5).
+  const dirMark = layout('dirmark');
+  mkdirSync(join(dirMark.prefix, 'Library', 'Homebrew', 'brew.sh'), { recursive: true });
+  assert.equal(refusal(dirMark.link, dirMark.pkg), 'in_work_tree', 'brew.sh as a folder');
+  // A tap is a clone of its own inside it: cwd there is fenced by the tap, which holds neither target.
+  const tap = join(brew.prefix, 'Library', 'Taps', 'someone', 'homebrew-tap');
+  mkdirSync(join(tap, '.git'), { recursive: true });
+  assert.equal(refusal(brew.link, brew.pkg, tap), 'ok', 'cwd in a tap');
 });
 
 test('after `brew upgrade` deletes the keg a Homebrew install named, its hooks read dead until install runs again (D181)', () => {
