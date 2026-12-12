@@ -2,7 +2,7 @@
 // The `agent-pane` binary (spec §8.4.6). No argument parser dependency: spec §3's package graph keeps this binary to `.` and `./validate`.
 // Every command loads its modules when it runs, so `hook`, which the harness starts on every
 // permission prompt, loads the spool and nothing else.
-import { constants, openSync, readFileSync, writeSync } from 'node:fs';
+import { constants, openSync, readFileSync, realpathSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -235,11 +235,33 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     process.stdout.write(`${change === 'written' ? 'hooks removed' : 'no agent-pane hooks were installed'}; ${removed} spool folders removed\n`);
     return 0;
   }
-  const checked = install.provenance(process.execPath, PACKAGE_DIR, process.cwd());
-  if (!checked.ok) {
-    process.stderr.write(`agent-pane: not installed: ${notInstalled(checked)}\n`);
+  const done = installHooks(install, path);
+  if (!done.ok) {
+    process.stderr.write(`agent-pane: ${done.text}\n`);
     return 2;
   }
+  // Both paths passed SAFE_PATH, so they print as they are.
+  process.stdout.write(
+    `${done.written ? 'hooks installed' : 'hooks already installed'}: ${install.EVENTS.join(', ')} -> ${done.script}\n` +
+      'a file tool under auto can still rewrite settings or the install; the README names the deny rule that stops it\n',
+  );
+  return 0;
+}
+
+type InstallModule = typeof import('./install.js');
+
+/** What an install did: written or already there, with the script it points at; or why not, as `hooks install` prints it. */
+type Installed = { readonly ok: true; readonly written: boolean; readonly script: string } | { readonly ok: false; readonly text: string };
+
+/**
+ * `hooks install`'s checks and write, once, for the command and for the views' `h` (D314 (1)): the same
+ * provenance, owner guard, D150 re-pin refusal and conflict check, whoever asks. Sync, so a key can run
+ * it; signing hashes `node`, so the view stops for that long (about a second for a 119 MB static node).
+ * A thrown I/O error is the caller's: the command and the views word it each their own way.
+ */
+function installHooks(install: InstallModule, path: string): Installed {
+  const checked = install.provenance(process.execPath, PACKAGE_DIR, process.cwd());
+  if (!checked.ok) return { ok: false, text: `not installed: ${notInstalled(checked)}` };
   // Signing hashes `node` (up to ~119 MB on a static node), so settings are read after it: an edit made meanwhile is read,
   // not overwritten. What is left is the gap writeSettings re-checks. The guard re-applies D295 to each
   // file through the fd it hashes, so a file swapped in after `provenance` can't be pinned (run #44, M1).
@@ -248,27 +270,45 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     signature = install.signatureOf(checked.target, install.ownerGuard);
   } catch (error) {
     if (!(error instanceof install.OwnerRefused)) throw error;
-    process.stderr.write(`agent-pane: not installed: ${notInstalled(error)}\n`);
-    return 2;
+    return { ok: false, text: `not installed: ${notInstalled(error)}` };
   }
   const command = install.commandOf(checked.target, signature);
   const read = install.readSettings(path);
-  if (!read.ok) return refuseRead(read);
-  if (install.repinRefused(read.value, signature)) {
-    process.stderr.write(`agent-pane: not installed: ${REPIN_REFUSED}\n`);
-    return 2;
-  }
+  if (!read.ok) return { ok: false, text: SETTINGS_REFUSED[read.reason] };
+  if (install.repinRefused(read.value, signature)) return { ok: false, text: `not installed: ${REPIN_REFUSED}` };
   const change = install.writeSettings(read, install.withOurs(read.value, command));
-  if (change === 'conflict') {
-    process.stderr.write(`agent-pane: ${SETTINGS_CHANGED}\n`);
-    return 2;
+  if (change === 'conflict') return { ok: false, text: SETTINGS_CHANGED };
+  return { ok: true, written: change === 'written', script: checked.target.script };
+}
+
+/**
+ * D314 (2): a run of the dashboard, `follow` or `sessions` that finds our entries pinned to another
+ * version of this same install re-pins them through `hooks install`'s checks, and says so in one line on
+ * stderr. Not the hook (it runs on every prompt and stays write-only to the spool), and not the theme
+ * commands, which read no hook state. Never stops the command: a re-pin that can't be done says so, and the
+ * view's own hook state says the rest. Detection reads settings and `package.json` only; signing, which
+ * hashes `node`, runs only when a re-pin is due.
+ */
+async function repinOnUpgrade(): Promise<void> {
+  try {
+    const install = await import('./install.js');
+    const path = install.settingsPath(process.env, homedir());
+    const read = install.readSettings(path);
+    if (!read.ok) return;
+    const checked = install.provenance(process.execPath, PACKAGE_DIR, process.cwd());
+    const to = install.versionOf(PACKAGE_DIR);
+    // Refused by provenance, the entries are still this package's when they name its script: a new build
+    // installed group-writable (umask 002) is the usual case, and the view alone would say `hooks refused:
+    // code changed`, which is not why. Any other copy (an npx cache) finds entries naming another script.
+    const target = checked.ok ? checked.target : { script: join(realpathSync(PACKAGE_DIR), 'dist', 'cli.js') };
+    const from = install.upgradeDue(read.value, target, to);
+    if (from === undefined) return;
+    const done: Installed = checked.ok ? installHooks(install, path) : { ok: false, text: `not installed: ${notInstalled(checked)}` };
+    // Both versions passed VERSION's pattern, so they print as they are.
+    process.stderr.write(done.ok ? `agent-pane: hooks re-pinned to this version (${from} -> ${to})\n` : `agent-pane: hooks not re-pinned: ${done.text}\n`);
+  } catch {
+    process.stderr.write('agent-pane: hooks not re-pinned: a file it needs could not be read or written; run agent-pane hooks install to try again\n');
   }
-  // Both paths passed SAFE_PATH, so they print as they are.
-  process.stdout.write(
-    `${change === 'written' ? 'hooks installed' : 'hooks already installed'}: ${install.EVENTS.join(', ')} -> ${checked.target.script}\n` +
-      'a file tool under auto can still rewrite settings or the install; the README names the deny rule that stops it\n',
-  );
-  return 0;
 }
 
 async function follow(args: readonly string[]): Promise<number> {
@@ -310,6 +350,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write(`agent-pane: ${REFUSAL_TEXT[result.refusal]}${ignored}\n`);
     return 2;
   }
+  await repinOnUpgrade();
   const label = given.get('--label');
   const panes = spool.panesRoot(homedir());
   // Retention runs at follower start (§5.3); the bound session's spool is read next, so it stays, and is kept fresh
@@ -324,7 +365,9 @@ async function follow(args: readonly string[]): Promise<number> {
   const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
   const options: import('./tty.js').FollowOptions = { ...(label === undefined ? {} : { label }), ...(await looks(panes, given.has('--plain'))) };
   // One pipeline, one view over it (dashboard spec §3): the view's start and its hooks are its own.
-  const code = await drawn('follow', new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options), !given.has('--no-mouse'));
+  const follower = new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options);
+  const code = await drawn('follow', follower, !given.has('--no-mouse'));
+  saidAfter(follower);
   if (sweepFailed !== null) process.stderr.write(`agent-pane: ${(await import('./command.js')).sweepFailedText(sweepFailed)}\n`);
   return code;
 }
@@ -340,15 +383,34 @@ async function looks(panes: string, plain: boolean): Promise<import('./tty.js').
     import('./versions.js'),
   ]);
   const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
+  const hookOffer = await offerOf();
   const shipped = themes.loadThemes(realpathOrSelf(SHIPPED_THEMES), { source: 'shipped' });
   return {
     ...(plain ? { plain: true } : {}),
     depth: depthOf(process.env),
     hooks: watchHooks(process.env, homedir()),
+    ...(hookOffer === undefined ? {} : { hookOffer }),
     themes: [...own.themes, ...shipped.themes],
     themeNotices: themes.noticesOf([own, shipped]),
     versions: new versions.SpawnVersions(versions.spawnsPath(homedir()), versions.agentsRoot(homedir())),
   };
+}
+
+/**
+ * What `h` can do from this copy (D314 (1)), from provenance alone: it stats, and signs nothing, so a view
+ * starts as fast as before. `not_global` and `prefix_mismatch` are the copies a global install would fix (an
+ * `npx` cache, a linked checkout); any other refusal gets no offer, and `hooks install` says why.
+ */
+async function offerOf(): Promise<import('./tty.js').HookOffer | undefined> {
+  const install = await import('./install.js');
+  const checked = install.provenance(process.execPath, PACKAGE_DIR, process.cwd());
+  if (checked.ok) return { kind: 'ready', install: () => installHooks(install, install.settingsPath(process.env, homedir())) };
+  return checked.refusal === 'not_global' || checked.refusal === 'prefix_mismatch' ? { kind: 'global' } : undefined;
+}
+
+/** After the terminal is back: what the last `h` was refused with, in `hooks install`'s words (D314). */
+function saidAfter(view: { readonly installRefused: string | null }): void {
+  if (view.installRefused !== null) process.stderr.write(`agent-pane: ${view.installRefused}\n`);
 }
 
 /** A view has taken the terminal: `finish()` exits hard, since the view holds stdin open (§5.5). */
@@ -418,6 +480,7 @@ async function dashboard(args: readonly string[]): Promise<number> {
     import('./pipeline.js'),
     import('./spool.js'),
   ]);
+  await repinOnUpgrade();
   const panes = spool.panesRoot(homedir());
   const view = new Dashboard({
     ...(await looks(panes, call.plain)),
@@ -429,6 +492,7 @@ async function dashboard(args: readonly string[]): Promise<number> {
     }),
   });
   const code = await drawn('dashboard', view, call.mouse);
+  saidAfter(view);
   // After the terminal is restored, so it stays on screen (review run #76).
   if (view.sweepFailed !== null) process.stderr.write(`agent-pane: ${sweepFailedText(view.sweepFailed)}\n`);
   return code;
@@ -456,6 +520,7 @@ async function sessions(args: readonly string[]): Promise<number> {
     return 2;
   }
   const slug = folder === undefined ? undefined : folderSlug(folder, process.cwd());
+  await repinOnUpgrade();
   const nowMs = Date.now();
   const { shown, older } = selectSessions(listSessions(resolveRoots(process.env, homedir())), nowMs, {
     ...(slug === undefined ? {} : { slug }),

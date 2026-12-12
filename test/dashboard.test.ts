@@ -14,7 +14,7 @@ import { NO_FACTS } from '../src/fold.js';
 import type { Action, Ui } from '../src/interact.js';
 import { Pipeline } from '../src/pipeline.js';
 import { READ_BUDGET } from '../src/tail.js';
-import { ARCHETYPES, Follower, type EnteredContext, type FollowerSeed, type HookWatch } from '../src/tty.js';
+import { ARCHETYPES, Follower, type EnteredContext, type FollowerSeed, type HookOffer, type HookWatch } from '../src/tty.js';
 import { viewLine } from '../src/view_line.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import { found, HEALTHY, held, id, MIN, NOW, world, type FakePipe } from './rows-fixture.js';
@@ -56,7 +56,7 @@ class FakeView implements EnteredView {
 }
 
 /** A dashboard over the fake store, its clock in the test's hands. */
-function dash(w: ReturnType<typeof world>, hooks?: HookWatch) {
+function dash(w: ReturnType<typeof world>, hooks?: HookWatch, hookOffer?: HookOffer) {
   let t = NOW;
   const views: FakeView[] = [];
   const d = new Dashboard({
@@ -65,6 +65,7 @@ function dash(w: ReturnType<typeof world>, hooks?: HookWatch) {
     rows: w.options,
     health: () => HEALTHY,
     ...(hooks === undefined ? {} : { hooks }),
+    ...(hookOffer === undefined ? {} : { hookOffer }),
     enter: (pipeline, seed) => {
       const view = new FakeView(pipeline, seed);
       views.push(view);
@@ -845,4 +846,39 @@ test('DA-5: Status.elsewhere reaches the view line through frame', () => {
   const f = frame(NO_FACTS, health, NOW, VIEW, {}, { session: 'cccccccc-0000', label: '-w', replaying: false, notices: [], keys: false, elsewhere: 3, title: 'Fix the build' }, looks, new Map());
   const line = f.rows[0] ?? '';
   assert.match(line, /^cccccccc Fix the build · ⚠ 3 elsewhere/);
+});
+
+test('D314: the header offers h with no hooks; h installs from the list, under its key, and inside a row, never reaching the row', () => {
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  let state: 'none' | 'ok' = 'none';
+  let installs = 0;
+  const offer: HookOffer = { kind: 'ready', install: () => ((installs += 1), (state = 'ok'), { ok: true }) };
+  const s = dash(w, { state: () => state }, offer);
+  assert.match(s.tick(1)[0] ?? '', /hooks: off · h installs them/);
+  s.keys('hooks');
+  assert.equal(installs, 1);
+  assert.doesNotMatch(s.tick(1)[0] ?? '', /hooks: off|no hooks/, 'the header turns');
+  // With the list's key up, h still installs (the key is put away by other keys, not this one's job).
+  state = 'none';
+  s.tick(1);
+  s.keys('key', 'hooks');
+  assert.equal(installs, 2);
+  s.keys('key'); // Put the key away, or the next key only does that.
+  // Inside a row: the machine's, so the entered view never sees it.
+  state = 'none';
+  s.tick(1);
+  cursorTo(s, 'a');
+  s.keys('open');
+  const inside = s.views.at(-1) as FakeView;
+  s.keys('hooks');
+  assert.equal(installs, 3);
+  assert.deepEqual(inside.presses, []);
+  assert.equal(s.d.installRefused, null);
+  // Refused: kept for after the view, in the install's own words.
+  const r = dash(w, { state: () => 'none' }, { kind: 'ready', install: () => ({ ok: false, text: 'settings.json is not valid JSON; nothing was changed' }) });
+  r.tick(1);
+  r.keys('hooks');
+  assert.equal(r.d.installRefused, 'settings.json is not valid JSON; nothing was changed');
+  assert.match(r.tick(1)[0] ?? '', /hooks not installed: the reason prints when you quit/);
 });

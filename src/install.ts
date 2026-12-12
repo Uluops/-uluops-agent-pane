@@ -734,6 +734,25 @@ export function repinRefused(settings: Json, now: Signature): boolean {
   return oursIn(settings).some((e) => e.legacy !== true && e.node !== '' && e.signature.ver === now.ver && e.signature.pin !== now.pin);
 }
 
+/**
+ * D314 (2), re-pin on upgrade: the version our entries carry, when every event has one, all in the `/2`
+ * format as install wrote them, all naming this `target` (the same `node`, the same package), and that
+ * version is not `ver`. Undefined otherwise, which leaves the entries as they are: another install's
+ * entries are a move, not an upgrade, and `hooks install` does that; a hand edit or a `/1` entry is the
+ * watch's to report. Stamps are digests, unordered, so "older" can only be read as "not this one": a
+ * downgrade re-pins too, the same as `hooks install` run by hand would. The same version with another pin
+ * is not due: `repinRefused` refuses it (D150, D219), and the watch shows it `refused`.
+ */
+export function upgradeDue(settings: Json, target: Pick<Target, 'script'> & { readonly node?: string }, ver: string): string | undefined {
+  const found = oursIn(settings);
+  if (found.length < EVENTS.length) return undefined;
+  const [first] = found as [Parsed, ...Parsed[]];
+  const from = first.signature.ver;
+  // With no `node` (provenance refused this copy, so none was resolved), the package alone decides whether it is this install's.
+  const same = found.every((e) => e.legacy !== true && e.node !== '' && (target.node === undefined || e.node === target.node) && e.script === target.script && e.signature.ver === from);
+  return same && from !== '' && from !== ver ? from : undefined;
+}
+
 /** Our parsed entries, one per event that has one. An entry of ours that won't parse reads as drift. */
 function oursIn(settings: Json): Parsed[] {
   const hooks = settings['hooks'];

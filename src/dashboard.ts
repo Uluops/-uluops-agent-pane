@@ -87,7 +87,7 @@ export class Dashboard implements View {
   constructor(private readonly options: DashboardOptions) {
     this.clock = options.clock;
     // The entered view's start is the dashboard's (§3): a machine-wide marker older than it is not shown.
-    this.surround = new Surround(options.hooks, options.versions, this.clock());
+    this.surround = new Surround(options.hooks, options.versions, this.clock(), options.hookOffer);
     const surround = this.surround;
     this.rows = new Rows({
       ...options.rows,
@@ -103,6 +103,11 @@ export class Dashboard implements View {
   }
 
   /** The last sweep's failure, as an error code (`EACCES`), or null: said once on quit (§5.5, review run #76). */
+  /** The last `h`'s refusal, for the CLI to print once the terminal is back (D314). */
+  get installRefused(): string | null {
+    return this.surround.installRefused;
+  }
+
   get sweepFailed(): string | null {
     return this.sweepFault;
   }
@@ -203,6 +208,11 @@ export class Dashboard implements View {
   }
 
   press(action: Action): void {
+    // `h` is the machine's, from the list or a session alike (D314); the entered view shares this surround.
+    if (action === 'hooks') {
+      this.surround.installHooks();
+      return;
+    }
     const inside = this.entered;
     if (inside !== null) {
       try {

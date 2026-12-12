@@ -14,7 +14,7 @@ import { agentsRoot, spawnsPath, SpawnVersions } from '../src/versions.js';
 import type { Facts } from '../src/fold.js';
 import type { HookFailures } from '../src/spool.js';
 import { Pipeline } from '../src/pipeline.js';
-import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, KEY_DRAW_MS, paintScreen, POLL_MS, run, Surround, terminalGone, viewOf, type FollowerSeed, type FollowOptions, type Io, type View } from '../src/tty.js';
+import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, KEY_DRAW_MS, machineNotices, paintScreen, POLL_MS, run, Surround, terminalGone, viewOf, type FollowerSeed, type FollowOptions, type HookOffer, type Io, type View } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
 
@@ -2229,4 +2229,108 @@ test('a held key draw is cancelled when the view stops: nothing is written after
   due(KEY_DRAW_MS * 2);
   assert.equal(screen.written.length, after);
   assert.ok(screen.written.at(-1)?.endsWith(LEAVE));
+});
+
+/** A hook watch whose state the test sets, and an offer that counts its installs (D314). */
+function offered(start: 'none' | 'dead' | 'ok' | 'drift' | 'refused' | 'outdated', outcome: () => { ok: true } | { ok: false; text: string } = () => ({ ok: true })) {
+  let state = start;
+  let installs = 0;
+  const hooks = { state: () => state };
+  const offer: HookOffer = {
+    kind: 'ready',
+    install: () => {
+      installs += 1;
+      const done = outcome();
+      if (done.ok) state = 'ok';
+      return done;
+    },
+  };
+  return { hooks, offer, installs: () => installs, set: (next: typeof state) => (state = next) };
+}
+
+const hookTexts = (f: Follower) => f.notices(0, 0).filter((n) => n.kind === 'hooks').map((n) => n.text);
+
+test('D314: with no hooks and a copy that can install them, the line offers h; h installs once and the line turns at once', () => {
+  const o = offered('none');
+  const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
+  f.step();
+  assert.deepEqual(hookTexts(f), ['hooks: off · h installs them']);
+  f.press('hooks'); // Before any frame: h needs none.
+  assert.equal(o.installs(), 1);
+  assert.deepEqual(hookTexts(f), [], 'read again on the press, not a tick later');
+  assert.equal(f.health().hooks, true);
+  f.press('hooks');
+  assert.equal(o.installs(), 1, 'with hooks of ours, h does nothing');
+  assert.equal(f.installRefused, null);
+  // Drawn, the offer is on the view line in its own words (control: no offer, `no hooks`).
+  const g = follower(session(), { hooks: offered('none').hooks, hookOffer: offered('none').offer });
+  for (let n = 0; n < 10 && g.replaying; n += 1) g.step();
+  assert.match(g.draw({ cols: 80, rows: 10 }, T0)[0] ?? '', /hooks: off · h installs them/);
+  const bare = follower(session(), { hooks: offered('none').hooks });
+  bare.step();
+  assert.deepEqual(hookTexts(bare), ['no hooks']);
+});
+
+test('D314: dead entries are no hooks too and get the offer; drift, refused and outdated keep their words and h leaves them', () => {
+  const dead = offered('dead');
+  const f = follower(session(), { hooks: dead.hooks, hookOffer: dead.offer });
+  f.step();
+  assert.deepEqual(hookTexts(f), ['hooks: off · h installs them']);
+  for (const state of ['drift', 'refused', 'outdated', 'ok'] as const) {
+    const o = offered(state);
+    const v = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
+    v.step();
+    v.press('hooks');
+    assert.equal(o.installs(), 0, `${state}: hooks install is the deliberate act there`);
+    assert.ok(!v.notices(0, 0).some((n) => n.text.includes('h installs')), state);
+  }
+});
+
+test('D314: an npx copy is not offered h, and the line says a global install is needed; h does nothing', () => {
+  const o = offered('none');
+  const f = follower(session(), { hooks: o.hooks, hookOffer: { kind: 'global' } });
+  f.step();
+  assert.deepEqual(hookTexts(f), ['no hooks · they need a global install']);
+  f.press('hooks');
+  assert.equal(o.installs(), 0);
+  assert.equal(f.installRefused, null);
+});
+
+test('D314: a refused h says so on the line and keeps hooks install\'s words for after; a throw is a refusal, not an end', () => {
+  const o = offered('none', () => ({ ok: false, text: 'not installed: the install path holds a shell metacharacter' }));
+  const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
+  f.step();
+  f.press('hooks');
+  assert.deepEqual(hookTexts(f), ['hooks not installed: the reason prints when you quit']);
+  assert.equal(f.installRefused, 'not installed: the install path holds a shell metacharacter');
+  // Pressed again, it tries again: the cause may have been fixed meanwhile.
+  f.press('hooks');
+  assert.equal(o.installs(), 2);
+  const boom = offered('none', () => {
+    throw Object.assign(new Error('EACCES: /secret/path'), { syscall: 'open' });
+  });
+  const g = follower(session(), { hooks: boom.hooks, hookOffer: boom.offer });
+  g.step();
+  assert.doesNotThrow(() => g.press('hooks'));
+  assert.match(g.installRefused ?? '', /^hooks not changed: a file this needs could not be read or written/);
+  assert.doesNotMatch(g.installRefused ?? '', /secret/, 'the path is not echoed');
+  // A later h that works clears it.
+  let fail = true;
+  const later = offered('none', () => (fail ? { ok: false, text: 'x' } : { ok: true }));
+  const h = follower(session(), { hooks: later.hooks, hookOffer: later.offer });
+  h.step();
+  h.press('hooks');
+  fail = false;
+  h.press('hooks');
+  assert.equal(h.installRefused, null);
+  assert.deepEqual(hookTexts(h), []);
+});
+
+test('D314: the header\'s machine notices carry the offer too', () => {
+  const o = offered('none');
+  const surround = new Surround(o.hooks, undefined, 0, o.offer);
+  surround.tick();
+  assert.deepEqual(machineNotices(surround, 0).map((n) => n.text), ['hooks: off · h installs them']);
+  surround.installHooks();
+  assert.deepEqual(machineNotices(surround, 0), []);
 });

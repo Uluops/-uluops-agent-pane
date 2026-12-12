@@ -37,6 +37,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Hooks without the chore: a first-run `h` offer, and re-pin on upgrade** (spec D314, PC-3; Alex 2026-12-12;
+  `src/cli.ts`, `src/tty.ts`, `src/dashboard.ts`, `src/interact.ts`, `src/install.ts`). (1) With no hooks of ours
+  (state `none`, or `dead`: entries whose `node` or package is gone, as after `brew upgrade node`), the dashboard
+  header and `follow`'s view line say `hooks: off · h installs them` in place of `no hooks`, and `h` runs
+  `hooks install`'s own checks and write, now one sync function (`installHooks`) that the command and the key
+  share, so its refusals are the same words. The state is read again on the press, so the line turns at once.
+  The offer is decided once at start from provenance alone (no signing, so start time is unchanged): a copy that
+  is not the running node's global install (`not_global`, `prefix_mismatch`: an `npx` cache, a linked checkout)
+  reads `no hooks · they need a global install` and `h` does nothing; a global copy that provenance refuses for
+  another reason keeps `no hooks`, and `hooks install` explains. A refused `h` shows `hooks not installed: the
+  reason prints when you quit` and the reason prints on stderr after the terminal is back; a throw from the install
+  is caught as a refusal with fixed text (no path), so a key never ends the view. `h` does nothing with hooks in
+  `ok`, `drift`, `refused` or `outdated`: each has its own words, and `hooks install` stays the deliberate act there.
+  In the dashboard `h` is handled before the list's key and before the entered row, which never sees it.
+  (2) The dashboard, `follow` and `sessions` re-pin, at start, entries that this same install wrote (both events,
+  `/2` format, the same `node` and package by path) at another `version+stamp`, through the same checks, and print
+  one stderr line: `agent-pane: hooks re-pinned to this version (<old> -> <new>)`. Detection reads `settings.json`
+  and `package.json` only; signing runs only when a re-pin is due. When provenance refuses this copy (the usual
+  case: a new build installed group-writable under umask 002), entries naming this package's script still get a
+  line, `hooks not re-pinned: not installed: …` with the `chmod` text, where before the view said only `hooks
+  refused: code changed since install`. The same version with another pin is not due (D150, D219: still refused,
+  no line). The README's Upgrade, Hooks and view-line sections say all this, and the mid-session sentence now
+  cites the 2026-12-12 measurement (a hook added to `~/.claude/settings.json` fired on the session's next prompt).
+
+  **Readings the spec left open, ruled by Alex 2026-12-12 (recorded on the D314 row):** D314 says "older" `version+stamp`; stamps are digests and
+  unordered, so the code reads "older" as "not this one", and a downgrade re-pins too (as `hooks install` by hand
+  would). "A run of the CLI" is read as the three commands that read hook state (dashboard, `follow`, `sessions`),
+  not the theme commands, `--help` or `--version`, and never `hook`. `dead` entries get the offer, since the view
+  already says `no hooks` for them. Entries of another install (another `node` or package path) are a move, not an
+  upgrade: never re-pinned by a run, only by `hooks install`. **Weakening, as D314 states it:** a same-user writer
+  that edits the global install and bumps its version is now re-pinned by the next run, unseen; §9.1 already
+  concedes that writer.
+
+  Tests: `upgradeDue` unit cases (another version due; same version, another `node` or package, one event, `/1`,
+  hand edit, mixed versions not); two spawned CLI tests on the real global layout (a new build re-pinned once with
+  the spool kept and stdout untouched; same-stamp code change left refused with no line; another prefix's run leaves
+  the entries; a group-writable new build says why and writes nothing); view tests for the offer, `dead`, the four
+  states `h` leaves alone, the `npx` line, refusal and throw, a later success clearing a refusal; the dashboard's
+  header, `h` under the list's key and inside a row; `keys('h')`. 19 new mutants (`npm run test:mutants -- D314`).
+
 - **The README documents the dashboard, and a test holds its usage block to `--help`** (dashboard spec DA-7, §7;
   review run #77; `README.md`, `src/cli.ts`, new `test/readme.test.ts`). `USAGE` leads with the dashboard's form,
   `agent-pane [--since <age>] [--plain] [--no-mouse]`, with the window's units; the exit codes move to a closing

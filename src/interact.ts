@@ -3,7 +3,8 @@
 // had no room for. `view` is the open pane's painted line count and its page height: scroll is clamped
 // by what `paint` drew, never by a guess. Pure; the shell reads the keyboard and calls this.
 
-export type Action = 'next' | 'prev' | 'open' | 'close' | 'up' | 'down' | 'page_up' | 'page_down' | 'key';
+/** `hooks` is `h`, the first-run install (D314): the views act on it, and the fold leaves the cursor where it is. */
+export type Action = 'next' | 'prev' | 'open' | 'close' | 'up' | 'down' | 'page_up' | 'page_down' | 'key' | 'hooks';
 
 export interface Ui {
   /** The pane the cursor is on. Null or gone, it falls back to the first pane. */
@@ -26,6 +27,7 @@ export interface PaneShape {
 /** `?` flips the grid's key; any other action, the wheel's too, puts it away (recorder spec §5.4). */
 export function interact(ui: Ui, key: Action, ids: readonly string[], view: PaneShape = {}): Ui {
   if (key === 'key') return { ...ui, key: ui.key !== true };
+  if (key === 'hooks') return ui;
   const { key: _shown, ...rest } = move(ui, key, ids, view);
   return rest;
 }
@@ -93,6 +95,7 @@ const SINGLE: Readonly<Record<string, Press>> = {
   '\n': 'open',
   ' ': 'page_down',
   '?': 'key',
+  h: 'hooks',
   q: 'quit',
   Q: 'quit',
   '\u0003': 'quit',
