@@ -14,7 +14,7 @@ import { agentsRoot, spawnsPath, SpawnVersions } from '../src/versions.js';
 import type { Facts } from '../src/fold.js';
 import type { HookFailures } from '../src/spool.js';
 import { Pipeline } from '../src/pipeline.js';
-import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, paintScreen, POLL_MS, run, Surround, terminalGone, viewOf, type FollowerSeed, type FollowOptions, type Io, type View } from '../src/tty.js';
+import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, KEY_DRAW_MS, paintScreen, POLL_MS, run, Surround, terminalGone, viewOf, type FollowerSeed, type FollowOptions, type Io, type View } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
 
@@ -156,7 +156,16 @@ function fakeIo(cols = 80, rows = 8, start = T0) {
     if (item?.live) item.run();
     return item;
   };
-  return { io, screen, keyboard, advance, queue };
+  /** Moves the clock and runs nothing: time passing between keys. */
+  const wait = (ms: number) => {
+    clock += ms;
+  };
+  /** Runs the live callbacks due by now, in order, leaving the rest queued. */
+  const due = (ms: number) => {
+    clock += ms;
+    for (const item of [...queue]) if (item.live && item.ms <= ms) item.run();
+  };
+  return { io, screen, keyboard, advance, queue, wait, due };
 }
 
 test('the driver takes the terminal, and gives it back on q', async () => {
@@ -379,14 +388,34 @@ test('ctrl-c quits, and stop gives the terminal back once however often it is ca
   assert.equal(screen.written.filter((w) => w.includes('\u001b[?1049l')).length, 1);
 });
 
+/** A view whose frame is the count of keys pressed, so every key changes it: what `run` draws is all a test reads. */
+function countingView(): View & { presses: number; draws: number } {
+  const v = {
+    presses: 0,
+    draws: 0,
+    step: () => ({ more: false, changed: false }),
+    replaying: false,
+    draw: ({ rows }: { cols: number; rows: number }) => {
+      v.draws += 1;
+      return Array.from({ length: rows }, () => `pressed ${v.presses}`);
+    },
+    press: () => {
+      v.presses += 1;
+    },
+  };
+  return v;
+}
+
 test('a key that acts draws at once; one that means nothing draws nothing (U14)', () => {
-  const { io, screen, keyboard } = fakeIo();
-  const view = run(io, follower(session()));
+  const { io, screen, keyboard, wait } = fakeIo();
+  const view = run(io, countingView());
   const before = screen.written.length;
   for (const key of ['x', '\u001b[1;5q', '\u001bx']) keyboard.emit('data', key);
   assert.equal(screen.written.length, before, 'nothing known: no draw, no leave');
+  wait(KEY_DRAW_MS); // Past the frame budget since the first frame, so the next key draws at once.
   keyboard.emit('data', '\u001b[C');
   assert.equal(screen.written.length, before + 1, 'an arrow draws once');
+  wait(KEY_DRAW_MS);
   keyboard.emit('data', '\r\u001b[B\u001b[B');
   assert.equal(screen.written.length, before + 2, 'three keys in a chunk draw once');
   assert.equal(keyboard.raw, true);
@@ -670,12 +699,17 @@ test('live, a backlog that needs more polls draws once it is read, not every pol
   const view = run(io, f);
   caughtUp(advance, queue);
   const settled = frames(screen.written).length;
+  // Draws are counted where the view is asked for one: a frame equal to the last is not written again.
+  let draws = 0;
+  const drawn = f.draw.bind(f);
+  f.draw = (viewport, wallMs) => ((draws += 1), drawn(viewport, wallMs));
   f.step = () => ({ more: true, changed: true });
   for (let n = 0; n < 5; n += 1) advance(0);
-  assert.equal(frames(screen.written).length, settled, 'mid-backlog, under a second: no frame per poll');
+  assert.equal(draws, 0, 'mid-backlog, under a second: no frame per poll');
+  assert.equal(frames(screen.written).length, settled);
   f.step = () => ({ more: false, changed: true });
   advance(0);
-  assert.equal(frames(screen.written).length, settled + 1, 'the backlog read: one frame');
+  assert.equal(draws, 1, 'the backlog read: one frame');
   view.stop(0);
 });
 
@@ -2143,4 +2177,56 @@ test('DA-1: run drives any View, not only a Follower', async () => {
   keyboard.emit('data', 'q');
   assert.equal(await running.done, 0);
   assert.deepEqual(pressed, ['down']);
+});
+
+// Alex 2026-12-12, the third scroll lag: a trackpad's wheel reports each drew a whole frame, and iTerm2 queued
+// every one. Keys act at once; frames are held to one per KEY_DRAW_MS, and the newest state is drawn last.
+test('a wheel burst acts on every report but draws at most one frame per KEY_DRAW_MS, and the last frame is the newest state', () => {
+  const { io, screen, keyboard, wait, due } = fakeIo(80, 12);
+  const f = countingView();
+  const view = run(io, f);
+  wait(KEY_DRAW_MS);
+  const before = frames(screen.written).length;
+  // 40 wheel reports, 2 ms apart (a trackpad's rate): 80 ms of input, each changing the frame.
+  for (let n = 0; n < 40; n += 1) {
+    keyboard.emit('data', '\u001b[<65;10;10M');
+    due(2);
+  }
+  due(KEY_DRAW_MS);
+  const drawnFrames = frames(screen.written).length - before;
+  assert.equal(f.presses, 40, 'every report acted');
+  assert.ok(drawnFrames >= 2 && drawnFrames <= Math.ceil(80 / KEY_DRAW_MS) + 1, `frames held to the budget: ${drawnFrames}`);
+  // The last frame drawn is the state after the last report (control: drop the held draw and the tail is lost).
+  const last = screen.written.filter((w) => w.startsWith('\u001b[?2026h\u001b[H')).at(-1) as string;
+  assert.equal(last, paintScreen(f.draw({ cols: 80, rows: 12 }, io.now())));
+  view.stop(0);
+});
+
+test('a frame equal to the last one handed over is not written again; a resize repaints whole regardless', () => {
+  const { io, screen, keyboard, wait } = fakeIo(80, 12);
+  const f = countingView();
+  f.press = () => undefined; // Keys that change nothing: the wheel past a pane's end.
+  const view = run(io, f);
+  const before = screen.written.length;
+  wait(KEY_DRAW_MS);
+  keyboard.emit('data', '\u001b[B');
+  assert.equal(f.draws, 2, 'the view was asked for a frame');
+  assert.equal(screen.written.length, before, 'the same frame: nothing written');
+  screen.emit('resize');
+  assert.equal(screen.written.length, before + 1, 'a resize writes the frame even when its rows read the same');
+  view.stop(0);
+});
+
+test('a held key draw is cancelled when the view stops: nothing is written after the terminal is given back', async () => {
+  const { io, screen, keyboard, wait, due } = fakeIo();
+  const view = run(io, countingView());
+  wait(KEY_DRAW_MS);
+  keyboard.emit('data', '\r');
+  keyboard.emit('data', '\r'); // Within the budget: held.
+  view.stop(0);
+  await view.done;
+  const after = screen.written.length;
+  due(KEY_DRAW_MS * 2);
+  assert.equal(screen.written.length, after);
+  assert.ok(screen.written.at(-1)?.endsWith(LEAVE));
 });

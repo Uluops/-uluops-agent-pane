@@ -11,6 +11,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Wheel scrolling no longer runs on after the wheel stops** (`src/tty.ts`; Alex 2026-12-12, from the dashboard
+  into a session: the third scroll lag). Every key or wheel report drew a whole frame, about 17 KB at 200×60. A
+  trackpad reports every 2 to 8 ms: in a pty, 600 reports wrote 166 frames, 2.7 MB, in 1.3 s. `descriptorScreen`
+  drops stale frames only when the terminal stops taking bytes, and iTerm2 takes them as fast as they come and
+  paints them later, so it queued every stale frame. Not the CPU this time: a scroll step with its draw measured
+  about 2.5 ms on the installed build, and its output settled 35 ms after the burst with a fast reader. Now `run`
+  holds key frames to one per `KEY_DRAW_MS` (16 ms, one frame at 60 Hz): every key still acts at once, and the
+  held draw draws the newest state when the wait ends. A frame equal to the last one handed to the screen is not
+  written (the wheel past a pane's end); a resize writes it regardless, since the terminal may have reflowed. A
+  held draw is cancelled when the view stops. The same burst on the same session now writes 14 frames, 220 KB
+  (60417d11) and 27 frames, 426 KB (51a7c9a0), against 166 and 143. The U14 key test and the backlog test now
+  state the new contract: a key draws at once only when the last frame is `KEY_DRAW_MS` old, and the backlog
+  test counts draws, since an equal frame is no longer written. Tests: a 40-report burst acts on all 40 and draws
+  within the budget, the last frame being the newest state; an equal frame is not written and a resize writes
+  it; a held draw writes nothing after stop. Five mutants (`scroll lag`): four killed, and one equivalent (dropping
+  the cancel at stop), since `guarded` already refuses to run the held draw once the view is over.
+- **The README records the three scroll lags and how to tell them apart** (Develop, "When scrolling lags"), with
+  the two measuring scripts committed in `scripts/lag/` (not shipped): `draw_cost.mjs` times the step, draw and
+  scroll over live sessions; `scroll_burst.py` drives a built binary in a pty and reports frames, bytes and settle
+  time, with a throttled reader to stand in for a slow terminal. The 2026-12-10 wrap fix has no test of its
+  speed; that script is its only check, as the README says.
+
 ### Added
 
 - **The README documents the dashboard, and a test holds its usage block to `--help`** (dashboard spec DA-7, §7;

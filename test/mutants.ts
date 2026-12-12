@@ -8553,4 +8553,16 @@ function count(value: number): string {
   { file: DASH, name: `run #76: a failed sweep is not recorded`, from: `      this.sweepFault = errorCode(error);\n`, to: `` },
   { file: DASH, name: `run #76: a good sweep keeps the failure`, from: `      sweep(now, keep);\n      this.sweepFault = null;\n`, to: `      sweep(now, keep);\n` },
   { file: DASH, name: `run #76: the failure carries its message`, from: `  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(code) ? code : 'error';`, to: `  return error instanceof Error ? error.message : 'error';` },
+  // Alex 2026-12-12, the third scroll lag: key frames held to KEY_DRAW_MS; an equal frame is not written again.
+  { file: TTY, name: `scroll lag: every key draws a frame`, from: `    if (moved) drawSoon();`, to: `    if (moved) draw();` },
+  { file: TTY, name: `scroll lag: a held key draw is dropped`, from: `    else keyDraw = io.later(guarded(draw), wait);`, to: `    else return;` },
+  { file: TTY, name: `scroll lag: an equal frame is written`, from: `    if (painted === lastRows) return;\n`, to: `` },
+  {
+    file: TTY,
+    name: `scroll lag: stop leaves the held draw`,
+    from: `    attempt(() => keyDraw?.cancel());\n`,
+    to: ``,
+    equivalent: `The held draw runs through \`guarded\`, which returns once the view is over, so a draw left queued writes nothing; the cancel only frees the timer, as \`pending\`'s does.`,
+  },
+  { file: TTY, name: `scroll lag: a resize skips an equal frame`, from: `  const onResize = guarded(() => {\n    lastRows = undefined;\n`, to: `  const onResize = guarded(() => {\n` },
 ];

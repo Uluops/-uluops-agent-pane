@@ -483,6 +483,16 @@ export function descriptorScreen(source: Omit<Screen, 'write' | 'flush'>, fd: nu
  *  twice as long next time, up to a poll's wait, so a terminal that has stopped reading costs a few wakes
  *  a second; a try that wrote anything starts again from here. */
 export const FLUSH_MS = 2;
+/**
+ * Keys and the wheel draw at most this often (Alex 2026-12-12, the third scroll lag). A trackpad sends a wheel
+ * report every 2 to 8 ms, and each drew a whole frame (about 17 KB at 200x60): measured in a pty, 600 reports
+ * over 1.2 s wrote 175 frames, 2.9 MB. `descriptorScreen` drops stale frames only when the terminal stops
+ * taking bytes, and iTerm2 takes them as fast as they come and paints them later, so it queued every stale
+ * frame and kept scrolling after the wheel stopped. Every key still acts at once; only the frame waits, and
+ * the newest state is drawn when the wait ends. 16 ms is one frame of a 60 Hz display: nothing drawn faster
+ * is seen.
+ */
+export const KEY_DRAW_MS = 16;
 /** At the end, the terminal is given back even behind a frame it hasn't taken: tried this many times. */
 const LEAVE_TRIES = 10_000;
 
@@ -534,6 +544,10 @@ export function run(io: Io, view: View): Running {
   let wasReplaying = true;
   let pending: { cancel: () => void } | undefined;
   let flushing: { cancel: () => void } | undefined;
+  /** A key draw held back by `KEY_DRAW_MS`, waiting for its turn. */
+  let keyDraw: { cancel: () => void } | undefined;
+  /** The rows last handed to the screen: a frame the same as it is not sent again (the wheel past a pane's end). */
+  let lastRows: string | undefined;
   let finish: (code: number) => void = () => undefined;
   const done = new Promise<number>((settle) => {
     finish = settle;
@@ -550,8 +564,15 @@ export function run(io: Io, view: View): Running {
     if (did === 'stuck') flushing = io.later(guarded(settle(Math.min(wait * 2, POLL_MS))), wait);
   };
   const draw = () => {
+    keyDraw?.cancel();
+    keyDraw = undefined;
     lastDraw = io.now();
-    screen.write(paintScreen(view.draw({ cols: screen.columns, rows: screen.rows }, lastDraw)));
+    const painted = paintScreen(view.draw({ cols: screen.columns, rows: screen.rows }, lastDraw));
+    // The last frame handed over is either out or waiting whole in `descriptorScreen`, never dropped (only older
+    // waiting frames are), so a frame equal to it would paint nothing new.
+    if (painted === lastRows) return;
+    lastRows = painted;
+    screen.write(painted);
     if (flushing === undefined && screen.flush !== undefined && screen.flush() !== 'done') flushing = io.later(guarded(settle(FLUSH_MS * 2)), FLUSH_MS);
   };
   /** Giving the terminal back must finish whatever throws: each step is tried on its own. */
@@ -587,9 +608,20 @@ export function run(io: Io, view: View): Running {
       view.press(press);
       moved = true;
     }
-    if (moved) draw();
+    if (moved) drawSoon();
   });
-  const onResize = guarded(draw);
+  /** A key's frame: now when the last draw is `KEY_DRAW_MS` old, otherwise once it is, with whatever state is newest then. */
+  const drawSoon = () => {
+    if (keyDraw !== undefined) return;
+    const wait = lastDraw + KEY_DRAW_MS - io.now();
+    if (wait <= 0) draw();
+    else keyDraw = io.later(guarded(draw), wait);
+  };
+  // A resize repaints whole even when the rows read the same: the terminal may have reflowed them.
+  const onResize = guarded(() => {
+    lastRows = undefined;
+    draw();
+  });
   /**
    * The terminal went away: its input ended or failed. Measured 2026-11-10: a follower whose tmux
    * server was killed, or whose pty was closed, got no SIGHUP it acted on, kept polling, and outlived
@@ -602,6 +634,7 @@ export function run(io: Io, view: View): Running {
     if (over) return;
     over = true;
     attempt(() => pending?.cancel());
+    attempt(() => keyDraw?.cancel());
     attempt(() => flushing?.cancel());
     attempt(() => keyboard.off('data', onKey));
     attempt(() => keyboard.off('end', onGone));
