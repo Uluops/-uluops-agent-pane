@@ -563,7 +563,9 @@ you run install from: inside `~/.nvm` or `/opt/homebrew` it still refuses. Insta
 refuses a `node` or package that another user could change: owned by someone other than you or root,
 or writable by its group or by others. The second is what umask 002 (common on Linux, with a group of
 your own) gives an npm install; the refusal prints the `chmod go-w` that fixes it, since installing
-again under the same umask writes the same modes.
+again under the same umask writes the same modes. The folders above `node` are not checked: another
+admin on the same Mac can still replace Homebrew's `node` through `/opt/homebrew/Cellar`, which
+Homebrew makes group-writable for `admin`. Install cannot tell who is in that group without guessing.
 
 Running install again over our entry re-pins only when the package's version changed since the last
 pin. The same version with different code is refused, since re-pinning would bless whatever changed

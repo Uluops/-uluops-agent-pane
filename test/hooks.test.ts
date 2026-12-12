@@ -746,6 +746,21 @@ test('signing with ownerGuard refuses a file that fails D295 through the fd it h
   );
 });
 
+test('hooks install refuses a group-writable node with a chmod route covering its folder too (D295, run #78 A4)', () => {
+  const w = world();
+  // The fixture's node is a hard link to the real binary: chmod it and the real node changes. Use a copy.
+  rmSync(w.node);
+  copyFileSync(realpathSync(process.execPath), w.node);
+  chmodSync(w.node, 0o775);
+  const r = w.run(['hooks', 'install']);
+  assert.equal(r.status, 2);
+  assert.equal(
+    r.stderr,
+    'agent-pane: not installed: node can be written by its group or by others (usual under umask 002); run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again\n',
+  );
+  assert.equal(existsSync(w.settings), false);
+});
+
 test('hooks install refuses a group-writable package with the chmod route, writing nothing (D295)', () => {
   const w = world();
   chmodSync(w.cli, 0o664);

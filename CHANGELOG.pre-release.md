@@ -1938,6 +1938,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its text says to run install from another folder; the target half's text names Homebrew among the nodes that work.
   The exemption has nvm's limit: a work tree can plant the marker and layout, and a person who runs install with
   that tree's `cli.js` gets the hook pointed into it, after which D150's pin refuses any rewrite of the package.
+  **Accepted limit (Alex, run #78 A4):** D295 checks `node`'s file, not the folders above it, and Homebrew makes
+  `Cellar` group-writable for `admin`, so a second admin on the same Mac can replace the keg after install; the
+  hook runs it before the drift notice. A group-membership test was weighed and rejected: `/etc/group` under-reports
+  `admin` on macOS, `_mbsetupuser` is a member on every Mac, and members added after install go unseen. The
+  `shared_writable` advice for `node` now covers its folder too, so it no longer implies the file alone is enough.
 
 - **Help among the dashboard's or `follow`'s flags prints usage, first or not** (DA-7, tracker 874c58e3, review runs
   #76 and #77; `src/command.ts`, `src/cli.ts`). `agent-pane --plain --help`, `--help --plain`, `-h --since 2h` and
