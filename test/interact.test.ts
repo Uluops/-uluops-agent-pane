@@ -68,6 +68,9 @@ test('keys: each key read whole, in order', () => {
   assert.deepEqual(keys('\r\n'), ['open', 'open']);
   assert.deepEqual(keys('q'), ['quit']);
   assert.deepEqual(keys('h'), ['hooks'], 'D314: h is the first-run install');
+  assert.deepEqual(keys('hh'), [], 'review run #45: two at once is not a key press');
+  assert.deepEqual(keys('ship it\r'), ['page_down', 'open'], 'an h in pasted text does nothing; the rest still acts (the space is page down)');
+  assert.deepEqual(keys('\u001b[Ah'), ['up'], 'nor an h riding with another sequence');
   assert.deepEqual(keys('H'), [], 'H is not: a caps-lock press installs nothing');
   assert.deepEqual(keys('Q\u0003'), ['quit', 'quit']);
 });

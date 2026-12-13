@@ -37,45 +37,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **Hooks without the chore: a first-run `h` offer, and re-pin on upgrade** (spec D314, PC-3; Alex 2026-12-12;
-  `src/cli.ts`, `src/tty.ts`, `src/dashboard.ts`, `src/interact.ts`, `src/install.ts`). (1) With no hooks of ours
-  (state `none`, or `dead`: entries whose `node` or package is gone, as after `brew upgrade node`), the dashboard
-  header and `follow`'s view line say `hooks: off · h installs them` in place of `no hooks`, and `h` runs
-  `hooks install`'s own checks and write, now one sync function (`installHooks`) that the command and the key
-  share, so its refusals are the same words. The state is read again on the press, so the line turns at once.
-  The offer is decided once at start from provenance alone (no signing, so start time is unchanged): a copy that
-  is not the running node's global install (`not_global`, `prefix_mismatch`: an `npx` cache, a linked checkout)
-  reads `no hooks · they need a global install` and `h` does nothing; a global copy that provenance refuses for
-  another reason keeps `no hooks`, and `hooks install` explains. A refused `h` shows `hooks not installed: the
-  reason prints when you quit` and the reason prints on stderr after the terminal is back; a throw from the install
-  is caught as a refusal with fixed text (no path), so a key never ends the view. `h` does nothing with hooks in
-  `ok`, `drift`, `refused` or `outdated`: each has its own words, and `hooks install` stays the deliberate act there.
-  In the dashboard `h` is handled before the list's key and before the entered row, which never sees it.
-  (2) The dashboard, `follow` and `sessions` re-pin, at start, entries that this same install wrote (both events,
-  `/2` format, the same `node` and package by path) at another `version+stamp`, through the same checks, and print
-  one stderr line: `agent-pane: hooks re-pinned to this version (<old> -> <new>)`. Detection reads `settings.json`
-  and `package.json` only; signing runs only when a re-pin is due. When provenance refuses this copy (the usual
-  case: a new build installed group-writable under umask 002), entries naming this package's script still get a
-  line, `hooks not re-pinned: not installed: …` with the `chmod` text, where before the view said only `hooks
-  refused: code changed since install`. The same version with another pin is not due (D150, D219: still refused,
-  no line). The README's Upgrade, Hooks and view-line sections say all this, and the mid-session sentence now
-  cites the 2026-12-12 measurement (a hook added to `~/.claude/settings.json` fired on the session's next prompt).
+- **Hooks without the chore: `h` installs them, and re-pins them after an upgrade** (spec D314, PC-3; Alex
+  2026-12-12; review run #45; `src/install_run.ts` new, `src/cli.ts`, `src/tty.ts`, `src/dashboard.ts`,
+  `src/interact.ts`, `src/install.ts`). With no hooks of ours (state `none`, or `dead`: entries whose `node` or
+  package is gone, as after `brew upgrade node`), the dashboard header and `follow`'s view line say `hooks: off ·
+  h installs them` in place of `no hooks`, and `h` runs `hooks install`'s own checks and write. With entries of
+  this same install (both events, `/2`, the same `node` and package by path) pinned to another `version+stamp`,
+  the line says `new version · h re-pins hooks` in place of `hooks refused`, and `h` re-pins them, keeping the
+  spools. The same version with other code keeps `hooks refused: code changed since install` with no offer
+  (D150, D219). From a copy that is not the running node's global install (an `npx` cache, a linked checkout) the
+  line reads `no hooks · they need a global install` and `h` does nothing. A global copy that provenance refuses
+  for another reason (group-writable under umask 002, inside a work tree) is offered all the same, and `h` prints
+  the refusal with its fix when the view quits; without that, a group-writable upgrade showed only `hooks refused:
+  code changed`, which is not why. A refused `h` shows `hooks not installed` or `hooks not re-pinned`, `the reason
+  prints when you quit`; a throw from the install is caught as a refusal with fixed text, so a key never ends the
+  view. `h` counts only pressed alone: an `h` in pasted text, or riding with other bytes, does nothing. The state
+  is read on the press, not taken from the last tick, and a kept refusal is dropped once the hooks run. In the
+  dashboard `h` is handled before the list's key (which it leaves up) and before the entered row, which never
+  sees it. `hooks install`'s checks, write and texts moved from `cli.ts` to `src/install_run.ts` unchanged
+  (`installHooks`, `hookOffer`), so tests can hold them; its output is byte-identical.
 
-  **Readings the spec left open, ruled by Alex 2026-12-12 (recorded on the D314 row):** D314 says "older" `version+stamp`; stamps are digests and
-  unordered, so the code reads "older" as "not this one", and a downgrade re-pins too (as `hooks install` by hand
-  would). "A run of the CLI" is read as the three commands that read hook state (dashboard, `follow`, `sessions`),
-  not the theme commands, `--help` or `--version`, and never `hook`. `dead` entries get the offer, since the view
-  already says `no hooks` for them. Entries of another install (another `node` or package path) are a move, not an
-  upgrade: never re-pinned by a run, only by `hooks install`. **Weakening, as D314 states it:** a same-user writer
-  that edits the global install and bumps its version is now re-pinned by the next run, unseen; §9.1 already
-  concedes that writer.
+  **Readings ruled by Alex 2026-12-12 (recorded on the D314 row):** "older" `version+stamp` is "not this one"
+  (stamps are digests, unordered), so a downgrade is offered too; "a run of the CLI" is the dashboard and
+  `follow` (see below); `dead` entries get the install offer.
 
-  Tests: `upgradeDue` unit cases (another version due; same version, another `node` or package, one event, `/1`,
-  hand edit, mixed versions not); two spawned CLI tests on the real global layout (a new build re-pinned once with
-  the spool kept and stdout untouched; same-stamp code change left refused with no line; another prefix's run leaves
-  the entries; a group-writable new build says why and writes nothing); view tests for the offer, `dead`, the four
-  states `h` leaves alone, the `npx` line, refusal and throw, a later success clearing a refusal; the dashboard's
-  header, `h` under the list's key and inside a row; `keys('h')`. 19 new mutants (`npm run test:mutants -- D314`).
+  **The re-pin is offered, not automatic (Alex 2026-12-12, review run #45).** The first build re-pinned by itself
+  when the dashboard, `follow` or `sessions` started, with one stderr line. The circumvention review (A1/A2,
+  MEDIUM) showed what that cost: a build stamp is self-declared, so anyone who can write the global package can
+  edit `dist` and write any well-shaped stamp beside it, no version bump needed, and the next run pinned their code
+  and turned D150's `refused`, the person's one sign of tampering, into `ok`, with the line printed just before the
+  view took the screen. Checking the stamp's digest would not help: the same writer can compute it. It also made
+  `sessions`, a listing agents run, a writer of `settings.json` (A4), and moved the `hooks silent` window (A5).
+  Alex chose to offer the re-pin: every write of `settings.json` from the views is a key a person pressed, and a
+  forged stamp shows the offer rather than clearing the alarm. No command writes hooks unasked; `sessions` writes
+  nothing. **Rejected:** the automatic re-pin; keeping it automatic but visible (in the header, views only),
+  which leaves A1's blessing in place; keeping it as ruled with the cost written down.
+
+  **Review run #45 (general-purpose PROCEED 84, circumvention-forecaster HARDENED 76):** A1–A5 closed by the
+  change above. M1, the CLI wiring untested: the offer is now `hookOffer` in `src/install_run.ts`, tested on a
+  real global layout (install, upgrade named and re-pinned with the spool kept, same-stamp code change refused, an
+  `npx` copy told to install globally, another prefix's entries no upgrade, a group-writable build offered and
+  refused with its `chmod`); the one line wiring it into `looks()` and `saidAfter` stay untested (they need a
+  terminal). L1 (a false line on every run) went with the automatic re-pin. L2/A6, a pasted `h`: alone only. L3:
+  the comment now says `h` stops the view for two hashes of `node`, about two seconds on a static one. L4, L5 as
+  above. L6: README and the `interact` comment say `h` leaves the key up. L7: `upgradeDue`'s comment no longer
+  says a hand edit is the watch's to report. L8: the spec row's commit.
 
 - **The README documents the dashboard, and a test holds its usage block to `--help`** (dashboard spec DA-7, §7;
   review run #77; `README.md`, `src/cli.ts`, new `test/readme.test.ts`). `USAGE` leads with the dashboard's form,

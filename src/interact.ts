@@ -24,7 +24,8 @@ export interface PaneShape {
   readonly page?: number;
 }
 
-/** `?` flips the grid's key; any other action, the wheel's too, puts it away (recorder spec §5.4). */
+/** `?` flips the grid's key; any other action, the wheel's too, puts it away, except `h`, which acts on the
+ *  machine's hooks and leaves the view as it was (recorder spec §5.4, D314). */
 export function interact(ui: Ui, key: Action, ids: readonly string[], view: PaneShape = {}): Ui {
   if (key === 'key') return { ...ui, key: ui.key !== true };
   if (key === 'hooks') return ui;
@@ -128,7 +129,9 @@ export function keys(chunk: string): Press[] {
     const char = chunk[n] as string;
     if (char !== '\u001b') {
       const press = Object.hasOwn(SINGLE, char) ? SINGLE[char] : undefined;
-      if (press !== undefined) out.push(press);
+      // `h` writes Claude Code's settings (D314), so it counts only pressed alone: an `h` in pasted text, or among
+      // other bytes a terminal sends, does nothing (review run #45, L2/A6).
+      if (press !== undefined && (press !== 'hooks' || chunk === 'h')) out.push(press);
       n += 1;
       continue;
     }

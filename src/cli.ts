@@ -2,11 +2,10 @@
 // The `agent-pane` binary (spec §8.4.6). No argument parser dependency: spec §3's package graph keeps this binary to `.` and `./validate`.
 // Every command loads its modules when it runs, so `hook`, which the harness starts on every
 // permission prompt, loads the spool and nothing else.
-import { constants, openSync, readFileSync, realpathSync, writeSync } from 'node:fs';
+import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { OwnerMember, OwnerRefusal, ProvenanceRefusal } from './install.js';
 
 const USAGE = `Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
                               the dashboard: sessions whose age reads 1h or less, or --since
@@ -54,58 +53,6 @@ const FAILURE_CAP = 400;
 
 /** Said beside a refusal when the session variable was set but no `claude` process started this one (D146). */
 const ENGINE_IGNORED_TEXT = 'CLAUDE_CODE_SESSION_ID was ignored: this was not started by that session (a tmux or screen server can carry it on)';
-
-/** Fixed text. Paths aren't echoed for a refusal: the one that failed may hold anything. */
-const NOT_INSTALLED: Readonly<Record<Exclude<ProvenanceRefusal, OwnerRefusal>, string>> = {
-  node_unresolved: 'the running node cannot be resolved',
-  node_layout: 'the running node is not <prefix>/bin/node',
-  not_global: "this copy is not the running node's own global install; install the package with that node's npm (npm install -g), then run that copy",
-  prefix_mismatch:
-    "npm installed this copy under a different prefix from the running node's; install it with the npm that came with this node, or use a node from nvm or nodejs.org",
-  cwd_work_tree: 'the node or package to install sits inside the git work tree you are running this from; run it again from a folder outside that tree, such as your home folder',
-  in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org, Homebrew)',
-  unsafe_path: 'the install path holds a shell metacharacter',
-};
-
-/**
- * Fixed text (D295), one per refusal and per thing that failed, since each is fixed differently. The
- * commands compute the path themselves, so none is echoed (D148). A group-writable install is the usual
- * result of umask 002 (Linux user-private groups), where installing again writes the same modes, so that
- * text says `chmod`, not reinstall (review run #44: the old single text sent the person round that loop).
- */
-const OWNER_REFUSED: Readonly<Record<OwnerRefusal, Readonly<Record<OwnerMember, string>>>> = {
-  foreign_owner: {
-    node: 'node is owned by another user, neither you nor root; use a node installed by you or by root (nvm, nodejs.org, Homebrew)',
-    package: 'this package is owned by another user, neither you nor root; install it again with npm install -g, as yourself or as root',
-  },
-  shared_writable: {
-    node: 'node can be written by its group or by others (usual under umask 002); run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
-    package:
-      'this package can be written by its group or by others (usual under umask 002); run chmod -R go-w "$(npm root -g)/@uluops/agent-pane", then install the hooks again',
-  },
-};
-
-function notInstalled(refused: { readonly refusal: ProvenanceRefusal; readonly member?: OwnerMember }): string {
-  const { refusal } = refused;
-  return refusal === 'foreign_owner' || refusal === 'shared_writable' ? OWNER_REFUSED[refusal][refused.member ?? 'package'] : NOT_INSTALLED[refusal];
-}
-
-/** Fixed text (D150): the entry's pin differs and its version doesn't, so something changed the code without a release. */
-// Ship run #27 (anxiety F1): this said "reinstall the package", which cannot help after a new build of
-// the same version, and every pre-release build is 0.0.0; it then sent every new build through uninstall,
-// which deletes every spool. D219 (Alex 2026-12-06, option A): a build's stamp is part of the version, so a
-// new build re-pins with no refusal, and what is left here is code changed under an unchanged stamp.
-const REPIN_REFUSED =
-  "the hook's code changed but its version and build stamp didn't, so this is not a new build; look at what changed it. To pin it anyway, run `agent-pane hooks uninstall` (it deletes every spool), then `agent-pane hooks install`";
-
-const SETTINGS_REFUSED = {
-  unparseable: 'settings.json is not valid JSON; nothing was changed',
-  not_object: 'settings.json is not a JSON object; nothing was changed',
-  unreadable: 'settings.json cannot be read; nothing was changed',
-  dangling_link: 'settings.json is a link to a missing file; nothing was changed',
-} as const;
-
-const SETTINGS_CHANGED = 'settings.json changed while installing; run it again';
 
 /** The package this code runs from: `dist/cli.js`'s parent folder. */
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -216,7 +163,8 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: hooks takes install or uninstall\n');
     return 2;
   }
-  const install = await import('./install.js');
+  const [install, run] = await Promise.all([import('./install.js'), import('./install_run.js')]);
+  const { SETTINGS_REFUSED, SETTINGS_CHANGED } = run;
   const path = install.settingsPath(process.env, homedir());
   const refuseRead = (read: ReturnType<typeof install.readSettings>): number => {
     if (!read.ok) process.stderr.write(`agent-pane: ${SETTINGS_REFUSED[read.reason]}\n`);
@@ -235,7 +183,7 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     process.stdout.write(`${change === 'written' ? 'hooks removed' : 'no agent-pane hooks were installed'}; ${removed} spool folders removed\n`);
     return 0;
   }
-  const done = installHooks(install, path);
+  const done = run.installHooks({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: process.cwd(), settings: path });
   if (!done.ok) {
     process.stderr.write(`agent-pane: ${done.text}\n`);
     return 2;
@@ -246,69 +194,6 @@ async function hooksRun(args: readonly string[]): Promise<number> {
       'a file tool under auto can still rewrite settings or the install; the README names the deny rule that stops it\n',
   );
   return 0;
-}
-
-type InstallModule = typeof import('./install.js');
-
-/** What an install did: written or already there, with the script it points at; or why not, as `hooks install` prints it. */
-type Installed = { readonly ok: true; readonly written: boolean; readonly script: string } | { readonly ok: false; readonly text: string };
-
-/**
- * `hooks install`'s checks and write, once, for the command and for the views' `h` (D314 (1)): the same
- * provenance, owner guard, D150 re-pin refusal and conflict check, whoever asks. Sync, so a key can run
- * it; signing hashes `node`, so the view stops for that long (about a second for a 119 MB static node).
- * A thrown I/O error is the caller's: the command and the views word it each their own way.
- */
-function installHooks(install: InstallModule, path: string): Installed {
-  const checked = install.provenance(process.execPath, PACKAGE_DIR, process.cwd());
-  if (!checked.ok) return { ok: false, text: `not installed: ${notInstalled(checked)}` };
-  // Signing hashes `node` (up to ~119 MB on a static node), so settings are read after it: an edit made meanwhile is read,
-  // not overwritten. What is left is the gap writeSettings re-checks. The guard re-applies D295 to each
-  // file through the fd it hashes, so a file swapped in after `provenance` can't be pinned (run #44, M1).
-  let signature: ReturnType<typeof install.signatureOf>;
-  try {
-    signature = install.signatureOf(checked.target, install.ownerGuard);
-  } catch (error) {
-    if (!(error instanceof install.OwnerRefused)) throw error;
-    return { ok: false, text: `not installed: ${notInstalled(error)}` };
-  }
-  const command = install.commandOf(checked.target, signature);
-  const read = install.readSettings(path);
-  if (!read.ok) return { ok: false, text: SETTINGS_REFUSED[read.reason] };
-  if (install.repinRefused(read.value, signature)) return { ok: false, text: `not installed: ${REPIN_REFUSED}` };
-  const change = install.writeSettings(read, install.withOurs(read.value, command));
-  if (change === 'conflict') return { ok: false, text: SETTINGS_CHANGED };
-  return { ok: true, written: change === 'written', script: checked.target.script };
-}
-
-/**
- * D314 (2): a run of the dashboard, `follow` or `sessions` that finds our entries pinned to another
- * version of this same install re-pins them through `hooks install`'s checks, and says so in one line on
- * stderr. Not the hook (it runs on every prompt and stays write-only to the spool), and not the theme
- * commands, which read no hook state. Never stops the command: a re-pin that can't be done says so, and the
- * view's own hook state says the rest. Detection reads settings and `package.json` only; signing, which
- * hashes `node`, runs only when a re-pin is due.
- */
-async function repinOnUpgrade(): Promise<void> {
-  try {
-    const install = await import('./install.js');
-    const path = install.settingsPath(process.env, homedir());
-    const read = install.readSettings(path);
-    if (!read.ok) return;
-    const checked = install.provenance(process.execPath, PACKAGE_DIR, process.cwd());
-    const to = install.versionOf(PACKAGE_DIR);
-    // Refused by provenance, the entries are still this package's when they name its script: a new build
-    // installed group-writable (umask 002) is the usual case, and the view alone would say `hooks refused:
-    // code changed`, which is not why. Any other copy (an npx cache) finds entries naming another script.
-    const target = checked.ok ? checked.target : { script: join(realpathSync(PACKAGE_DIR), 'dist', 'cli.js') };
-    const from = install.upgradeDue(read.value, target, to);
-    if (from === undefined) return;
-    const done: Installed = checked.ok ? installHooks(install, path) : { ok: false, text: `not installed: ${notInstalled(checked)}` };
-    // Both versions passed VERSION's pattern, so they print as they are.
-    process.stderr.write(done.ok ? `agent-pane: hooks re-pinned to this version (${from} -> ${to})\n` : `agent-pane: hooks not re-pinned: ${done.text}\n`);
-  } catch {
-    process.stderr.write('agent-pane: hooks not re-pinned: a file it needs could not be read or written; run agent-pane hooks install to try again\n');
-  }
 }
 
 async function follow(args: readonly string[]): Promise<number> {
@@ -350,7 +235,6 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write(`agent-pane: ${REFUSAL_TEXT[result.refusal]}${ignored}\n`);
     return 2;
   }
-  await repinOnUpgrade();
   const label = given.get('--label');
   const panes = spool.panesRoot(homedir());
   // Retention runs at follower start (§5.3); the bound session's spool is read next, so it stays, and is kept fresh
@@ -383,7 +267,8 @@ async function looks(panes: string, plain: boolean): Promise<import('./tty.js').
     import('./versions.js'),
   ]);
   const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
-  const hookOffer = await offerOf();
+  const { hookOffer: offerFor } = await import('./install_run.js');
+  const hookOffer = offerFor({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: process.cwd(), settings: (await import('./install.js')).settingsPath(process.env, homedir()) });
   const shipped = themes.loadThemes(realpathOrSelf(SHIPPED_THEMES), { source: 'shipped' });
   return {
     ...(plain ? { plain: true } : {}),
@@ -394,18 +279,6 @@ async function looks(panes: string, plain: boolean): Promise<import('./tty.js').
     themeNotices: themes.noticesOf([own, shipped]),
     versions: new versions.SpawnVersions(versions.spawnsPath(homedir()), versions.agentsRoot(homedir())),
   };
-}
-
-/**
- * What `h` can do from this copy (D314 (1)), from provenance alone: it stats, and signs nothing, so a view
- * starts as fast as before. `not_global` and `prefix_mismatch` are the copies a global install would fix (an
- * `npx` cache, a linked checkout); any other refusal gets no offer, and `hooks install` says why.
- */
-async function offerOf(): Promise<import('./tty.js').HookOffer | undefined> {
-  const install = await import('./install.js');
-  const checked = install.provenance(process.execPath, PACKAGE_DIR, process.cwd());
-  if (checked.ok) return { kind: 'ready', install: () => installHooks(install, install.settingsPath(process.env, homedir())) };
-  return checked.refusal === 'not_global' || checked.refusal === 'prefix_mismatch' ? { kind: 'global' } : undefined;
 }
 
 /** After the terminal is back: what the last `h` was refused with, in `hooks install`'s words (D314). */
@@ -480,7 +353,6 @@ async function dashboard(args: readonly string[]): Promise<number> {
     import('./pipeline.js'),
     import('./spool.js'),
   ]);
-  await repinOnUpgrade();
   const panes = spool.panesRoot(homedir());
   const view = new Dashboard({
     ...(await looks(panes, call.plain)),
@@ -520,7 +392,6 @@ async function sessions(args: readonly string[]): Promise<number> {
     return 2;
   }
   const slug = folder === undefined ? undefined : folderSlug(folder, process.cwd());
-  await repinOnUpgrade();
   const nowMs = Date.now();
   const { shown, older } = selectSessions(listSessions(resolveRoots(process.env, homedir())), nowMs, {
     ...(slug === undefined ? {} : { slug }),

@@ -735,13 +735,15 @@ export function repinRefused(settings: Json, now: Signature): boolean {
 }
 
 /**
- * D314 (2), re-pin on upgrade: the version our entries carry, when every event has one, all in the `/2`
- * format as install wrote them, all naming this `target` (the same `node`, the same package), and that
- * version is not `ver`. Undefined otherwise, which leaves the entries as they are: another install's
- * entries are a move, not an upgrade, and `hooks install` does that; a hand edit or a `/1` entry is the
- * watch's to report. Stamps are digests, unordered, so "older" can only be read as "not this one": a
- * downgrade re-pins too, the same as `hooks install` run by hand would. The same version with another pin
- * is not due: `repinRefused` refuses it (D150, D219), and the watch shows it `refused`.
+ * D314 (2), the re-pin `h` offers after an upgrade: the version our entries carry, when every event has one,
+ * all in the `/2` format, all naming this `target` (the same `node`, the same package), and that version is
+ * not `ver`. Undefined otherwise, which leaves the entries as they are: another install's entries are a move,
+ * not an upgrade, and `hooks install` does that; a `/1` entry or one edited out of shape is the watch's to
+ * report. An entry hand-edited but still in shape, with a consistent version, is re-pinned when `h` is pressed,
+ * as `hooks install` by hand would (review run #45, L7). Stamps are digests, unordered, so "older" can only be
+ * read as "not this one": a downgrade is offered too. The same version with another pin is not due: `repinRefused`
+ * refuses it (D150, D219), and the view shows it `refused`. A stamp is self-declared, so a forged one reads as
+ * due: that is why the re-pin is offered, never run unasked (review run #45, A1/A2).
  */
 export function upgradeDue(settings: Json, target: Pick<Target, 'script'> & { readonly node?: string }, ver: string): string | undefined {
   const found = oursIn(settings);

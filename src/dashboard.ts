@@ -231,7 +231,8 @@ export class Dashboard implements View {
       this.key = !this.key;
       return;
     }
-    // The list's key covers the rows: any other key puts it away and does nothing else, so no key acts on rows unseen.
+    // The list's key covers the rows: any other key but `h` (handled above) puts it away and does nothing else, so no
+    // key acts on rows unseen.
     if (this.key) {
       this.key = false;
       return;

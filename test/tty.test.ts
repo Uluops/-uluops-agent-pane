@@ -2232,12 +2232,13 @@ test('a held key draw is cancelled when the view stops: nothing is written after
 });
 
 /** A hook watch whose state the test sets, and an offer that counts its installs (D314). */
-function offered(start: 'none' | 'dead' | 'ok' | 'drift' | 'refused' | 'outdated', outcome: () => { ok: true } | { ok: false; text: string } = () => ({ ok: true })) {
+function offered(start: 'none' | 'dead' | 'ok' | 'drift' | 'refused' | 'outdated', outcome: () => { ok: true } | { ok: false; text: string } = () => ({ ok: true }), upgrade?: string) {
   let state = start;
   let installs = 0;
   const hooks = { state: () => state };
   const offer: HookOffer = {
     kind: 'ready',
+    ...(upgrade === undefined ? {} : { upgrade: () => (state === 'refused' ? upgrade : undefined) }),
     install: () => {
       installs += 1;
       const done = outcome();
@@ -2333,4 +2334,49 @@ test('D314: the header\'s machine notices carry the offer too', () => {
   assert.deepEqual(machineNotices(surround, 0).map((n) => n.text), ['hooks: off · h installs them']);
   surround.installHooks();
   assert.deepEqual(machineNotices(surround, 0), []);
+});
+
+test('review run #45: refused entries of this install at another version are offered a re-pin; h re-pins and the alarm goes', () => {
+  const o = offered('refused', () => ({ ok: true }), '0.0.0+old.0123456789ab');
+  const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
+  f.step();
+  const drift = (v: Follower) => v.notices(0, 0).filter((n) => n.kind === 'drift').map((n) => n.text);
+  assert.deepEqual(drift(f), ['new version · h re-pins hooks']);
+  f.press('hooks');
+  assert.equal(o.installs(), 1);
+  assert.deepEqual(drift(f), [], 'read again on the press');
+  // The same version with other code: D150's alarm, and no offer (control: an upgrade-less offer installs nothing).
+  const same = offered('refused');
+  const g = follower(session(), { hooks: same.hooks, hookOffer: same.offer });
+  g.step();
+  assert.deepEqual(drift(g), ['hooks refused: code changed since install']);
+  g.press('hooks');
+  assert.equal(same.installs(), 0);
+  // A refused re-pin says so, and keeps install's words for after.
+  const no = offered('refused', () => ({ ok: false, text: 'not installed: this package can be written by its group or by others' }), '0.0.0+old.0123456789ab');
+  const h = follower(session(), { hooks: no.hooks, hookOffer: no.offer });
+  h.step();
+  h.press('hooks');
+  assert.deepEqual(drift(h), ['hooks not re-pinned: the reason prints when you quit']);
+  assert.equal(h.installRefused, 'not installed: this package can be written by its group or by others');
+});
+
+test('review run #45, L4: h reads the state first; hooks installed by another process since the last tick are left alone', () => {
+  const o = offered('none');
+  const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
+  f.step(); // Ticked as `none`.
+  o.set('ok'); // Another process installed since.
+  f.press('hooks');
+  assert.equal(o.installs(), 0);
+});
+
+test('review run #45, L5: a refusal kept from h is dropped once the hooks run, so no stale reason prints at quit', () => {
+  const o = offered('none', () => ({ ok: false, text: 'settings.json is not valid JSON; nothing was changed' }));
+  const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
+  f.step();
+  f.press('hooks');
+  assert.equal(f.installRefused, 'settings.json is not valid JSON; nothing was changed');
+  o.set('ok'); // Installed some other way.
+  f.step();
+  assert.equal(f.installRefused, null);
 });

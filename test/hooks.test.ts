@@ -32,6 +32,7 @@ import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
+import { hookOffer } from '../src/install_run.js';
 import { hook, readAll, takePayload } from '../src/hook.js';
 import { CHECK, commandOf, ownerGuard, OwnerRefused, repinRefused, upgradeDue, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, provenance, readSettings, Refused, serialize, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
 import { appendSpool, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
@@ -670,60 +671,75 @@ test('upgradeDue: both /2 entries name this install at another version; not the 
   assert.equal(upgradeDue(THEIRS, target, '2.0.0'), undefined);
 });
 
-test('a CLI run re-pins a new build of the same install, says so once, keeps the spool; same stamp, other code stays refused (D314)', () => {
+test('no CLI run re-pins unasked: a new build leaves settings as they were, and sessions prints nothing (review run #45)', () => {
   const w = world();
   assert.equal(w.run(['hooks', 'install']).status, 0);
-  const panes = panesRoot(w.home);
-  assert.equal(appendSpool(panes, SID, '{"event":"PermissionRequest"}\n'), true);
-  const spool = spoolPath(panes, SID) as string;
-  // Nothing due: no line, settings as they were.
   const installed = readFileSync(w.settings, 'utf8');
-  const quiet = w.run(['sessions']);
-  assert.equal(quiet.status, 0);
-  assert.doesNotMatch(quiet.stderr, /re-pinned/);
-  assert.equal(readFileSync(w.settings, 'utf8'), installed);
-  const before = ourCommand(w.settings).match(/ ver=(\S+)$/)?.[1] as string;
-  // A new build lands in the global install: the next run re-pins it.
+  // A new build, or a forged stamp: the same thing to a version check.
   writeFileSync(join(w.pkg, 'dist', 'build-stamp.js'), "export const BUILD = 'b72fa08.0123456789ab';\n");
-  assert.equal(new HookWatch(w.settings).state(), 'refused', 'before the run: the old pin no longer matches');
-  const upgraded = w.run(['sessions']);
-  assert.equal(upgraded.status, 0, upgraded.stderr);
-  assert.equal(upgraded.stderr, `agent-pane: hooks re-pinned to this version (${before} -> 0.0.0+b72fa08.0123456789ab)\n`);
-  assert.equal(upgraded.stdout, '', 'stdout is the listing alone');
-  assert.match(ourCommand(w.settings), / ver=0\.0\.0\+b72fa08\.0123456789ab$/);
-  assert.match(ourCommand(w.settings, 'SessionEnd'), / ver=0\.0\.0\+b72fa08\.0123456789ab$/);
-  assert.equal(new HookWatch(w.settings).state(), 'ok');
-  assert.equal(readFileSync(spool, 'utf8'), '{"event":"PermissionRequest"}\n', 'the spool survived');
-  assert.equal(settingsOf(w.settings).model, undefined, 'nothing else written');
-  // Once only: the next run finds nothing due.
-  assert.doesNotMatch(w.run(['sessions']).stderr, /re-pinned/);
-  // Code changed under the same stamp: not an upgrade. No re-pin, no line; the watch shows it refused (D150).
-  const pinned = readFileSync(w.settings, 'utf8');
-  appendFileSync(join(w.pkg, 'dist', 'spool.js'), '\n// changed without a release\n');
-  const same = w.run(['sessions']);
-  assert.equal(same.status, 0);
-  assert.equal(same.stderr, '');
-  assert.equal(readFileSync(w.settings, 'utf8'), pinned);
-  assert.equal(new HookWatch(w.settings).state(), 'refused');
+  const listed = w.run(['sessions']);
+  assert.equal(listed.status, 0);
+  assert.equal(listed.stderr, '', 'a listing writes nothing and says nothing of hooks');
+  assert.equal(readFileSync(w.settings, 'utf8'), installed, 'settings untouched');
+  assert.equal(new HookWatch(w.settings).state(), 'refused', 'the alarm stands until a person acts');
 });
 
-test('a CLI run leaves another install\'s entries alone, and a re-pin the checks refuse says why and changes nothing (D314)', () => {
+/** The offer as the CLI builds it, for the fixture's install. */
+const whereOf = (w: ReturnType<typeof world>, pkg = w.pkg, node = w.node) => ({ execPath: node, packageDir: pkg, cwd: w.home, settings: w.settings });
+
+test('hookOffer, on a real global install: h installs; after a new build it names the old version and h re-pins, keeping the spool (D314)', () => {
   const w = world();
+  const offer = hookOffer(whereOf(w));
+  assert.equal(offer?.kind, 'ready');
+  if (offer?.kind !== 'ready') return;
+  assert.equal(offer.upgrade?.(), undefined, 'nothing installed: no upgrade');
+  assert.deepEqual(offer.install(), { ok: true, written: true, script: join(w.pkg, 'dist', 'cli.js') });
+  assert.equal(new HookWatch(w.settings).state(), 'ok');
+  assert.equal(offer.upgrade?.(), undefined, 'this version pinned: no upgrade');
+  const panes = panesRoot(w.home);
+  assert.equal(appendSpool(panes, SID, '{"event":"PermissionRequest"}\n'), true);
+  const before = ourCommand(w.settings).match(/ ver=(\S+)$/)?.[1];
+  writeFileSync(join(w.pkg, 'dist', 'build-stamp.js'), "export const BUILD = 'b72fa08.0123456789ab';\n");
+  assert.equal(new HookWatch(w.settings).state(), 'refused');
+  assert.equal(offer.upgrade?.(), before, 'the entries carry the old version');
+  assert.equal(offer.install().ok, true);
+  assert.match(ourCommand(w.settings), / ver=0\.0\.0\+b72fa08\.0123456789ab$/);
+  assert.equal(new HookWatch(w.settings).state(), 'ok');
+  assert.equal(readFileSync(spoolPath(panes, SID) as string, 'utf8'), '{"event":"PermissionRequest"}\n', 'the spool survived');
+  // Code changed under the same stamp: no upgrade, and install refuses it (D150).
+  appendFileSync(join(w.pkg, 'dist', 'spool.js'), '\n// changed without a release\n');
+  assert.equal(offer.upgrade?.(), undefined);
+  const refused = offer.install();
+  assert.equal(refused.ok, false);
+  assert.match(refused.ok ? '' : refused.text, /^not installed: the hook's code changed but its version and build stamp didn't/);
+});
+
+test('hookOffer: an npx-style copy is told to install globally; another install\'s entries are no upgrade; a group-writable build is offered and refused with its chmod (D314)', () => {
+  const w = world();
+  // A copy that is not the running node's global install.
+  const loose = join(w.root, 'npx', 'node_modules', '@uluops', 'agent-pane');
+  mkdirSync(loose, { recursive: true });
+  cpSync(w.pkg, loose, { recursive: true });
+  assert.deepEqual(hookOffer(whereOf(w, loose)), { kind: 'global' });
+  // Entries of another prefix: not this install's, so no upgrade, at any version.
   assert.equal(w.run(['hooks', 'install']).status, 0);
-  const installed = readFileSync(w.settings, 'utf8');
-  // A second global install under another prefix, at a new build: its run must not move the hooks to itself.
   const second = globalInstall(join(w.root, 'other'));
   writeFileSync(join(second.pkg, 'dist', 'build-stamp.js'), "export const BUILD = 'c0ffee0.0123456789ab';\n");
-  const elsewhere = spawnSync(second.node, [second.cli, 'sessions'], { cwd: w.home, env: w.env, encoding: 'utf8' });
-  assert.equal(elsewhere.status, 0, elsewhere.stderr);
-  assert.equal(elsewhere.stderr, '');
-  assert.equal(readFileSync(w.settings, 'utf8'), installed, 'a move is `hooks install`, run on purpose');
-  // This install at a new build, now group-writable: due, and D295 refuses it, in hooks install's words.
+  const elsewhere = hookOffer(whereOf(w, second.pkg, second.node));
+  assert.equal(elsewhere?.kind, 'ready');
+  assert.equal(elsewhere?.kind === 'ready' ? elsewhere.upgrade?.() : 'x', undefined, 'a move is hooks install, on purpose');
+  // This install at a new build, group-writable: provenance refuses, the offer still names the upgrade, and h says why.
+  const installed = readFileSync(w.settings, 'utf8');
+  const before = ourCommand(w.settings).match(/ ver=(\S+)$/)?.[1];
   writeFileSync(join(w.pkg, 'dist', 'build-stamp.js'), "export const BUILD = 'b72fa08.0123456789ab';\n");
   chmodSync(join(w.pkg, 'dist', 'spool.js'), 0o664);
-  const refused = w.run(['sessions']);
-  assert.equal(refused.status, 0, 'the command goes on');
-  assert.match(refused.stderr, /^agent-pane: hooks not re-pinned: not installed: this package can be written by its group or by others/);
+  const offer = hookOffer(whereOf(w));
+  assert.equal(offer?.kind, 'ready');
+  if (offer?.kind !== 'ready') return;
+  assert.equal(offer.upgrade?.(), before);
+  const done = offer.install();
+  assert.equal(done.ok, false);
+  assert.match(done.ok ? '' : done.text, /^not installed: this package can be written by its group or by others .*chmod -R go-w/);
   assert.equal(readFileSync(w.settings, 'utf8'), installed, 'nothing written');
 });
 
