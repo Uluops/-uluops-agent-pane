@@ -11,6 +11,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **The README opens with a quickstart** (checklist PC-4, for the npm channel PC-2 chose, D313). Two commands
+  (`npm install -g @uluops/agent-pane`, `agent-pane`), what you will see, `h` for the hooks, that `auto` mode never
+  asks so `⏸` never shows (the PC-1 census's most surprising cost), and `npx` to look first. It says the package is
+  not on npm yet and points at Install. The status paragraph moves under its own `## Status` heading, so the
+  quickstart is a section of its own. `test/readme.test.ts` holds it: the first section, under ten lines, the
+  package named in `package.json` for both the install and `npx` lines, and each `agent-pane` line one the built
+  binary accepts; controls fail it on a wrong package, a refused flag and a quickstart that is not first.
+
 ### Fixed
 
 - **Wheel scrolling no longer runs on after the wheel stops** (`src/tty.ts`; Alex 2026-12-12, from the dashboard
