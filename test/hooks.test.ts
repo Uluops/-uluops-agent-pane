@@ -714,7 +714,7 @@ test('hookOffer, on a real global install: h installs; after a new build it name
   assert.match(refused.ok ? '' : refused.text, /^not installed: the hook's code changed but its version and build stamp didn't/);
 });
 
-test('hookOffer: an npx-style copy is told to install globally; another install\'s entries are no upgrade; a group-writable build is offered and refused with its chmod (D314)', () => {
+test('hookOffer: an npx-style copy is told to install globally; another install\'s entries are no upgrade; a group-writable build gets the alarm with its reason and no offer (D314, run #46)', () => {
   const w = world();
   // A copy that is not the running node's global install.
   const loose = join(w.root, 'npx', 'node_modules', '@uluops', 'agent-pane');
@@ -728,19 +728,11 @@ test('hookOffer: an npx-style copy is told to install globally; another install\
   const elsewhere = hookOffer(whereOf(w, second.pkg, second.node));
   assert.equal(elsewhere?.kind, 'ready');
   assert.equal(elsewhere?.kind === 'ready' ? elsewhere.upgrade?.() : 'x', undefined, 'a move is hooks install, on purpose');
-  // This install at a new build, group-writable: provenance refuses, the offer still names the upgrade, and h says why.
-  const installed = readFileSync(w.settings, 'utf8');
-  const before = ourCommand(w.settings).match(/ ver=(\S+)$/)?.[1];
+  // This install at a new build, group-writable: another account in the group could have written it, so no offer,
+  // only the refusal by name (run #46, A1: an offer plus the chmod advice pinned that account's edit).
   writeFileSync(join(w.pkg, 'dist', 'build-stamp.js'), "export const BUILD = 'b72fa08.0123456789ab';\n");
   chmodSync(join(w.pkg, 'dist', 'spool.js'), 0o664);
-  const offer = hookOffer(whereOf(w));
-  assert.equal(offer?.kind, 'ready');
-  if (offer?.kind !== 'ready') return;
-  assert.equal(offer.upgrade?.(), before);
-  const done = offer.install();
-  assert.equal(done.ok, false);
-  assert.match(done.ok ? '' : done.text, /^not installed: this package can be written by its group or by others .*chmod -R go-w/);
-  assert.equal(readFileSync(w.settings, 'utf8'), installed, 'nothing written');
+  assert.deepEqual(hookOffer(whereOf(w)), { kind: 'refused', reason: 'package writable by its group or others' });
 });
 
 test('with the script removed, the hook still exits 0 and writes nothing', () => {

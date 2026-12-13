@@ -57,7 +57,7 @@ const HOOKS_NOT_INSTALLED: ViewNotice = { kind: 'hooks', text: 'hooks not instal
 /** D314, re-pin offered (review run #45): the hooks don't run, and the entries are this install's at another
  *  version, so `h` re-pins them. A fault, like `refused`: `BLOCKED` is lost until it is pressed. A forged build
  *  stamp shows this too, which is why it is offered and never done unasked. */
-const HOOKS_REPIN: ViewNotice = { kind: 'drift', text: 'new version · h re-pins hooks' };
+const HOOKS_REPIN: ViewNotice = { kind: 'drift', text: 'version changed · h re-pins hooks' };
 /** D314: `h` was pressed to re-pin and it was refused; its words wait until the view has quit. */
 const HOOKS_NOT_REPINNED: ViewNotice = { kind: 'drift', text: 'hooks not re-pinned: the reason prints when you quit' };
 /** D154: an entry in the old format. Information, like `no hooks`: it still runs. */
@@ -124,7 +124,9 @@ export type HookOffer =
       /** The version our entries carry when they are this install's at another version: a re-pin `h` may offer. */
       readonly upgrade?: () => string | undefined;
     }
-  | { readonly kind: 'global' };
+  | { readonly kind: 'global' }
+  /** `hooks install` would refuse this copy: no offer, and `reason` names why (review run #46). */
+  | { readonly kind: 'refused'; readonly reason: string };
 
 /** The install as a view reads it: its state now, when it was installed, and the failures its hooks
  *  recorded (D151, D216). */
@@ -182,6 +184,8 @@ export class Surround {
     const offer = this.offer;
     if (offer?.kind !== 'ready') return;
     this.refresh();
+    // Asked again on the press: entries rewritten while they stayed `refused` are judged as they are now (run #46, A5).
+    if (this.hookState === 'refused') this.upgradeFrom = offer.upgrade?.();
     if (!this.offerable && !this.repinnable) return;
     let done: ReturnType<typeof offer.install>;
     try {
@@ -212,12 +216,15 @@ export class Surround {
     if (this.refusedWith !== null) return [HOOKS_NOT_INSTALLED];
     if (this.offer?.kind === 'ready') return [HOOKS_OFFER];
     if (this.offer?.kind === 'global') return [HOOKS_NEED_GLOBAL];
+    if (this.offer?.kind === 'refused') return [{ kind: 'hooks', text: `no hooks · ${this.offer.reason}` }];
     return [NO_HOOKS];
   }
 
   /** The words for `refused`: the re-pin offer when it is an upgrade of this install, D150's alarm otherwise. */
   refusedNotices(): ViewNotice[] {
     if (this.hookState !== 'refused') return [];
+    // This copy is one install refuses: that is why the hooks don't run, whatever else changed (run #46, A1).
+    if (this.offer?.kind === 'refused') return [{ kind: 'drift', text: `hooks refused: ${this.offer.reason}` }];
     if (!this.repinnable) return [HOOK_REFUSED];
     return [this.refusedWith !== null ? HOOKS_NOT_REPINNED : HOOKS_REPIN];
   }

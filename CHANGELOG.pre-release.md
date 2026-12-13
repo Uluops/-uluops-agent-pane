@@ -43,13 +43,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   package is gone, as after `brew upgrade node`), the dashboard header and `follow`'s view line say `hooks: off ·
   h installs them` in place of `no hooks`, and `h` runs `hooks install`'s own checks and write. With entries of
   this same install (both events, `/2`, the same `node` and package by path) pinned to another `version+stamp`,
-  the line says `new version · h re-pins hooks` in place of `hooks refused`, and `h` re-pins them, keeping the
-  spools. The same version with other code keeps `hooks refused: code changed since install` with no offer
+  the line says `version changed · h re-pins hooks` in place of `hooks refused`, and `h` re-pins them, keeping
+  the spools. The same version with other code keeps `hooks refused: code changed since install` with no offer
   (D150, D219). From a copy that is not the running node's global install (an `npx` cache, a linked checkout) the
   line reads `no hooks · they need a global install` and `h` does nothing. A global copy that provenance refuses
-  for another reason (group-writable under umask 002, inside a work tree) is offered all the same, and `h` prints
-  the refusal with its fix when the view quits; without that, a group-writable upgrade showed only `hooks refused:
-  code changed`, which is not why. A refused `h` shows `hooks not installed` or `hooks not re-pinned`, `the reason
+  for another reason (group-writable under umask 002, another owner, inside a work tree) is offered nothing: the
+  line names the refusal, `no hooks · <reason>` or `hooks refused: <reason>`, in place of `code changed`, which is
+  not why (Alex 2026-12-12, review run #46). A refused `h` shows `hooks not installed` or `hooks not re-pinned`, `the reason
   prints when you quit`; a throw from the install is caught as a refusal with fixed text, so a key never ends the
   view. `h` counts only pressed alone: an `h` in pasted text, or riding with other bytes, does nothing. The state
   is read on the press, not taken from the last tick, and a kept refusal is dropped once the hooks run. In the
@@ -82,6 +82,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the comment now says `h` stops the view for two hashes of `node`, about two seconds on a static one. L4, L5 as
   above. L6: README and the `interact` comment say `h` leaves the key up. L7: `upgradeDue`'s comment no longer
   says a hand edit is the watch's to report. L8: the spec row's commit.
+
+  **Review run #46 (circumvention-forecaster, confirmation pass on the run #45 fixes, HARDENED 84):** no path
+  writes the hooks without `h` alone or `hooks install`; the A1–A5 class is closed. Its MEDIUM landed in the
+  previous round's own fix: run #45's build offered `h` to a copy provenance refuses, and when `h` was refused it
+  printed `chmod … go-w`. On a shared Mac another account in the `admin` group can edit a group-writable package;
+  the view then said `new version · h re-pins hooks`, and following the advice pinned that account's code, the
+  write D295 exists to refuse. Alex chose: `h` is offered only where `hooks install` would accept this copy, and a
+  refused copy's line names the refusal (`refusalWords`). **Rejected:** keeping the install offer for a refused
+  copy with no hooks (the same advice, before the first install); going back to no offer and `code changed`
+  (wrong about why). Also: the line says `version changed`, not `new version`, since the version is the package's
+  own claim (A3); `h` asks for the upgrade again on the press (A5). Stated in the README as limits, not fixed: an
+  edit made after a real upgrade rides its offer (A2), and something that can type a lone `h` into the terminal
+  is a key (A4), as it could type `hooks install`.
 
 - **The README documents the dashboard, and a test holds its usage block to `--help`** (dashboard spec DA-7, §7;
   review run #77; `README.md`, `src/cli.ts`, new `test/readme.test.ts`). `USAGE` leads with the dashboard's form,

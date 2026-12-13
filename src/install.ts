@@ -745,13 +745,12 @@ export function repinRefused(settings: Json, now: Signature): boolean {
  * refuses it (D150, D219), and the view shows it `refused`. A stamp is self-declared, so a forged one reads as
  * due: that is why the re-pin is offered, never run unasked (review run #45, A1/A2).
  */
-export function upgradeDue(settings: Json, target: Pick<Target, 'script'> & { readonly node?: string }, ver: string): string | undefined {
+export function upgradeDue(settings: Json, target: Pick<Target, 'script' | 'node'>, ver: string): string | undefined {
   const found = oursIn(settings);
   if (found.length < EVENTS.length) return undefined;
   const [first] = found as [Parsed, ...Parsed[]];
   const from = first.signature.ver;
-  // With no `node` (provenance refused this copy, so none was resolved), the package alone decides whether it is this install's.
-  const same = found.every((e) => e.legacy !== true && e.node !== '' && (target.node === undefined || e.node === target.node) && e.script === target.script && e.signature.ver === from);
+  const same = found.every((e) => e.legacy !== true && e.node !== '' && e.node === target.node && e.script === target.script && e.signature.ver === from);
   return same && from !== '' && from !== ver ? from : undefined;
 }
 

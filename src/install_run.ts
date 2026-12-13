@@ -1,8 +1,6 @@
 // `hooks install`'s checks and write, and what a view's `h` can do with them (spec §5.2, D314). Out of `cli.ts`
 // so tests can hold them (review run #45, M1): the CLI wires them to this process's paths, a test to a
 // fixture's. The texts moved here unchanged, so `hooks install` prints what it printed before.
-import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
 import * as install from './install.js';
 import type { OwnerMember, OwnerRefusal, ProvenanceRefusal } from './install.js';
 import type { HookOffer } from './tty.js';
@@ -100,29 +98,54 @@ export function installHooks(where: Where): Installed {
 }
 
 /**
+ * Short words for a refusal, for the view line: what is wrong with this copy, never a path. `hooks install`
+ * prints the full text, with what fixes it.
+ */
+export function refusalWords(refused: { readonly refusal: install.ProvenanceRefusal; readonly member?: install.OwnerMember }): string {
+  const what = refused.member === 'node' ? 'node' : 'package';
+  switch (refused.refusal) {
+    case 'shared_writable':
+      return `${what} writable by its group or others`;
+    case 'foreign_owner':
+      return `${what} owned by another user`;
+    case 'cwd_work_tree':
+      return 'run from inside its git work tree';
+    case 'in_work_tree':
+      return 'installed inside a git work tree';
+    case 'unsafe_path':
+      return 'install path not safe to run';
+    case 'node_unresolved':
+    case 'node_layout':
+      return 'node not where install expects it';
+    case 'not_global':
+    case 'prefix_mismatch':
+      return 'not a global install';
+  }
+}
+
+/**
  * What `h` can do from this copy (D314), decided at start from provenance alone, which stats and signs nothing,
- * so a view starts as fast as before. `ready`: `h` installs, and re-pins entries this same install wrote at
- * another version when `upgrade` names one. `global`: `not_global` and `prefix_mismatch` are the copies a
- * global install would fix (an `npx` cache, a linked checkout), so nothing is offered and the line says what
- * is needed. A global copy that provenance refuses for another reason (group-writable under umask 002, inside
- * a work tree) is offered all the same: `h` runs `hooks install`'s checks, which refuse it, and the refusal
- * prints when the view quits with what fixes it. Without the offer the view would say only `hooks refused:
- * code changed` after a group-writable upgrade, which is not why.
+ * so a view starts as fast as before. `h` is offered only where `hooks install` would accept this copy (Alex
+ * 2026-12-12, review run #46 A1):
+ * - `ready`: `h` installs, and re-pins entries this same install wrote at another version when `upgrade` names one.
+ * - `global`: `not_global` and `prefix_mismatch`, the copies a global install would fix (an `npx` cache, a linked
+ *   checkout): no offer, and the line says what is needed.
+ * - `refused`: any other provenance refusal (group-writable under umask 002, another owner, a work tree): no
+ *   offer, and the line names the refusal in place of `code changed`, which is not why. Offering `h` here, and
+ *   printing the `chmod` fix when it was refused, invited a person to pin what another account in their group
+ *   had edited: the write D295 exists to refuse, framed as an upgrade.
  *
  * The re-pin is offered, never done unasked (Alex 2026-12-12, review run #45 A1/A2): a build stamp is
  * self-declared, so anyone who can write the package can make tampered code look like an upgrade, and an
  * automatic re-pin turned D150's `refused`, the person's one sign of that, into `ok` behind the view.
  */
-export function hookOffer(where: Where): HookOffer | undefined {
+export function hookOffer(where: Where): HookOffer {
   const checked = install.provenance(where.execPath, where.packageDir, where.cwd);
-  if (!checked.ok && (checked.refusal === 'not_global' || checked.refusal === 'prefix_mismatch')) return { kind: 'global' };
-  // Refused, no `node` was resolved for this copy: its entries are matched by this package's script alone.
-  let target: { readonly script: string; readonly node?: string };
-  try {
-    target = checked.ok ? checked.target : { script: join(realpathSync(where.packageDir), 'dist', 'cli.js') };
-  } catch {
-    return undefined; // This package's own folder can't be resolved: nothing to offer, and `hooks install` says why.
+  if (!checked.ok) {
+    if (checked.refusal === 'not_global' || checked.refusal === 'prefix_mismatch') return { kind: 'global' };
+    return { kind: 'refused', reason: refusalWords(checked) };
   }
+  const target = checked.target;
   return {
     kind: 'ready',
     install: () => installHooks(where),

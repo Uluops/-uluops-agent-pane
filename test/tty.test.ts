@@ -2341,7 +2341,7 @@ test('review run #45: refused entries of this install at another version are off
   const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
   f.step();
   const drift = (v: Follower) => v.notices(0, 0).filter((n) => n.kind === 'drift').map((n) => n.text);
-  assert.deepEqual(drift(f), ['new version · h re-pins hooks']);
+  assert.deepEqual(drift(f), ['version changed · h re-pins hooks']);
   f.press('hooks');
   assert.equal(o.installs(), 1);
   assert.deepEqual(drift(f), [], 'read again on the press');
@@ -2379,4 +2379,31 @@ test('review run #45, L5: a refusal kept from h is dropped once the hooks run, s
   o.set('ok'); // Installed some other way.
   f.step();
   assert.equal(f.installRefused, null);
+});
+
+test('run #46, A1: a copy install would refuse gets no offer; the line names the refusal, in place of code changed', () => {
+  const offer: HookOffer = { kind: 'refused', reason: 'package writable by its group or others' };
+  for (const [state, kind, text] of [
+    ['refused', 'drift', 'hooks refused: package writable by its group or others'],
+    ['none', 'hooks', 'no hooks · package writable by its group or others'],
+    ['dead', 'hooks', 'no hooks · package writable by its group or others'],
+  ] as const) {
+    const f = follower(session(), { hooks: { state: () => state }, hookOffer: offer });
+    f.step();
+    const said = f.notices(0, 0).filter((n) => n.text.includes('hooks'));
+    assert.deepEqual(said.map((n) => [n.kind, n.text]), [[kind, text]], state);
+    assert.doesNotThrow(() => f.press('hooks'));
+    assert.equal(f.installRefused, null, `${state}: h does nothing`);
+  }
+});
+
+test('run #46, A5: h asks the upgrade again on the press, so entries rewritten while refused are judged as they are now', () => {
+  let upgrade: string | undefined = '0.0.0+old.0123456789ab';
+  let installs = 0;
+  const offer: HookOffer = { kind: 'ready', install: () => ((installs += 1), { ok: true }), upgrade: () => upgrade };
+  const f = follower(session(), { hooks: { state: () => 'refused' as const }, hookOffer: offer });
+  f.step(); // Cached: an upgrade.
+  upgrade = undefined; // The entries were rewritten, and are no longer this install's at another version.
+  f.press('hooks');
+  assert.equal(installs, 0);
 });

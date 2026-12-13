@@ -58,12 +58,14 @@ optional; what they add is under [Hooks](#hooks).
 
 Install the new tarball the same way. An entry pins the code it was installed with, and an upgraded
 package doesn't match it, so the hooks do nothing until they are pinned again. The dashboard and
-`follow` say so: `new version · h re-pins hooks`, and `h` re-pins them through the same checks as
+`follow` say so: `version changed · h re-pins hooks`, and `h` re-pins them through the same checks as
 `hooks install`. Nothing re-pins them unasked, because the version is something the package says about
 itself: code changed by anyone who can write the package, with a new build stamp written beside it, looks
 like an upgrade, and the same offer appears. If you did not just upgrade, don't press it; find out what
-changed. Under umask 002, install with `umask 022` first, or the re-pin is refused for the
-group-writable copy, and its reason, printed when you quit, gives the `chmod` that fixes it. Only
+changed. Under umask 002, install with `umask 022` first: a group-writable copy is one `hooks install`
+refuses, so the view offers nothing and says `hooks refused: package writable by its group or others`
+instead. Check that you made it so before running the `chmod` that `agent-pane hooks install` prints:
+another account in your group could have written it. Only
 entries this same install wrote are offered a re-pin: after `brew upgrade node`, or after removing the
 nvm version they were installed with, the entries name a `node` that is gone, the view shows
 `hooks: off · h installs them`, and `h` (or `agent-pane hooks install`) installs them again.
@@ -422,11 +424,12 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 |---|---|
 | `main ⏸ BLOCKED 20s` | a prompt in the main thread, which has no pane; shown ahead of anything else (see [Hooks](#hooks)) |
 | `⚠ 2 elsewhere` | in a session entered from the dashboard: other listed sessions are asking. It follows `main ⏸ BLOCKED` and comes before any notice. They are at the top of the list, which `esc` returns to once no pane is open |
-| `new version · h re-pins hooks` | the hooks don't run: the package is a different version from the one they were pinned to. After an upgrade you made, `h` re-pins them; otherwise find out what changed it (see [Upgrade](#upgrade)) |
+| `version changed · h re-pins hooks` | the hooks don't run: the package is a different version from the one they were pinned to. After an upgrade you made, `h` re-pins them; otherwise find out what changed it (see [Upgrade](#upgrade)) |
 | `hooks not re-pinned: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks: off · h installs them` | no hook entry is installed, so `BLOCKED` can't show, and a session's end shows only when its transcript records one (see [Hooks](#hooks)). `h` runs `agent-pane hooks install`, with its checks, and the line goes. It shows with or without a subagent: the hooks speak for the main thread too |
 | `no hooks · they need a global install` | the same, from a copy that can't install them (`npx`, a linked checkout): install the package with `npm install -g` |
-| `no hooks` | the same, where this copy can't say what `h` would do (its own folder can't be read) |
+| `no hooks · <reason>`, `⚠ hooks refused: <reason>` | this copy is one `hooks install` refuses (writable by its group or others, owned by another user, inside a git work tree), so nothing is offered; `agent-pane hooks install` says it in full, with the fix. Before you apply that fix, make sure you are the one who changed it |
+| `no hooks` | the same as `hooks: off`, in a view that was given no hook state to offer from |
 | `hooks not installed: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks outdated: …` | the entry is in an older format and still runs |
 | `n themes overridden` | see [Themes](#themes) |
@@ -514,8 +517,9 @@ With no hooks installed, the dashboard and `follow` offer them: the header or vi
 `hooks: off · h installs them`, and `h` runs the same install as `agent-pane hooks install`, with the
 same checks and refusals; a refusal prints its reason once you quit. The offer is made only from a copy
 that is the running `node`'s global install. From `npx` the line says a global install is needed, since
-install refuses that copy. A global install that `hooks install` would refuse (group-writable, inside a
-work tree) is offered all the same, and `h` prints the refusal, with what fixes it, when you quit. Nothing is installed without the key, and only a key pressed on its own
+install refuses that copy. A global install that `hooks install` would refuse (group-writable, owned by
+another user, inside a work tree) is offered nothing either: the line names the refusal, and
+`agent-pane hooks install` prints it in full with what fixes it. Nothing is installed without the key, and only a key pressed on its own
 counts: an `h` in pasted text does nothing. The offer never writes `settings.json` on its own, and
 neither does anything else in the views; nor does `sessions`.
 
@@ -594,7 +598,11 @@ pin. The same version with different code is refused, since re-pinning would ble
 it. `h` in the dashboard and `follow` re-pins on the same terms, when you press it, and only entries
 that name this same install. The version it compares is the package's own claim, so a writer who can
 change the package can also write a new build stamp and get the offer; the offer is what keeps you between
-that writer and a re-pin, so press it only after an upgrade you made. A pre-release build is the same version as the last one: see [Upgrade](#upgrade). Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
+that writer and a re-pin, so press it only after an upgrade you made. Two limits remain. An edit made
+after a real upgrade and before you press `h` rides that upgrade's offer, and nothing here can tell it
+apart; `hooks install` by hand has the same gap. And `h` is read as a key only when it arrives alone,
+which stops a paste, but not something that can type into your terminal (`tmux send-keys`, say), which
+could run `hooks install` itself. A pre-release build is the same version as the last one: see [Upgrade](#upgrade). Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
 refuse to let an agent run `hooks install`, as self-modification: run it yourself, or approve it.
 
 ## Hardening (optional)
