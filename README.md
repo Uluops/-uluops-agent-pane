@@ -4,7 +4,20 @@ A pane per subagent of a Claude Code session, in the terminal: who it is, its st
 it has read and written, and what it is doing now. Over them, a list of your recent sessions that says
 which ones wait on you.
 
-**Status: early build, the walking skeleton.** `agent-pane` alone opens the dashboard: your recent
+## Quickstart
+
+```bash
+npm install -g @uluops/agent-pane   # not on npm yet: until it is, see Install below
+agent-pane                          # your recent sessions; ⏎ enters one, esc comes back, q quits
+```
+
+Run it in a second terminal beside a Claude Code session that starts subagents: each gets a pane as it
+starts. `h` installs the hooks that show when a session waits on you (`⏸ BLOCKED`). Under `auto`
+nothing asks, so `⏸` never shows. To look without installing: `npx @uluops/agent-pane`.
+
+## Status
+
+Early build, the walking skeleton. `agent-pane` alone opens the dashboard: your recent
 sessions, those asking for an answer or waiting for your prompt at the top, and `⏎` to enter one
 ([The dashboard](#the-dashboard)). `agent-pane follow` shows one session for its whole life. In
 both, a session's subagents are drawn as rows, tiles, cards and larger panes, by how many fit, in

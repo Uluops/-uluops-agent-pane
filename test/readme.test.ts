@@ -45,3 +45,48 @@ test('DA-7: the check fails on a block that has lost a line (control: an extract
   assert.notEqual(blocks[0], printed);
   assert.deepEqual(usageBlocks('no fences here'), []);
 });
+
+// PC-4 (checklist, D313): a quickstart under ten lines, the README's first section, held to the real commands: the
+// package it installs and tries is the one package.json names, and each `agent-pane` line is one the built binary
+// accepts (off a terminal the dashboard prints usage and exits 0, so a typo'd flag is the refusal, exit 2).
+const pkg = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { name: string }).name;
+
+/** The Quickstart section: its text up to the next heading, or undefined when it is missing or not the first section. */
+function quickstart(markdown: string): string | undefined {
+  const first = /^## (.+)$/m.exec(markdown);
+  if (first === null || first[1] !== 'Quickstart') return undefined;
+  const rest = markdown.slice(first.index + first[0].length);
+  const next = /^#{1,3} /m.exec(rest);
+  return (next === null ? rest : rest.slice(0, next.index)).trim();
+}
+
+/** What a quickstart's commands get wrong: a package that isn't ours, or an `agent-pane` line the binary refuses. */
+function quickstartFaults(section: string): string[] {
+  const faults: string[] = [];
+  const names = [...section.matchAll(/(?:npm install -g|npx) ([^\s`]+)/g)].map((m) => m[1] as string);
+  if (names.length < 2) faults.push(`install and npx lines: ${names.length}`);
+  for (const name of names) if (name !== pkg) faults.push(`names ${name}, not ${pkg}`);
+  const block = /```bash\n([\s\S]*?)```/.exec(section)?.[1] ?? '';
+  for (const line of block.split('\n')) {
+    const command = line.replace(/#.*$/, '').trim();
+    if (!command.startsWith('agent-pane')) continue;
+    const args = command.split(/\s+/).slice(1);
+    const r = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    if (r.status !== 0) faults.push(`\`${command}\` exits ${r.status}`);
+  }
+  return faults;
+}
+
+test('PC-4: the README opens with a quickstart under ten lines, whose commands are the real ones', () => {
+  const section = quickstart(readme);
+  assert.ok(section !== undefined, 'Quickstart is the first section');
+  assert.ok(section.split('\n').length < 10, `quickstart lines: ${section.split('\n').length}`);
+  assert.deepEqual(quickstartFaults(section), []);
+});
+
+test('PC-4: the check fails on a wrong package, a refused flag, and a quickstart that is not first (controls)', () => {
+  const section = quickstart(readme) as string;
+  assert.ok(quickstartFaults(section.replace(`npm install -g ${pkg}`, 'npm install -g @uluops/agent-panes')).some((f) => f.includes('not')));
+  assert.ok(quickstartFaults(section.replace(/^agent-pane /m, 'agent-pane --sinse 1h ')).some((f) => f.includes('exits 2')));
+  assert.equal(quickstart(`# x\n\n## Install\n\n## Quickstart\n`), undefined);
+});
