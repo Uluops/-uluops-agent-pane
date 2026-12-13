@@ -772,6 +772,36 @@ The design spec lives in `uluops-specifications/specs/cross-repo/drafts/agent-pa
 repository for now; build units are its §11. The `D` numbers in `CHANGELOG.pre-release.md` and in
 code comments are rows of its decision table.
 
+### When scrolling lags
+
+Scrolling an open pane with the wheel has lagged three times, from three different causes, each fixed in
+`src/tty.ts` or `src/cells.ts`. The symptom looks the same each time: the pane keeps moving after the wheel
+stops, or moves in chunks. Measure before changing anything, with the two scripts in `scripts/lag/`:
+
+```bash
+node scripts/lag/draw_cost.mjs "$PWD" 200 60          # CPU: the dashboard's step, a draw, a scroll step
+python3 scripts/lag/scroll_burst.py "$(command -v node)" dist/cli.js follow 200 60 600 0.002 <session-id>
+CHUNK=1024 NAP=0.005 python3 scripts/lag/scroll_burst.py …   # the same, behind a terminal that drains slowly
+```
+
+Run `scroll_burst.py` with the installed `dist/cli.js` and a candidate's, on the same pinned session, and compare
+frames, bytes and settle time. Pick a session whose open pane is long enough to scroll. A short pane makes
+every frame equal to the last, and equal frames are not written.
+
+| When | Symptom | Cause | Fix |
+|---|---|---|---|
+| 2026-11-12 | output ran on for seconds after a burst of keys, getting worse the longer they came (iTerm2, 190×40) | a frame the terminal could not take whole was retried with a back-off whenever any of it was still held, so a terminal that drains steadily but slower than one frame per try fell further behind | `descriptorScreen` backs off only when a try wrote nothing, and keeps one frame waiting, the newest |
+| 2026-12-10 | the text near the edge moved at once and the rest followed in chunks | each draw re-wraps the open report, and `wrap` was quadratic in a line's length: a draw took longer than the gap between wheel reports, so reports piled up and each read carried several | `wrap` and `pieces` carry the line's width; `width` skips the regex below U+0300. `draw_cost.mjs` shows it: a scroll step went from 15.5 ms to 2.8 ms |
+| 2026-12-12 | the pane kept scrolling after the wheel stopped, from the dashboard into a session | every wheel report drew a whole frame (about 17 KB at 200×60). A trackpad reports every 2 to 8 ms, so 600 reports wrote 166 frames, 2.7 MB, in 1.3 s. iTerm2 reads that as fast as it comes and paints it later, so the "newest frame wins" rule never engaged and every stale frame was painted. `draw_cost.mjs` read about 2.5 ms a step, and `scroll_burst.py` with a fast reader settled in 35 ms, so neither the CPU nor the pty was behind | key and wheel frames are held to one per `KEY_DRAW_MS` (16 ms), with every key still applied at once and the newest state drawn when the wait ends; a frame equal to the last is not written. The same burst wrote 14 frames, 220 KB |
+
+How to tell them apart: if `draw_cost.mjs` shows a scroll step near or over the gap between wheel reports
+(2 to 8 ms), the cost is CPU, as on 2026-12-10. If the CPU is cheap but `scroll_burst.py` writes about a frame
+per report, the terminal is being flooded, as on 2026-12-12. If the throttled reader settles slowly while the
+fast one does not, look at `descriptorScreen`'s retry, as on 2026-11-12. The 2026-11-12 and 2026-12-12 fixes
+are held by tests in `test/tty.test.ts` and by mutants in `test/mutants.ts` (search `FLUSH_MS` and `scroll
+lag`). The 2026-12-10 fix is not: the wrap tests hold what `wrap` returns, not how long it takes, and a timing
+test would be flaky on a loaded machine, so `draw_cost.mjs` is its only check.
+
 Two changelogs. `CHANGELOG.pre-release.md` is the development record from before the first publish,
 review provenance and all; it stays in the repository and does not ship. `CHANGELOG.md` records
 changes from the first public release on, and until then holds only `[Unreleased]`.
