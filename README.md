@@ -56,17 +56,26 @@ optional; what they add is under [Hooks](#hooks).
 
 ### Upgrade
 
-Install the new tarball the same way. If you installed the hooks, run `agent-pane hooks install`
-again after every upgrade. Under umask 002, install with `umask 022` first, or the hooks install
-refuses the group-writable copy (it prints the `chmod` that fixes it). An entry pins the code it was installed with, and an upgraded package
-doesn't match it, so the hooks do nothing until you do. The same goes after `brew upgrade node`, or
-after removing the nvm version they were installed with.
+Install the new tarball the same way. An entry pins the code it was installed with, and an upgraded
+package doesn't match it, so the hooks do nothing until they are pinned again. The dashboard and
+`follow` say so: `version changed · h re-pins hooks`, and `h` re-pins them through the same checks as
+`hooks install`. Nothing re-pins them unasked, because the version is something the package says about
+itself: code changed by anyone who can write the package, with a new build stamp written beside it, looks
+like an upgrade, and the same offer appears. If you did not just upgrade, don't press it; find out what
+changed. Under umask 002, install with `umask 022` first: a group-writable copy is one `hooks install`
+refuses, so the view offers nothing and says `hooks refused: package writable by its group or others`
+instead. Check that you made it so before running the `chmod` that `agent-pane hooks install` prints:
+another account in your group could have written it. Only
+entries this same install wrote are offered a re-pin: after `brew upgrade node`, or after removing the
+nvm version they were installed with, the entries name a `node` that is gone, the view shows
+`hooks: off · h installs them`, and `h` (or `agent-pane hooks install`) installs them again.
 
 Install re-pins only when the version changed. Every pre-release build is `0.0.0`, so the build
 stamps itself: `npm run build` writes `dist/build-stamp.js`, a digest of what it built (with the
 commit in front, for reading), and install pins it after the version (`ver=0.0.0+b72fa08.98c3ff43ff50`
 in `settings.json`). A new build is therefore a new version, and `agent-pane hooks install` re-pins it,
-keeping the spools. Code changed in place keeps the old stamp, and install refuses it: look at what
+keeping the spools; so does `h`, as above. Code changed in place keeps the old stamp, and install
+refuses it, and the view says `hooks refused` with no offer: look at what
 changed it. To pin it anyway, run `agent-pane hooks uninstall`, then `agent-pane hooks install`.
 Uninstall also removes every spool, so the pane forgets the prompts and session ends recorded until
 then; the transcripts, and so the panes, are untouched.
@@ -145,7 +154,8 @@ what the pane shows, never what the session does.
 | `↑` `↓`, the wheel | move the cursor over sessions, the headless row and the ended fold |
 | `⏎` | enter the session; on the headless row or the fold, open or shut it |
 | `esc` | inside a session, with no pane or key open: back to the list |
-| `?` | what every mark and word on the list means; the next key puts it away, and `q` still quits |
+| `?` | what every mark and word on the list means; the next key but `h` puts it away, and `q` still quits |
+| `h` | with `hooks: off · h installs them` or `new version · h re-pins hooks` in the header: install or re-pin the hooks (see [Hooks](#hooks)) |
 | `q`, ctrl-c | quit |
 
 **What waits on you.** `WAITING ON YOU` holds the sessions asking and those whose turn it is; with
@@ -229,7 +239,8 @@ NO_COLOR=1 agent-pane follow           # no colour at all
 | `⏎` | open the cursor's pane at the full width, the others as rows below it |
 | `esc` | back to the grid |
 | `↑` `↓`, the wheel, `PgUp` `PgDn` or space | scroll an open pane, the wheel a line per turn; `↓ 12 more` on its bottom edge says what is below |
-| `?` | show the strips' key over the grid's top row, where no row is free for it; any other key puts it away |
+| `?` | show the strips' key over the grid's top row, where no row is free for it; any other key but `h` puts it away |
+| `h` | with `hooks: off · h installs them` or `new version · h re-pins hooks` on the view line: install or re-pin the hooks (see [Hooks](#hooks)) |
 | `q`, ctrl-c | quit |
 
 It draws in the terminal's alternate screen, and `q` or ctrl-c gives the terminal back. The wheel
@@ -413,11 +424,17 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 |---|---|
 | `main ⏸ BLOCKED 20s` | a prompt in the main thread, which has no pane; shown ahead of anything else (see [Hooks](#hooks)) |
 | `⚠ 2 elsewhere` | in a session entered from the dashboard: other listed sessions are asking. It follows `main ⏸ BLOCKED` and comes before any notice. They are at the top of the list, which `esc` returns to once no pane is open |
-| `no hooks` | no hook entry is installed, so `BLOCKED` can't show, and a session's end shows only when its transcript records one (see [Hooks](#hooks)). It shows with or without a subagent: the hooks speak for the main thread too |
+| `version changed · h re-pins hooks` | the hooks don't run: the package is a different version from the one they were pinned to. After an upgrade you made, `h` re-pins them; otherwise find out what changed it (see [Upgrade](#upgrade)) |
+| `hooks not re-pinned: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
+| `hooks: off · h installs them` | no hook entry is installed, so `BLOCKED` can't show, and a session's end shows only when its transcript records one (see [Hooks](#hooks)). `h` runs `agent-pane hooks install`, with its checks, and the line goes. It shows with or without a subagent: the hooks speak for the main thread too |
+| `no hooks · they need a global install` | the same, from a copy that can't install them (`npx`, a linked checkout): install the package with `npm install -g` |
+| `no hooks · <reason>`, `⚠ hooks refused: <reason>` | this copy is one `hooks install` refuses (writable by its group or others, owned by another user, inside a git work tree), so nothing is offered; `agent-pane hooks install` says it in full, with the fix. Before you apply that fix, make sure you are the one who changed it |
+| `no hooks` | the same as `hooks: off`, in a view that was given no hook state to offer from |
+| `hooks not installed: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks outdated: …` | the entry is in an older format and still runs |
 | `n themes overridden` | see [Themes](#themes) |
 | `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
-| `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, so the hooks do nothing. Expected after an upgrade (see [Upgrade](#upgrade)); otherwise find out what changed it |
+| `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, and its version did not change, so the hooks do nothing and no re-pin is offered: find out what changed it (see [Upgrade](#upgrade)) |
 | `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file. The hooks still run that `node` on every prompt until you act: after `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
 | `⚠ hooks silent: a prompt wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
 | `⚠ hooks failed to record 3m ago: a BLOCKED or the end may be missing` | a hook could not write a line it was due, this long ago (see [Hooks](#hooks)). This session's failures show whatever their age; one that named no session shows only when newer than the view |
@@ -492,10 +509,19 @@ name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool in
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
 account or API key is needed. A session
-already running when you install may not get the hooks until it restarts, and if it doesn't, its first
-answered prompt shows `hooks silent`. A hook added mid-session to a project's `settings.local.json` did
-take effect at once (a `PostToolUse` hook, print mode, Claude Code 2.1.316), but
-`~/.claude/settings.json`, these two hooks and an interactive session weren't tried.
+already running when you install gets the hooks on its next prompt, with no restart: a hook added to
+`~/.claude/settings.json` mid-session fired on that session's next prompt (an interactive session,
+measured 2026-12-12). If one doesn't, its first answered prompt shows `hooks silent`.
+
+With no hooks installed, the dashboard and `follow` offer them: the header or view line says
+`hooks: off · h installs them`, and `h` runs the same install as `agent-pane hooks install`, with the
+same checks and refusals; a refusal prints its reason once you quit. The offer is made only from a copy
+that is the running `node`'s global install. From `npx` the line says a global install is needed, since
+install refuses that copy. A global install that `hooks install` would refuse (group-writable, owned by
+another user, inside a work tree) is offered nothing either: the line names the refusal, and
+`agent-pane hooks install` prints it in full with what fixes it. Nothing is installed without the key, and only a key pressed on its own
+counts: an `h` in pasted text does nothing. The offer never writes `settings.json` on its own, and
+neither does anything else in the views; nor does `sessions`.
 
 Spools untouched for seven days are removed by whatever reads them: by `follow` when it starts, and
 by the dashboard once it has listed the sessions, then hourly. A reader first marks what it shows as
@@ -569,7 +595,14 @@ Homebrew makes group-writable for `admin`. Install cannot tell who is in that gr
 
 Running install again over our entry re-pins only when the package's version changed since the last
 pin. The same version with different code is refused, since re-pinning would bless whatever changed
-it. A pre-release build is the same version as the last one: see [Upgrade](#upgrade). Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
+it. `h` in the dashboard and `follow` re-pins on the same terms, when you press it, and only entries
+that name this same install. The version it compares is the package's own claim, so a writer who can
+change the package can also write a new build stamp and get the offer; the offer is what keeps you between
+that writer and a re-pin, so press it only after an upgrade you made. Two limits remain. An edit made
+after a real upgrade and before you press `h` rides that upgrade's offer, and nothing here can tell it
+apart; `hooks install` by hand has the same gap. And `h` is read as a key only when it arrives alone,
+which stops a paste, but not something that can type into your terminal (`tmux send-keys`, say), which
+could run `hooks install` itself. A pre-release build is the same version as the last one: see [Upgrade](#upgrade). Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
 refuse to let an agent run `hooks install`, as self-modification: run it yourself, or approve it.
 
 ## Hardening (optional)

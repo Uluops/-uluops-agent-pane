@@ -48,6 +48,18 @@ const HOOK_SILENT: ViewNotice = { kind: 'drift', text: "hooks silent: a prompt w
  *  terminal close), but no census covers every end reason, so a lost `SessionEnd` may still be an end's only record.
  *  It says how long ago the latest was, so a later loss shows as a fresh one, not as the old notice. */
 const hookFailed = (ago: string): ViewNotice => ({ kind: 'drift', text: `hooks failed to record ${ago} ago: a BLOCKED or the end may be missing` });
+/** D314 (1): no hooks, and this copy can install them: `h` does what `agent-pane hooks install` does. */
+const HOOKS_OFFER: ViewNotice = { kind: 'hooks', text: 'hooks: off · h installs them' };
+/** D314 (1): no hooks, and this copy is not a global install (an `npx` copy), which `hooks install` refuses. */
+const HOOKS_NEED_GLOBAL: ViewNotice = { kind: 'hooks', text: 'no hooks · they need a global install' };
+/** D314 (1): `h` was pressed and the install refused or failed; its own words wait until the view has quit. */
+const HOOKS_NOT_INSTALLED: ViewNotice = { kind: 'hooks', text: 'hooks not installed: the reason prints when you quit' };
+/** D314, re-pin offered (review run #45): the hooks don't run, and the entries are this install's at another
+ *  version, so `h` re-pins them. A fault, like `refused`: `BLOCKED` is lost until it is pressed. A forged build
+ *  stamp shows this too, which is why it is offered and never done unasked. */
+const HOOKS_REPIN: ViewNotice = { kind: 'drift', text: 'version changed · h re-pins hooks' };
+/** D314: `h` was pressed to re-pin and it was refused; its words wait until the view has quit. */
+const HOOKS_NOT_REPINNED: ViewNotice = { kind: 'drift', text: 'hooks not re-pinned: the reason prints when you quit' };
 /** D154: an entry in the old format. Information, like `no hooks`: it still runs. */
 const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run agent-pane hooks install' };
 /** How long the notice slot holds one notice before it turns to the next (D131). */
@@ -64,6 +76,8 @@ export interface FollowOptions {
   readonly depth?: Depth;
   /** What the install looks like now: read from the signature in settings, never from an empty spool (§5.3). */
   readonly hooks?: HookWatch;
+  /** What `h` can do from this copy (D314). Absent, no offer: `no hooks` as before. */
+  readonly hookOffer?: HookOffer;
   /** Themes loaded at start (§8.4.2), user ones first in `resolve`'s order. Absent, every agent takes its archetype. */
   readonly themes?: readonly Candidate[];
   /** What loading skipped, already worded (§7.5). */
@@ -97,6 +111,23 @@ export function viewOf(read: BodyRead, stopped: boolean, asked?: Source): Report
   return { label, lines: cleanBody(text) };
 }
 
+/**
+ * What `h` can do from this copy (D314 (1)), decided once at start from provenance (§5.2): `ready`, it runs
+ * `hooks install`'s own checks and write; `global`, this copy is not the running node's global install (an
+ * `npx` cache), so it is not offered and the line says what is needed. Absent, `no hooks` as before: a
+ * copy refused for another reason is `hooks install`'s to explain.
+ */
+export type HookOffer =
+  | {
+      readonly kind: 'ready';
+      readonly install: () => { readonly ok: true } | { readonly ok: false; readonly text: string };
+      /** The version our entries carry when they are this install's at another version: a re-pin `h` may offer. */
+      readonly upgrade?: () => string | undefined;
+    }
+  | { readonly kind: 'global' }
+  /** `hooks install` would refuse this copy: no offer, and `reason` names why (review run #46). */
+  | { readonly kind: 'refused'; readonly reason: string };
+
 /** The install as a view reads it: its state now, when it was installed, and the failures its hooks
  *  recorded (D151, D216). */
 export interface HookWatch {
@@ -114,17 +145,98 @@ export interface HookWatch {
  */
 export class Surround {
   private hookState: HookState = 'none';
+  /** What the last `h` was refused with, kept for the CLI to print once the terminal is back. */
+  private refusedWith: string | null = null;
+  /** The version our `refused` entries carry when they are this install's at another one: `h` re-pins them. */
+  private upgradeFrom: string | undefined;
 
   constructor(
     private readonly hooks: HookWatch | undefined,
     private readonly versions: FollowOptions['versions'],
     /** Wall time the view started: a machine-wide marker older than it may be another session's, or another day's. */
     readonly openedAt: number,
+    private readonly offer?: HookOffer,
   ) {}
+
+  /**
+   * Reads the hook state, and what `h` could do with it. The upgrade check reads settings and package.json,
+   * so it runs when the state turns `refused`, not every tick. Hooks of ours that run (`ok`, `drift`,
+   * `outdated`) clear a refusal kept from an earlier `h`: the problem it named is gone (review run #45, L5).
+   */
+  private refresh(): void {
+    if (this.hooks === undefined) return;
+    const before = this.hookState;
+    this.hookState = this.hooks.state();
+    if (this.hookState !== 'refused') this.upgradeFrom = undefined;
+    else if (before !== 'refused' && this.offer?.kind === 'ready') this.upgradeFrom = this.offer.upgrade?.();
+    if (this.hookState === 'ok' || this.hookState === 'drift' || this.hookState === 'outdated') this.refusedWith = null;
+  }
+
+  /**
+   * `h` (D314): installs the hooks when there are none of ours, or re-pins them when they are this install's at
+   * another version, and this copy can. The state is read first, not taken from the last tick, so another
+   * process's install since is seen (review run #45, L4), and again after, so the header turns at once. With
+   * hooks in any other state it does nothing: drift, a same-version `refused` and outdated each have their own
+   * words, and `hooks install` is the deliberate act for those. A throw is caught and kept as the refusal: a key
+   * must not end the view.
+   */
+  installHooks(): void {
+    const offer = this.offer;
+    if (offer?.kind !== 'ready') return;
+    this.refresh();
+    // Asked again on the press: entries rewritten while they stayed `refused` are judged as they are now (run #46, A5).
+    if (this.hookState === 'refused') this.upgradeFrom = offer.upgrade?.();
+    if (!this.offerable && !this.repinnable) return;
+    let done: ReturnType<typeof offer.install>;
+    try {
+      done = offer.install();
+    } catch {
+      done = { ok: false, text: 'hooks not changed: a file this needs could not be read or written; run agent-pane hooks install to see it fail in full' };
+    }
+    // Read as a new state, so a re-pin that left the entries `refused` checks its upgrade again. Then the outcome,
+    // after the read, which would drop a refusal if the hooks run.
+    this.hookState = 'none';
+    this.refresh();
+    this.refusedWith = done.ok ? null : done.text;
+  }
+
+  /** No hooks of ours: none at all, or entries whose files are gone, the two states `no hooks` names. */
+  private get offerable(): boolean {
+    return this.hookState === 'none' || this.hookState === 'dead';
+  }
+
+  /** `refused` entries this install wrote at another version: a re-pin `h` may offer. */
+  private get repinnable(): boolean {
+    return this.hookState === 'refused' && this.upgradeFrom !== undefined;
+  }
+
+  /** The words for no hooks: the offer, what it needs, or what the last `h` met. Empty with hooks of ours. */
+  noHooks(): ViewNotice[] {
+    if (!this.offerable) return [];
+    if (this.refusedWith !== null) return [HOOKS_NOT_INSTALLED];
+    if (this.offer?.kind === 'ready') return [HOOKS_OFFER];
+    if (this.offer?.kind === 'global') return [HOOKS_NEED_GLOBAL];
+    if (this.offer?.kind === 'refused') return [{ kind: 'hooks', text: `no hooks · ${this.offer.reason}` }];
+    return [NO_HOOKS];
+  }
+
+  /** The words for `refused`: the re-pin offer when it is an upgrade of this install, D150's alarm otherwise. */
+  refusedNotices(): ViewNotice[] {
+    if (this.hookState !== 'refused') return [];
+    // This copy is one install refuses: that is why the hooks don't run, whatever else changed (run #46, A1).
+    if (this.offer?.kind === 'refused') return [{ kind: 'drift', text: `hooks refused: ${this.offer.reason}` }];
+    if (!this.repinnable) return [HOOK_REFUSED];
+    return [this.refusedWith !== null ? HOOKS_NOT_REPINNED : HOOKS_REPIN];
+  }
+
+  /** The last `h`'s refusal, in `hooks install`'s words; null when none, or the hooks have run since. */
+  get installRefused(): string | null {
+    return this.refusedWith;
+  }
 
   /** Reads the hook state and polls the version labels, once per tick. */
   tick(): void {
-    if (this.hooks !== undefined) this.hookState = this.hooks.state();
+    this.refresh();
     this.versions?.poll();
   }
 
@@ -172,10 +284,10 @@ export function machineNotices(surround: Surround, wallMs: number): ViewNotice[]
   const failedAt = machine !== undefined && machine >= surround.openedAt ? machine : undefined;
   return [
     ...(state === 'drift' ? [HOOK_DRIFT] : []),
-    ...(state === 'refused' ? [HOOK_REFUSED] : []),
+    ...surround.refusedNotices(),
     ...(state === 'outdated' ? [HOOK_OUTDATED] : []),
     ...(failedAt === undefined ? [] : [hookFailed(age(Math.max(0, Math.floor((wallMs - failedAt) / 1000))) ?? '0s')]),
-    ...(state === 'none' || state === 'dead' ? [NO_HOOKS] : []),
+    ...surround.noHooks(),
   ];
 }
 
@@ -230,7 +342,7 @@ export class Follower implements View {
     const binding = pipeline.binding;
     this.ui = seed.ui ?? {};
     this.ownSurround = seed.surround === undefined;
-    this.surround = seed.surround ?? new Surround(options.hooks, options.versions, (options.clock ?? Date.now)());
+    this.surround = seed.surround ?? new Surround(options.hooks, options.versions, (options.clock ?? Date.now)(), options.hookOffer);
     this.label = options.label === undefined ? binding.label : clean(options.label, LABEL_CAP);
     this.depth = options.depth ?? 'none';
     this.looks = { layout: options.plain === true ? { ...DEFAULT_LAYOUT, voice: false } : DEFAULT_LAYOUT, themes: options.themes ?? [], archetypes: ARCHETYPES };
@@ -320,12 +432,12 @@ export class Follower implements View {
       // Information, not a fault. Shown whenever no signature is installed, with or without an agent
       // (D151): the hooks speak for the main thread too, since D147.
       ...(hookState === 'drift' ? [HOOK_DRIFT] : []),
-      ...(hookState === 'refused' ? [HOOK_REFUSED] : []),
+      ...this.surround.refusedNotices(),
       ...(hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       // A signature proves an install, not a running hook: the person's own answers are the witness (D151).
       ...(hookState === 'ok' && this.pipeline.silent(now, this.surround.installedAt()) ? [HOOK_SILENT] : []),
       ...(failedAt === undefined ? [] : [hookFailed(age(Math.max(0, Math.floor((wallMs - failedAt) / 1000))) ?? '0s')]),
-      ...(hookState === 'none' || hookState === 'dead' ? [NO_HOOKS] : []),
+      ...this.surround.noHooks(),
     ];
   }
 
@@ -345,6 +457,11 @@ export class Follower implements View {
    *  agent, off-screen ones too, in the list's order, so `→` goes to the row below it (D82, D173), and
    *  scrolls no further than `paint` drew. Before any frame, a key has nothing to act on. */
   press(action: Action): void {
+    // `h` needs no frame: what it installs is the machine's, not a pane's (D314).
+    if (action === 'hooks') {
+      this.surround.installHooks();
+      return;
+    }
     const last = this.last;
     if (last === null) return;
     const selected = this.ui.selected;
@@ -362,6 +479,11 @@ export class Follower implements View {
     // and each must start from where the one before it left the cursor.
     const cursor = this.ui.cursor !== undefined && this.ui.cursor !== null && drawn.includes(this.ui.cursor) ? this.ui.cursor : last.cursor;
     this.ui = interact({ ...this.ui, cursor, scroll }, action, ids, view);
+  }
+
+  /** The last `h`'s refusal, for the CLI to print after the view (D314). */
+  get installRefused(): string | null {
+    return this.surround.installRefused;
   }
 
   /** What the view has selected and where its cursor is, for tests and the shell. */

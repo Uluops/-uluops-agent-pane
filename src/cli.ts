@@ -6,7 +6,6 @@ import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { OwnerMember, OwnerRefusal, ProvenanceRefusal } from './install.js';
 
 const USAGE = `Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
                               the dashboard: sessions whose age reads 1h or less, or --since
@@ -54,58 +53,6 @@ const FAILURE_CAP = 400;
 
 /** Said beside a refusal when the session variable was set but no `claude` process started this one (D146). */
 const ENGINE_IGNORED_TEXT = 'CLAUDE_CODE_SESSION_ID was ignored: this was not started by that session (a tmux or screen server can carry it on)';
-
-/** Fixed text. Paths aren't echoed for a refusal: the one that failed may hold anything. */
-const NOT_INSTALLED: Readonly<Record<Exclude<ProvenanceRefusal, OwnerRefusal>, string>> = {
-  node_unresolved: 'the running node cannot be resolved',
-  node_layout: 'the running node is not <prefix>/bin/node',
-  not_global: "this copy is not the running node's own global install; install the package with that node's npm (npm install -g), then run that copy",
-  prefix_mismatch:
-    "npm installed this copy under a different prefix from the running node's; install it with the npm that came with this node, or use a node from nvm or nodejs.org",
-  cwd_work_tree: 'the node or package to install sits inside the git work tree you are running this from; run it again from a folder outside that tree, such as your home folder',
-  in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org, Homebrew)',
-  unsafe_path: 'the install path holds a shell metacharacter',
-};
-
-/**
- * Fixed text (D295), one per refusal and per thing that failed, since each is fixed differently. The
- * commands compute the path themselves, so none is echoed (D148). A group-writable install is the usual
- * result of umask 002 (Linux user-private groups), where installing again writes the same modes, so that
- * text says `chmod`, not reinstall (review run #44: the old single text sent the person round that loop).
- */
-const OWNER_REFUSED: Readonly<Record<OwnerRefusal, Readonly<Record<OwnerMember, string>>>> = {
-  foreign_owner: {
-    node: 'node is owned by another user, neither you nor root; use a node installed by you or by root (nvm, nodejs.org, Homebrew)',
-    package: 'this package is owned by another user, neither you nor root; install it again with npm install -g, as yourself or as root',
-  },
-  shared_writable: {
-    node: 'node can be written by its group or by others (usual under umask 002); run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
-    package:
-      'this package can be written by its group or by others (usual under umask 002); run chmod -R go-w "$(npm root -g)/@uluops/agent-pane", then install the hooks again',
-  },
-};
-
-function notInstalled(refused: { readonly refusal: ProvenanceRefusal; readonly member?: OwnerMember }): string {
-  const { refusal } = refused;
-  return refusal === 'foreign_owner' || refusal === 'shared_writable' ? OWNER_REFUSED[refusal][refused.member ?? 'package'] : NOT_INSTALLED[refusal];
-}
-
-/** Fixed text (D150): the entry's pin differs and its version doesn't, so something changed the code without a release. */
-// Ship run #27 (anxiety F1): this said "reinstall the package", which cannot help after a new build of
-// the same version, and every pre-release build is 0.0.0; it then sent every new build through uninstall,
-// which deletes every spool. D219 (Alex 2026-12-06, option A): a build's stamp is part of the version, so a
-// new build re-pins with no refusal, and what is left here is code changed under an unchanged stamp.
-const REPIN_REFUSED =
-  "the hook's code changed but its version and build stamp didn't, so this is not a new build; look at what changed it. To pin it anyway, run `agent-pane hooks uninstall` (it deletes every spool), then `agent-pane hooks install`";
-
-const SETTINGS_REFUSED = {
-  unparseable: 'settings.json is not valid JSON; nothing was changed',
-  not_object: 'settings.json is not a JSON object; nothing was changed',
-  unreadable: 'settings.json cannot be read; nothing was changed',
-  dangling_link: 'settings.json is a link to a missing file; nothing was changed',
-} as const;
-
-const SETTINGS_CHANGED = 'settings.json changed while installing; run it again';
 
 /** The package this code runs from: `dist/cli.js`'s parent folder. */
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -216,7 +163,8 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: hooks takes install or uninstall\n');
     return 2;
   }
-  const install = await import('./install.js');
+  const [install, run] = await Promise.all([import('./install.js'), import('./install_run.js')]);
+  const { SETTINGS_REFUSED, SETTINGS_CHANGED } = run;
   const path = install.settingsPath(process.env, homedir());
   const refuseRead = (read: ReturnType<typeof install.readSettings>): number => {
     if (!read.ok) process.stderr.write(`agent-pane: ${SETTINGS_REFUSED[read.reason]}\n`);
@@ -235,37 +183,14 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     process.stdout.write(`${change === 'written' ? 'hooks removed' : 'no agent-pane hooks were installed'}; ${removed} spool folders removed\n`);
     return 0;
   }
-  const checked = install.provenance(process.execPath, PACKAGE_DIR, process.cwd());
-  if (!checked.ok) {
-    process.stderr.write(`agent-pane: not installed: ${notInstalled(checked)}\n`);
-    return 2;
-  }
-  // Signing hashes `node` (up to ~119 MB on a static node), so settings are read after it: an edit made meanwhile is read,
-  // not overwritten. What is left is the gap writeSettings re-checks. The guard re-applies D295 to each
-  // file through the fd it hashes, so a file swapped in after `provenance` can't be pinned (run #44, M1).
-  let signature: ReturnType<typeof install.signatureOf>;
-  try {
-    signature = install.signatureOf(checked.target, install.ownerGuard);
-  } catch (error) {
-    if (!(error instanceof install.OwnerRefused)) throw error;
-    process.stderr.write(`agent-pane: not installed: ${notInstalled(error)}\n`);
-    return 2;
-  }
-  const command = install.commandOf(checked.target, signature);
-  const read = install.readSettings(path);
-  if (!read.ok) return refuseRead(read);
-  if (install.repinRefused(read.value, signature)) {
-    process.stderr.write(`agent-pane: not installed: ${REPIN_REFUSED}\n`);
-    return 2;
-  }
-  const change = install.writeSettings(read, install.withOurs(read.value, command));
-  if (change === 'conflict') {
-    process.stderr.write(`agent-pane: ${SETTINGS_CHANGED}\n`);
+  const done = run.installHooks({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: process.cwd(), settings: path });
+  if (!done.ok) {
+    process.stderr.write(`agent-pane: ${done.text}\n`);
     return 2;
   }
   // Both paths passed SAFE_PATH, so they print as they are.
   process.stdout.write(
-    `${change === 'written' ? 'hooks installed' : 'hooks already installed'}: ${install.EVENTS.join(', ')} -> ${checked.target.script}\n` +
+    `${done.written ? 'hooks installed' : 'hooks already installed'}: ${install.EVENTS.join(', ')} -> ${done.script}\n` +
       'a file tool under auto can still rewrite settings or the install; the README names the deny rule that stops it\n',
   );
   return 0;
@@ -324,7 +249,9 @@ async function follow(args: readonly string[]): Promise<number> {
   const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
   const options: import('./tty.js').FollowOptions = { ...(label === undefined ? {} : { label }), ...(await looks(panes, given.has('--plain'))) };
   // One pipeline, one view over it (dashboard spec §3): the view's start and its hooks are its own.
-  const code = await drawn('follow', new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options), !given.has('--no-mouse'));
+  const follower = new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options);
+  const code = await drawn('follow', follower, !given.has('--no-mouse'));
+  saidAfter(follower);
   if (sweepFailed !== null) process.stderr.write(`agent-pane: ${(await import('./command.js')).sweepFailedText(sweepFailed)}\n`);
   return code;
 }
@@ -340,15 +267,23 @@ async function looks(panes: string, plain: boolean): Promise<import('./tty.js').
     import('./versions.js'),
   ]);
   const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
+  const { hookOffer: offerFor } = await import('./install_run.js');
+  const hookOffer = offerFor({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: process.cwd(), settings: (await import('./install.js')).settingsPath(process.env, homedir()) });
   const shipped = themes.loadThemes(realpathOrSelf(SHIPPED_THEMES), { source: 'shipped' });
   return {
     ...(plain ? { plain: true } : {}),
     depth: depthOf(process.env),
     hooks: watchHooks(process.env, homedir()),
+    ...(hookOffer === undefined ? {} : { hookOffer }),
     themes: [...own.themes, ...shipped.themes],
     themeNotices: themes.noticesOf([own, shipped]),
     versions: new versions.SpawnVersions(versions.spawnsPath(homedir()), versions.agentsRoot(homedir())),
   };
+}
+
+/** After the terminal is back: what the last `h` was refused with, in `hooks install`'s words (D314). */
+function saidAfter(view: { readonly installRefused: string | null }): void {
+  if (view.installRefused !== null) process.stderr.write(`agent-pane: ${view.installRefused}\n`);
 }
 
 /** A view has taken the terminal: `finish()` exits hard, since the view holds stdin open (§5.5). */
@@ -429,6 +364,7 @@ async function dashboard(args: readonly string[]): Promise<number> {
     }),
   });
   const code = await drawn('dashboard', view, call.mouse);
+  saidAfter(view);
   // After the terminal is restored, so it stays on screen (review run #76).
   if (view.sweepFailed !== null) process.stderr.write(`agent-pane: ${sweepFailedText(view.sweepFailed)}\n`);
   return code;

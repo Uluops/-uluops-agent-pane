@@ -67,6 +67,11 @@ test('keys: each key read whole, in order', () => {
   assert.deepEqual(keys('\u001b[5~\u001b[6~ '), ['page_up', 'page_down', 'page_down']);
   assert.deepEqual(keys('\r\n'), ['open', 'open']);
   assert.deepEqual(keys('q'), ['quit']);
+  assert.deepEqual(keys('h'), ['hooks'], 'D314: h is the first-run install');
+  assert.deepEqual(keys('hh'), [], 'review run #45: two at once is not a key press');
+  assert.deepEqual(keys('ship it\r'), ['page_down', 'open'], 'an h in pasted text does nothing; the rest still acts (the space is page down)');
+  assert.deepEqual(keys('\u001b[Ah'), ['up'], 'nor an h riding with another sequence');
+  assert.deepEqual(keys('H'), [], 'H is not: a caps-lock press installs nothing');
   assert.deepEqual(keys('Q\u0003'), ['quit', 'quit']);
 });
 
@@ -104,4 +109,9 @@ test('keys: a click, a release, a drag or a sideways wheel does nothing, and nev
   assert.deepEqual(keys('\u001b[M`!!\u001b[Ma!!'), ['up', 'down'], 'and its wheel scrolls');
   assert.deepEqual(keys('\u001b[M qqq'), ['quit'], 'a q after the report is a q');
   assert.deepEqual(keys('\u001b[M '), [], 'cut short, nothing');
+});
+
+test('D314: h leaves the cursor, an open pane, its scroll and the key as they were', () => {
+  const ui = { cursor: 'b', selected: 'b', scroll: 3, key: true };
+  assert.deepEqual(interact(ui, 'hooks', ['a', 'b'], { lines: 20, page: 5 }), ui);
 });

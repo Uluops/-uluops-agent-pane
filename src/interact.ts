@@ -3,7 +3,8 @@
 // had no room for. `view` is the open pane's painted line count and its page height: scroll is clamped
 // by what `paint` drew, never by a guess. Pure; the shell reads the keyboard and calls this.
 
-export type Action = 'next' | 'prev' | 'open' | 'close' | 'up' | 'down' | 'page_up' | 'page_down' | 'key';
+/** `hooks` is `h`, the first-run install (D314): the views act on it, and the fold leaves the cursor where it is. */
+export type Action = 'next' | 'prev' | 'open' | 'close' | 'up' | 'down' | 'page_up' | 'page_down' | 'key' | 'hooks';
 
 export interface Ui {
   /** The pane the cursor is on. Null or gone, it falls back to the first pane. */
@@ -23,9 +24,11 @@ export interface PaneShape {
   readonly page?: number;
 }
 
-/** `?` flips the grid's key; any other action, the wheel's too, puts it away (recorder spec §5.4). */
+/** `?` flips the grid's key; any other action, the wheel's too, puts it away, except `h`, which acts on the
+ *  machine's hooks and leaves the view as it was (recorder spec §5.4, D314). */
 export function interact(ui: Ui, key: Action, ids: readonly string[], view: PaneShape = {}): Ui {
   if (key === 'key') return { ...ui, key: ui.key !== true };
+  if (key === 'hooks') return ui;
   const { key: _shown, ...rest } = move(ui, key, ids, view);
   return rest;
 }
@@ -93,6 +96,7 @@ const SINGLE: Readonly<Record<string, Press>> = {
   '\n': 'open',
   ' ': 'page_down',
   '?': 'key',
+  h: 'hooks',
   q: 'quit',
   Q: 'quit',
   '\u0003': 'quit',
@@ -125,7 +129,9 @@ export function keys(chunk: string): Press[] {
     const char = chunk[n] as string;
     if (char !== '\u001b') {
       const press = Object.hasOwn(SINGLE, char) ? SINGLE[char] : undefined;
-      if (press !== undefined) out.push(press);
+      // `h` writes Claude Code's settings (D314), so it counts only pressed alone: an `h` in pasted text, or among
+      // other bytes a terminal sends, does nothing (review run #45, L2/A6).
+      if (press !== undefined && (press !== 'hooks' || chunk === 'h')) out.push(press);
       n += 1;
       continue;
     }

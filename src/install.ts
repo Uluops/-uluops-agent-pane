@@ -734,6 +734,26 @@ export function repinRefused(settings: Json, now: Signature): boolean {
   return oursIn(settings).some((e) => e.legacy !== true && e.node !== '' && e.signature.ver === now.ver && e.signature.pin !== now.pin);
 }
 
+/**
+ * D314 (2), the re-pin `h` offers after an upgrade: the version our entries carry, when every event has one,
+ * all in the `/2` format, all naming this `target` (the same `node`, the same package), and that version is
+ * not `ver`. Undefined otherwise, which leaves the entries as they are: another install's entries are a move,
+ * not an upgrade, and `hooks install` does that; a `/1` entry or one edited out of shape is the watch's to
+ * report. An entry hand-edited but still in shape, with a consistent version, is re-pinned when `h` is pressed,
+ * as `hooks install` by hand would (review run #45, L7). Stamps are digests, unordered, so "older" can only be
+ * read as "not this one": a downgrade is offered too. The same version with another pin is not due: `repinRefused`
+ * refuses it (D150, D219), and the view shows it `refused`. A stamp is self-declared, so a forged one reads as
+ * due: that is why the re-pin is offered, never run unasked (review run #45, A1/A2).
+ */
+export function upgradeDue(settings: Json, target: Pick<Target, 'script' | 'node'>, ver: string): string | undefined {
+  const found = oursIn(settings);
+  if (found.length < EVENTS.length) return undefined;
+  const [first] = found as [Parsed, ...Parsed[]];
+  const from = first.signature.ver;
+  const same = found.every((e) => e.legacy !== true && e.node !== '' && e.node === target.node && e.script === target.script && e.signature.ver === from);
+  return same && from !== '' && from !== ver ? from : undefined;
+}
+
 /** Our parsed entries, one per event that has one. An entry of ours that won't parse reads as drift. */
 function oursIn(settings: Json): Parsed[] {
   const hooks = settings['hooks'];

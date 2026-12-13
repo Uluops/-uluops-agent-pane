@@ -37,6 +37,65 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Hooks without the chore: `h` installs them, and re-pins them after an upgrade** (spec D314, PC-3; Alex
+  2026-12-12; review run #45; `src/install_run.ts` new, `src/cli.ts`, `src/tty.ts`, `src/dashboard.ts`,
+  `src/interact.ts`, `src/install.ts`). With no hooks of ours (state `none`, or `dead`: entries whose `node` or
+  package is gone, as after `brew upgrade node`), the dashboard header and `follow`'s view line say `hooks: off ·
+  h installs them` in place of `no hooks`, and `h` runs `hooks install`'s own checks and write. With entries of
+  this same install (both events, `/2`, the same `node` and package by path) pinned to another `version+stamp`,
+  the line says `version changed · h re-pins hooks` in place of `hooks refused`, and `h` re-pins them, keeping
+  the spools. The same version with other code keeps `hooks refused: code changed since install` with no offer
+  (D150, D219). From a copy that is not the running node's global install (an `npx` cache, a linked checkout) the
+  line reads `no hooks · they need a global install` and `h` does nothing. A global copy that provenance refuses
+  for another reason (group-writable under umask 002, another owner, inside a work tree) is offered nothing: the
+  line names the refusal, `no hooks · <reason>` or `hooks refused: <reason>`, in place of `code changed`, which is
+  not why (Alex 2026-12-12, review run #46). A refused `h` shows `hooks not installed` or `hooks not re-pinned`, `the reason
+  prints when you quit`; a throw from the install is caught as a refusal with fixed text, so a key never ends the
+  view. `h` counts only pressed alone: an `h` in pasted text, or riding with other bytes, does nothing. The state
+  is read on the press, not taken from the last tick, and a kept refusal is dropped once the hooks run. In the
+  dashboard `h` is handled before the list's key (which it leaves up) and before the entered row, which never
+  sees it. `hooks install`'s checks, write and texts moved from `cli.ts` to `src/install_run.ts` unchanged
+  (`installHooks`, `hookOffer`), so tests can hold them; its output is byte-identical.
+
+  **Readings ruled by Alex 2026-12-12 (recorded on the D314 row):** "older" `version+stamp` is "not this one"
+  (stamps are digests, unordered), so a downgrade is offered too; "a run of the CLI" is the dashboard and
+  `follow` (see below); `dead` entries get the install offer.
+
+  **The re-pin is offered, not automatic (Alex 2026-12-12, review run #45).** The first build re-pinned by itself
+  when the dashboard, `follow` or `sessions` started, with one stderr line. The circumvention review (A1/A2,
+  MEDIUM) showed what that cost: a build stamp is self-declared, so anyone who can write the global package can
+  edit `dist` and write any well-shaped stamp beside it, no version bump needed, and the next run pinned their code
+  and turned D150's `refused`, the person's one sign of tampering, into `ok`, with the line printed just before the
+  view took the screen. Checking the stamp's digest would not help: the same writer can compute it. It also made
+  `sessions`, a listing agents run, a writer of `settings.json` (A4), and moved the `hooks silent` window (A5).
+  Alex chose to offer the re-pin: every write of `settings.json` from the views is a key a person pressed, and a
+  forged stamp shows the offer rather than clearing the alarm. No command writes hooks unasked; `sessions` writes
+  nothing. **Rejected:** the automatic re-pin; keeping it automatic but visible (in the header, views only),
+  which leaves A1's blessing in place; keeping it as ruled with the cost written down.
+
+  **Review run #45 (general-purpose PROCEED 84, circumvention-forecaster HARDENED 76):** A1–A5 closed by the
+  change above. M1, the CLI wiring untested: the offer is now `hookOffer` in `src/install_run.ts`, tested on a
+  real global layout (install, upgrade named and re-pinned with the spool kept, same-stamp code change refused, an
+  `npx` copy told to install globally, another prefix's entries no upgrade, a group-writable build offered and
+  refused with its `chmod`); the one line wiring it into `looks()` and `saidAfter` stay untested (they need a
+  terminal). L1 (a false line on every run) went with the automatic re-pin. L2/A6, a pasted `h`: alone only. L3:
+  the comment now says `h` stops the view for two hashes of `node`, about two seconds on a static one. L4, L5 as
+  above. L6: README and the `interact` comment say `h` leaves the key up. L7: `upgradeDue`'s comment no longer
+  says a hand edit is the watch's to report. L8: the spec row's commit.
+
+  **Review run #46 (circumvention-forecaster, confirmation pass on the run #45 fixes, HARDENED 84):** no path
+  writes the hooks without `h` alone or `hooks install`; the A1–A5 class is closed. Its MEDIUM landed in the
+  previous round's own fix: run #45's build offered `h` to a copy provenance refuses, and when `h` was refused it
+  printed `chmod … go-w`. On a shared Mac another account in the `admin` group can edit a group-writable package;
+  the view then said `new version · h re-pins hooks`, and following the advice pinned that account's code, the
+  write D295 exists to refuse. Alex chose: `h` is offered only where `hooks install` would accept this copy, and a
+  refused copy's line names the refusal (`refusalWords`). **Rejected:** keeping the install offer for a refused
+  copy with no hooks (the same advice, before the first install); going back to no offer and `code changed`
+  (wrong about why). Also: the line says `version changed`, not `new version`, since the version is the package's
+  own claim (A3); `h` asks for the upgrade again on the press (A5). Stated in the README as limits, not fixed: an
+  edit made after a real upgrade rides its offer (A2), and something that can type a lone `h` into the terminal
+  is a key (A4), as it could type `hooks install`.
+
 - **The README documents the dashboard, and a test holds its usage block to `--help`** (dashboard spec DA-7, §7;
   review run #77; `README.md`, `src/cli.ts`, new `test/readme.test.ts`). `USAGE` leads with the dashboard's form,
   `agent-pane [--since <age>] [--plain] [--no-mouse]`, with the window's units; the exit codes move to a closing

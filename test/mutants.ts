@@ -43,6 +43,7 @@ const FINDINGS = 'src/findings.ts';
 const REPORT = 'src/report.ts';
 const SPOOL = 'src/spool.ts';
 const INSTALL = 'src/install.ts';
+const RUN = 'src/install_run.ts';
 const INGEST = 'src/ingest.ts';
 const TAIL = 'src/tail.ts';
 const BINDING = 'src/binding.ts';
@@ -8565,4 +8566,38 @@ function count(value: number): string {
     equivalent: `The held draw runs through \`guarded\`, which returns once the view is over, so a draw left queued writes nothing; the cancel only frees the timer, as \`pending\`'s does.`,
   },
   { file: TTY, name: `scroll lag: a resize skips an equal frame`, from: `  const onResize = guarded(() => {\n    lastRows = undefined;\n`, to: `  const onResize = guarded(() => {\n` },
+  // D314: the `h` offer (install, and since review run #45 the re-pin, offered and never automatic) and `upgradeDue`.
+  { file: INTERACT, name: `D314: h is no key`, from: `  h: 'hooks',\n`, to: `` },
+  { file: INTERACT, name: `D314: h moves the cursor`, from: `  if (key === 'hooks') return ui;\n`, to: `` },
+  { file: INTERACT, name: `run #45: an h among other bytes installs`, from: `(press !== 'hooks' || chunk === 'h')`, to: `true` },
+  { file: TTY, name: `D314: no offer is drawn`, from: `    if (this.offer?.kind === 'ready') return [HOOKS_OFFER];\n`, to: `` },
+  { file: TTY, name: `D314: an npx copy is offered h`, from: `    if (this.offer?.kind === 'global') return [HOOKS_NEED_GLOBAL];\n`, to: `    if (this.offer?.kind === 'global') return [HOOKS_OFFER];\n` },
+  { file: TTY, name: `D314: h installs over drift`, from: `    if (!this.offerable && !this.repinnable) return;\n`, to: `` },
+  { file: TTY, name: `D314: dead entries get no offer`, from: `    return this.hookState === 'none' || this.hookState === 'dead';`, to: `    return this.hookState === 'none';` },
+  { file: TTY, name: `D314: the state is read a tick later`, from: `    this.hookState = 'none';\n    this.refresh();\n`, to: `` },
+  { file: TTY, name: `D314: a refused h is forgotten`, from: `    this.refusedWith = done.ok ? null : done.text;`, to: `    this.refusedWith = null;` },
+  { file: TTY, name: `D314: a throwing install ends the view`, from: `    try {\n      done = offer.install();\n    } catch {`, to: `    try {\n      done = offer.install();\n    } finally {}\n    if (false) {` },
+  { file: TTY, name: `D314: the follower ignores h`, from: `    if (action === 'hooks') {\n      this.surround.installHooks();\n      return;\n    }\n    const last = this.last;`, to: `    const last = this.last;` },
+  { file: TTY, name: `run #45: h trusts the last tick`, from: `    if (offer?.kind !== 'ready') return;\n    this.refresh();\n`, to: `    if (offer?.kind !== 'ready') return;\n` },
+  { file: TTY, name: `run #45: a refusal outlives running hooks`, from: `    if (this.hookState === 'ok' || this.hookState === 'drift' || this.hookState === 'outdated') this.refusedWith = null;\n`, to: `` },
+  { file: TTY, name: `run #45: any refused is offered a re-pin`, from: `    return this.hookState === 'refused' && this.upgradeFrom !== undefined;`, to: `    return this.hookState === 'refused';` },
+  { file: TTY, name: `run #45: the upgrade is never asked`, from: `    else if (before !== 'refused' && this.offer?.kind === 'ready') this.upgradeFrom = this.offer.upgrade?.();\n`, to: `` },
+  { file: TTY, name: `run #45: the re-pin offer is not drawn`, from: `    return [this.refusedWith !== null ? HOOKS_NOT_REPINNED : HOOKS_REPIN];`, to: `    return [HOOK_REFUSED];` },
+  { file: TTY, name: `run #45: refused is not said`, from: `    if (!this.repinnable) return [HOOK_REFUSED];\n`, to: `    if (!this.repinnable) return [];\n` },
+  { file: DASH, name: `D314: the dashboard passes h to the row`, from: `    if (action === 'hooks') {\n      this.surround.installHooks();\n      return;\n    }\n    const inside = this.entered;`, to: `    const inside = this.entered;` },
+  { file: DASH, name: `D314: the dashboard has no offer`, from: `this.clock(), options.hookOffer);`, to: `this.clock());` },
+  { file: INSTALL, name: `D314: any version is due`, from: `return same && from !== '' && from !== ver ? from : undefined;`, to: `return same && from !== '' ? from : undefined;` },
+  { file: INSTALL, name: `D314: another node's entries are re-pinned`, from: `e.node !== '' && e.node === target.node && e.script`, to: `e.node !== '' && e.script` },
+  { file: INSTALL, name: `D314: another package's entries are re-pinned`, from: ` && e.script === target.script && e.signature.ver === from);`, to: ` && e.signature.ver === from);` },
+  { file: INSTALL, name: `D314: one event is enough`, from: `  if (found.length < EVENTS.length) return undefined;\n  const [first] = found as [Parsed, ...Parsed[]];\n  const from = first.signature.ver;`, to: `  if (found.length < 1) return undefined;\n  const [first] = found as [Parsed, ...Parsed[]];\n  const from = first.signature.ver;` },
+  { file: INSTALL, name: `D314: a /1 entry is due`, from: `found.every((e) => e.legacy !== true && e.node !== '' &&`, to: `found.every((e) => e.node !== '' || e.legacy === true) && found.every((e) => e.legacy === true ||` },
+  { file: INSTALL, name: `D314: mixed versions are due`, from: `e.script === target.script && e.signature.ver === from);`, to: `e.script === target.script);` },
+  { file: RUN, name: `run #45: an npx copy is offered an install`, from: `if (checked.refusal === 'not_global' || checked.refusal === 'prefix_mismatch') return { kind: 'global' };`, to: `if (checked.refusal === 'prefix_mismatch') return { kind: 'global' };` },
+  { file: RUN, name: `run #46: a refused copy is offered h`, from: `    return { kind: 'refused', reason: refusalWords(checked) };\n  }\n  const target = checked.target;`, to: `    return { kind: 'global' };\n  }\n  const target = checked.target;` },
+  { file: RUN, name: `run #46: the refusal is misnamed`, from: `      return \`\${what} writable by its group or others\`;`, to: `      return \`\${what} owned by another user\`;` },
+  { file: TTY, name: `run #46: a refused copy says code changed`, from: `    if (this.offer?.kind === 'refused') return [{ kind: 'drift', text: \`hooks refused: \${this.offer.reason}\` }];\n`, to: `` },
+  { file: TTY, name: `run #46: a refused copy with no hooks says only no hooks`, from: `    if (this.offer?.kind === 'refused') return [{ kind: 'hooks', text: \`no hooks · \${this.offer.reason}\` }];\n`, to: `` },
+  { file: TTY, name: `run #46: the press trusts the cached upgrade`, from: `    if (this.hookState === 'refused') this.upgradeFrom = offer.upgrade?.();\n`, to: `` },
+  { file: RUN, name: `run #45: the offer names no upgrade`, from: `        return read.ok ? install.upgradeDue(read.value, target, install.versionOf(where.packageDir)) : undefined;`, to: `        return undefined;` },
+  { file: RUN, name: `run #45: install skips the D150 refusal`, from: `  if (install.repinRefused(read.value, signature)) return { ok: false, text: \`not installed: \${REPIN_REFUSED}\` };\n`, to: `` },
 ];
