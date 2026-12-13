@@ -13,6 +13,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The in-session pane's scaffold, `plugin/`** (spec §11.1, unit R3-1; D313). A Claude Code plugin whose
+  `/agent-pane` command opens a pane, empty for now (`No agents in this session yet.`, fitted to the body by the
+  core's `fit`), only when asked. Adapter A fills it at R3-2. `npm run build:plugin` copies the core into
+  `plugin/hooks/core/` (build output, not committed), since a hooks module can import only its own plugin's
+  files: the value-import closure of `frame.js` (24 modules), with every declaration they name, derived by
+  walking imports, never typed. It refuses the copy and writes nothing when the closure imports `node:*` or a
+  package, holds an `import()`, or names a global the hooks runtime lacks; the runtime's globals are a copy of
+  Claude Code 2.1.316's (`scripts/plugin-runtime-globals.d.ts`), so a later build that drops one is caught only by
+  R3-6's typecheck against that build's types. Stated limit: `globalThis.process` is not caught (a test pins it).
+  `test/plugin-closure.test.ts` plants each refused case into a closure module of a copy of the real build, and
+  Node in a module outside the closure (`tail.js`), which must not refuse. The mutant runner's copy now carries
+  the two scripts, or its baseline would fail that test. Checked on 2.1.316: `claude plugin validate` passes
+  (LICENSE and icon warnings belong to R3-6), `claude plugin test` passes (the core loads in the hooks runtime;
+  the line fits at 96, 28 and 10 columns on all four surfaces), `tsc` passes against the engine's types, and
+  `/agent-pane` drew the pane docked in a real terminal session at 140 columns.
+
 - **The README opens with a quickstart** (checklist PC-4, for the npm channel PC-2 chose, D313). Two commands
   (`npm install -g @uluops/agent-pane`, `agent-pane`), what you will see, `h` for the hooks, that `auto` mode never
   asks so `⏸` never shows (the PC-1 census's most surprising cost), and `npx` to look first. It says the package is

@@ -11,3 +11,7 @@ dist-test/
 
 # Local Verdaccio opt-in (per-project, never commit)
 .npmrc
+
+# The plugin core is build output (npm run build:plugin); the engine writes the plugin types
+plugin/hooks/core/
+plugin/.claude-plugin/types/

@@ -28,7 +28,9 @@ and the finding and action marks; the version, model, epigraph, harness name and
 counted in go quieter. A pane with no theme, which is every pane until you
 add one, draws grey borders (see **Colour** under [Reading a pane](#reading-a-pane)). `agent-pane
 hooks install` adds `BLOCKED` and the session's end (not when it is killed with `SIGKILL`: see
-[Hooks](#hooks)). Not yet: shipped themes and `--host-surface`. Not published: it will go out
+[Hooks](#hooks)). Not yet: shipped themes and `--host-surface`, and the second front end, a pane
+inside a Claude Code session, which is a scaffold in `plugin/` that opens empty (see
+[The in-session pane](#the-in-session-pane)). Not published: it will go out
 restricted and unlicensed until it is polished. Claude Code on macOS and Linux only.
 
 ## Install
@@ -817,6 +819,27 @@ npm run test:mutants   # the hand mutants, on a temp copy: run when a stage chan
 The design spec lives in `uluops-specifications/specs/cross-repo/drafts/agent-panes/`, a private
 repository for now; build units are its §11. The `D` numbers in `CHANGELOG.pre-release.md` and in
 code comments are rows of its decision table.
+
+### The in-session pane
+
+`plugin/` is the second front end (spec §11.1, D313): a Claude Code plugin whose hooks module
+draws the pane beside the chat. A hooks module imports only its own plugin's files and has no
+Node, so the plugin carries a copy of the core, built from `src/`:
+
+```bash
+npm run build:plugin                 # build, then copy frame.js's import closure to plugin/hooks/core/
+claude plugin validate plugin        # what the engine would refuse
+claude plugin test plugin            # plugin/tests, run in the hooks runtime
+claude --plugin-dir "$PWD/plugin"    # a session with it loaded; then /agent-pane
+```
+
+`plugin/hooks/core/` is build output and is not committed. `build:plugin` derives what it copies
+by walking imports, and refuses, copying nothing, when the closure imports anything but its own
+files, holds an `import()`, or names a global the hooks runtime lacks (`Buffer`, `process`,
+`console`, `setTimeout`; the runtime's globals are in `scripts/plugin-runtime-globals.d.ts`,
+copied from Claude Code 2.1.316). A global read through `globalThis` is not caught.
+`test/plugin-closure.test.ts` holds those refusals. To type-check `plugin/`, Claude Code must have
+loaded it once (it writes `plugin/.claude-plugin/types/`), then `npx tsc -p plugin`.
 
 ### When scrolling lags
 

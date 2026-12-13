@@ -45,7 +45,8 @@
     "check:pack": "node scripts/check-pack.mjs",
     "test:mutants": "node scripts/mutants.mjs",
     "verify": "npm run typecheck && npm test && npm run check:pack",
-    "prepublishOnly": "npm run verify"
+    "prepublishOnly": "npm run verify",
+    "build:plugin": "npm run build && node scripts/build-plugin.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
