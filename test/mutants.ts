@@ -12,6 +12,7 @@ export interface Mutant {
 
 const NORMALIZE = 'src/normalize.ts';
 const ADAPTER = 'src/adapter_a.ts';
+const CATCH_UP = 'src/catch_up.ts';
 const FOLD = 'src/fold.ts';
 const SPREAD = 'src/spread.ts';
 const DERIVE = 'src/derive.ts';
@@ -8626,4 +8627,14 @@ function count(value: number): string {
   { file: ADAPTER, name: `R3-2: a step that spent nothing is an event`, from: `      if (!anything(spent)) return { carry, made: [] };\n`, to: `` },
   { file: ADAPTER, name: `R3-2: a blank end reason is kept`, from: `clean(event.reason || 'unknown', 60)`, to: `clean(event.reason, 60)` },
   { file: ADAPTER, name: `R3-2: the carry is changed in place`, from: `  return { agents: { ...carry.agents, [id]: agent } };`, to: `  (carry.agents as Record<string, AgentCarry>)[id] = agent;\n  return carry;` },
+  { file: CATCH_UP, name: `R3-3: a half-written last line is read`, from: `const end = input.text.lastIndexOf('\\n');`, to: `const end = input.text.length;` },
+  { file: CATCH_UP, name: `R3-3: a line that does not parse goes uncounted`, from: `      if (kinds.length === 0) skipped += 1;\n`, to: `` },
+  { file: CATCH_UP, name: `R3-3: the start goes unnamed`, from: `isStart(line) && joined !== undefined ? { ...base, joined } : base`, to: `base` },
+  { file: CATCH_UP, name: `R3-3: every line is named a start`, from: `isStart(line) && joined !== undefined ? { ...base, joined } : base`, to: `joined !== undefined ? { ...base, joined } : base`, equivalent: `normalize reads joined only where it makes agent_spawned, from a plain user line (spawned(), src/normalize.ts); on any other line it is never read, so no event changes. Kept to say the name is the start's alone, as Ingest's isStart has it.` },
+  { file: CATCH_UP, name: `R3-3: no message is marked with its last stamp`, from: `stages.push(id === undefined ? record : { ...record, message_last_ms: last.get(id) as number });`, to: `stages.push(record);` },
+  { file: CATCH_UP, name: `R3-3: a message is marked with its first stamp`, from: `    if (id !== undefined) last.set(id, lineTime(line));`, to: `    if (id !== undefined && !last.has(id)) last.set(id, lineTime(line));` },
+  { file: CATCH_UP, name: `R3-3: a finished agent is not finished`, from: `finished && input.metaMtimeMs !== undefined`, to: `false` },
+  { file: CATCH_UP, name: `R3-3: the finish comes after the lines`, from: `  const stages: (LineRecord | FinishedRecord)[] =\n    finished && input.metaMtimeMs !== undefined\n      ? [{ event: 'Finished', t_recv: input.metaMtimeMs / 1000, payload: { session_id: input.session, agent_id: input.agent } }]\n      : [];`, to: `  const stages: (LineRecord | FinishedRecord)[] = [];` },
+  { file: CATCH_UP, name: `R3-3: the carry is not carried`, from: `    carry = next.carry;\n    for (const event of next.events)`, to: `    for (const event of next.events)` },
+  { file: CATCH_UP, name: `R3-3: the cap is not $.fs.read's`, from: `export const TRANSCRIPT_CAP = 4 * 1024 * 1024;`, to: `export const TRANSCRIPT_CAP = 8 * 1024 * 1024;` },
 ];

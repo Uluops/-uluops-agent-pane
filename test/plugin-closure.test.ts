@@ -28,13 +28,13 @@ function build(at: { dist: string; out: string }) {
   return { status: r.status, stderr: r.stderr, files: existsSync(at.out) ? readdirSync(at.out).sort() : null };
 }
 
-test('R3-1: the real build copies the closure of frame.js and adapter_a.js (R3-2), and nothing the core does not run', () => {
+test('R3-1: the real build copies the closure of frame.js, adapter_a.js (R3-2) and catch_up.js (R3-3), and nothing the core does not run', () => {
   const r = build(planted(null, ''));
   assert.equal(r.status, 0, r.stderr);
   const files = r.files ?? [];
   const js = files.filter((f) => f.endsWith('.js'));
   // Not inert: the walk reached past frame.js's own imports (sanitize.js is two hops away, via paint.js).
-  for (const f of ['frame.js', 'cells.js', 'compose.js', 'paint.js', 'sanitize.js', 'adapter_a.js']) assert.ok(js.includes(f), `${f} copied`);
+  for (const f of ['frame.js', 'cells.js', 'compose.js', 'paint.js', 'sanitize.js', 'adapter_a.js', 'catch_up.js', 'gate.js']) assert.ok(js.includes(f), `${f} copied`);
   // The Node side of the package stays out (main spec §11.1 census, 2026-12-12).
   for (const f of ['tail.js', 'ingest.js', 'spool.js', 'safe_open.js', 'binding.js', 'report.js', 'themes.js', 'install.js', 'cli.js']) {
     assert.ok(!js.includes(f), `${f} not copied`);

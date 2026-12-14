@@ -1,14 +1,17 @@
 // R3-2 (main spec §11.1, D316; R3-0): a hot reload resets a hooks module's own variables and keeps `$.state`, so
 // the plugin keeps nothing it draws or writes anywhere else. `claude plugin test` cannot reload a module, so this
-// holds the source to it: every top-level statement of `register.tsx` is an import, a type, a function, or a
-// `const` bound to a value that cannot be changed in place (a literal, a function, an `atom(...)`, which is
-// frozen). A `let`, a `var`, or a `const` holding a `Map`, an array or an object literal is refused.
+// holds the source to it: every top-level statement of `register.tsx` and of each plugin file it imports
+// (`catch_up.ts`, R3-3) is an import, a type, a function, or a `const` bound to a value that cannot be changed in
+// place (a literal, a function, an `atom(...)`, which is frozen, or a regular expression without the `g` or `y`
+// flag, whose `lastIndex` nothing reads). A `let`, a `var`, or a `const` holding a `Map`, an array or an object
+// literal is refused.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
 
 const source = readFileSync(new URL('../../plugin/hooks/register.tsx', import.meta.url), 'utf8');
+const catchUpSource = readFileSync(new URL('../../plugin/hooks/catch_up.ts', import.meta.url), 'utf8');
 
 /** Each top-level statement that could hold state across hook calls, by its first line. */
 function heldState(text: string): string[] {
@@ -18,6 +21,8 @@ function heldState(text: string): string[] {
     if (init === undefined) return false;
     if (ts.isAsExpression(init) || ts.isSatisfiesExpression(init) || ts.isParenthesizedExpression(init)) return inert(init.expression);
     if (ts.isStringLiteral(init) || ts.isNumericLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) return true;
+    if (ts.isBinaryExpression(init)) return inert(init.left) && inert(init.right); // `4 * 1024 * 1024`
+    if (ts.isRegularExpressionLiteral(init)) return !/[gy][a-z]*$/.test(init.text.slice(init.text.lastIndexOf('/') + 1));
     if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) return true;
     return ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'atom';
   };
@@ -37,6 +42,19 @@ test('R3-2: register.tsx keeps no state of its own, so a hot reload loses nothin
   assert.deepEqual(heldState(source), []);
   // Not inert: it reads the real file's statements, the hooks among them.
   assert.match(source, /export const register: Register/);
+});
+
+test('R3-3: catch_up.ts keeps no state of its own either', () => {
+  assert.deepEqual(heldState(catchUpSource), []);
+  assert.match(catchUpSource, /export async function catchUpSession/);
+  // It reaches `$.state` only through the keeper register.tsx hands it.
+  assert.doesNotMatch(catchUpSource, /^import (?!type )[^\n]*from 'claude-code'/m);
+  assert.doesNotMatch(catchUpSource, /\$\.state\./);
+  assert.match(source, /import \{ catchUpSession, type Keeper \} from '\.\/catch_up\.js'/);
+});
+
+test('R3-3 control: a global regular expression is refused, a plain one is not', () => {
+  assert.deepEqual(heldState(`const A = /x/g\nconst B = /x/u\n`), ['const A = /x/g']);
 });
 
 test('R3-2 control: a module variable, a mutable const and a top-level call are each refused', () => {

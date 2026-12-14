@@ -13,6 +13,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Catch-up from transcripts: the in-session pane shows agents from before it loaded** (spec §11.1, unit R3-3;
+  D316). An agent that started before the plugin loaded, or before a hot reload, was never seen spawning, so
+  Adapter A holds nothing for it. `src/catch_up.ts` (pure, no Node) reads its transcript whole: each line through
+  the shape gate and `normalize` as `Ingest` reads it, start lines named from `meta.json`, assistant lines marked
+  with their message's last stamp over the whole read (D279), `finished` as a `Finished` record timed by
+  `meta.json`'s mtime and placed first, where `Ingest.poll` puts it, and a half-written last line left for the
+  next read. The plugin's reader (`plugin/hooks/catch_up.ts`) finds the session's `subagents` folder under
+  `$CLAUDE_CONFIG_DIR` or `~/.claude` by the slug of the session's root, then its cwd, then by listing the
+  project folders (a `/cd` moves the root, not the slug), and catches up every agent file at `session.start`
+  and again at the `turn.complete` of an agent Adapter A does not hold, re-reading only a file whose size or
+  time moved. One source per agent: a file whose agent is in Adapter A's roster is never read; a spawn of an
+  agent caught up before it starts that agent's events over; a catch-up that finishes after the spawn keeps
+  nothing. Refused and counted, never read: an agent file that lists as a link or not a regular file (a FIFO),
+  one whose resolved path is not its own spelling under the projects root, and a session folder that resolves
+  elsewhere. A file over 4 MiB (`$.fs.read`'s cap) is never read: its agent is kept as `over`, named from
+  `meta.json`, with no events, and the pane says `~ N over 4 MiB, not read here` and names `agent-pane`. The
+  reader holds no `$.state` of its own: the engine reads a state reference off the file that writes it, so
+  `register.tsx` keeps every value (a new `transcripts` value, `transcripts-1`) and hands the reader a keeper.
+  `build:plugin` copies the closure of `catch_up.js` too (26 modules).
+  Stated limits: the checks and the read are separate calls, so a link swapped in between is not caught; a
+  caught-up agent still running is current only as of the last catch-up (the load, or one of its turns'
+  ends), since an offset read does not exist; paths are joined with `/` (no Windows).
+  Exit checks: `test/catch-up.test.ts`: the events `catchUp` makes from `code-optimizer-5ce5fcb2.jsonl` and its
+  `meta.json` equal, event for event, what `Ingest` and `normalize` make from the same files (a changed line is
+  the control), every one passes the closed event schema, a half-written line waits and an unparsed one is
+  counted. `plugin/tests/catch-up.test.tsx` (hooks runtime, `$.fs` and `$.env` planted): agents from before the
+  load are shown and fold to their spend; a 4 MiB + 1 file is never read and gives the notice (a file at the cap
+  is read); a link, a FIFO, a file resolving elsewhere and a linked session folder are refused and never read;
+  an agent Adapter A holds is never read, one caught up and then spawned is counted once, and one that spawns
+  while its file is being read keeps only Adapter A's events; an unchanged file is not read again; a session
+  under another slug is found. `test/plugin-state.test.ts` holds `catch_up.ts` to no module state and no
+  `$.state` of its own. Live (2.1.316, tmux): a session that ran an Explore agent with no plugin, resumed with
+  it, showed the agent after `/agent-pane`, and `catchUp` on that real transcript equalled the follower's events.
+
 - **Adapter A: the in-session pane reads its agents from the engine** (spec §5.1, §11.1, unit R3-2; D316).
   `src/adapter_a.ts` is pure and has no Node, like `normalize`: one engine event and a carry in, the next carry and
   its event-0.3 events out, at the seam between `normalize` and `fold` (§4). `agent.spawn` gives `agent_spawned`
