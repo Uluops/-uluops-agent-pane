@@ -29,8 +29,8 @@ counted in go quieter. A pane with no theme, which is every pane until you
 add one, draws grey borders (see **Colour** under [Reading a pane](#reading-a-pane)). `agent-pane
 hooks install` adds `BLOCKED` and the session's end (not when it is killed with `SIGKILL`: see
 [Hooks](#hooks)). Not yet: shipped themes and `--host-surface`, and the second front end, a pane
-inside a Claude Code session, which is a scaffold in `plugin/` that opens empty (see
-[The in-session pane](#the-in-session-pane)). Not published: it will go out
+inside a Claude Code session, which in `plugin/` keeps each subagent's events but so far draws only
+how many it holds (see [The in-session pane](#the-in-session-pane)). Not published: it will go out
 restricted and unlicensed until it is polished. Claude Code on macOS and Linux only.
 
 ## Install
@@ -827,7 +827,7 @@ draws the pane beside the chat. A hooks module imports only its own plugin's fil
 Node, so the plugin carries a copy of the core, built from `src/`:
 
 ```bash
-npm run build:plugin                 # build, then copy frame.js's import closure to plugin/hooks/core/
+npm run build:plugin                 # build, then copy the import closure of frame.js and adapter_a.js to plugin/hooks/core/
 claude plugin validate plugin        # what the engine would refuse
 claude plugin test plugin            # plugin/tests, run in the hooks runtime
 claude --plugin-dir "$PWD/plugin"    # a session with it loaded; then /agent-pane
@@ -840,6 +840,14 @@ files, holds an `import()`, or names a global the hooks runtime lacks (`Buffer`,
 copied from Claude Code 2.1.316). A global read through `globalThis` is not caught.
 `test/plugin-closure.test.ts` holds those refusals. To type-check `plugin/`, Claude Code must have
 loaded it once (it writes `plugin/.claude-plugin/types/`), then `npx tsc -p plugin`.
+
+What the pane knows comes from the engine, not the transcripts (Adapter A, spec §5.1, D316):
+`src/adapter_a.ts` turns `agent.spawn`, `turn.start`, `turn.step`, `tool.call`, `turn.complete` and
+`session.end` into the same events `normalize` makes, and the plugin keeps them per agent in `$.state`
+(declared in `plugin/types/index.d.ts`), which outlives a hot reload. An agent that started before the
+plugin loaded is not read from the engine; reading those from their transcripts is not built yet (R3-3).
+The main thread is not an agent here. A hook that fails to record an event counts it and lets the
+spawn, tool call or turn go on.
 
 ### When scrolling lags
 

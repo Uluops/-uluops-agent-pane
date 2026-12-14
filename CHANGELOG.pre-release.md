@@ -13,6 +13,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Adapter A: the in-session pane reads its agents from the engine** (spec §5.1, §11.1, unit R3-2; D316).
+  `src/adapter_a.ts` is pure and has no Node, like `normalize`: one engine event and a carry in, the next carry and
+  its event-0.3 events out, at the seam between `normalize` and `fold` (§4). `agent.spawn` gives `agent_spawned`
+  (the agent type as its name, the description as its task, as `meta.json` gives them to `normalize`); a later
+  `turn.start` of the same agent is a wake; each `turn.step` gives a `token_delta` drawn as `normalize` draws a
+  message (D276/D279): at the response's first piece, spread from the request to its end; `tool.call` gives
+  `tool_call` start and end and `file_touched` for a file tool; `turn.complete` gives `agent_done` (interrupted
+  when aborted, after an `agent_error` on an API error) and, from the turn's usage, only what its steps did not
+  report, so a step lost to a reload mid-stream is still counted and a heard one never twice; `session.end` gives
+  `session_ended`. One source per agent: an agent whose spawn was not seen, the main loop, and the id `session`
+  make nothing, and every id carries `:A:`, so none can equal one of `normalize`'s and `fold`'s dedupe never merges
+  the two sources. `normalize` now exports `PATH_KEY`, `relative`, `collapse` and `modelOf` so the two share one
+  rule. The plugin (`plugin/hooks/register.tsx`) stamps each event with `$.clock.now()` and keeps each agent's
+  carry and events together as one `$.state` family member, plus a roster of ids and a fault count, declared in
+  `plugin/types/index.d.ts` (restated there, since the engine takes only a self-contained contract; `tsc` fails
+  when it drifts from the core, shown both ways). Every `$` call a hook makes is inside a guard that counts a fault
+  and lets the spawn, tool call or turn go on. The pane draws only how many agents it holds until R3-4.
+  `build:plugin` copies the closure of `adapter_a.js` too (25 modules).
+  Exit checks: `test/adapter-a.test.ts`: every kind passes the closed event schema (a grown key is refused); the
+  M1 equality per agent: engine events planted from `code-optimizer-5ce5fcb2.jsonl`'s own times fold to the facts
+  the transcript folds to through `ingest` and `normalize`, every fact but `start_t`, pinned rather than skipped:
+  the transcript writes two prompt lines at a spawn, 127 ms apart, and `normalize` starts at the second, while the
+  engine has one spawn (a changed step is the control); a turn's end with 0 to 3 of its steps heard totals the
+  turn; and a JSON round trip of the carry at every cut resumes the same events, the carry never changed.
+  `plugin/tests/adapter.test.tsx` (hooks runtime): a run reaches `$.state` through a mid-run `session.start`, a
+  stranger leaves nothing, a throwing clock fails no call and is counted. `test/plugin-state.test.ts` refuses
+  module-level state in `register.tsx` (a `let`, a mutable `const`, a top-level call), since the test kit cannot
+  reload a module. The mutant runner's copy carries `register.tsx` for that test.
+
 - **The in-session pane's scaffold, `plugin/`** (spec §11.1, unit R3-1; D313). A Claude Code plugin whose
   `/agent-pane` command opens a pane, empty for now (`No agents in this session yet.`, fitted to the body by the
   core's `fit`), only when asked. Adapter A fills it at R3-2. `npm run build:plugin` copies the core into

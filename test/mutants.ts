@@ -11,6 +11,7 @@ export interface Mutant {
 }
 
 const NORMALIZE = 'src/normalize.ts';
+const ADAPTER = 'src/adapter_a.ts';
 const FOLD = 'src/fold.ts';
 const SPREAD = 'src/spread.ts';
 const DERIVE = 'src/derive.ts';
@@ -8600,4 +8601,29 @@ function count(value: number): string {
   { file: TTY, name: `run #46: the press trusts the cached upgrade`, from: `    if (this.hookState === 'refused') this.upgradeFrom = offer.upgrade?.();\n`, to: `` },
   { file: RUN, name: `run #45: the offer names no upgrade`, from: `        return read.ok ? install.upgradeDue(read.value, target, install.versionOf(where.packageDir)) : undefined;`, to: `        return undefined;` },
   { file: RUN, name: `run #45: install skips the D150 refusal`, from: `  if (install.repinRefused(read.value, signature)) return { ok: false, text: \`not installed: \${REPIN_REFUSED}\` };\n`, to: `` },
+  // R3-2 (main spec §11.1, D316): Adapter A.
+  { file: ADAPTER, name: `R3-2: an agent whose spawn was not seen is read`, from: `carry.agents[id] : undefined;`, to: `carry.agents[id] : { name: 'unknown', task: '', cwd: '', turns: [], spent: {} };` },
+  { file: ADAPTER, name: `R3-2: a spawn heard twice starts twice`, from: `    if (known !== undefined) return { carry, made: [] };\n`, to: `` },
+  { file: ADAPTER, name: `R3-2: a turn's end counts its steps again`, from: `const left = less(spentOf(event.usage), agent.spent[event.turnId] ?? NONE);`, to: `const left = spentOf(event.usage);` },
+  { file: ADAPTER, name: `R3-2: a lost step's spend is dropped`, from: `if (anything(left)) made.push(`, to: `if (false) made.push(` },
+  { file: ADAPTER, name: `R3-2: a turn's steps are not summed`, from: `const sum = plus(known.spent[event.turnId] ?? NONE, spent);`, to: `const sum = spent;` },
+  { file: ADAPTER, name: `R3-2: an abort is not an interrupt`, from: `event.reason === 'aborted' ? { interrupted: true } : {}`, to: `{}` },
+  { file: ADAPTER, name: `R3-2: an API error is unsaid`, from: `  if (event.reason === 'error') made.push(`, to: `  if (false) made.push(` },
+  { file: ADAPTER, name: `R3-2: a wake is not read`, from: `known.turns.length === 0 ? [] :`, to: `true ? [] :` },
+  { file: ADAPTER, name: `R3-2: the spawn's own run is a wake`, from: `known.turns.length === 0 ? [] :`, to: `false ? [] :` },
+  { file: ADAPTER, name: `R3-2: a turn heard twice wakes twice`, from: `      if (known.turns.includes(event.turnId)) return { carry, made: [] };\n`, to: `` },
+  { file: ADAPTER, name: `R3-2: spend drawn at the step's end`, from: `const at = Math.min(Math.max(event.first, event.from), event.t);`, to: `const at = event.t;` },
+  { file: ADAPTER, name: `R3-2: a step's span is dropped`, from: `const span = { from_ms: Math.min(event.from, at), to_ms: event.t };`, to: `const span = {};` },
+  { file: ADAPTER, name: `R3-2: spend is estimated`, from: `accuracy: 'exact'`, to: `accuracy: 'estimated'` },
+  { file: ADAPTER, name: `R3-2: a path is carried whole`, from: `path: relative(path, agent.cwd)`, to: `path` },
+  { file: ADAPTER, name: `R3-2: no file is touched`, from: `  if (op !== undefined && typeof path === 'string' && path !== '') {`, to: `  if (false) {` },
+  { file: ADAPTER, name: `R3-2: ids lose the adapter's mark`, from: `:A:\${key}`, to: `:\${key}` },
+  { file: ADAPTER, name: `R3-2: a blank agent id is an agent`, from: `typeof id !== 'string' || id === '' || id === 'session'`, to: `typeof id !== 'string' || id === 'session'` },
+  { file: ADAPTER, name: `R3-2: the session member is an agent`, from: `typeof id !== 'string' || id === '' || id === 'session'`, to: `typeof id !== 'string' || id === ''` },
+  { file: ADAPTER, name: `R3-2: a blank type is a name`, from: `name: name === '' ? 'unknown' : name,`, to: `name,` },
+  { file: ADAPTER, name: `R3-2: a blank task is a summary`, from: `const task = agent.task !== '' ?`, to: `const task = true ?` },
+  { file: ADAPTER, name: `R3-2: a bad count is taken`, from: `Number.isFinite(n) && n > 0 ? Math.floor(n) : 0`, to: `Number.isFinite(n) ? n : 0` },
+  { file: ADAPTER, name: `R3-2: a step that spent nothing is an event`, from: `      if (!anything(spent)) return { carry, made: [] };\n`, to: `` },
+  { file: ADAPTER, name: `R3-2: a blank end reason is kept`, from: `clean(event.reason || 'unknown', 60)`, to: `clean(event.reason, 60)` },
+  { file: ADAPTER, name: `R3-2: the carry is changed in place`, from: `  return { agents: { ...carry.agents, [id]: agent } };`, to: `  (carry.agents as Record<string, AgentCarry>)[id] = agent;\n  return carry;` },
 ];

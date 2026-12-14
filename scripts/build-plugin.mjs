@@ -5,8 +5,8 @@
 // import this package from npm. It carries the compiled modules instead, built from the same `src/`
 // as the terminal dashboard, so the two front ends run one core.
 //
-// What is copied is derived, never typed: the value-import closure of `frame.js` (the modules that
-// run), and the declarations of those modules and every type they name (what `register.tsx` is type-checked against).
+// What is copied is derived, never typed: the value-import closure of the entries `register.tsx` imports,
+// `frame.js` and `adapter_a.js` (R3-2), the modules that run, and the declarations of those modules and every type they name (what `register.tsx` is type-checked against).
 // `import type` vanishes at compile time, so walking the compiled `.js` counts only what loads.
 //
 // The copy is refused, and nothing is written, when the closure would not run in a hooks module:
@@ -25,7 +25,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const ENTRY = 'frame';
+const ENTRIES = ['frame', 'adapter_a'];
 const HERE = dirname(fileURLToPath(import.meta.url));
 const GLOBALS = join(HERE, 'plugin-runtime-globals.d.ts');
 // Matched on the message, not a code list: the checker says "Cannot find name" under at least eleven
@@ -108,7 +108,7 @@ function undeclaredIn(dist, files) {
 const dist = resolve(arg('--dist', 'dist'));
 const out = resolve(arg('--out', 'plugin/hooks/core'));
 const refusals = [];
-const values = closureOf(dist, [`${ENTRY}.js`], '.js', refusals);
+const values = closureOf(dist, ENTRIES.map((e) => `${e}.js`), '.js', refusals);
 // Every module that runs gets its declarations, so the plugin can import any of them typed (`cells.js` is
 // a value import of `frame.js` that no declaration of `frame` names), with the types those declarations name.
 const types = closureOf(dist, values.map((f) => f.replace(/\.js$/, '.d.ts')), '.d.ts', refusals);
@@ -122,4 +122,4 @@ if (refusals.length > 0) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 for (const file of [...values, ...types]) copyFileSync(join(dist, file), join(out, file));
-console.log(`build-plugin: ${values.length} modules and ${types.length} declarations from ${ENTRY} copied to ${out}`);
+console.log(`build-plugin: ${values.length} modules and ${types.length} declarations from ${ENTRIES.join(' + ')} copied to ${out}`);
