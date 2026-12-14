@@ -29,6 +29,8 @@ function engine(on: On, agentId: string): Written {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: '5ce5fcb2-638e-4f47-8eee-b3a31d44f8ac' }))
   on('session.cwd', () => ({ value: '/repo' }))
+  // No home and no config folder: the catch-up from transcripts (R3-3) finds no store and writes nothing.
+  on('env.get', () => ({ value: undefined }))
   on('command.register', () => ({ value: { command: 'agent-pane' } }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.step', async function* (_, e) {

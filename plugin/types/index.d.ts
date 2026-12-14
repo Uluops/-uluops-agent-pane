@@ -28,17 +28,27 @@ export type PaneEvent = {
 }
 
 /** One agent's carry and the events Adapter A made for it, in the order made. The `session` member holds
- *  `session_ended` and no carry. Folding a member's events gives its facts. */
+ *  `session_ended` and no carry. An agent caught up from its transcript (R3-3) has no carry either, and its
+ *  events are `catchUp`'s. Folding a member's events gives its facts. */
 export type AgentLog = { carry: AgentCarry | null; events: PaneEvent[] }
 
 /** The agents Adapter A has seen spawn, in spawn order, and how many engine events it failed to take. */
 export type Roster = { ids: string[]; faults: number }
+
+/** One agent caught up from its transcript (R3-3, D316), at the size and time it was read. `over`: the file
+ *  was over 4 MiB and was not read, so its facts are unknown and it is drawn `~` with a notice. */
+export type Caught = { name: string | null; size: number; mtimeMs: number; over: boolean }
+
+/** The agents caught up from transcripts, by id; the session's `subagents` folder they were read from; and
+ *  how many agent files were refused at the last catch-up (a link, a FIFO, a path not its own). */
+export type Transcripts = { agents: Record<string, Caught>; folder: string | null; refused: number }
 
 declare module 'claude-code' {
   interface PluginState {
     'agent-pane': {
       roster: Shaped<Roster>
       agent: StateFamily<Shaped<AgentLog>>
+      transcripts: Shaped<Transcripts>
     }
   }
 }

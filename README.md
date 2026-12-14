@@ -29,7 +29,8 @@ counted in go quieter. A pane with no theme, which is every pane until you
 add one, draws grey borders (see **Colour** under [Reading a pane](#reading-a-pane)). `agent-pane
 hooks install` adds `BLOCKED` and the session's end (not when it is killed with `SIGKILL`: see
 [Hooks](#hooks)). Not yet: shipped themes and `--host-surface`, and the second front end, a pane
-inside a Claude Code session, which in `plugin/` keeps each subagent's events but so far draws only
+inside a Claude Code session, which in `plugin/` keeps each subagent's events (from the engine, or
+caught up from its transcript when it started before the plugin loaded) but so far draws only
 how many it holds (see [The in-session pane](#the-in-session-pane)). Not published: it will go out
 restricted and unlicensed until it is polished. Claude Code on macOS and Linux only.
 
@@ -827,7 +828,7 @@ draws the pane beside the chat. A hooks module imports only its own plugin's fil
 Node, so the plugin carries a copy of the core, built from `src/`:
 
 ```bash
-npm run build:plugin                 # build, then copy the import closure of frame.js and adapter_a.js to plugin/hooks/core/
+npm run build:plugin                 # build, then copy the import closure of frame.js, adapter_a.js and catch_up.js to plugin/hooks/core/
 claude plugin validate plugin        # what the engine would refuse
 claude plugin test plugin            # plugin/tests, run in the hooks runtime
 claude --plugin-dir "$PWD/plugin"    # a session with it loaded; then /agent-pane
@@ -845,8 +846,13 @@ What the pane knows comes from the engine, not the transcripts (Adapter A, spec 
 `src/adapter_a.ts` turns `agent.spawn`, `turn.start`, `turn.step`, `tool.call`, `turn.complete` and
 `session.end` into the same events `normalize` makes, and the plugin keeps them per agent in `$.state`
 (declared in `plugin/types/index.d.ts`), which outlives a hot reload. An agent that started before the
-plugin loaded is not read from the engine; reading those from their transcripts is not built yet (R3-3).
-The main thread is not an agent here. A hook that fails to record an event counts it and lets the
+plugin loaded, or before a reload, was never seen spawning, so it is caught up from its transcript
+instead (`src/catch_up.ts`, R3-3): read whole over `$.fs`, through the same shape gate and `normalize`
+the terminal dashboard uses, when the plugin loads and again when that agent's turn ends. Each agent has
+one source: an agent the engine reported is never read from its file. `$.fs.read` takes at most 4 MiB,
+so a larger transcript is not read at all: the pane counts its agent, marks it `~` and says that
+`agent-pane` in a terminal reads it. An agent file that is a link, a FIFO, or resolves anywhere but its
+own path under `~/.claude/projects` is refused. The main thread is not an agent here. A hook that fails to record an event counts it and lets the
 spawn, tool call or turn go on.
 
 ### When scrolling lags
