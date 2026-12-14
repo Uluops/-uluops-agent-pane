@@ -102,6 +102,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The in-session pane's catch-up and Adapter A, after review run #47** (tracker `-uluops-agent-pane`, run
+  #47: post-implementation with agentic-security-analyst at R3's first review point, spec §11.1).
+  - Catch-up no longer runs at `session.start`, whose hook the session's start waits on: it runs when the pane
+    is opened (`/agent-pane`) and at an unheld agent's `turn.complete`. `HookBudget` stops a hook's clock while
+    its `$` calls run, so nothing bounded the wait (agentic F1).
+  - A pass is bounded: at most 64 agent files and 32 MiB, newest first; the rest are counted (`unread`) and read
+    by the next pass. A folder planted with many files stalled the session and grew `$.state` (security F1). The
+    held values are read once a pass and the transcripts value written once (`Keeper.held`/`done`), not once per
+    file. `transcripts` is now `transcripts-2` (`unread` added); a value an older build wrote is read as empty.
+  - A tool call's start is recorded beside the call, not before it: the tool runs at once, and the end is still
+    taken after the start (agentic F1). A plugin test holds the start's state write until the tool has run, and
+    fails against the old order (shown).
+  - The root's and cwd's folders are tried before a folder a listing found earlier, so a listing match cannot
+    pin itself ahead of the session's own (agentic F4).
+  - The pane's text: every line fits a 28-column body whole (the VS Code dock cut the over-4 MiB notice before
+    its instruction), words lead, no backticks; and it now says what it counted and could not show: transcripts
+    over 4 MiB, files left for a later pass, refused files and faults, where it said nothing or "No agents".
+    `ui.render` guards its reads and a width that is not a number; `/agent-pane`'s registration counts a fault.
+  - A caught-up agent's name is cleaned and capped before it is kept (`nameOf`, `normalize`'s rule), not stored
+    raw in `$.state` (security O2). `usageOf` reads each counter as a number rather than casting the object.
+  - `messageOf`, `isStart` and the D279 marking moved to `src/lines.ts`, which `ingest` and `catch_up` share; the
+    copies were justified by `ingest`'s Node imports, which these helpers never needed (code-optimizer).
+  - Tests the review found missing: the re-read at an unheld agent's `turn.complete` (deleting it left every
+    test green); each `stat` refusal alone and a linked session folder at its own spelling; a session id that
+    fails its pattern, `$CLAUDE_CONFIG_DIR` and a linked projects root, an unsearchable project name; size-only
+    and time-only changes; the pass bounds; the catch-up equality over nine meta and text shapes (the no-meta
+    test had been passing on the finished meta, a defaulted parameter); lost blocks, a stopped source and a
+    usage line of another type counted; a file path deep enough to tell the cwd apart; prototype-key ids.
+    `README.md` no longer claims a per-agent `~` the pane does not draw yet, and names `$CLAUDE_CONFIG_DIR`.
+  - Left for later, recorded on run #47: the per-agent event log rewritten whole per event (to settle with
+    R3-4's reader), `PersistentMap`'s bucket collisions (shared with the follower), and the R3-5 design items
+    (D317's trust basis, `⏸` for unheld agents, reserved glyphs).
+
 - **Wheel scrolling no longer runs on after the wheel stops** (`src/tty.ts`; Alex 2026-12-12, from the dashboard
   into a session: the third scroll lag). Every key or wheel report drew a whole frame, about 17 KB at 200×60. A
   trackpad reports every 2 to 8 ms: in a pty, 600 reports wrote 166 frames, 2.7 MB, in 1.3 s. `descriptorScreen`

@@ -848,12 +848,20 @@ What the pane knows comes from the engine, not the transcripts (Adapter A, spec 
 (declared in `plugin/types/index.d.ts`), which outlives a hot reload. An agent that started before the
 plugin loaded, or before a reload, was never seen spawning, so it is caught up from its transcript
 instead (`src/catch_up.ts`, R3-3): read whole over `$.fs`, through the same shape gate and `normalize`
-the terminal dashboard uses, when the plugin loads and again when that agent's turn ends. Each agent has
-one source: an agent the engine reported is never read from its file. `$.fs.read` takes at most 4 MiB,
-so a larger transcript is not read at all: the pane counts its agent, marks it `~` and says that
-`agent-pane` in a terminal reads it. An agent file that is a link, a FIFO, or resolves anywhere but its
-own path under `~/.claude/projects` is refused. The main thread is not an agent here. A hook that fails to record an event counts it and lets the
-spawn, tool call or turn go on.
+the terminal dashboard uses, when you open the pane (`/agent-pane`) and again when that agent's turn
+ends. Never at the session's start, which waits for the plugin's hook. Each agent has one source: an agent
+the engine reported is never read from its file.
+
+Catch-up reads the session's folder under `$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects` when
+that is unset. One pass reads at most 64 agent files and 32 MiB, newest first, and leaves the rest for
+the next pass. `$.fs.read` takes at most 4 MiB, so a larger transcript is never read here; the terminal's
+`agent-pane` reads it by offset. An agent file that is a link, a FIFO, or resolves anywhere but its own
+path is refused, and so is a session folder that resolves elsewhere.
+
+Until R3-4 draws the agents, the pane shows a count, and says in words what it counted and could not
+show: transcripts too large to read, files left for a later pass, refused files, and events it failed
+to record. The main thread is not an agent here. A hook that fails to record an event counts it and lets
+the spawn, tool call or turn go on.
 
 ### When scrolling lags
 

@@ -148,7 +148,7 @@ const EVERY: EngineEvent[] = [
   { kind: 'spawn', t: T0, agentId: 'a1', toolUseId: 'toolu_p', subagentType: 'code-auditor', description: 'Audit\tthe  fold', cwd: '/repo' },
   { kind: 'turn_start', t: T0, agentId: 'a1', turnId: 'T1' },
   { kind: 'step', t: T0 + 900, from: T0 + 10, first: T0 + 300, agentId: 'a1', turnId: 'T1', index: 0, usage: USAGE },
-  { kind: 'tool', t: T0 + 900, agentId: 'a1', toolUseId: 'toolu_r', tool: 'Read', phase: 'start', input: { file_path: '/repo/src/fold.ts' } },
+  { kind: 'tool', t: T0 + 900, agentId: 'a1', toolUseId: 'toolu_r', tool: 'Read', phase: 'start', input: { file_path: '/repo/src/stage/fold.ts' } },
   { kind: 'tool', t: T0 + 950, agentId: 'a1', toolUseId: 'toolu_r', tool: 'Read', phase: 'end' },
   { kind: 'tool', t: T0 + 960, agentId: 'a1', toolUseId: 'toolu_b', tool: 'Bash', phase: 'start', input: { command: 'ls' } },
   { kind: 'tool', t: T0 + 990, agentId: 'a1', toolUseId: 'toolu_b', tool: 'Bash', phase: 'end' },
@@ -184,7 +184,9 @@ test('what each kind says: label, wake, file path, spend span, stops and the ses
     { agent: { name: 'code-auditor' }, task_summary: 'Audit the fold' },
   ]);
   assert.deepEqual(of('agent_spawned', 'a2'), [{ agent: { name: 'unknown' } }]);
-  assert.deepEqual(of('file_touched'), [{ path: 'src/fold.ts', op: 'read' }]);
+  // Three segments under the spawn's cwd: relative to the cwd it is `src/stage/fold.ts`; with no cwd,
+  // `relative` falls back to the last two (`stage/fold.ts`), so this tells the two apart (run #47).
+  assert.deepEqual(of('file_touched'), [{ path: 'src/stage/fold.ts', op: 'read' }]);
   assert.deepEqual(of('tool_call').map((d) => `${String(d['call_id'])}:${String(d['phase'])}`), ['toolu_r:start', 'toolu_r:end', 'toolu_b:start', 'toolu_b:end']);
   const tok = events.filter((e) => e.type === 'token_delta');
   assert.deepEqual(
@@ -265,4 +267,22 @@ test('a turn heard start twice (a hook chain run again) is one run: no wake, the
   const wakes = (events: readonly EngineEvent[]) => run([EVERY[0] as EngineEvent, ...events]).events.filter((e) => e.type === 'agent_spawned').length;
   assert.equal(wakes([start('T1', T0), start('T1', T0 + 1)]), 1);
   assert.equal(wakes([start('T1', T0), start('T2', T0 + 700_000), start('T2', T0 + 700_001)]), 2);
+});
+
+test('an id or a tool named like a prototype key is an own key, never an inherited one (run #47)', () => {
+  const events: EngineEvent[] = [
+    { kind: 'spawn', t: T0, agentId: 'constructor', toolUseId: 't', subagentType: 'code-auditor', description: '', cwd: '/repo' },
+    { kind: 'tool', t: T0 + 1, agentId: 'constructor', toolUseId: 'toolu_x', tool: 'toString', phase: 'start', input: { path: '/repo/a/b/c.ts' } },
+    { kind: 'tool', t: T0 + 2, agentId: 'constructor', toolUseId: 'toolu_x', tool: 'toString', phase: 'end' },
+    // Never spawned: `toString` is not an agent, whatever Object.prototype holds.
+    { kind: 'tool', t: T0 + 3, agentId: 'toString', toolUseId: 'toolu_y', tool: 'Read', phase: 'start', input: { file_path: '/repo/x.ts' } },
+  ];
+  const out = run(events).events;
+  assert.deepEqual(out.map((e) => [e.agent_instance_id, e.type]), [
+    ['constructor', 'agent_spawned'],
+    ['constructor', 'tool_call'],
+    ['constructor', 'tool_call'],
+  ]);
+  // `toString` is not a file tool: no file is touched for it.
+  assert.ok(!out.some((e) => e.type === 'file_touched'));
 });

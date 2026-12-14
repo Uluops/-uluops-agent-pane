@@ -10,6 +10,7 @@ import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
 import { SILENT_GRACE_MS, unrecordedAnswers, type MainCall, type MainFacts, type MainResult } from './derive.js';
 import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, type Doc, type Source } from './gate.js';
+import { isStart, marked, messageOf } from './lines.js';
 import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
 import { clean } from './sanitize.js';
@@ -150,13 +151,6 @@ interface Agent {
   unnamedStart?: Doc;
 }
 
-/** The message id of an assistant line, or undefined. */
-function messageOf(line: Doc): string | undefined {
-  if (line['type'] !== 'assistant') return undefined;
-  const message = line['message'];
-  const id = isDoc(message) ? message['id'] : undefined;
-  return typeof id === 'string' && id !== '' ? id : undefined;
-}
 
 /** Where the last assistant message of `lines` starts: its first line, `user` lines after it included.
  *  A message's lines are never split by another's (0 of 45,966, `spread_interval.py`). */
@@ -174,23 +168,7 @@ function lastMessageStart(lines: readonly Held[]): number {
   return first;
 }
 
-/** Each assistant line marked with its message's last stamp among `lines` (D279), in file order. */
-function marked(lines: readonly Held[]): LineRecord[] {
-  const last = new Map<string, number>();
-  for (const { record } of lines) {
-    const id = messageOf(record.line);
-    if (id !== undefined) last.set(id, lineTime(record.line));
-  }
-  return lines.map(({ record }) => {
-    const id = messageOf(record.line);
-    return id === undefined ? record : { ...record, message_last_ms: last.get(id) as number };
-  });
-}
 
-/** A plain user line: no tool_result in it. `normalize` decides what it means; this only joins. */
-function isStart(line: Doc): boolean {
-  return line['type'] === 'user' && !blocksOf(line).some((b) => b['type'] === 'tool_result');
-}
 
 const NOT_JSON = Symbol('not JSON');
 
@@ -760,7 +738,7 @@ export class Ingest {
     let cut = read.more ? lastMessageStart(lines) : lines.length;
     if (cut < lines.length && lines.slice(cut).reduce((sum, held) => sum + held.bytes, 0) > READ_BUDGET) cut = lines.length;
     agent.held = lines.slice(cut);
-    for (const record of marked(lines.slice(0, cut))) records.push(record); // A loop: a spread of a whole read's lines can overflow the stack.
+    for (const record of marked(lines.slice(0, cut).map((held) => held.record))) records.push(record); // A loop: a spread of a whole read's lines can overflow the stack.
   }
 
   private takeLine(agent: Agent, text: string, records: Held[]): void {

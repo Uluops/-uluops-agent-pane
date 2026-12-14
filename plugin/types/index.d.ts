@@ -39,9 +39,11 @@ export type Roster = { ids: string[]; faults: number }
  *  was over 4 MiB and was not read, so its facts are unknown and it is drawn `~` with a notice. */
 export type Caught = { name: string | null; size: number; mtimeMs: number; over: boolean }
 
-/** The agents caught up from transcripts, by id; the session's `subagents` folder they were read from; and
- *  how many agent files were refused at the last catch-up (a link, a FIFO, a path not its own). */
-export type Transcripts = { agents: Record<string, Caught>; folder: string | null; refused: number }
+/** The agents caught up from transcripts, by id; the session's `subagents` folder they were read from; at the
+ *  last pass, how many were refused (agent files that are a link, not a regular file or not at their own
+ *  path, plus 1 when the session folder itself was refused); and how many agent files the pass's bounds left
+ *  for a later pass. `transcripts-2` (`unread` added, run #47). */
+export type Transcripts = { agents: Record<string, Caught>; folder: string | null; refused: number; unread: number }
 
 declare module 'claude-code' {
   interface PluginState {
