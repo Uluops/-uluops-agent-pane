@@ -27,7 +27,8 @@ import ts from 'typescript';
 const here = process.cwd();
 // README.md: `test/readme.test.ts` holds its usage block to the built `--help` (DA-7).
 // The two plugin scripts: `test/plugin-closure.test.ts` runs the core copy (R3-1).
-const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json', 'README.md', 'scripts/build-plugin.mjs', 'scripts/plugin-runtime-globals.d.ts'];
+// `plugin/hooks/register.tsx`: `test/plugin-state.test.ts` reads it (R3-2).
+const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json', 'README.md', 'scripts/build-plugin.mjs', 'scripts/plugin-runtime-globals.d.ts', 'plugin/hooks/register.tsx'];
 const RUN_MS = 60_000;
 
 function checkoutHash() {

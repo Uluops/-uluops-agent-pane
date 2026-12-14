@@ -1,0 +1,132 @@
+// R3-2 exit (main spec §11.1, D316), the half only the hooks runtime can show: the engine's own events about a
+// subagent reach `$.state` as event-0.3 events through the copied `adapt`, a `session.start` mid-session (what a
+// hot reload runs again) keeps every agent, and a fault never fails the call it came from. What each event says
+// and the M1 equality are `test/adapter-a.test.ts`'s, over the same `adapt`. Run with `claude plugin test plugin`
+// after `npm run build:plugin`.
+import type { On } from 'claude-code'
+import { expect, mock, test, type Engine } from 'claude-code/testing'
+
+import type { AgentLog, Roster } from '../types'
+import { foldAll, NO_FACTS } from '../hooks/core/fold.js'
+
+const T0 = 1_800_000_000_000
+const USAGE = { input_tokens: 3, output_tokens: 40, cache_read_input_tokens: 100, cache_creation_input_tokens: 7, model: 'claude-sonnet-5-5' }
+
+/** What the plugin wrote to `$.state`, last write per value: the test's `state.set` hook, above the kit's store. */
+type Written = Map<string, unknown>
+
+/**
+ * The engine beneath the plugin: a spawn answers with `agentId`, a step streams one piece and reports usage.
+ * The test's `$` has no `state` noun, so what the plugin keeps is read as it is written.
+ */
+function engine(on: On, agentId: string): Written {
+  const written: Written = new Map()
+  on('state.set', (_, e, next) => {
+    written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
+    return next(e)
+  })
+  on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: '5ce5fcb2-638e-4f47-8eee-b3a31d44f8ac' }))
+  on('session.cwd', () => ({ value: '/repo' }))
+  on('command.register', () => ({ value: { command: 'agent-pane' } }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.step', async function* (_, e) {
+    yield { kind: 'text', index: 0, text: 'ok' }
+    return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [], stopReason: 'end_turn', usage: USAGE }
+  })
+  on('tool.call', () => ({ result: {} }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  return written
+}
+
+const log = (w: Written, id: string) => w.get(`agent:${id}`) as AgentLog | undefined
+const roster = (w: Written) => w.get('roster:') as Roster | undefined
+
+async function spawn($: Engine) {
+  return $.agent.spawn({
+    tool_use_id: 'toolu_parent',
+    prompt: 'Audit the fold',
+    description: 'Audit the fold',
+    subagentType: 'code-auditor',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'claude-opus-5-5',
+    background: true,
+    fork: false,
+  } as Parameters<Engine['agent']['spawn']>[0])
+}
+
+async function step($: Engine, agentId: string, index: number) {
+  const stream = $.turn.step({ turnId: 'T1', index, model: 'claude-sonnet-5-5', messageCount: 1, agentId })
+  for await (const _ of stream) {
+    // read to its end, as the engine does
+  }
+  return stream.result
+}
+
+test('a subagent run reaches $.state as event-0.3 events, and a session.start mid-run keeps it', async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1')
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  await spawn($)
+  await $.turn.start({ text: 'Audit the fold', turnId: 'T1', agentId: 'a1' })
+  await clock.set(T0 + 500)
+  await step($, 'a1', 0)
+  await $.tool.call({ tool: 'Read', file_path: '/repo/src/fold.ts', agentId: 'a1' })
+
+  // What a hot reload runs again; the module's own variables would start over, `$.state` does not.
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  await clock.set(T0 + 900)
+  await step($, 'a1', 1)
+  await $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId: 'T1', agentId: 'a1', reason: 'answer', usage: { ...USAGE, input_tokens: 6, output_tokens: 80 } })
+  // The main loop's own work is not an agent's.
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+
+  expect((roster(w))?.ids).toEqual(['a1'])
+  const held = log(w, 'a1')
+  const types = (held?.events ?? []).map(e => e.type)
+  expect(types).toEqual(['agent_spawned', 'token_delta', 'tool_call', 'file_touched', 'tool_call', 'token_delta', 'agent_done'])
+  const facts = foldAll(NO_FACTS, held?.events ?? []).instances.get('a1')
+  // Both steps counted, and the turn's end added nothing: its usage is what they reported.
+  expect([facts?.tokens.input, facts?.tokens.output, facts?.tools.count, facts?.files[0]?.path]).toEqual([6, 80, 1, 'src/fold.ts'])
+  expect(facts?.life.done_t).toBe(T0 + 900)
+  expect((roster(w))?.faults).toBe(0)
+})
+
+test('an agent spawned before the pane loaded is left to the transcript: nothing in $.state', async ($, on) => {
+  mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1')
+  await step($, 'old', 0)
+  await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'old' })
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'T1', agentId: 'old', reason: 'answer' })
+
+  expect(log(w, 'old')).toBe(undefined)
+  expect(roster(w)).toBe(undefined)
+})
+
+test('a fault is counted and never fails the spawn or the tool call it came from', async ($, on) => {
+  const w = engine(on, 'a1')
+  on('clock.now', () => {
+    throw new Error('clock refused')
+  })
+
+  const spawned = await spawn($)
+  const ran = await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' })
+
+  expect(spawned.agentId).toBe('a1')
+  expect(ran.result).toEqual({})
+  // Each take that needed the clock faulted: the spawn, and the call's start and end.
+  expect((roster(w))?.faults).toBe(3)
+})
+
+test('session.end is kept as the session member', async ($, on) => {
+  mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1')
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 's', resume: { id: 's' } } as Parameters<Engine['session']['end']>[0])
+
+  const held = log(w, 'session')
+  expect((held?.events ?? []).map(e => [e.type, e.agent_instance_id, e.data])).toEqual([['session_ended', 'session', { reason: 'prompt_input_exit' }]])
+})

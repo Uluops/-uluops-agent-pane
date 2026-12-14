@@ -19,7 +19,8 @@ export const FILE_TOOLS: Readonly<Record<string, string>> = {
   Write: 'write',
   NotebookEdit: 'edit',
 };
-const PATH_KEY: Readonly<Record<string, string>> = { Grep: 'path', Glob: 'path', NotebookEdit: 'notebook_path' };
+/** Where each file tool names its path, when not `file_path`. Shared with Adapter A (§11.1, D316). */
+export const PATH_KEY: Readonly<Record<string, string>> = { Grep: 'path', Glob: 'path', NotebookEdit: 'notebook_path' };
 export const HANDBACK = 'SubagentHandback';
 /** A closed set, so an unknown source falls back to the next sign of life rather than closing a block. */
 const ANSWERED_BY: readonly unknown[] = ['user_temporary', 'user_reject'];
@@ -157,7 +158,8 @@ function tokensOf(usage: Doc): Tokens {
   };
 }
 
-function relative(path: string, cwd: string): string {
+/** A path as an event carries it (§9.2): relative to the agent's cwd, or its last two segments outside it. */
+export function relative(path: string, cwd: string): string {
   if (cwd !== '' && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1);
   return path.split('/').slice(-2).join('/');
 }
@@ -186,7 +188,7 @@ export function interrupted(blocks: readonly Doc[]): boolean {
 /** A run of whitespace, tabs, newlines and NBSP among them, as one space (recorder spec D230): before
  *  `clean`, which would draw a tab or a newline as `�`, and before the cap, so a padded name keeps its
  *  words. A row's width then reads the words, not how the harness spaced them. */
-const collapse = (text: string) => text.replace(/\s+/gu, ' ');
+export const collapse = (text: string) => text.replace(/\s+/gu, ' ');
 
 function spawned(record: LineRecord): Doc {
   const { agent, task_summary: summary } = record.joined ?? {};
@@ -215,7 +217,7 @@ export const NAMES_A_MODEL = /\S/u;
 /** The model a message names, as `data.model` (D282): a label, cleaned and capped at 64 code points. Left out
  *  when it is not a string with a character that isn't white space, or is `<synthetic>`, and the event is made
  *  as before. A blank one would otherwise draw an empty ` · ` and win the newest over a real id (run #36). */
-function modelOf(model: unknown): Doc {
+export function modelOf(model: unknown): Doc {
   return typeof model === 'string' && NAMES_A_MODEL.test(model) && model !== SYNTHETIC ? { model: clean(model, 64) } : {};
 }
 
