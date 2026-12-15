@@ -90,3 +90,43 @@ test('PC-4: the check fails on a wrong package, a refused flag, and a quickstart
   assert.ok(quickstartFaults(section.replace(/^agent-pane /m, 'agent-pane --sinse 1h ')).some((f) => f.includes('exits 2')));
   assert.equal(quickstart(`# x\n\n## Install\n\n## Quickstart\n`), undefined);
 });
+
+// R3-6 (spec §11.1): the README's plugin path, held to the files it names as PC-4 holds the quickstart to the
+// binary. Each install line installs the plugin the manifest names, from the repository package.json names (where
+// the marketplace file lives), and the command it says to type is the one the hooks module registers. Control: the
+// README before R3-6 has no install line and fails the first assertion; a line naming another repository fails.
+const repoOf = (): string => {
+  const url = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { repository: { url: string } }).repository.url;
+  return /github\.com\/([^/]+\/[^/.]+)(?:\.git)?$/.exec(url)?.[1] ?? '<no repository>';
+};
+const pluginName = (JSON.parse(readFileSync(new URL('../../plugin/.claude-plugin/plugin.json', import.meta.url), 'utf8')) as { name: string }).name;
+const registered = [...readFileSync(new URL('../../plugin/hooks/register.tsx', import.meta.url), 'utf8').matchAll(/command\.register\(\{ name: '([^']+)'/g)].map((m) => m[1] as string);
+
+/** What the README's plugin install lines get wrong. */
+function pluginInstallFaults(markdown: string): string[] {
+  const faults: string[] = [];
+  const lines = [...markdown.matchAll(/^(?:\/plugin|claude plugin) install (\S+) --marketplace (\S+)$/gm)];
+  if (lines.length < 2) faults.push(`plugin install lines (slash and shell): ${lines.length}`);
+  for (const [, name, source] of lines) {
+    if (name !== pluginName) faults.push(`installs ${name}, not ${pluginName}`);
+    if (source !== repoOf()) faults.push(`from ${source}, not ${repoOf()}`);
+  }
+  const section = /^### In a Claude Code session\n([\s\S]*?)^#{2,3} /m.exec(markdown)?.[1] ?? '';
+  const commands = [...section.matchAll(/`\/([a-z-]+)`/g)].map((m) => m[1] as string).filter((c) => c !== 'plugin');
+  if (commands.length === 0) faults.push('no command to open the pane');
+  for (const c of commands) if (!registered.includes(c)) faults.push(`/${c} is not a command the plugin registers`);
+  return faults;
+}
+
+test('R3-6: the README installs the plugin the manifest names, from this repository, and opens it with its command', () => {
+  assert.ok(registered.length > 0, 'register.tsx registers a command');
+  assert.deepEqual(pluginInstallFaults(readme), []);
+});
+
+test('R3-6: the plugin path check fails on a README without the lines, or one naming another repository (control)', () => {
+  assert.notDeepEqual(pluginInstallFaults('# no plugin here\n'), []);
+  const moved = readme.replaceAll(`--marketplace ${repoOf()}`, '--marketplace someone/else');
+  assert.ok(pluginInstallFaults(moved).some((f) => f.includes('someone/else')));
+  const renamed = readme.replace('`/agent-pane` opens the pane', '`/agent-panes` opens the pane');
+  assert.ok(pluginInstallFaults(renamed).some((f) => f.includes('/agent-panes')));
+});

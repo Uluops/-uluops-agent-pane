@@ -28,7 +28,7 @@ const here = process.cwd();
 // README.md: `test/readme.test.ts` holds its usage block to the built `--help` (DA-7).
 // The two plugin scripts: `test/plugin-closure.test.ts` runs the core copy (R3-1).
 // `plugin/hooks/register.tsx`, `catch_up.ts` and `spool_r3.ts`: `test/plugin-state.test.ts` reads them (R3-2, R3-3, R3-5).
-const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json', 'README.md', 'scripts/build-plugin.mjs', 'scripts/plugin-runtime-globals.d.ts', 'plugin/hooks/register.tsx', 'plugin/hooks/catch_up.ts', 'plugin/hooks/spool_r3.ts'];
+const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json', 'README.md', 'scripts/build-plugin.mjs', 'plugin/engine-types', 'plugin/hooks/register.tsx', 'plugin/hooks/catch_up.ts', 'plugin/hooks/spool_r3.ts'];
 const RUN_MS = 60_000;
 
 function checkoutHash() {

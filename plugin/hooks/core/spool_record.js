@@ -1,0 +1,61 @@
+// One spool line from a hook's payload (spec §5.3, U17): the allow-list both writers share. A settings hook
+// appends it to `spool.jsonl` (`spool.ts`); the in-session pane writes it to `spool-r3.jsonl` (main spec §11.1,
+// R3-5; D317, D318). Pure, with no Node in it, so `build:plugin` copies it and the two writers cannot disagree.
+import { cells } from './cells.js';
+import { SESSION_ID } from './ids.js';
+/** The two hooks (D63). Anything else a payload names is not ours to keep. */
+export const HOOK_EVENTS = ['PermissionRequest', 'SessionEnd'];
+/** Names cut here, which is what keeps a spool line short enough for `O_APPEND` to keep whole (D79). */
+export const NAME_CELLS = 128;
+/** And here, in UTF-8: zero-cell characters (combining marks) cost bytes but no cells. */
+export const NAME_BYTES = 512;
+const ENCODER = new TextEncoder();
+/**
+ * Cut by cells and by bytes, whole characters only, in one pass. A combining mark is zero cells, so
+ * cells alone bound nothing: 3M marks made a 6 MB line, and the old loop re-measured the whole kept
+ * text per character (quadratic: 20k marks took 4.3 s). Cells add per code point (`cells` is a sum),
+ * so each is measured once, and the loop stops at whichever limit comes first.
+ */
+function cut(text, limit) {
+    let kept = '';
+    let used = 0;
+    let bytes = 0;
+    for (const char of text) {
+        const size = ENCODER.encode(char).length;
+        used += cells(char);
+        bytes += size;
+        if (used > limit || bytes > NAME_BYTES)
+            break;
+        kept += char;
+    }
+    return kept;
+}
+function name(value) {
+    return typeof value === 'string' ? cut(value, NAME_CELLS) : undefined;
+}
+/**
+ * The allow-list (§5.3): the hook's name, the ids, `tool_name`, `agent_type`, `SessionEnd`'s `reason`,
+ * and the time it arrived. No content, no paths, no prompts. Undefined for a payload that isn't one
+ * of the two hooks or names no valid session, so nothing is written for it.
+ */
+export function spoolRecord(payload, tRecvMs) {
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload))
+        return undefined;
+    const p = payload;
+    const event = p['hook_event_name'];
+    const session = p['session_id'];
+    if (typeof event !== 'string' || !HOOK_EVENTS.includes(event))
+        return undefined;
+    if (typeof session !== 'string' || !SESSION_ID.test(session))
+        return undefined;
+    const kept = { session_id: session };
+    // An agent id that fails the pattern names no agent file, so it is dropped, not cut.
+    if (typeof p['agent_id'] === 'string' && SESSION_ID.test(p['agent_id']))
+        kept['agent_id'] = p['agent_id'];
+    for (const key of ['tool_name', 'agent_type', ...(event === 'SessionEnd' ? ['reason'] : [])]) {
+        const value = name(p[key]);
+        if (value !== undefined)
+            kept[key] = value;
+    }
+    return `${JSON.stringify({ event, t_recv: tRecvMs / 1000, payload: kept })}\n`;
+}

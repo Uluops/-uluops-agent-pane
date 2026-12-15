@@ -1,1 +1,7 @@
-{ "name": "agent-pane", "version": "0.0.0", "description": "A pane per subagent of this session, drawn beside the chat", "types": "./types/index.d.ts" }
+{
+  "name": "agent-pane",
+  "version": "0.0.0",
+  "description": "A pane per subagent of this session, drawn beside the chat",
+  "author": { "name": "UluOps", "email": "info@uluops.ai" },
+  "types": "./types/index.d.ts"
+}

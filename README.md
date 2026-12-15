@@ -31,8 +31,9 @@ hooks install` adds `BLOCKED` and the session's end (not when it is killed with 
 [Hooks](#hooks)). Not yet: shipped themes and `--host-surface`, and the second front end, a pane
 inside a Claude Code session, which in `plugin/` draws the same frame from each subagent's events (from
 the engine, or caught up from its transcript when it started before the plugin loaded), with `⏸`, reports
-and a spool the dashboard reads, but is not yet packaged for install (see [The in-session pane](#the-in-session-pane)). Not published: it will go out
-restricted and unlicensed until it is polished. Claude Code on macOS and Linux only.
+and a spool the dashboard reads; it installs from this repository's marketplace (see
+[In a Claude Code session](#in-a-claude-code-session)). Not published: it will go out
+restricted and unlicensed until it is polished (`LICENSE`: all rights reserved). Claude Code on macOS and Linux only.
 
 ## Install
 
@@ -102,6 +103,37 @@ Run `agent-pane hooks uninstall` first, if you installed them, then
 `npm uninstall -g @uluops/agent-pane`. In the other order the entries stay in
 `~/.claude/settings.json`. They do nothing and exit 0, and `hooks uninstall` from a reinstalled copy
 removes them.
+
+### In a Claude Code session
+
+The second front end is a Claude Code plugin, installed from the marketplace this repository holds. At
+the prompt of a terminal session:
+
+```text
+/plugin install agent-pane --marketplace Uluops/-uluops-agent-pane
+```
+
+or from a shell:
+
+```bash
+claude plugin install agent-pane --marketplace Uluops/-uluops-agent-pane
+```
+
+Answer `y` to add the marketplace, then pick a scope (user, the first, loads it in every session). Then
+`/agent-pane` opens the pane. In the desktop app, where `/plugin` does not run: + next to the prompt
+box, Plugins, Add marketplace with `Uluops/-uluops-agent-pane`, then Add plugin. A plugin installed from a
+terminal at user scope loads in the desktop app's sessions too.
+
+The repository is private, so the install works only for someone who can read it on GitHub and whose
+machine already holds a git credential for github.com (an SSH key, or `gh auth login` then
+`gh auth setup-git`); the install never asks for one. The plugin needs neither Node nor the npm package:
+it carries its own copy of the core. It needs Claude Code 2.1.316 or a later build its types still
+check against (see [The in-session pane](#the-in-session-pane)). Remove it with
+`claude plugin uninstall agent-pane`.
+
+The plugin and the npm package are installed and updated apart, so the two can run different versions
+of the core; both say theirs (`agent-pane --version`, and the plugin's in `/plugin`). The dashboard
+reads the plugin's spool with its own checks either way, and counts a line it cannot read.
 
 ## Use
 
@@ -832,18 +864,30 @@ Node, so the plugin carries a copy of the core, built from `src/`:
 
 ```bash
 npm run build:plugin                 # build, then copy the import closure of frame.js, adapter_a.js, catch_up.js, pane_r3.js and press.js to plugin/hooks/core/
-claude plugin validate plugin        # what the engine would refuse
+claude plugin validate .             # the marketplace file
+claude plugin validate plugin        # the plugin: what the engine would refuse
 claude plugin test plugin            # plugin/tests, run in the hooks runtime
 claude --plugin-dir "$PWD/plugin"    # a session with it loaded; then /agent-pane
 ```
 
-`plugin/hooks/core/` is build output and is not committed. `build:plugin` derives what it copies
-by walking imports, and refuses, copying nothing, when the closure imports anything but its own
-files, holds an `import()`, or names a global the hooks runtime lacks (`Buffer`, `process`,
-`console`, `setTimeout`; the runtime's globals are in `scripts/plugin-runtime-globals.d.ts`,
-copied from Claude Code 2.1.316). A global read through `globalThis` is not caught.
-`test/plugin-closure.test.ts` holds those refusals. To type-check `plugin/`, Claude Code must have
-loaded it once (it writes `plugin/.claude-plugin/types/`), then `npx tsc -p plugin`.
+`plugin/hooks/core/` is build output, and it is committed: a marketplace install reads the plugin
+from git, with no build step. `test/plugin-core-fresh.test.ts` fails when the committed copy is not
+what `build:plugin` makes from the current `src/`, a file missing or extra included, so run
+`npm run build:plugin` and commit `plugin/hooks/core/` with any change to `src/` it reaches.
+`build:plugin` derives what it copies by walking imports, and refuses, copying nothing, when the
+closure imports anything but its own files, holds an `import()`, or names a global the hooks runtime
+lacks (`Buffer`, `process`, `console`, `setTimeout`). A global read through `globalThis` is not caught.
+`test/plugin-closure.test.ts` holds those refusals.
+
+The engine's API types are pinned in `plugin/engine-types/` (the declarations Claude Code 2.1.316
+writes; the build is read from their first line), since the engine writes its own copy only beside a
+plugin it has loaded. `npm run typecheck:plugin` checks `plugin/` against the pin, and `build:plugin`
+takes the runtime's globals from it. The mod API may change between releases, so `npm run check:engine`
+asks `claude --version`, and on a newer build type-checks the plugin against that build's declarations:
+it fails when the plugin no longer fits them, and says so, exiting 0, when they fit or are not on this
+machine yet (`--strict` fails those too). A build's declarations appear once it has loaded the plugin
+(`claude --plugin-dir "$PWD/plugin"`), or the plugin-authoring skill. `npm run pin:engine-types`
+moves the pin to the installed build, after the same check. `npm run verify` runs both.
 
 What the pane knows comes from the engine, not the transcripts (Adapter A, spec §5.1, D316):
 `src/adapter_a.ts` turns `agent.spawn`, `turn.start`, `turn.step`, `tool.call`, `turn.complete` and

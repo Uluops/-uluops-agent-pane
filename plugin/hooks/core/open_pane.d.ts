@@ -1,0 +1,75 @@
+import { type HeaderNode, type PaneTree, type RegionNode, type ReportNode } from './apply_layout.js';
+import { STATE_RESERVE, type Look, type Part, type ReportView, type Surface } from './regions.js';
+/** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
+export declare const H_TIER = "focus";
+/** The tier q9 D's card draws at (§6.8). */
+export declare const CARD_TIER = "card";
+/** The sprite's space, kept before U20 with the glyph in its corner (D192), and the gap after it. */
+export declare const SPRITE_COLS = 12;
+export declare const SPRITE_ROWS = 6;
+/** Where the header's column starts: the space and two cells. Row 1's spans are shifted by it. */
+export declare const COLUMN_AT: number;
+/** The regions drawn beside the sprite, by tier (recorder spec §6.7, D224). */
+export declare const BESIDE: Readonly<Record<string, readonly RegionNode['region'][]>>;
+/** The state cell's reserve, defined beside `headLines`, which reads it too (run #36). */
+export { STATE_RESERVE };
+/** H's least header width (recorder spec §6.3), derived from row 1's protected parts at their widest: the
+ *  title's floor, a two-digit ordinal, the elapsed time's reserve and the state cell's, and the gaps. */
+export declare const H_FLOOR: number;
+/** From this header width the meter's row also carries a 30-cell bar and the legend, one line (§6.3).
+ *  Derived from the formatters: the head and every legend part at their widest, so a live legend that
+ *  grows never moves the bar; one that outgrows it drops whole parts from its end. */
+export declare const BAR_BESIDE: number;
+/** The elapsed time of a life, or `—` for none (§6.4). */
+export declare function elapsed(surface: Surface): string;
+/** The header's column and the space beside it, or `null` where the tier has no H. */
+export interface OpenHead {
+    readonly lines: readonly Part[];
+    /** The regions drawn here, which `paint` does not draw again under the band. */
+    readonly beside: ReadonlySet<RegionNode['region']>;
+    /** The meter's bar and legend are on its row here, so nothing of the meter draws under the band. */
+    readonly barBeside: boolean;
+    /** The counts row drew the files count, so the ledger under the band draws its rows without it. */
+    readonly filesCounted: boolean;
+}
+/**
+ * The open pane's header at `H_TIER` (§6.3): the rows of the header's column, each prefixed by its row of
+ * the sprite's space, the space kept six rows tall. Below `H_FLOOR`, `headLines` with the elapsed time,
+ * and nothing beside.
+ */
+export declare function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, look: Look): OpenHead;
+/** The report once its agent has stopped (§6.6 done 5-7): the rule, the body under its label, then the
+ *  theme's closing, so no theme text sits between the provenance and what it labels. With no report, the
+ *  caption and `—`, and whatever body the shell read, labelled (D100). The body stays out of the tree:
+ *  the shell reads it for the open pane only. */
+export declare function reportPart(report: ReportNode, cap: string, voiced: boolean, look: Look, body: ReportView | undefined, width: number): Part[];
+/**
+ * Under the band, by state (recorder spec §6.6, D223), for the open pane and any `focus` pane: the regions
+ * `BESIDE` did not draw, in an order the state decides, since the layout's one order cannot say both.
+ * Done reads the stop, not the state cell, so an agent that errored after its stop still shows its verdict.
+ * Live: the ledger's rows, then the stalled tail where no report is ready (D100), else the findings and
+ * the report as one-line states, then the meter's bar and legend where they are not beside. Done: the
+ * verdict with its source, the findings, the ledger's rows, the report rule, the body under its label and,
+ * last, the theme's closing, so no theme text sits between the provenance and what it labels.
+ */
+export declare function underBand(tree: PaneTree, surface: Surface, look: Look, open: OpenHead): Part[];
+/** The card's least inside width: the sprite's space and a column that holds the state cell at its widest,
+ *  age included (`STATE_RESERVE`). The tier's own minimum is 34 (36 columns less the border), so a grid never
+ *  draws under it; a narrower card is today's stacked form, as H is `headLines` below `H_FLOOR`. */
+export declare const CARD_FLOOR: number;
+/** The card's lines above its strip, and where `paint` may cut them from. */
+export interface CardHead {
+    /** Each row plain or styled: the card's roles ride on its rows' spans (recorder spec §7.6, P-d2c). */
+    readonly lines: readonly Part[];
+    /** The rows never cut: the sprite's space and what is beside it. */
+    readonly headed: number;
+    /** The outcome's first row, kept when a short card cuts upward from the row above it. */
+    readonly action: number | null;
+}
+/**
+ * The card at `CARD_TIER` (recorder spec §6.8, q9 D): beside the sprite's space, the title and ordinal, the
+ * state cell, the task in two rows and `BESIDE`'s `card` regions; under it the tally, whole or blank, then
+ * the outcome. Every other region draws its line under the sprite in the layout's order. The strip is
+ * `paint`'s, pinned below with blank rows above it. Null under `CARD_FLOOR`.
+ */
+export declare function cardHead(tree: PaneTree, header: HeaderNode, surface: Surface): CardHead | null;

@@ -14,20 +14,24 @@
 //   - a dynamic `import()` (a module holding one does not load at all);
 //   - a reference to a global the hooks runtime does not have (`Buffer`, `process`, `setTimeout`,
 //     `console`, `require`), found by type-checking the closure's `.js` against ECMAScript plus the
-//     runtime's own globals (`scripts/plugin-runtime-globals.d.ts`) and keeping only the diagnostics
+//     engine's own declarations as pinned in `plugin/engine-types/` (R3-6; their `declare global` block is
+//     the runtime's globals, so nothing here restates them) and keeping only the diagnostics
 //     that say a name is undeclared. Limit: a global read as a property of `globalThis`
 //     (`globalThis.process`) is not a name, and the JS checker lets it pass; tested, not caught.
 //
 // Usage: node scripts/build-plugin.mjs [--dist <dir>] [--out <dir>]   (defaults: dist, plugin/hooks/core)
 // Exit 0 with one summary line, or 1 naming every refusal. `npm run build:plugin` builds first.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const ENTRIES = ['frame', 'adapter_a', 'catch_up', 'pane_r3', 'press'];
 const HERE = dirname(fileURLToPath(import.meta.url));
-const GLOBALS = join(HERE, 'plugin-runtime-globals.d.ts');
+// The pinned engine declarations, every `.d.ts` under `plugin/engine-types/` (one file when pinned from the
+// bundled copy, two when pinned from a loaded plugin's folder: see `scripts/engine-types.mjs`).
+const PIN = join(HERE, '..', 'plugin', 'engine-types');
+const GLOBALS = readdirSync(PIN, { recursive: true }).filter((f) => String(f).endsWith('.d.ts')).map((f) => join(PIN, String(f))).sort();
 // Matched on the message, not a code list: the checker says "Cannot find name" under at least eleven
 // codes (2304, 2552, 2580-2585, 2591-2593), and a list missed `console`'s 2584 on the first run.
 const UNDECLARED = /^Cannot find name '/;
@@ -81,7 +85,7 @@ function closureOf(dist, starts, suffix, refusals) {
 
 /** Names the closure's `.js` uses that neither ECMAScript nor the hooks runtime declares. */
 function undeclaredIn(dist, files) {
-  const program = ts.createProgram([...files.map((f) => join(dist, f)), GLOBALS], {
+  const program = ts.createProgram([...files.map((f) => join(dist, f)), ...GLOBALS], {
     allowJs: true,
     checkJs: true,
     noEmit: true,
