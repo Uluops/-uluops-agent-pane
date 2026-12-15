@@ -66,7 +66,7 @@ export const found = (id: string, recency: number, over: Partial<Found> = {}): F
   headless: false,
   firstLineAt: recency - 60 * MIN,
   prompts: [],
-  spool: undefined,
+  spools: [],
   ...over,
   // A fixture's prompts are candidates unless it says otherwise: its asker has written nothing since.
   candidates: over.candidates ?? over.prompts ?? [],

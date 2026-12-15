@@ -202,6 +202,22 @@ test('DA-3: a hold is screened again after a restart; a spool untouched for 24 h
   assert.deepEqual(ids(t.discovery().run(NOW, WINDOW)), []);
 });
 
+test('R3-5: a spool untouched for the hold is not read at all: one that cannot be read leaves the session known', () => {
+  // Control (mutant "every spool is screened"): a stale spool that would fail its read, beside a main file in the window.
+  const s = store();
+  s.session(SID, NOW - MIN);
+  s.spool(SID, [{ event: 'PermissionRequest', t: NOW - 2 * HOUR }], NOW - BLOCKED_HOLD_MS - HOUR);
+  const path = s.spoolPath(SID);
+  chmodSync(path, 0o000);
+  try {
+    const d = s.discovery();
+    assert.deepEqual(ids(d.run(NOW, WINDOW)), [SID]);
+    assert.deepEqual([...d.unknown], []);
+  } finally {
+    chmodSync(path, 0o600);
+  }
+});
+
 test('DA-3: a spool whose size and mtime are unchanged is not read again; its prompts are judged again', () => {
   // Control (mutant "every pass reads the spool again").
   const s = store();

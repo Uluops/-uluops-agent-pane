@@ -99,8 +99,8 @@ export function bindingOf(found: Found): Binding {
 /** What `cli.ts` builds the dashboard from, apart from the looks it shares with `follow`. */
 export interface DashboardParts {
   readonly discovery: RowsOptions['discovery'];
-  /** A session's pipeline over its binding and the spool discovery found. */
-  readonly pipeline: (binding: Binding, spool: string | undefined) => RowPipeline;
+  /** A session's pipeline over its binding and the spools discovery found. */
+  readonly pipeline: (binding: Binding, spools: readonly string[]) => RowPipeline;
   /** Retention: keeps the sessions named fresh and sweeps what is older than `RETENTION_MS` (`retainSpools`). */
   readonly sweep: (now: number, keep: ReadonlySet<string>) => void;
 }
@@ -109,7 +109,7 @@ export interface DashboardParts {
 export function dashboardSetup(call: Extract<DashboardCall, { kind: 'open' }>, parts: DashboardParts) {
   return {
     since: call.since,
-    rows: { discovery: parts.discovery, open: (found: Found) => parts.pipeline(bindingOf(found), found.spool), windowMs: call.windowMs },
+    rows: { discovery: parts.discovery, open: (found: Found) => parts.pipeline(bindingOf(found), found.spools), windowMs: call.windowMs },
     sweep: parts.sweep,
   };
 }

@@ -12,6 +12,9 @@
 //   - meta.json is read first, so the start line is named when it is read and no late start is sent.
 //   - A file over `TRANSCRIPT_CAP` is never read (`$.fs.read` rejects it): the plugin draws that agent `~`
 //     with a notice, and nothing here is called. Never a partial read.
+import { bodyOf, capped, type HeldBody } from './body.js';
+import { atEnd, finished as stoppedLife, stoppedAt } from './derive.js';
+import { foldAll, NO_FACTS } from './fold.js';
 import { carriesUsage, isDoc, isRead, lostBlocks, ShapeGate, type Doc } from './gate.js';
 import type { FinishedRecord, Joined, LineRecord } from './ingest.js';
 import { isStart, marked } from './lines.js';
@@ -34,6 +37,13 @@ export interface CaughtUp {
   readonly stopped: Readonly<Record<string, string>>;
   /** Characters after the last newline: a line still being written, left for the next read. */
   readonly unfinished: number;
+  /** The body by §5.2.5's order (`bodyOf`), cut to `BODY_CAP`, or null when nothing reads as text (R3-5). */
+  readonly body: HeldBody | null;
+  /** The whole body's text, uncut, for `report_ready`'s measure; null with no body. */
+  readonly bodyText: string | null;
+  /** Whether the agent has stopped, and when its report is timed: the body's last line, else its stop. */
+  readonly done: boolean;
+  readonly reportAt: number;
 }
 
 /** The input: the agent's file as text, and its meta.json as parsed (undefined when absent or unreadable). */
@@ -123,8 +133,20 @@ export function catchUp(input: CatchUpInput): CaughtUp {
     carry = next.carry;
     for (const event of next.events) events.push(event); // A loop: a spread of a long agent's events can overflow the stack.
   }
+  // The body from the lines read (R3-5): the follower reads it only once a stop has landed, but the pane
+  // shows a stalled agent's too (D100), so it is kept whatever the agent's state; `report_ready` is made for a
+  // stopped agent only, by the plugin (it measures with `crypto.subtle`, which is async).
+  const read = bodyOf(whole === '' ? [] : whole.split('\n'));
+  const body = read.ok ? { ...read.body, ...capped(read.body.text) } : null;
+  const facts = foldAll(NO_FACTS, events);
+  const raw = facts.instances.get(input.agent);
+  const life = raw === undefined ? undefined : atEnd(raw, facts.ends).life;
   return {
     events,
+    body,
+    bodyText: read.ok ? read.body.text : null,
+    done: life !== undefined && stoppedLife(life),
+    reportAt: (read.ok ? read.body.lastMs : null) ?? (life === undefined ? null : stoppedAt(life)) ?? 0,
     name: nameOf(input.meta),
     skipped,
     lostBlocks: lost,

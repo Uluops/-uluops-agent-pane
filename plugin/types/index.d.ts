@@ -45,6 +45,32 @@ export type Caught = { name: string | null; size: number; mtimeMs: number; over:
  *  for a later pass. `transcripts-2` (`unread` added, run #47). */
 export type Transcripts = { agents: Record<string, Caught>; folder: string | null; refused: number; unread: number }
 
+/** `HeldBody` (src/body.ts): a report's body as held, cut to 1 MiB on a character's edge, with its whole size. */
+export type HeldBody = {
+  readonly source: 'handback' | 'final_text' | 'transcript_tail'
+  readonly text: string
+  readonly bytes: number
+  readonly lastMs: number | null
+}
+
+/** One agent's report body (R3-5): a live agent's from its `turn.complete` text, a caught-up agent's from its
+ *  transcript. Read only for the open pane. `report-1`. */
+export type ReportBody = { body: HeldBody | null }
+
+/** `Ask` (src/asks.ts): one person-asked prompt, and when it ended (null: open). */
+export type Ask = { readonly id: string; readonly t: number; readonly tool: string; readonly key: string; readonly cleared: number | null }
+
+/** Every ask of the session (`Asks`, src/asks.ts), held apart from the agents' events (R3-5, D319), and how the
+ *  last write of `spool-r3.jsonl` went (`SpoolWrite`, plugin/hooks/spool_r3.ts; `none` before any) with the held
+ *  records its allow-list refused. `asks-1`. */
+export type HeldAsks = {
+  agents: Record<string, readonly Ask[]>
+  main: readonly Ask[]
+  dropped: number
+  spool: 'none' | 'written' | 'refused' | 'over' | 'no-home'
+  unwritten: number
+}
+
 /** `Ui` (src/interact.ts): what the cursor is on, the open pane and its scroll, and whether the grid's key shows. */
 export type PaneUi = { readonly cursor?: string | null; readonly selected?: string | null; readonly scroll?: number; readonly key?: boolean }
 
@@ -59,6 +85,8 @@ declare module 'claude-code' {
       agent: StateFamily<Shaped<AgentLog>>
       transcripts: Shaped<Transcripts>
       view: Shaped<PaneView>
+      report: StateFamily<Shaped<ReportBody>>
+      asks: Shaped<HeldAsks>
     }
   }
 }

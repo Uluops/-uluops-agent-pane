@@ -252,18 +252,19 @@ export class Ingest {
   /** The last typed prompt's time (DB-102, DB-110). */
   private promptAt: number | null = null;
 
-  /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
-  private readonly spool: Tail | undefined;
+  /** The spools for this session (U17): the settings hooks' and the in-session pane's (R3-5, D317), each read
+   *  with the same line checks (D318). Empty, nothing is read: no hooks, or a test. */
+  private spools: Tail[];
 
   constructor(
     private readonly binding: Binding,
-    spoolPath?: string,
+    spoolPath?: string | readonly string[],
   ) {
     const { transcript } = binding;
     this.folder = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
     this.mainSeen = binding.present;
     this.main = new Tail(transcript);
-    this.spool = spoolPath === undefined ? undefined : new Tail(spoolPath);
+    this.spools = (spoolPath === undefined ? [] : typeof spoolPath === 'string' ? [spoolPath] : [...spoolPath]).map((path) => new Tail(path));
   }
 
   /** Until every file has been read to its end once: the view line says `catching up` (§5.3). */
@@ -377,22 +378,37 @@ export class Ingest {
       this.pass(agent, fresh, read, records);
       this.sendLateStart(agent, records);
     }
-    if (this.spool !== undefined) {
-      const read = this.spool.read(left);
+    // The spools share what they make (the main thread's blocks and end, the agents' prompts), so a restart of
+    // any one starts them all over: the others are read again from their start, never left counted once and
+    // cleared once (R3-5: R3 rewrites its file whole, D317).
+    const reads = this.spools.map((spool) => {
+      const read = spool.read(left);
       left -= read.bytes;
+      return read;
+    });
+    if (reads.some((read) => read.restarted)) {
+      this.skippedLines.delete(SPOOL_SKIPS);
+      this.mainBlocks = [];
+      this.agentPrompts.clear();
+      this.mainEnded = null;
+      this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : new Tail(spool.path)));
+      this.spools.forEach((spool, k) => {
+        if (reads[k]?.restarted === true) return;
+        const again = spool.read(left);
+        left -= again.bytes;
+        reads[k] = again;
+      });
+    }
+    this.spools.forEach((spool, k) => {
+      const read = reads[k];
+      if (read === undefined) return;
       more ||= read.more;
       // A missing spool is a healthy install with no prompt yet; only a link or a FIFO is refused.
-      this.noteRefusal(this.spool.path, read.refusal);
+      this.noteRefusal(spool.path, read.refusal);
       this.seeFile(read.mtimeMs); // The spool from U17 (D111): no hook line is later than its file.
-      if (read.restarted) {
-        this.skippedLines.delete(SPOOL_SKIPS);
-        this.mainBlocks = [];
-        this.agentPrompts.clear();
-        this.mainEnded = null;
-      }
       if (read.skipped > 0) this.skippedLines.set(SPOOL_SKIPS, (this.skippedLines.get(SPOOL_SKIPS) ?? 0) + read.skipped);
       for (const text of read.lines) this.takeSpoolLine(text, records);
-    }
+    });
     this.caughtUp ||= !more;
     return { records, more, bytes: budget - left };
   }

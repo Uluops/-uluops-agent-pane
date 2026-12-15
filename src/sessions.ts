@@ -3,10 +3,10 @@
 // safe to print. `~/.claude` means $CLAUDE_CONFIG_DIR when set (spec §5.2).
 import { readdirSync, realpathSync, type Dirent } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { SESSION_ID } from './ids.js';
 import { statOf } from './safe_open.js';
 
-/** §5.3. The same pattern guards the spool path and `--session`. */
-export const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/;
+export { SESSION_ID } from './ids.js';
 /** What `ingest` reads and `sessions` counts, so the two can't disagree on what an agent file is. */
 export const AGENT_FILE = /^agent-([A-Za-z0-9_-]{8,64})\.jsonl$/;
 /** D113. No dot, so `.` and `..` can't pass. */

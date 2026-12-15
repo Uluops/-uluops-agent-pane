@@ -17,16 +17,21 @@
 //   - Colour. A cell's style is `styleOf` at `truecolor`, passed as hex: the host reduces hex to its own depth
 //     (R3-0) and a named colour would be the host theme's, so §8.8's state table survives as written.
 import { ARCHETYPES } from './archetypes.js';
+import { askEvents, type Asks } from './asks.js';
+import { heldView, type HeldBody } from './body.js';
 import { cells } from './cells.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
-import { foldAll, NO_FACTS } from './fold.js';
+import { atEnd, derive, finished } from './derive.js';
+import { foldAll, NO_FACTS, type Facts } from './fold.js';
+import type { ReportView } from './regions.js';
 import { frame, type Frame } from './frame.js';
 import { interact, type Action, type Ui } from './interact.js';
 import type { PaneEvent } from './normalize.js';
 import type { ViewHealth } from './project.js';
 import { clean } from './sanitize.js';
 import { styleOf, type CellMark } from './style.js';
+import { BODY_HEADS } from './words.js';
 import type { ViewNotice } from './view_line.js';
 
 /** What stands in for a state glyph in agent text (D320): the mark `clean` already draws for a character it
@@ -65,6 +70,10 @@ export interface Held {
   /** By agent id, and `session` for the session's own events. */
   readonly logs: ReadonlyMap<string, HeldLog>;
   readonly transcripts: { readonly agents: Readonly<Record<string, HeldCaught>>; readonly refused: number; readonly unread: number } | null;
+  /** The bodies held, by agent: only ever the open pane's is read (R3-5). Absent, none was read. */
+  readonly bodies?: ReadonlyMap<string, HeldBody>;
+  /** The person-asked prompts (R3-5, D319), and how `spool-r3.jsonl`'s last write went. Null: not readable. */
+  readonly asks?: (Asks & { readonly spool: string; readonly unwritten: number }) | null;
 }
 
 /** Where and when the pane draws. */
@@ -134,6 +143,14 @@ export function heldEvents(held: Held): PaneEvent[] {
     }
     for (const event of events) out.push(spawnShown(event, isCaught));
   }
+  // Each drawn agent's asks, folded as R1 folds a settings hook's (`asks.ts`): never for an agent not drawn,
+  // since an ask alone would make one (`fold` takes a `blocked` for any id).
+  const drawn = new Set(ids);
+  const asks = held.asks;
+  if (asks !== undefined && asks !== null) {
+    const shown = Object.fromEntries(Object.entries(asks.agents).filter(([id]) => drawn.has(id)));
+    out.push(...askEvents({ ...asks, agents: shown }, ''));
+  }
   out.push(...(held.logs.get(SESSION_MEMBER)?.events ?? []));
   return out.map((event, at) => ({ event, at })).sort((a, b) => a.event.t_ms - b.event.t_ms || a.at - b.at).map(({ event }) => event);
 }
@@ -148,14 +165,57 @@ export function heldNotices(held: Held): ViewNotice[] {
     ...(t.refused > 0 ? [{ kind: 'source', text: `${t.refused} transcript file${t.refused === 1 ? '' : 's'} refused` }] : []),
     ...(held.roster.faults > 0 ? [{ kind: 'drift', text: `${held.roster.faults} event${held.roster.faults === 1 ? '' : 's'} not recorded` }] : []),
     ...(t.unread > 0 ? [{ kind: 'skipped', text: `${t.unread} transcript${t.unread === 1 ? '' : 's'} not read yet` }] : []),
+    ...askNotices(held),
   ];
 }
 
-/** The shell's word on its sources. `hooks` false: until R3-5 nothing here records a wait, so `waited` prints
- *  `—` rather than a zero it cannot vouch for (D124). An over-cap agent's tokens are short, so it prints `~`. */
+/** What the asks cannot show: asks past the cap, and a `spool-r3.jsonl` not written (D317), which the R1
+ *  dashboard then cannot see. A value that could not be read says so. */
+function askNotices(held: Held): ViewNotice[] {
+  const asks = held.asks;
+  if (asks === undefined) return [];
+  if (asks === null) return [{ kind: 'source', text: 'asks could not be read' }];
+  const spool: Readonly<Record<string, string>> = { refused: 'spool-r3 refused', over: 'spool-r3 full', 'no-home': 'spool-r3 not written: no home' };
+  const lost = asks.dropped + asks.unwritten;
+  return [
+    ...(Object.hasOwn(spool, asks.spool) ? [{ kind: 'drift', text: spool[asks.spool] as string }] : []),
+    ...(lost > 0 ? [{ kind: 'drift', text: `${lost} ask${lost === 1 ? '' : 's'} not recorded` }] : []),
+  ];
+}
+
+/** The shell's word on its sources. `hooks` true (R3-5): a person-asked prompt is recorded by the pane's own
+ *  `PermissionRequest` hook, so `waited` is a measure it can vouch for (D124). An over-cap agent's tokens are
+ *  short, so it prints `~`. */
 export function heldHealth(held: Held): ViewHealth {
   const over = Object.entries(held.transcripts?.agents ?? {}).filter(([id, c]) => c.over && (held.logs.get(id)?.events.length ?? 0) === 0);
-  return { tokens: true, hooks: false, skipped: new Map(over.map(([id]) => [id, 1])), lostBlocks: new Map(), versions: new Map() };
+  return { tokens: true, hooks: true, skipped: new Map(over.map(([id]) => [id, 1])), lostBlocks: new Map(), versions: new Map() };
+}
+
+/** The open pane's body when nothing is held for it: a live agent's turn ended with no text. */
+export const NO_TEXT = 'no report text';
+/** The open pane's body when its transcript is over the cap: R1 reads it, R3 cannot (`$.fs.read`, 4 MiB). */
+export const OVER_CAP_BODY = 'transcript over 4 MiB: agent-pane in a shell reads it';
+
+/**
+ * The open pane's body (R3-5), by R1's rule (`tty.ts`'s `bodies`): its report once it has stopped, or for a
+ * `stalled` agent with no stop its final text or tail, labelled as read with no stop (D100). A running agent's
+ * pane shows none. The body is the one held: a live agent's `turn.complete` text, a caught-up agent's
+ * transcript read over `$.fs`; an over-cap transcript says so and names the shell that can read it.
+ */
+export function heldBodies(held: Held, facts: Facts, open: string | null | undefined, now: number): ReadonlyMap<string, ReportView> {
+  const raw = open === undefined || open === null ? undefined : facts.instances.get(open);
+  if (open === undefined || open === null || raw === undefined) return new Map();
+  const agent = atEnd(raw, facts.ends);
+  const stopped = finished(agent.life);
+  if (!stopped && derive(agent, now).signal !== 'stalled') return new Map();
+  const listed = held.roster?.ids.includes(open) ?? false;
+  const caught = held.transcripts?.agents[open];
+  if (!listed && caught?.over === true) return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${OVER_CAP_BODY}`, lines: [] }]]);
+  const body = held.bodies?.get(open);
+  if (body === undefined) return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${NO_TEXT}`, lines: [] }]]);
+  // A stopped agent's fact names its verdict's source, and the body is that source's or says it is not held.
+  const asked = stopped ? (agent.report?.source ?? undefined) : undefined;
+  return new Map([[open, heldView(body, stopped, asked)]]);
 }
 
 /** The pane's one frame: R1's `frame()` over the held facts, with the terminal's layout and archetypes. */
@@ -164,7 +224,7 @@ export function paneFrame(held: Held, seat: Seat): Frame {
   // `keys: false`: the view line's key hints are the terminal's; the pane's keys are its Buttons (D321).
   const status = { session: seat.session, label: seat.label, replaying: false, notices: heldNotices(held), keys: false };
   const looks = { layout: DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES };
-  return frame(facts, heldHealth(held), seat.now, seat.viewport, seat.ui, status, looks);
+  return frame(facts, heldHealth(held), seat.now, seat.viewport, seat.ui, status, looks, heldBodies(held, facts, seat.ui.selected, seat.now));
 }
 
 /** One run of text in one style: what a `Text` takes. Colours are hex, never a theme key. */

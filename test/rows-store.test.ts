@@ -31,7 +31,7 @@ function store() {
   const discovery = new Discovery(projects, panes);
   const rows = new Rows({
     discovery,
-    open: (found: Found) => new Pipeline({ source: 'flag', sessionId: found.id, label: found.slug, transcript: found.transcript, present: true }, found.spool),
+    open: (found: Found) => new Pipeline({ source: 'flag', sessionId: found.id, label: found.slug, transcript: found.transcript, present: true }, found.spools),
     health: () => HEALTHY,
     titles: { themes: [], archetypes: new Map([['default', { theme_id: 'archetype/default' }]]) },
     windowMs: HOUR,
