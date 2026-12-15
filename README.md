@@ -29,9 +29,9 @@ counted in go quieter. A pane with no theme, which is every pane until you
 add one, draws grey borders (see **Colour** under [Reading a pane](#reading-a-pane)). `agent-pane
 hooks install` adds `BLOCKED` and the session's end (not when it is killed with `SIGKILL`: see
 [Hooks](#hooks)). Not yet: shipped themes and `--host-surface`, and the second front end, a pane
-inside a Claude Code session, which in `plugin/` keeps each subagent's events (from the engine, or
-caught up from its transcript when it started before the plugin loaded) but so far draws only
-how many it holds (see [The in-session pane](#the-in-session-pane)). Not published: it will go out
+inside a Claude Code session, which in `plugin/` draws the same frame from each subagent's events (from
+the engine, or caught up from its transcript when it started before the plugin loaded), but does not yet
+show `⏸`, reports or the R3 spool (see [The in-session pane](#the-in-session-pane)). Not published: it will go out
 restricted and unlicensed until it is polished. Claude Code on macOS and Linux only.
 
 ## Install
@@ -828,7 +828,7 @@ draws the pane beside the chat. A hooks module imports only its own plugin's fil
 Node, so the plugin carries a copy of the core, built from `src/`:
 
 ```bash
-npm run build:plugin                 # build, then copy the import closure of frame.js, adapter_a.js and catch_up.js to plugin/hooks/core/
+npm run build:plugin                 # build, then copy the import closure of frame.js, adapter_a.js, catch_up.js, pane_r3.js and press.js to plugin/hooks/core/
 claude plugin validate plugin        # what the engine would refuse
 claude plugin test plugin            # plugin/tests, run in the hooks runtime
 claude --plugin-dir "$PWD/plugin"    # a session with it loaded; then /agent-pane
@@ -858,10 +858,28 @@ the next pass. `$.fs.read` takes at most 4 MiB, so a larger transcript is never 
 `agent-pane` reads it by offset. An agent file that is a link, a FIFO, or resolves anywhere but its own
 path is refused, and so is a session folder that resolves elsewhere.
 
-Until R3-4 draws the agents, the pane shows a count, and says in words what it counted and could not
-show: transcripts too large to read, files left for a later pass, refused files, and events it failed
-to record. The main thread is not an agent here. A hook that fails to record an event counts it and lets
-the spawn, tool call or turn go on.
+The pane draws the terminal dashboard's own frame (`src/pane_r3.ts`, R3-4): the same layout, rows,
+open pane and colours, fitted to the pane's body, down to the 28 columns VS Code docks it at. Colours
+are passed as hex and the host reduces them to its depth. The view line says what was counted and could
+not be shown: transcripts too large to read, files left for a later pass, refused files, and events the
+plugin failed to record. An agent read from its transcript says `from transcript:` before its task. In an
+agent's name and task, `⏸`, `⚠` and `~` are drawn as `�`, so only the state cell carries them (D320). The
+main thread is not an agent here. A hook that fails to record an event counts it and lets the spawn, tool
+call or turn go on.
+
+A pane gets no raw keys, so its keys differ from the terminal's (D321). Give the pane the keyboard
+(click it, or ctrl+x tab), then:
+
+| Key | Does | In the terminal |
+|---|---|---|
+| `n` / `p` | next / previous agent | `→` / `←` |
+| `o` | open the agent under the cursor | `⏎` |
+| `c` | close the open agent | `esc` |
+| `k` | show the grid's key, when strips are drawn | `?` |
+| `↑` `↓` PgUp PgDn, wheel | scroll the open agent | the same |
+
+The keys are also Buttons on the pane's last row, which Tab and Enter reach. Escape gives the keyboard back
+to the prompt.
 
 ### When scrolling lags
 

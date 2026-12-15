@@ -13,6 +13,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The in-session pane draws the agents** (spec §11.1, unit R3-4; D320, D321). `src/pane_r3.ts` (pure, no Node,
+  copied into the plugin) folds what the plugin holds in `$.state` into one `frame()`, with the terminal's layout
+  and archetypes, and turns its canvas into runs of `Text`, each cell styled by `styleOf` at `truecolor` and
+  passed as hex, cleaned again at the last step (§7.4). The same fixture gives the terminal's canvas cell by cell
+  at 28, 32, 53 and 96 columns, closed and with a pane open; the state cell keeps §8.8's colours. The view line
+  carries what the pane counted and could not show (over-4-MiB transcripts, refused files, files left for a
+  later pass, events not recorded), which replaces the count lines R3-3 drew. An agent read from its transcript
+  says `from transcript:` before its task; one over 4 MiB is drawn from a spawn alone, its tokens `~`. In names
+  and tasks, `⏸`, `⚠` and `~` become `�`, so only the state cell carries them (D320); the words stay. The view
+  line's label is the session folder's slug, as the terminal's.
+- **Keys in the in-session pane** (D321). A pane gets no raw keys: `↑` `↓` and the page keys arrive as
+  `ui.scroll`, which the plugin takes and folds by `interact`; next, prev, open, close and the grid's key are
+  Buttons (`n`, `p`, `o`, `c`, `k`) folded by `pressOn` against the frame they were drawn with. The scroll is
+  clamped by what `paint` drew (D82): a render cannot write `$.state` and no event tells a handler the body's
+  width, so while a pane scrolls the tree is padded below the window by its scroll room, which `ui.scroll`
+  hands back. `isPlaced: false` is drawn as no viewport, never as final.
+
 - **Catch-up from transcripts: the in-session pane shows agents from before it loaded** (spec §11.1, unit R3-3;
   D316). An agent that started before the plugin loaded, or before a hot reload, was never seen spawning, so
   Adapter A holds nothing for it. `src/catch_up.ts` (pure, no Node) reads its transcript whole: each line through
@@ -948,6 +965,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test lists it; consumers of `Life` gain a key.
 
 ### Changed
+
+- **`pressOn` (`src/press.ts`) is the terminal's key rule, moved out of `Follower.press`** so both front ends
+  fold a key alike; `Follower.press` calls it, unchanged in behaviour. `ARCHETYPES` moved to
+  `src/archetypes.ts` (Node-free) and is re-exported from `tty.ts`.
+- **The plugin's `$.state` gains `view`** (`view-1`): the pane's cursor, open agent and scroll.
 
 - **Scrolling an open pane draws about five times faster** (`src/cells.ts`; Alex 2026-12-10: fast wheel scrolling
   lagged, the text near the edge moving at once and the rest following in chunks). Every draw wraps the open report
