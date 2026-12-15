@@ -73,7 +73,7 @@ export interface Held {
   /** The bodies held, by agent: only ever the open pane's is read (R3-5). Absent, none was read. */
   readonly bodies?: ReadonlyMap<string, HeldBody>;
   /** The person-asked prompts (R3-5, D319), and how `spool-r3.jsonl`'s last write went. Null: not readable. */
-  readonly asks?: (Asks & { readonly spool: string; readonly unwritten: number }) | null;
+  readonly asks?: (Asks & { readonly spool: string; readonly unwritten: number; readonly lost?: number }) | null;
 }
 
 /** Where and when the pane draws. */
@@ -169,17 +169,26 @@ export function heldNotices(held: Held): ViewNotice[] {
   ];
 }
 
-/** What the asks cannot show: asks past the cap, and a `spool-r3.jsonl` not written (D317), which the R1
- *  dashboard then cannot see. A value that could not be read says so. */
+/** What the asks cannot show. A lost ask, the fault D319 ranks worst, is said in its own words (`N asks lost`),
+ *  never folded into `events not recorded` (run #48, P4). A spool not written means the R1 dashboard cannot see
+ *  this session's prompts (D317); with no data root, the line names what makes one. A value that could not be read
+ *  says so. */
 function askNotices(held: Held): ViewNotice[] {
   const asks = held.asks;
   if (asks === undefined) return [];
   if (asks === null) return [{ kind: 'source', text: 'asks could not be read' }];
-  const spool: Readonly<Record<string, string>> = { refused: 'spool-r3 refused', over: 'spool-r3 full', 'no-home': 'spool-r3 not written: no home' };
-  const lost = asks.dropped + asks.unwritten;
+  const spool: Readonly<Record<string, string>> = {
+    refused: 'spool-r3 refused',
+    over: 'spool-r3 full',
+    'no-home': 'spool-r3 not written: no home',
+    'no-data': 'spool-r3 not written: run agent-pane once',
+  };
+  const lost = asks.lost ?? 0;
+  const unrecorded = asks.dropped + asks.unwritten;
   return [
+    ...(lost > 0 ? [{ kind: 'source', text: `${lost} ask${lost === 1 ? '' : 's'} lost` }] : []),
     ...(Object.hasOwn(spool, asks.spool) ? [{ kind: 'drift', text: spool[asks.spool] as string }] : []),
-    ...(lost > 0 ? [{ kind: 'drift', text: `${lost} ask${lost === 1 ? '' : 's'} not recorded` }] : []),
+    ...(unrecorded > 0 ? [{ kind: 'drift', text: `${unrecorded} ask${unrecorded === 1 ? '' : 's'} not recorded` }] : []),
   ];
 }
 

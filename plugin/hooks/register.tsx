@@ -79,7 +79,7 @@ const transcripts = atom({ plugin: 'agent-pane', key: 'transcripts' } as const, 
 const reportBody = atom({ plugin: 'agent-pane', key: 'report' } as const, { body: null }, { shape: 'report-1' })
 /** Every person-asked prompt of the session, held apart from the agents' events (R3-5, D319), and how the last
  *  write of `spool-r3.jsonl` went (D317). */
-const asks = atom({ plugin: 'agent-pane', key: 'asks' } as const, { agents: {}, main: [], dropped: 0, spool: 'none', unwritten: 0 }, { shape: 'asks-1' })
+const asks = atom({ plugin: 'agent-pane', key: 'asks' } as const, { agents: {}, main: [], dropped: 0, lost: 0, spool: 'none', unwritten: 0 }, { shape: 'asks-2' })
 /** What the cursor is on, the open pane and its scroll (R3-4, D321). */
 const paneView = atom({ plugin: 'agent-pane', key: 'view' } as const, { ui: {} }, { shape: 'view-1' })
 
@@ -217,10 +217,23 @@ async function noteAsk($: EngineInterface, who: string | null, tool: string, inp
     const [t, key] = await Promise.all([$.clock.now(), askKey(tool, input)])
     await update($, asks, (a: HeldAsks) => withAsk(a, who, t, tool, key))
   } catch {
-    await fault($)
+    await lostAsk($)
     return
   }
   await writeSpool($)
+}
+
+/**
+ * An ask that could not be held: counted apart, as `N asks lost`, never in the generic `events not recorded`. It is
+ * the fault D319 ranks worst, and a count people have learned to read past cannot carry it (run #48, P4; Alex
+ * 2026-12-15). When even that count cannot be written, the generic one is all that is left.
+ */
+async function lostAsk($: EngineInterface): Promise<void> {
+  try {
+    await update($, asks, (a: HeldAsks): HeldAsks => ({ ...a, lost: (a.lost ?? 0) + 1 }))
+  } catch {
+    await fault($)
+  }
 }
 
 /**
@@ -228,14 +241,26 @@ async function noteAsk($: EngineInterface, who: string | null, tool: string, inp
  * write; the call's digest is made only when one is open. Any agent, whatever source holds it: an ask comes from
  * `PermissionRequest`, never from the agent's events. A fault is counted, never thrown.
  */
-async function settle($: EngineInterface, who: string, how: () => Promise<Settle>, at?: number): Promise<void> {
+async function settle($: EngineInterface, who: string | null, how: () => Promise<Settle>, at?: number, within = false): Promise<void> {
+  let ended = false
   try {
-    if (!hasOpen(await read($, asks), who)) return
+    // `within`: the ask may have been raised inside the hook settling it (a call's prompt runs inside `tool.call`).
+    // There `read` answered the value from before the ask, and the ask never ended (found by review run #48's fix
+    // tests), so the check is made inside `update`, which reads again; it costs a write each time. A turn hook raises
+    // no ask inside itself, so it keeps the cheap check that costs no write.
+    if (!within && !hasOpen(await read($, asks), who)) return
     const [answer, t] = await Promise.all([how(), at === undefined ? $.clock.now() : Promise.resolve(at)])
-    await update($, asks, (a: HeldAsks) => settled(a, who, t, answer))
+    await update($, asks, (a: HeldAsks) => {
+      const next = settled(a, who, t, answer)
+      ended = next !== a
+      return next
+    })
   } catch {
     await fault($)
+    return
   }
+  // An ended ask leaves the spool (`spoolText` writes open asks only), so the dashboard stops holding its row (P6).
+  if (ended) await writeSpool($)
 }
 
 /** A new request: the prompt is over (D319). */
@@ -330,10 +355,9 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     const id = e.agentId
-    if (id !== undefined) {
-      await take($, id, async () => ({ kind: 'turn_start', t: await $.clock.now(), agentId: id, turnId: e.turnId }))
-      await settle($, id, REQUEST)
-    }
+    if (id !== undefined) await take($, id, async () => ({ kind: 'turn_start', t: await $.clock.now(), agentId: id, turnId: e.turnId }))
+    // A new request ends a prompt before it, the main thread's too (null): its asks are written, not drawn.
+    await settle($, id ?? null, REQUEST)
 
     return next(e)
   })
@@ -341,8 +365,13 @@ export const register: Register = on => {
   on('turn.step', async function* ($, e, next) {
     const stream = next(e)
     const id = e.agentId
-    if (id === undefined) return yield* stream
     const from = await now($)
+    if (id === undefined) {
+      // The main thread's request: it ends the main thread's earlier asks, and makes no event here.
+      const result = yield* stream
+      await settle($, null, REQUEST, from ?? undefined)
+      return result
+    }
     let first: number | null = null
     for await (const chunk of stream) {
       if (first === null) first = await now($)
@@ -362,24 +391,26 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const id = e.agentId
     const call = e.tool_use_id
-    if (id === undefined || call === undefined || call === '') return next(e)
     const { tool, tool_use_id: _call, agentId: _id, requestMeta: _meta, ...input } = e as typeof e & { requestMeta?: unknown }
-    // The asked call itself ends its ask, found by its tool and input (D319, R3-5's join): at its start when it
-    // runs, at its end otherwise. Never another call's end: a parallel result lands during a prompt.
+    // The asked call itself ends its ask, found by its tool and input (D319, R3-5's join), at its end: the engine runs
+    // the permission prompt inside this call (`next(e)`), so its start always comes before its ask (run #48, F5).
+    // Never another call's end with another input: a parallel result lands during a prompt.
     const asked = async (): Promise<Settle> => ({ kind: 'call', key: await askKey(tool, input) })
-    // The call's start, asked for before the call is let go: the work beside it can run after the tool has, so
-    // a time read there could be the end's (run on R3-5's controls).
-    const begun = now($)
+    if (id === undefined || call === undefined || call === '') {
+      // The main thread's call (or one with no id): no event here, but it ends the ask it raised.
+      try {
+        return await next(e)
+      } finally {
+        await settle($, id ?? null, asked, undefined, true)
+      }
+    }
     // Recorded beside the call, not before it: the tool runs at once, and the end is taken after the start.
-    const started = (async () => {
-      await settle($, id, asked, (await begun) ?? undefined)
-      await take($, id, async () => ({ kind: 'tool', t: await $.clock.now(), agentId: id, toolUseId: call, tool, phase: 'start', input }))
-    })()
+    const started = take($, id, async () => ({ kind: 'tool', t: await $.clock.now(), agentId: id, toolUseId: call, tool, phase: 'start', input }))
     try {
       return await next(e)
     } finally {
       await started
-      await settle($, id, asked)
+      await settle($, id, asked, undefined, true)
       await take($, id, async () => ({ kind: 'tool', t: await $.clock.now(), agentId: id, toolUseId: call, tool, phase: 'end' }))
     }
   })
@@ -387,7 +418,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     const id = e.agentId
-    if (id !== undefined) await settle($, id, REQUEST)
+    await settle($, id ?? null, REQUEST)
     const held = id === undefined ? null : await read($, memberOf(agentLog, { requestId: id })).catch(() => null)
     if (id !== undefined && held?.carry == null) {
       // Not Adapter A's: an agent caught up, or one from before the load. Its transcript now holds its end.
@@ -402,16 +433,18 @@ export const register: Register = on => {
     return result
   })
 
-  // A person is asked (R3-0: only then; an auto-mode call the classifier allows raises none). Held beside the
-  // prompt, not before it: the write is started, the prompt goes on, and the hook waits for the write only after.
+  // A person is about to be asked (R3-0: the event fires only then; an auto-mode call the classifier allows raises
+  // none). The chain beneath runs first: a settings hook there may decide the ask itself, and then nobody is asked,
+  // so nothing is held (run #48, F7/B4; Alex 2026-12-15). With no decision, the engine shows its prompt once this
+  // hook returns, so the ask is held before the person sees it.
   on('classic.PermissionRequest', async ($, e, next) => {
-    const who = typeof e.agent_id === 'string' && e.agent_id !== '' ? e.agent_id : null
-    const noted = noteAsk($, who, e.tool_name, e.tool_input)
-    try {
-      return await next(e)
-    } finally {
-      await noted
+    const result = await next(e)
+    if (result.decision === undefined) {
+      const who = typeof e.agent_id === 'string' && e.agent_id !== '' ? e.agent_id : null
+      await noteAsk($, who, e.tool_name, e.tool_input)
     }
+
+    return result
   })
 
   on('session.end', async ($, e, next) => {

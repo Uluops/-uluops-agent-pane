@@ -128,8 +128,9 @@ test('a fault is counted and never fails the spawn or the tool call it came from
 
   expect(spawned.agentId).toBe('a1')
   expect(ran.result).toEqual({})
-  // Each take that needed the clock faulted: the spawn, and the call's start and end.
-  expect((roster(w))?.faults).toBe(3)
+  // Each step that needed the clock faulted: the spawn, the call's start and end, and the call's end settling any ask
+  // it raised (review run #48: a call settles through `update`, which needs the time).
+  expect((roster(w))?.faults).toBe(4)
 })
 
 test('session.end is kept as the session member', async ($, on) => {

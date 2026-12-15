@@ -264,7 +264,7 @@ export class Ingest {
     this.folder = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
     this.mainSeen = binding.present;
     this.main = new Tail(transcript);
-    this.spools = (spoolPath === undefined ? [] : typeof spoolPath === 'string' ? [spoolPath] : [...spoolPath]).map((path) => new Tail(path));
+    this.spools = (spoolPath === undefined ? [] : typeof spoolPath === 'string' ? [spoolPath] : [...spoolPath]).map((path) => new Tail(path, { rewrites: true }));
   }
 
   /** Until every file has been read to its end once: the view line says `catching up` (§5.3). */
@@ -391,7 +391,7 @@ export class Ingest {
       this.mainBlocks = [];
       this.agentPrompts.clear();
       this.mainEnded = null;
-      this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : new Tail(spool.path)));
+      this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : new Tail(spool.path, { rewrites: true })));
       this.spools.forEach((spool, k) => {
         if (reads[k]?.restarted === true) return;
         const again = spool.read(left);

@@ -13,6 +13,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Security review run #48 fixes on R3-5** (tracker `-uluops-agent-pane` run #48; Alex's rulings 2026-12-15).
+  - *The R3 spool makes no folder* (F2). `$.fs.write` takes no mode, so a folder the plugin made took the umask;
+    under 002 a group-writable `data/` or session folder made `ensureDir` refuse every settings-hook line after it,
+    and their failure marker too. The file is now `data/<session>.spool-r3.jsonl`, written only into a data root
+    that is there; `retainSpools` (the start of `follow` and of the dashboard) makes the data root at 0700, and with
+    none the pane says `spool-r3 not written: run agent-pane once`. A relative HOME, or one with `..`, is refused (F1).
+  - *Retention and uninstall clear the R3 spool* (F3): the data-root file is swept with its session (aged by the
+    session's newest file), and `spool-r3.jsonl` inside a session folder, where 7397c83 wrote it, is removed with
+    the folder. Until now such folders were never removed, and uninstall said nothing.
+  - *The fence scan is linear* (F11). `blockOf` ran `/```(?:json)?\s*\n([\s\S]*?)\n```/g` over the whole report,
+    in a hook in the in-session pane and in the follower: quadratic on unclosed openers (256 KB took 1.56 s).
+    `lastFence` finds what the regex finds (held equal over 20,000 fuzzed bodies), in linear time.
+  - *A settings hook's decision is no ask* (F7): the pane reads `next(e)`'s result and holds an ask only when the
+    chain beneath decided nothing.
+  - *An ask ends at its call's end*, never its start (F5): the engine runs the permission prompt inside
+    `tool.call`, so a call starts before it is asked about. The start-of-call clear never fired; its plugin test
+    raised the ask before the call, an order the engine never makes. Inside `tool.call`, `read` answered the
+    value from before the ask, so the call's end now settles through `update`. Waits run to the call's result, as
+    R1's do (the docs said R3's were shorter).
+  - *A SessionEnd ends its own spool's prompts only* (A3/B14). The R3 file, written without the hooks' mode and
+    owner checks, can no longer end what `spool.jsonl` holds. *Answered asks leave the R3 spool* (P6), the main
+    thread's too, which now end by the main loop's own call or request, so the dashboard holds no row for them.
+  - *The follower sees a whole-file rewrite* (F4): a spool Tail keeps the 64 bytes before its offset and restarts
+    when they change (`Tail` `rewrites`), since a rewrite in place can keep the inode and grow.
+  - *A lost ask is said apart* (P4): `N asks lost`, never folded into `events not recorded`.
+  - *Ids are own properties* (F9): `constructor` or `__proto__` as an agent id no longer throws.
+  - An answer in its ask's own millisecond is dated a millisecond on, so the fold pairs it.
+  - `test/plugin-core-fresh.test.ts` fails when `plugin/hooks/core` is not the current build (F22).
 - **Reports in the in-session pane** (spec §11.1, unit R3-5). An agent the engine reported takes its report
   from its turn's result `text`; an agent read from its transcript, from the same whole-file read catch-up
   makes. Both make the `report_ready` the follower makes from the same text (measured with
@@ -145,10 +173,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- **A session has two spools** (R3-5, D317). `spoolPaths` lists `spool.jsonl` and `spool-r3.jsonl`; `Ingest` and
+- **A session has two spools** (R3-5, D317). `spoolPaths` lists `spool.jsonl` and, since review run #48,
+  `data/<session>.spool-r3.jsonl` (`spoolR3Path`); `Ingest` and
   `Pipeline` take a list of spool paths (one path still works); `Found.spool` is now `Found.spools`, and
-  `DashboardParts.pipeline` takes the list. `screen` reports the `SessionEnd` it stopped at, so an end in one
-  file ends the prompts before it in the other, and each file's screen is cached by its own path.
+  `DashboardParts.pipeline` takes the list. Each file's screen is cached by its own path and stops at its own
+  last `SessionEnd` (until run #48 an end in either file ended both files' prompts).
 - **Test infrastructure**: 18 mutant anchors re-pointed to the code that moved (into `body.ts`, `press.ts`
   and `spool_record.ts`), 11 rewritten for the follower's and the dashboard's two-spool code, keeping each
   mutant's intent. 8 `tty.ts` anchors whose code was rewritten earlier still match nothing.
