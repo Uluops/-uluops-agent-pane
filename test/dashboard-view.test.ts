@@ -546,7 +546,7 @@ const NOW = Date.parse('2026-12-07T12:00:00.000Z');
 const NO_TURN: TurnFacts = { endedAt: null, agentsPending: false, tasks: new Map(), promptAt: null };
 const needs = (over: Partial<Needs> = {}): Needs => ({ ended: null, mainPrompts: [], agentPrompts: [], stalls: [], turn: NO_TURN, mainActiveAt: null, ...over });
 const settledOf = (n: Needs): Settled => ({ needs: n, running: 1, finished: 2, spend: { total: 5, estimated: false, available: true }, title: 'T', door: NO_DOOR, error: false });
-const foundOf = (over: Partial<Found> = {}): Found => ({ id: sid('0b0b0b0b'), slug: '-w', transcript: '/x/a.jsonl', recency: NOW - 60_000, inWindow: true, agents: 2, entrypoint: 'cli', headless: false, firstLineAt: NOW - 3_600_000, prompts: [], candidates: [], spool: undefined, ...over });
+const foundOf = (over: Partial<Found> = {}): Found => ({ id: sid('0b0b0b0b'), slug: '-w', transcript: '/x/a.jsonl', recency: NOW - 60_000, inWindow: true, agents: 2, entrypoint: 'cli', headless: false, firstLineAt: NOW - 3_600_000, prompts: [], candidates: [], spools: [], ...over });
 const OK = { failed: false, hookFault: null };
 
 test('DA-4: the builder decides the state by settled facts at the dashboard\'s clock, and by recency without them', () => {

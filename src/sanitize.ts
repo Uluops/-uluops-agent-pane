@@ -78,9 +78,14 @@ const UNPRINTABLE = /[^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/gu;
  * layout characters it keeps; every other character passes only if it is printable, and then `clean`.
  * Past `cap` bytes the body is cut, and a last line says how much was.
  */
+/** The line a body cut at `cap` of `total` bytes ends with. */
+export function truncatedNote(cap: number, total: number): string {
+  return `— truncated: ${cap} of ${total} B shown —`;
+}
+
 export function cleanBody(text: string, cap = BODY_CAP): string[] {
   const encoded = new TextEncoder().encode(text);
   const shown = encoded.length > cap ? new TextDecoder().decode(encoded.subarray(0, cap)) : text;
   const lines = shown.split(/\r?\n/).map((line) => clean(line.replaceAll('\t', TAB).replace(UNPRINTABLE, '�'), Number.MAX_SAFE_INTEGER));
-  return encoded.length > cap ? [...lines, `— truncated: ${cap} of ${encoded.length} B shown —`] : lines;
+  return encoded.length > cap ? [...lines, truncatedNote(cap, encoded.length)] : lines;
 }

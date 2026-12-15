@@ -245,7 +245,7 @@ test('DA-6: with --since past RETENTION_MS, a listed session older than it keeps
     since: '10d',
     rows: {
       discovery: new Discovery(s.projects, s.panes),
-      open: (f: Found) => new Pipeline({ source: 'flag', sessionId: f.id, label: f.slug, transcript: f.transcript, present: true }, f.spool),
+      open: (f: Found) => new Pipeline({ source: 'flag', sessionId: f.id, label: f.slug, transcript: f.transcript, present: true }, f.spools),
       windowMs,
     },
     health: () => HEALTHY,

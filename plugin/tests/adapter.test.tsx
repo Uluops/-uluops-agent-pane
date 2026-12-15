@@ -97,7 +97,8 @@ test('a subagent run reaches $.state as event-0.3 events, and a session.start mi
   expect((roster(w))?.ids).toEqual(['a1'])
   const held = log(w, 'a1')
   const types = (held?.events ?? []).map(e => e.type)
-  expect(types).toEqual(['agent_spawned', 'token_delta', 'tool_call', 'file_touched', 'tool_call', 'token_delta', 'agent_done'])
+  // R3-5: the turn's result text is the agent's report, made as the follower makes one.
+  expect(types).toEqual(['agent_spawned', 'token_delta', 'tool_call', 'file_touched', 'tool_call', 'token_delta', 'agent_done', 'report_ready'])
   const facts = foldAll(NO_FACTS, held?.events ?? []).instances.get('a1')
   // Both steps counted, and the turn's end added nothing: its usage is what they reported.
   expect([facts?.tokens.input, facts?.tokens.output, facts?.tools.count, facts?.files[0]?.path]).toEqual([6, 80, 1, 'src/fold.ts'])

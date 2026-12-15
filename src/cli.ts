@@ -246,7 +246,8 @@ async function follow(args: readonly string[]): Promise<number> {
   } catch (error) {
     sweepFailed = (await import('./dashboard.js')).errorCode(error);
   }
-  const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
+  // Both spools: the settings hooks' and the in-session pane's (R3-5, D317).
+  const spoolPath = spool.spoolPaths(panes, result.binding.sessionId);
   const options: import('./tty.js').FollowOptions = { ...(label === undefined ? {} : { label }), ...(await looks(panes, given.has('--plain'))) };
   // One pipeline, one view over it (dashboard spec §3): the view's start and its hooks are its own.
   const follower = new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options);

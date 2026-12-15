@@ -30,8 +30,8 @@ add one, draws grey borders (see **Colour** under [Reading a pane](#reading-a-pa
 hooks install` adds `BLOCKED` and the session's end (not when it is killed with `SIGKILL`: see
 [Hooks](#hooks)). Not yet: shipped themes and `--host-surface`, and the second front end, a pane
 inside a Claude Code session, which in `plugin/` draws the same frame from each subagent's events (from
-the engine, or caught up from its transcript when it started before the plugin loaded), but does not yet
-show `⏸`, reports or the R3 spool (see [The in-session pane](#the-in-session-pane)). Not published: it will go out
+the engine, or caught up from its transcript when it started before the plugin loaded), with `⏸`, reports
+and a spool the dashboard reads, but is not yet packaged for install (see [The in-session pane](#the-in-session-pane)). Not published: it will go out
 restricted and unlicensed until it is polished. Claude Code on macOS and Linux only.
 
 ## Install
@@ -521,7 +521,9 @@ power, runs no hook, so nothing records its end: the view can't tell it from a s
 and if a prompt stood when it died, its `BLOCKED` stays up, its age growing, since nothing in the view
 checks that the session is still alive. Each is `async`, prints nothing, exits 0, and
 appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
-name, the agent type, `SessionEnd`'s reason, and the time. No prompt, no tool input, no path. Install
+name, the agent type, `SessionEnd`'s reason, and the time. The dashboard and `follow` also read
+`spool-r3.jsonl` beside it, which the in-session pane writes in the same shape (see
+[The in-session pane](#the-in-session-pane)), with the same checks. No prompt, no tool input, no path. Install
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
 account or API key is needed. A session
@@ -880,6 +882,30 @@ A pane gets no raw keys, so its keys differ from the terminal's (D321). Give the
 
 The keys are also Buttons on the pane's last row, which Tab and Enter reach. Escape gives the keyboard back
 to the prompt.
+
+An open agent shows its report as the terminal's does, once it has stopped (or with no stop, labelled as
+read with no stop, once it stalls): an agent the engine reported takes its report from its turn's result
+text, one read from its transcript from the transcript itself, both cleaned and cut at 1 MiB as the
+terminal cuts them, with the verdict and findings the terminal reads from the same text. The engine gives
+only the result text, so a live agent's report is labelled `final text` even when the agent handed back.
+An agent whose transcript is over 4 MiB says `report unavailable: transcript over 4 MiB: agent-pane in a
+shell reads it`.
+
+`⏸` needs no install here: the plugin's own `PermissionRequest` hook records each prompt you are asked,
+on the agent it asked about, including one read from its transcript. It clears when the asked call runs
+(the same tool and input), or at that agent's next request; another call finishing does not clear it. A
+prompt nobody is asked (an `auto` mode call the classifier allows) never shows. So `waited` is counted,
+from the prompt to the call's start; the terminal counts to the call's result, which includes the tool's
+run. Main-thread prompts are not drawn here.
+
+The plugin also writes the prompts and the session's end to its own spool,
+`~/.uluops/panes/data/<session>/spool-r3.jsonl`, rebuilt whole from what it holds at each prompt and at
+the end, so the terminal dashboard and `follow` show the session's `⏸` with no hooks installed. It writes
+only what the hooks write (the ids, the tool name, the time, `SessionEnd`'s reason), and only where the
+data and session folders and the file are not links and resolve to their own paths; a refusal, or a file
+past 1 MiB, is said on the view line. The plugin cannot set a file's mode, so the file and any folder it
+makes get your default mode, not the hooks' `0600`/`0700`. With both the hooks and the plugin installed,
+each prompt is recorded twice, a few milliseconds apart.
 
 ### When scrolling lags
 

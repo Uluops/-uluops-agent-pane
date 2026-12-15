@@ -15,7 +15,7 @@ import { isDoc, lineTime } from './gate.js';
 import { closeQuietly, safeOpen, statOf } from './safe_open.js';
 import { clean } from './sanitize.js';
 import { AGENT_FILE, SESSION_ID, SLUG, sessionAge, type Session } from './sessions.js';
-import { spoolPath } from './spool.js';
+import { spoolPaths } from './spool.js';
 import { READ_BUDGET } from './tail.js';
 
 /** The door facts' value types live with the stage that words them (`dashboard_view.ts`), since a stage imports only stages. */
@@ -172,8 +172,9 @@ export interface Found {
    *  Candidacy only: the hold itself rests on the pipeline's verdict, since the main file can be written while
    *  its prompt stands (a background report, run #71). */
   readonly candidates: readonly Prompt[];
-  /** The session's spool, whose bytes count toward the grown rule (DB-56). */
-  readonly spool: string | undefined;
+  /** The session's spools, the settings hooks' and the in-session pane's (R3-5, D317), whose bytes count
+   *  toward the grown rule (DB-56). Each may not exist. */
+  readonly spools: readonly string[];
 }
 
 interface Shallow {
@@ -187,6 +188,8 @@ interface Screened {
   readonly size: number;
   readonly mtimeMs: number;
   readonly prompts: readonly Prompt[];
+  /** The last `SessionEnd` the screen stopped at, clamped as a prompt's time is; null when it reached none. */
+  readonly ended: number | null;
 }
 
 const key = (p: Prompt) => `${p.recv ?? p.t}:${p.agent ?? ''}`;
@@ -254,10 +257,9 @@ export class Discovery {
   private discover(session: Session, now: number, windowMs: number): Found | undefined {
     const { id, slug, transcript, mtimeMs: main } = session;
     const folder = transcript.slice(0, -'.jsonl'.length);
-    const spool = spoolPath(this.panes, id);
-    const spoolStat = spool === undefined ? undefined : statOf(spool);
-    const prompts =
-      spool !== undefined && spoolStat !== undefined && now - spoolStat.mtimeMs < BLOCKED_HOLD_MS ? this.standing(id, spool, spoolStat, now) : [];
+    const spools = spoolPaths(this.panes, id);
+    const stats = spools.map((path) => ({ path, stat: statOf(path) }));
+    const prompts = this.standing(id, stats, now);
     let recency = main;
     let agents = 0;
     // A held session past the slack is listed too, so its agents and spool count for it as for any (run #71).
@@ -270,7 +272,7 @@ export class Discovery {
         const stat = statOf(join(folder, 'subagents', entry.name));
         if (stat !== undefined && stat.mtimeMs > recency) recency = stat.mtimeMs;
       }
-      if (spoolStat !== undefined && spoolStat.mtimeMs > recency) recency = spoolStat.mtimeMs;
+      for (const { stat } of stats) if (stat !== undefined && stat.mtimeMs > recency) recency = stat.mtimeMs;
     }
     const inWindow = now - recency < windowMs;
     if (!inWindow && prompts.length === 0) return undefined;
@@ -292,27 +294,38 @@ export class Discovery {
       firstLineAt: shallow.firstLineAt,
       prompts,
       candidates,
-      spool,
+      spools,
     };
   }
 
-  /** The screen's prompts judged now: within the hold and not dismissed. A screen that failed is not cached. */
-  private standing(id: string, spool: string, stat: { size: number; mtimeMs: number }, now: number): Prompt[] {
+  /** The screen's prompts judged now: within the hold and not dismissed, across every spool the session has
+   *  (R3-5: the settings hooks' and the in-session pane's). A `SessionEnd` in either ends the prompts before it in
+   *  both. A spool untouched for the hold is not screened. A screen that failed is not cached. */
+  private standing(id: string, spools: readonly { path: string; stat: { size: number; mtimeMs: number } | undefined }[], now: number): Prompt[] {
     const dismissed = this.dismissed.get(id);
-    const fresh = (prompts: readonly Prompt[]) => prompts.filter((p) => now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p)));
-    let cached = this.screened.get(id);
-    if (cached === undefined || cached.size !== stat.size || cached.mtimeMs !== stat.mtimeMs) {
-      const read = screen(spool, now);
-      if (read === undefined) {
-        // Not cached, so the next run screens it again; meanwhile what was known stands, and with nothing known the
-        // session is unknown this run, not gone (run #72).
-        if (cached === undefined) this.unknownNow.add(id);
-        return fresh(cached?.prompts ?? []);
+    const prompts: Prompt[] = [];
+    let ended: number | null = null;
+    for (const { path, stat } of spools) {
+      if (stat === undefined || now - stat.mtimeMs >= BLOCKED_HOLD_MS) continue;
+      let cached = this.screened.get(path);
+      if (cached === undefined || cached.size !== stat.size || cached.mtimeMs !== stat.mtimeMs) {
+        const read = screen(path, now);
+        if (read === undefined) {
+          // Not cached, so the next run screens it again; meanwhile what was known stands, and with nothing known the
+          // session is unknown this run, not gone (run #72).
+          if (cached === undefined) this.unknownNow.add(id);
+        } else {
+          cached = { size: stat.size, mtimeMs: stat.mtimeMs, ...read };
+          this.screened.set(path, cached);
+        }
       }
-      cached = { size: stat.size, mtimeMs: stat.mtimeMs, prompts: read };
-      this.screened.set(id, cached);
+      if (cached === undefined) continue;
+      prompts.push(...cached.prompts);
+      if (cached.ended !== null) ended = Math.max(ended ?? cached.ended, cached.ended);
     }
-    return fresh(cached.prompts);
+    return prompts
+      .filter((p) => (ended === null || p.t > ended) && now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p)))
+      .sort((a, b) => a.t - b.t);
   }
 
   private shallowOf(id: string, transcript: string): Shallow {
@@ -385,9 +398,9 @@ function readShallow(path: string): Shallow {
  * The spool read back from its tail (§5.1): every `PermissionRequest` after the last `SessionEnd`, stopping
  * there or at the first prompt older than `BLOCKED_HOLD_MS`, whichever comes first. Oldest first.
  */
-function screen(path: string, now: number): Prompt[] | undefined {
+function screen(path: string, now: number): { prompts: Prompt[]; ended: number | null } | undefined {
   const opened = safeOpen(path);
-  if (!opened.ok) return opened.refusal === 'missing' ? [] : undefined;
+  if (!opened.ok) return opened.refusal === 'missing' ? { prompts: [], ended: null } : undefined;
   const { fd, stat } = opened;
   const prompts: Prompt[] = [];
   try {
@@ -411,9 +424,9 @@ function screen(path: string, now: number): Prompt[] | undefined {
         if (!isDoc(doc) || typeof doc['t_recv'] !== 'number' || !Number.isFinite(doc['t_recv'])) continue;
         // No hook line is later than its file: a time ahead of the spool's mtime (a clock set back since) is clamped.
         const t = Math.min(doc['t_recv'] * 1000, stat.mtimeMs);
-        if (doc['event'] === 'SessionEnd') return prompts.reverse();
+        if (doc['event'] === 'SessionEnd') return { prompts: prompts.reverse(), ended: t };
         if (doc['event'] !== 'PermissionRequest') continue;
-        if (now - t >= BLOCKED_HOLD_MS) return prompts.reverse();
+        if (now - t >= BLOCKED_HOLD_MS) return { prompts: prompts.reverse(), ended: null };
         const payload = isDoc(doc['payload']) ? doc['payload'] : {};
         const agent = typeof payload['agent_id'] === 'string' && SESSION_ID.test(payload['agent_id']) ? payload['agent_id'] : null;
         prompts.push({ t, agent, recv: doc['t_recv'] * 1000 });
@@ -425,7 +438,7 @@ function screen(path: string, now: number): Prompt[] | undefined {
   } finally {
     closeQuietly(fd);
   }
-  return prompts.reverse();
+  return { prompts: prompts.reverse(), ended: null };
 }
 
 // --- Rows (dashboard §3.1, §5.1: pipelines, slot order, release, the deep pass) ----------------------------
@@ -731,7 +744,7 @@ export class Rows {
     const folder = found.transcript.slice(0, -'.jsonl'.length);
     let total = statOf(found.transcript)?.size ?? 0;
     for (const entry of entries(join(folder, 'subagents'))) if (AGENT_FILE.test(entry.name)) total += statOf(join(folder, 'subagents', entry.name))?.size ?? 0;
-    if (found.spool !== undefined) total += statOf(found.spool)?.size ?? 0;
+    for (const spool of found.spools) total += statOf(spool)?.size ?? 0;
     return total;
   }
 

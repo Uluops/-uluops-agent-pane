@@ -29,7 +29,8 @@
 // hooks module keeps the values and hands this reader the questions and writes it needs (`Keeper`).
 import type { EngineInterface } from 'claude-code'
 
-import type { AgentLog, Caught } from '../types'
+import type { AgentLog, Caught, ReportBody } from '../types'
+import { reportReady } from './core/body.js'
 import { catchUp, nameOf, TRANSCRIPT_CAP } from './core/catch_up.js'
 
 /** `src/sessions.ts`: an agent file's name, and a session id. Restated: `sessions.js` imports `node:fs`. */
@@ -144,8 +145,8 @@ export interface PassResult {
 /** What the reader asks of, and hands to, the values the hooks module keeps. */
 export interface Keeper {
   readonly held: () => Promise<Held>
-  /** Keeps one agent's events, unless Adapter A took it meanwhile. */
-  readonly keep: (id: string, events: AgentLog['events']) => Promise<void>
+  /** Keeps one agent's events and its body (null: none read), unless Adapter A took it meanwhile. */
+  readonly keep: (id: string, events: AgentLog['events'], body: ReportBody['body']) => Promise<void>
   /** The pass is done. The keeper drops any agent Adapter A took meanwhile. */
   readonly done: (result: PassResult) => Promise<void>
 }
@@ -202,13 +203,15 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
     const { meta, metaMtimeMs } = await metaOf($, folder, entry.id)
     if (got === 'over') {
       caught[entry.id] = { name: nameOf(meta), size: entry.size, mtimeMs: entry.mtimeMs, over: true }
-      await keeper.keep(entry.id, [])
+      await keeper.keep(entry.id, [], null)
       continue
     }
     bytes += entry.size
     const result = catchUp({ session, agent: entry.id, text: got.text, ...(meta === undefined ? {} : { meta }), ...(metaMtimeMs === undefined ? {} : { metaMtimeMs }) })
     caught[entry.id] = { name: result.name, size: entry.size, mtimeMs: entry.mtimeMs, over: false }
-    await keeper.keep(entry.id, result.events)
+    // A stopped agent's report, as the follower makes it from the same bytes (R3-5).
+    const report = result.done && result.body !== null && result.bodyText !== null ? await reportReady(session, entry.id, result.body.source, result.bodyText, result.reportAt) : []
+    await keeper.keep(entry.id, [...result.events, ...report], result.body)
   }
   await keeper.done({ folder, caught, refused: refused.size, unread })
 }

@@ -13,6 +13,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Reports in the in-session pane** (spec §11.1, unit R3-5). An agent the engine reported takes its report
+  from its turn's result `text`; an agent read from its transcript, from the same whole-file read catch-up
+  makes. Both make the `report_ready` the follower makes from the same text (measured with
+  `crypto.subtle`, which gives `measure`'s bytes and sha256), so verdicts and findings show as in the
+  terminal, and the open pane shows the body by the terminal's rule (stopped, or stalled with no stop)
+  through `cleanBody`. The body is held per agent in `$.state`, cut to 1 MiB on a character's edge, and read
+  only for the open pane. A transcript over 4 MiB says so and names `agent-pane`. The live report is
+  labelled `final_text`: the engine gives the result text alone. `src/body.ts` (pure) now holds the body
+  choice `readBody` used and `viewOf`, so both front ends choose and label a body by one rule.
+- **`⏸` in the in-session pane** (D319). A `classic.PermissionRequest` hook records each person-asked
+  prompt, by agent, whatever source holds the agent, in a value apart from the agents' events
+  (`src/asks.ts`). It ends at the asked call's own `tool.call` start or end, found by agent, tool and a
+  digest of its input (the R3-5 row's join), or at the agent's next step, turn start or turn end; another
+  call's end never ends it, since a parallel result can land during a prompt. The view folds held asks as
+  R1 folds a settings hook's line (a `blocked`, then an answered `tool_call` end), so `waited` is counted
+  and `hooks` is true. The call's start is read before the call is let go: read beside it, it could land
+  after the tool ran (found by R3-5's plugin controls). R3 times an answer at the call's start where R1
+  times it at the result, so R3's waits can be the shorter.
+- **R3's own spool** (D317, D318). The plugin rewrites `~/.uluops/panes/data/<session>/spool-r3.jsonl`
+  whole from what it holds, at each prompt and at the session's end, each line made by the settings
+  hook's own allow-list (`spoolRecord`, now pure in `src/spool_record.ts`). Before a write it refuses a data
+  folder, session folder or file that is a link or resolves elsewhere; the panes root is resolved (D91).
+  The follower (`Ingest`) and the dashboard's discovery read it beside `spool.jsonl` with the same line
+  checks; a restart of either spool re-reads both, and a `SessionEnd` in either ends the prompts before it
+  in both. Stated limits: check then write is a race; `$.fs.write` takes no mode, so the file gets the
+  person's default mode, not `0600`; with both the hooks and the plugin, each prompt is recorded twice.
 - **The in-session pane draws the agents** (spec §11.1, unit R3-4; D320, D321). `src/pane_r3.ts` (pure, no Node,
   copied into the plugin) folds what the plugin holds in `$.state` into one `frame()`, with the terminal's layout
   and archetypes, and turns its canvas into runs of `Text`, each cell styled by `styleOf` at `truecolor` and
@@ -116,6 +142,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   quickstart is a section of its own. `test/readme.test.ts` holds it: the first section, under ten lines, the
   package named in `package.json` for both the install and `npx` lines, and each `agent-pane` line one the built
   binary accepts; controls fail it on a wrong package, a refused flag and a quickstart that is not first.
+
+### Changed
+
+- **A session has two spools** (R3-5, D317). `spoolPaths` lists `spool.jsonl` and `spool-r3.jsonl`; `Ingest` and
+  `Pipeline` take a list of spool paths (one path still works); `Found.spool` is now `Found.spools`, and
+  `DashboardParts.pipeline` takes the list. `screen` reports the `SessionEnd` it stopped at, so an end in one
+  file ends the prompts before it in the other, and each file's screen is cached by its own path.
+- **Test infrastructure**: 18 mutant anchors re-pointed to the code that moved (into `body.ts`, `press.ts`
+  and `spool_record.ts`), 11 rewritten for the follower's and the dashboard's two-spool code, keeping each
+  mutant's intent. 8 `tty.ts` anchors whose code was rewritten earlier still match nothing.
 
 ### Fixed
 

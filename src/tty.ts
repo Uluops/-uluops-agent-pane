@@ -18,7 +18,10 @@ import { pressOn } from './press.js';
 import type { ReportView } from './paint.js';
 import type { Pipeline } from './pipeline.js';
 import type { ViewHealth } from './project.js';
-import { locatorPath, readBody, type BodyRead } from './report.js';
+import { UNREAD, viewOf } from './body.js';
+
+export { viewOf } from './body.js';
+import { locatorPath, readBody } from './report.js';
 import { BODY_HEADS, SOURCE_WORDS, type Source } from './words.js';
 import type { Candidate, Theme } from './resolve.js';
 import { statOf } from './safe_open.js';
@@ -90,27 +93,6 @@ export interface FollowOptions {
 
 function add(into: Map<string, number>, from: ReadonlyMap<string, number>): void {
   for (const [id, n] of from) into.set(id, (into.get(id) ?? 0) + n);
-}
-
-const UNREAD: Readonly<Record<Exclude<BodyRead, { ok: true }>['reason'], string>> = {
-  gone: 'transcript gone',
-  changed_shape: 'transcript changed shape',
-  'source not found': 'source not found',
-};
-
-/** The body's label for a source: a tail says it isn't a report (§5.2.5). */
-const sourceLabel = (source: Source) => (source === 'transcript_tail' ? `${BODY_HEADS.none}: ${SOURCE_WORDS.transcript_tail}` : SOURCE_WORDS[source]);
-
-/** What a read gives the view (§5.2.5, §7.1): a tail says it isn't a report, and a read with no stop
- *  says so; a read that failed says why, never a blank pane. With a fact (`asked`), the label is the
- *  fact's source, so it says what the verdict's prefix says (recorder spec §6.6); with none, the label
- *  says what was read, and a stopped agent's handback or final text needs none. */
-export function viewOf(read: BodyRead, stopped: boolean, asked?: Source): ReportView {
-  if (!read.ok) return { label: `${BODY_HEADS.unavailable}: ${UNREAD[read.reason]}`, lines: [] };
-  const { source, text } = read.body;
-  const label =
-    asked !== undefined ? sourceLabel(asked) : !stopped ? `${BODY_HEADS.unstopped}: ${SOURCE_WORDS[source]}` : source === 'transcript_tail' ? sourceLabel(source) : null;
-  return { label, lines: cleanBody(text) };
 }
 
 /**

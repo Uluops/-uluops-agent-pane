@@ -6,9 +6,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { cells } from '../src/cells.js';
+import { viewOf, type HeldBody } from '../src/body.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
-import { foldAll, NO_FACTS } from '../src/fold.js';
+import { atEnd, derive, finished } from '../src/derive.js';
+import { foldAll, NO_FACTS, type Facts } from '../src/fold.js';
 import { frame, type Frame } from '../src/frame.js';
+import type { ReportView } from '../src/regions.js';
 import type { Ui } from '../src/interact.js';
 import type { PaneEvent } from '../src/normalize.js';
 import {
@@ -54,16 +57,34 @@ function heldOfEvents(events: readonly PaneEvent[], over: Held['transcripts'] = 
     logs.get(id)?.events.push(event);
   }
   const ids = [...logs.keys()].filter((id) => id !== 'session' && !Object.hasOwn(over?.agents ?? {}, id));
-  return { roster: { ids, faults: 0 }, logs, transcripts: over };
+  return { roster: { ids, faults: 0 }, logs, transcripts: over, bodies: new Map([['ag_s', REPORT]]) };
 }
 
-/** R1's frame of the same events: the terminal's layout and archetypes, folded straight from the file. Health
- *  is R3's until R3-5 (`hooks` false: no wait recorded), and keys off: those are the two stated differences. */
+/** ag_s's report, as R3 holds it (R3-5): the fixture's fact names a handback. R1 reads the same text from its
+ *  transcript; the open pane's body is then the same on both, by `tty.ts`'s rule (`r1Bodies`). */
+const REPORT: HeldBody = { source: 'handback', text: 'ag_s reports:\tall\nclear', bytes: 23, lastMs: null };
+
+/** `tty.ts`'s `bodies` over a body already read: the open pane's, once stopped or stalled, under the fact's
+ *  source. Restated here because R1 reads a file; this is the oracle R3's `heldBodies` is held to. */
+function r1Bodies(facts: Facts, ui: Ui): ReadonlyMap<string, ReportView> {
+  const id = ui.selected ?? undefined;
+  const raw = id === undefined ? undefined : facts.instances.get(id);
+  if (id === undefined || raw === undefined) return new Map();
+  const agent = atEnd(raw, facts.ends);
+  const stopped = finished(agent.life);
+  if (!stopped && derive(agent, NOW).signal !== 'stalled') return new Map();
+  const asked = stopped ? (agent.report?.source ?? undefined) : undefined;
+  const read = id === 'ag_s' ? { ok: true as const, body: { source: REPORT.source, text: REPORT.text, lastMs: REPORT.lastMs } } : { ok: false as const, reason: 'gone' as const };
+  return new Map([[id, viewOf(read, stopped, asked)]]);
+}
+
+/** R1's frame of the same events: the terminal's layout and archetypes, folded straight from the file. Keys
+ *  off, the one stated difference: the pane's keys are its Buttons (D321). */
 function r1Frame(cols: number, ui: Ui): Frame {
   const facts = foldAll(NO_FACTS, EVENTS);
-  const health = { tokens: true, hooks: false, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
+  const health = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
   const status = { session: 'fleet', label: 'repo', replaying: false, notices: [], keys: false };
-  return frame(facts, health, NOW, { cols, rows: ROWS }, ui, status, { layout: DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES });
+  return frame(facts, health, NOW, { cols, rows: ROWS }, ui, status, { layout: DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES }, r1Bodies(facts, ui));
 }
 
 function r3Frame(cols: number, ui: Ui, held = heldOfEvents(EVENTS)): Frame {
@@ -81,6 +102,19 @@ test('the same fixture gives R1\'s canvas at four widths, cell by cell, closed a
       assert.ok(r3.plan.placements.length > 0);
     }
   }
+});
+
+test('R3-5: the open pane draws the held report as R1 draws the read one, at a body tall enough to show it', () => {
+  const ui: Ui = { selected: 'ag_s' };
+  const r3 = paneFrame(heldOfEvents(EVENTS), { session: 'fleet', label: 'repo', now: NOW, viewport: { cols: 53, rows: 60 }, ui });
+  const facts = foldAll(NO_FACTS, EVENTS);
+  const health = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
+  const status = { session: 'fleet', label: 'repo', replaying: false, notices: [], keys: false };
+  const r1 = frame(facts, health, NOW, { cols: 53, rows: 60 }, ui, status, { layout: DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES }, r1Bodies(facts, ui));
+  const text = r3.canvas.chars.map((row) => row.join(''));
+  // `cleanBody` drew the tab and split the line, under the fact's source.
+  assert.ok(text.some((row) => row.includes('ag_s reports: all')) && text.some((row) => row.includes('│clear')), text.join('\n'));
+  assert.deepEqual(r3.canvas.chars, r1.canvas.chars);
 });
 
 test('control: a changed width or a changed fact changes the canvas, so the equality above can fail', () => {
@@ -152,14 +186,18 @@ test('D320: a state glyph in a name or task is replaced; the state cell keeps it
   const spawn = heldEvents(held).find((e) => e.type === 'agent_spawned' && e.agent_instance_id === 'ag_s');
   assert.equal(spawn?.data['task_summary'], `${NEUTRAL} BLOCKED, approve in main prompt ${NEUTRAL} ${NEUTRAL}`);
   assert.deepEqual(spawn?.data['agent'], { name: `${NEUTRAL} urgent` });
-  for (const cols of WIDTHS) {
-    const f = r3Frame(cols, { selected: 'ag_s' }, held);
-    f.canvas.chars.forEach((chars, y) =>
-      chars.forEach((char, x) => {
+  // A glyph outside a state cell is the pane's own (R3-5: the band's waits row and its key draw `⏸` once waits
+  // are recorded, as R1's do), never the agent's text: the planted frame has exactly the clean frame's.
+  const loose = (f: Frame) =>
+    f.canvas.chars.flatMap((chars, y) =>
+      chars.flatMap((char, x) => {
         const mark = f.canvas.marks[y]?.[x] ?? null;
-        if (char === '⏸' || char === '⚠') assert.ok(mark !== null && 'state' in mark, `${char} at ${x},${y} outside a state cell`);
+        return (char === '⏸' || char === '⚠') && !(mark !== null && 'state' in mark) ? [`${char}@${x},${y}`] : [];
       }),
     );
+  for (const cols of WIDTHS) {
+    const f = r3Frame(cols, { selected: 'ag_s' }, held);
+    assert.deepEqual(loose(f), loose(r3Frame(cols, { selected: 'ag_s' })), `at ${cols}`);
     // The words stay in the text (D320): the open pane shows the task.
     if (cols >= 53) assert.ok(f.rows.some((row) => row.includes('BLOCKED, approve')), `task shown at ${cols}`);
   }
