@@ -15,7 +15,7 @@ import { blockState, derive } from '../src/derive.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';
 import { Ingest } from '../src/ingest.js';
 import { EMPTY_CARRY, normalize, type PaneEvent } from '../src/normalize.js';
-import { SPOOL_FILE, SPOOL_R3_FILE, spoolPaths, spoolRecord } from '../src/spool.js';
+import { ensureDataRoot, SPOOL_FILE, SPOOL_R3_FILE, spoolPaths, spoolRecord } from '../src/spool.js';
 
 const SID = 'aaaaaaaa-0000-4000-8000-000000000005';
 const AGENT = 'a16c5fbf1e4addb07';
@@ -108,6 +108,7 @@ function session() {
   writeFileSync(transcript, '');
   const panes = join(dir, 'panes');
   mkdirSync(join(panes, 'data', SID), { recursive: true });
+  assert.ok(ensureDataRoot(panes));
   const [hooks, r3] = spoolPaths(panes, SID) as [string, string];
   const binding: Binding = { source: 'flag', sessionId: SID, label: '-x', transcript, present: true };
   const line = (t: number, agent?: string) => spoolRecord({ hook_event_name: 'PermissionRequest', session_id: SID, tool_name: 'Bash', ...(agent === undefined ? {} : { agent_id: agent }) }, t) as string;
@@ -116,7 +117,8 @@ function session() {
 
 test('both spools are read: a settings hook line and an R3 line written in the same second both survive', () => {
   const s = session();
-  assert.deepEqual([s.hooks, s.r3].map((p) => p.slice(p.lastIndexOf('/') + 1)), [SPOOL_FILE, SPOOL_R3_FILE]);
+  // The settings hooks' spool in the session's folder; the pane's beside the folders, in the data root (run #48, F2).
+  assert.deepEqual([s.hooks, s.r3].map((p) => p.slice(s.panes.length + 1)), [`data/${SID}/${SPOOL_FILE}`, `data/${SID}.${SPOOL_R3_FILE}`]);
   appendFileSync(s.hooks, s.line(T0 + 100, AGENT));
   writeFileSync(s.r3, s.line(T0 + 400, 'a2222222222222222'));
   const ingest = new Ingest(s.binding, spoolPaths(s.panes, SID));
@@ -141,7 +143,7 @@ test('R3 rewriting its file whole (a new inode) restarts every spool: the settin
   assert.deepEqual([...ingest.mainThread.blocks].sort(), [T0 + 100, T0 + 200, T0 + 300]);
 });
 
-test('the dashboard finds a plugin-only session\'s ⏸; an end in either spool ends the prompts before it', () => {
+test('the dashboard finds a plugin-only session\'s ⏸; a SessionEnd ends the prompts of its own spool only (run #48, A3/B14)', () => {
   const s = session();
   const now = Date.now();
   const projects = join(s.dir, 'p');
@@ -153,10 +155,15 @@ test('the dashboard finds a plugin-only session\'s ⏸; an end in either spool e
   const found = new Discovery(projects, s.panes).run(now, 60 * 60_000).find((f) => f.id === SID);
   assert.deepEqual(found?.prompts.map((p) => [p.t, p.agent]), [[now - 30_000, AGENT]]);
   assert.deepEqual(found?.spools, spoolPaths(s.panes, SID));
-  // A `SessionEnd` in the settings hooks' spool after it ends it, though the two files are apart.
-  appendFileSync(s.hooks, spoolRecord({ hook_event_name: 'SessionEnd', session_id: SID, reason: 'other' }, now - 10_000) as string);
-  assert.deepEqual(new Discovery(projects, s.panes).run(now, 60 * 60_000).find((f) => f.id === SID)?.prompts, []);
-  assert.ok(BLOCKED_HOLD_MS > 30_000);
+  const prompts = () => new Discovery(projects, s.panes).run(now, 60 * 60_000).find((f) => f.id === SID)?.prompts.map((p) => p.t);
+  // A `SessionEnd` in the settings hooks' spool does not end the pane's prompt, and the pane's does not end theirs.
+  const end = (t: number) => spoolRecord({ hook_event_name: 'SessionEnd', session_id: SID, reason: 'other' }, t) as string;
+  appendFileSync(s.hooks, s.line(now - 40_000) + end(now - 10_000));
+  assert.deepEqual(prompts(), [now - 30_000]);
+  writeFileSync(s.r3, s.line(now - 30_000, AGENT) + end(now - 5_000));
+  writeFileSync(s.hooks, s.line(now - 20_000));
+  assert.deepEqual(prompts(), [now - 20_000]);
+  assert.ok(BLOCKED_HOLD_MS > 40_000);
 });
 
 test('D319: a caught-up agent\'s ask is folded with its transcript\'s events; an ask for an agent not drawn makes no agent', async () => {
@@ -184,5 +191,53 @@ test('the view line says what the asks could not record: a refused or full spool
   assert.deepEqual(said({ ...NO_ASKS, spool: 'refused', unwritten: 0 }), ['spool-r3 refused']);
   assert.deepEqual(said({ ...NO_ASKS, spool: 'over', unwritten: 0 }), ['spool-r3 full']);
   assert.deepEqual(said({ ...NO_ASKS, dropped: 2, spool: 'written', unwritten: 1 }), ['3 asks not recorded']);
+  assert.deepEqual(said({ ...NO_ASKS, spool: 'no-data', unwritten: 0 }), ['spool-r3 not written: run agent-pane once']);
+  // A lost ask is said apart, first, and never as `not recorded` (run #48, P4).
+  assert.deepEqual(said({ ...NO_ASKS, spool: 'written', unwritten: 0, lost: 1 } as never), ['1 ask lost']);
   assert.deepEqual(heldNotices({ ...base, asks: null }).map((n) => n.text), ['asks could not be read']);
+});
+
+test('run #48 F9: an agent id that names a member of Object.prototype is an agent like any other', () => {
+  for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    let asks: Asks = withAsk(NO_ASKS, id, T0 + 1, 'Bash', 'k');
+    assert.ok(hasOpen(asks, id), id);
+    asks = settled(asks, id, T0 + 2, { kind: 'request' });
+    assert.equal(hasOpen(asks, id), false, id);
+    assert.equal(spoolText(withAsk(NO_ASKS, id, T0 + 1, 'Bash', 'k'), null, SID, new Map()).refused, 0, id);
+  }
+});
+
+test('run #48 P6: the spool holds open asks only; an ended one leaves it, the main thread\'s too', () => {
+  let asks: Asks = withAsk(NO_ASKS, AGENT, T0 + 100, 'Bash', 'a');
+  asks = withAsk(asks, null, T0 + 200, 'Edit', 'm');
+  const lines = (a: Asks) => spoolText(a, null, SID, new Map()).text.split('\n').filter((l) => l !== '').map((l) => (JSON.parse(l) as { payload: { agent_id?: string } }).payload.agent_id ?? null);
+  assert.deepEqual(lines(asks), [AGENT, null]);
+  asks = settled(asks, AGENT, T0 + 300, { kind: 'call', key: 'a' });
+  assert.deepEqual(lines(asks), [null]);
+  // The main thread's asks end by its own call or request (`null`).
+  asks = settled(asks, null, T0 + 400, { kind: 'request' });
+  assert.deepEqual(lines(asks), []);
+  // Control: an agent's request does not end the main thread's.
+  const kept = settled(withAsk(NO_ASKS, null, T0 + 1, 'Bash', 'm'), AGENT, T0 + 2, { kind: 'request' });
+  assert.deepEqual(lines(kept), [null]);
+});
+
+test('an answer in the ask\'s own millisecond is dated one on, so the fold pairs it and the ⏸ ends', () => {
+  const asks = settled(withAsk(NO_ASKS, AGENT, T0 + 200, 'Bash', 'k'), AGENT, T0 + 200, { kind: 'request' });
+  const facts = foldAll(NO_FACTS, [...agentEvents(), ...askEvents(asks, SID)]).instances.get(AGENT);
+  assert.ok(facts !== undefined);
+  assert.notEqual(derive(facts, T0 + 1000).signal, 'blocked');
+});
+
+test('run #48 F4: a rewrite that keeps the inode and grows, with its start changed, restarts the follower\'s read', () => {
+  const s = session();
+  writeFileSync(s.r3, s.line(T0 + 300, AGENT));
+  const ingest = new Ingest(s.binding, spoolPaths(s.panes, SID));
+  ingest.poll();
+  assert.deepEqual(ingest.mainThread.blocks, []);
+  // In place (same inode): an earlier ask put first, the file longer. An append-only reader reads shifted bytes.
+  writeFileSync(s.r3, s.line(T0 + 100) + s.line(T0 + 300, AGENT));
+  const read = ingest.poll();
+  assert.deepEqual(ingest.mainThread.blocks, [T0 + 100]);
+  assert.ok(read.records.some((r) => 'event' in r && r.event === 'PermissionRequest' && (r.payload as { agent_id?: string }).agent_id === undefined));
 });

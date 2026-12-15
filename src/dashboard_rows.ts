@@ -188,8 +188,6 @@ interface Screened {
   readonly size: number;
   readonly mtimeMs: number;
   readonly prompts: readonly Prompt[];
-  /** The last `SessionEnd` the screen stopped at, clamped as a prompt's time is; null when it reached none. */
-  readonly ended: number | null;
 }
 
 const key = (p: Prompt) => `${p.recv ?? p.t}:${p.agent ?? ''}`;
@@ -299,12 +297,14 @@ export class Discovery {
   }
 
   /** The screen's prompts judged now: within the hold and not dismissed, across every spool the session has
-   *  (R3-5: the settings hooks' and the in-session pane's). A `SessionEnd` in either ends the prompts before it in
-   *  both. A spool untouched for the hold is not screened. A screen that failed is not cached. */
+   *  (R3-5: the settings hooks' and the in-session pane's). A `SessionEnd` ends the prompts before it in its own
+   *  spool only: the in-session pane's file is written without the settings hooks' mode and owner checks, so it
+   *  may not end what `spool.jsonl` holds (security review run #48, A3/B14; Alex 2026-12-15). The pane leaves
+   *  answered prompts out of its file, so its own stand no longer than they wait (P6). A spool untouched for the
+   *  hold is not screened. A screen that failed is not cached. */
   private standing(id: string, spools: readonly { path: string; stat: { size: number; mtimeMs: number } | undefined }[], now: number): Prompt[] {
     const dismissed = this.dismissed.get(id);
     const prompts: Prompt[] = [];
-    let ended: number | null = null;
     for (const { path, stat } of spools) {
       if (stat === undefined || now - stat.mtimeMs >= BLOCKED_HOLD_MS) continue;
       let cached = this.screened.get(path);
@@ -315,17 +315,14 @@ export class Discovery {
           // session is unknown this run, not gone (run #72).
           if (cached === undefined) this.unknownNow.add(id);
         } else {
-          cached = { size: stat.size, mtimeMs: stat.mtimeMs, ...read };
+          cached = { size: stat.size, mtimeMs: stat.mtimeMs, prompts: read };
           this.screened.set(path, cached);
         }
       }
-      if (cached === undefined) continue;
-      prompts.push(...cached.prompts);
-      if (cached.ended !== null) ended = Math.max(ended ?? cached.ended, cached.ended);
+      // Each spool's screen stops at its own last `SessionEnd`, so an end ends its own file's prompts and no other's.
+      if (cached !== undefined) prompts.push(...cached.prompts);
     }
-    return prompts
-      .filter((p) => (ended === null || p.t > ended) && now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p)))
-      .sort((a, b) => a.t - b.t);
+    return prompts.filter((p) => now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p))).sort((a, b) => a.t - b.t);
   }
 
   private shallowOf(id: string, transcript: string): Shallow {
@@ -398,9 +395,9 @@ function readShallow(path: string): Shallow {
  * The spool read back from its tail (§5.1): every `PermissionRequest` after the last `SessionEnd`, stopping
  * there or at the first prompt older than `BLOCKED_HOLD_MS`, whichever comes first. Oldest first.
  */
-function screen(path: string, now: number): { prompts: Prompt[]; ended: number | null } | undefined {
+function screen(path: string, now: number): Prompt[] | undefined {
   const opened = safeOpen(path);
-  if (!opened.ok) return opened.refusal === 'missing' ? { prompts: [], ended: null } : undefined;
+  if (!opened.ok) return opened.refusal === 'missing' ? [] : undefined;
   const { fd, stat } = opened;
   const prompts: Prompt[] = [];
   try {
@@ -424,9 +421,9 @@ function screen(path: string, now: number): { prompts: Prompt[]; ended: number |
         if (!isDoc(doc) || typeof doc['t_recv'] !== 'number' || !Number.isFinite(doc['t_recv'])) continue;
         // No hook line is later than its file: a time ahead of the spool's mtime (a clock set back since) is clamped.
         const t = Math.min(doc['t_recv'] * 1000, stat.mtimeMs);
-        if (doc['event'] === 'SessionEnd') return { prompts: prompts.reverse(), ended: t };
+        if (doc['event'] === 'SessionEnd') return prompts.reverse();
         if (doc['event'] !== 'PermissionRequest') continue;
-        if (now - t >= BLOCKED_HOLD_MS) return { prompts: prompts.reverse(), ended: null };
+        if (now - t >= BLOCKED_HOLD_MS) return prompts.reverse();
         const payload = isDoc(doc['payload']) ? doc['payload'] : {};
         const agent = typeof payload['agent_id'] === 'string' && SESSION_ID.test(payload['agent_id']) ? payload['agent_id'] : null;
         prompts.push({ t, agent, recv: doc['t_recv'] * 1000 });
@@ -438,7 +435,7 @@ function screen(path: string, now: number): { prompts: Prompt[]; ended: number |
   } finally {
     closeQuietly(fd);
   }
-  return { prompts: prompts.reverse(), ended: null };
+  return prompts.reverse();
 }
 
 // --- Rows (dashboard §3.1, §5.1: pipelines, slot order, release, the deep pass) ----------------------------

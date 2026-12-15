@@ -60,14 +60,16 @@ export type ReportBody = { body: HeldBody | null }
 /** `Ask` (src/asks.ts): one person-asked prompt, and when it ended (null: open). */
 export type Ask = { readonly id: string; readonly t: number; readonly tool: string; readonly key: string; readonly cleared: number | null }
 
-/** Every ask of the session (`Asks`, src/asks.ts), held apart from the agents' events (R3-5, D319), and how the
- *  last write of `spool-r3.jsonl` went (`SpoolWrite`, plugin/hooks/spool_r3.ts; `none` before any) with the held
- *  records its allow-list refused. `asks-1`. */
+/** Every ask of the session (`Asks`, src/asks.ts), held apart from the agents' events (R3-5, D319); the asks that
+ *  could not be held (`lost`, run #48 P4); and how the last write of the R3 spool went (`SpoolWrite`,
+ *  plugin/hooks/spool_r3.ts; `none` before any) with the held records its allow-list refused. `asks-2` (`lost`
+ *  and `no-data` added, review run #48). */
 export type HeldAsks = {
   agents: Record<string, readonly Ask[]>
   main: readonly Ask[]
   dropped: number
-  spool: 'none' | 'written' | 'refused' | 'over' | 'no-home'
+  lost: number
+  spool: 'none' | 'written' | 'refused' | 'over' | 'no-home' | 'no-data'
   unwritten: number
 }
 

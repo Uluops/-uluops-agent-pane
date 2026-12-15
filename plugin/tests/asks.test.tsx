@@ -1,9 +1,11 @@
-// R3-5 exit (main spec §11.1), `⏸` and the R3 spool, the half only the hooks runtime can show: an ask draws `⏸`
-// on the right agent and clears at its own call or the agent's next request, never at another call's end (D319);
-// no `PermissionRequest`, no `⏸` (an auto-mode call the classifier allows raises none, R3-0); an agent caught up
-// rather than seen spawning gets its `⏸` too; `spool-r3.jsonl` is written whole beside the settings hooks' spool,
-// and a linked spool folder is refused (D317). That the asks fold to R1's facts, and that the follower and the
-// dashboard read the file, is `test/asks.test.ts`'s. Run with `claude plugin test plugin` after `npm run build:plugin`.
+// R3-5 exit (main spec §11.1) and review run #48's fixes, `⏸` and the R3 spool, the half only the hooks runtime can
+// show: an ask raised while its call runs (the engine runs the permission prompt inside `tool.call`) draws `⏸` on
+// the right agent and clears at that call's end or the agent's next request, never at another call's end (D319,
+// F5); an ask a settings hook decides is no ask (F7); no `PermissionRequest`, no `⏸`; a lost ask is said apart (P4);
+// the spool is `data/<session>.spool-r3.jsonl`, written whole, only into a data root that is there, never making a
+// folder (F2), holding open asks only (P6), the main thread's included. That the asks fold to R1's facts, and that
+// the follower and the dashboard read the file, is `test/asks.test.ts`'s. Run with `claude plugin test plugin`
+// after `npm run build:plugin`.
 import type { On } from 'claude-code'
 import { expect, test, type Engine } from 'claude-code/testing'
 
@@ -12,20 +14,37 @@ import type { HeldAsks } from '../types'
 const SID = '5ce5fcb2-638e-4f47-8eee-b3a31d44f8ac'
 const AGENT = 'aaaaaaaa01'
 const PANES = '/home/u/.uluops/panes'
-const SPOOL = `${PANES}/data/${SID}/spool-r3.jsonl`
+const DATA = `${PANES}/data`
+const SPOOL = `${DATA}/${SID}.spool-r3.jsonl`
+const T0 = 1_800_000_000_000
 
 type Node = { kind: 'file' | 'dir'; isLink?: boolean; realPath?: string }
+/** A panes root with its data root, as `ensureDataRoot` or the settings hooks leave it. */
+const READY: Record<string, Node> = { [PANES]: { kind: 'dir' }, [DATA]: { kind: 'dir' } }
+
+type Setup = {
+  disk?: Record<string, Node>
+  /** What the chain beneath answers a `PermissionRequest` with: a settings hook's decision, or none. */
+  decide?: () => Record<string, unknown>
+  /** Holds every tool call open until released, so an ask can be raised while it runs, as the engine raises it. */
+  hold?: Promise<void>
+  /** HOME as the engine answers it. */
+  home?: string
+  /** The clock refuses this many reads, then answers: the first is the one an ask is held at. */
+  clockFails?: number
+}
 
 /** The engine beneath the plugin: a clock the test moves, a planted disk, every file write and state write kept. */
-function engine(on: On, disk: Record<string, Node> = {}) {
-  let now = 1_800_000_000_000
+function engine(on: On, setup: Setup = {}) {
+  const disk = setup.disk ?? READY
+  let now = T0
   const written = new Map<string, unknown>()
   const files = new Map<string, string>()
   on('state.set', (_, e, next) => {
     written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
     return next(e)
   })
-  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? (setup.home ?? '/home/u') : undefined }))
   on('session.id', () => ({ value: SID }))
   on('session.cwd', () => ({ value: '/repo' }))
   on('session.root', () => ({ value: '/repo' }))
@@ -35,13 +54,19 @@ function engine(on: On, disk: Record<string, Node> = {}) {
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: AGENT }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
-  // The tool's own run takes 50 ms: an ask its call ends is ended at the call's start, not its end.
-  on('tool.call', () => {
-    now += 50
+  on('tool.call', async () => {
+    if (setup.hold !== undefined) await setup.hold
     return { result: {} }
   })
-  on('classic.PermissionRequest', () => ({}))
-  on('clock.now', () => ({ value: now }))
+  on('classic.PermissionRequest', () => (setup.decide === undefined ? {} : setup.decide()))
+  let refusals = setup.clockFails ?? 0
+  on('clock.now', () => {
+    if (refusals > 0) {
+      refusals -= 1
+      throw new Error('clock refused')
+    }
+    return { value: now }
+  })
   on('fs.stat', (_, e) => {
     const node = disk[e.path]
     if (node === undefined) throw new Error(`ENOENT: ${e.path}`)
@@ -55,14 +80,26 @@ function engine(on: On, disk: Record<string, Node> = {}) {
     files,
     asks: () => written.get('asks:') as HeldAsks | undefined,
     at: (t: number) => {
-      now = 1_800_000_000_000 + t
+      now = T0 + t
     },
+    lines: (path = SPOOL) => (files.get(path) ?? '').split('\n').filter(l => l !== '').map(l => JSON.parse(l) as { event: string; payload: Record<string, unknown> }),
   }
+}
+
+/** A gate a test opens: tool calls wait on it, so an ask can come while one runs. */
+function gate() {
+  let open = () => {}
+  const held = new Promise<void>(resolve => {
+    open = resolve
+  })
+  return { held, open }
 }
 
 const SPAWN = { tool_use_id: 't', prompt: 'p', description: 'Audit the fold', subagentType: 'code-auditor', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'm', background: true, fork: false } as Parameters<Engine['agent']['spawn']>[0]
 const ask = ($: Engine, agent_id: string | undefined, command = 'make') => $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command }, ...(agent_id === undefined ? {} : { agent_id }) })
 const bash = ($: Engine, command = 'make') => $.tool.call({ tool: 'Bash', command, agentId: AGENT, tool_use_id: `c-${command}` } as Parameters<Engine['tool']['call']>[0])
+/** The main loop's call: no `agentId` (a separate helper: `undefined` given to a defaulted parameter takes the default). */
+const mainBash = ($: Engine, command: string) => $.tool.call({ tool: 'Bash', command, tool_use_id: `c-${command}` } as Parameters<Engine['tool']['call']>[0])
 
 /** Every row the pane draws, at 96 columns. */
 async function rows($: Engine): Promise<string[]> {
@@ -73,21 +110,37 @@ async function rows($: Engine): Promise<string[]> {
 }
 const blocked = (texts: readonly string[]) => texts.some(t => t.includes('⏸') && t.includes('BLOCKED'))
 
-test('an ask draws ⏸ on the agent asked about, and its own call clears it; another call\'s end does not', async ($, on) => {
+test('an ask raised while its call runs draws ⏸ on that agent; the call\'s end clears it, another call\'s end does not', async ($, on) => {
+  const g = gate()
+  const w = engine(on, { hold: g.held })
+  await $.agent.spawn(SPAWN)
+  // The engine's order: the call starts, then its prompt is raised inside it.
+  w.at(100)
+  const asked = bash($, 'make')
+  w.at(200)
+  await ask($, AGENT, 'make')
+  expect(blocked(await rows($))).toBe(true)
+  // The person answers; the calls run to their end. Another call with another input (`ls`) ends too, and only the
+  // asked call's digest ends the ask, at its own end (another call's end alone: the next test).
+  w.at(300)
+  const other = bash($, 'ls')
+  g.open()
+  await other
+  await asked
+  expect(w.asks()?.agents[AGENT]?.map(a => a.cleared)).toEqual([T0 + 300])
+  // No longer blocked; the band's waits lane keeps its `⏸ held` mark for the wait that was.
+  expect(blocked(await rows($))).toBe(false)
+})
+
+test('another call\'s end alone leaves the ⏸ standing', async ($, on) => {
   const w = engine(on)
   await $.agent.spawn(SPAWN)
   w.at(100)
   await ask($, AGENT, 'make')
-  expect(blocked(await rows($))).toBe(true)
-  // A different call (a parallel one) runs and ends during the prompt: the ⏸ stands.
   w.at(200)
   await bash($, 'ls')
   expect(blocked(await rows($))).toBe(true)
-  // The asked call runs: the prompt was answered.
-  w.at(300)
-  await bash($, 'make')
-  expect(blocked(await rows($))).toBe(false)
-  expect(w.asks()?.agents[AGENT]?.map(a => a.cleared)).toEqual([1_800_000_000_300])
+  expect(w.asks()?.agents[AGENT]?.map(a => a.cleared)).toEqual([null])
 })
 
 test('a denied ask is cleared by the agent\'s next request', async ($, on) => {
@@ -100,63 +153,103 @@ test('a denied ask is cleared by the agent\'s next request', async ($, on) => {
   expect(blocked(await rows($))).toBe(false)
 })
 
+test('an ask a settings hook decides is no ask: nothing is drawn, held or written (F7)', async ($, on) => {
+  const w = engine(on, { decide: () => ({ decision: { behavior: 'allow' } }) })
+  await $.agent.spawn(SPAWN)
+  await ask($, AGENT)
+  expect(blocked(await rows($))).toBe(false)
+  expect(w.asks()).toBe(undefined)
+  expect(w.files.size).toBe(0)
+})
+
 test('no PermissionRequest, no ⏸: a call the auto-mode classifier allows is never drawn as asked', async ($, on) => {
   const w = engine(on)
   await $.agent.spawn(SPAWN)
   await bash($, 'make')
   expect(blocked(await rows($))).toBe(false)
-  expect(w.asks()).toBe(undefined)
+  expect(w.asks()?.agents[AGENT]).toBe(undefined)
 })
 
-test('an ask is written to spool-r3.jsonl whole, beside the settings hooks\' spool; the session end follows it', async ($, on) => {
-  const w = engine(on, { [PANES]: { kind: 'dir' } })
+test('an ask that cannot be held is said apart, as an ask lost (P4)', async ($, on) => {
+  const w = engine(on, { clockFails: 1 })
+  await ask($, AGENT)
+  expect(w.asks()?.lost).toBe(1)
+  const texts = await rows($)
+  expect(texts.some(t => t.includes('1 ask lost'))).toBe(true)
+})
+
+test('the spool is data/<session>.spool-r3.jsonl, open asks only; an answered one leaves it (P6), the main thread\'s too', async ($, on) => {
+  const w = engine(on)
   await $.agent.spawn(SPAWN)
   w.at(100)
-  await ask($, AGENT)
+  await ask($, AGENT, 'make')
   w.at(150)
-  await ask($, undefined) // The main thread's: written, never drawn on an agent.
-  const lines = (w.files.get(SPOOL) ?? '').trim().split('\n').map(l => JSON.parse(l) as { event: string; payload: Record<string, unknown> })
-  expect(lines.map(l => [l.event, l.payload['agent_id'] ?? null, l.payload['tool_name']])).toEqual([
+  await ask($, undefined, 'git push') // The main thread's: written, never drawn on an agent.
+  expect(w.lines().map(l => [l.event, l.payload['agent_id'] ?? null, l.payload['tool_name']])).toEqual([
     ['PermissionRequest', AGENT, 'Bash'],
     ['PermissionRequest', null, 'Bash'],
   ])
+  // The agent's call ends: its ask leaves the file.
+  w.at(300)
+  await bash($, 'make')
+  expect(w.lines().map(l => l.payload['agent_id'] ?? null)).toEqual([null])
+  // The main thread's call ends: its ask leaves too.
+  w.at(400)
+  await mainBash($, 'git push')
+  expect(w.lines()).toEqual([])
   w.at(900)
   await $.session.end({ sessionId: SID, reason: 'other', resume: { id: SID } } as Parameters<Engine['session']['end']>[0])
-  const after = (w.files.get(SPOOL) ?? '').trim().split('\n')
-  expect(after.length).toBe(3)
-  expect((JSON.parse(after[2] as string) as { event: string }).event).toBe('SessionEnd')
+  expect(w.lines().map(l => l.event)).toEqual(['SessionEnd'])
   expect(w.asks()?.spool).toBe('written')
+  // Never a session folder.
+  expect([...w.files.keys()]).toEqual([SPOOL])
 })
 
-test('a linked spool folder is refused: nothing is written, and the pane says so', async ($, on) => {
-  const w = engine(on, { [PANES]: { kind: 'dir' }, [`${PANES}/data`]: { kind: 'dir' }, [`${PANES}/data/${SID}`]: { kind: 'dir', isLink: true, realPath: '/elsewhere' } })
+test('with no data root nothing is written and no folder is made; the pane says what makes one (F2)', async ($, on) => {
+  const w = engine(on, { disk: { [PANES]: { kind: 'dir' } } })
+  await $.agent.spawn(SPAWN)
+  await ask($, AGENT)
+  expect(w.files.size).toBe(0)
+  expect(w.asks()?.spool).toBe('no-data')
+  expect((await rows($)).some(t => t.includes('spool-r3 not written: run agent-pane once'))).toBe(true)
+  // Still drawn: the ask is the pane's, whatever the file.
+  expect(blocked(await rows($))).toBe(true)
+})
+
+test('a data root that is a link is refused, even when it resolves to its own spelling', async ($, on) => {
+  const w = engine(on, { disk: { [PANES]: { kind: 'dir' }, [DATA]: { kind: 'dir', isLink: true, realPath: DATA } } })
   await $.agent.spawn(SPAWN)
   await ask($, AGENT)
   expect(w.files.size).toBe(0)
   expect(w.asks()?.spool).toBe('refused')
   expect((await rows($)).some(t => t.includes('spool-r3 refused'))).toBe(true)
-  // Still drawn: the ask is the pane's, whatever the file.
-  expect(blocked(await rows($))).toBe(true)
 })
 
-test('a session folder that is a link is refused even when it resolves to its own spelling', async ($, on) => {
-  const folder = `${PANES}/data/${SID}`
-  const w = engine(on, { [PANES]: { kind: 'dir' }, [`${PANES}/data`]: { kind: 'dir' }, [folder]: { kind: 'dir', isLink: true, realPath: folder } })
+test('a linked panes root is followed (D91): the file is written at the resolved path', async ($, on) => {
+  const w = engine(on, { disk: { [PANES]: { kind: 'dir', isLink: true, realPath: '/store/panes' }, '/store/panes/data': { kind: 'dir' } } })
+  await $.agent.spawn(SPAWN)
+  await ask($, AGENT)
+  expect([...w.files.keys()]).toEqual([`/store/panes/data/${SID}.spool-r3.jsonl`])
+})
+
+test('a spool file that is a link is refused', async ($, on) => {
+  const w = engine(on, { disk: { ...READY, [SPOOL]: { kind: 'file', isLink: true, realPath: '/etc/x' } } })
   await $.agent.spawn(SPAWN)
   await ask($, AGENT)
   expect(w.files.size).toBe(0)
   expect(w.asks()?.spool).toBe('refused')
 })
 
-test('a linked panes root is followed (D91): the file is written at the resolved path', async ($, on) => {
-  const w = engine(on, { [PANES]: { kind: 'dir', isLink: true, realPath: '/store/panes' } })
+test('a HOME that is not absolute, or climbs with .., is refused: nothing is written under the session\'s folder (F1)', async ($, on) => {
+  const w = engine(on, { home: 'home/u', disk: { ...READY, 'home/u/.uluops/panes': { kind: 'dir' }, 'home/u/.uluops/panes/data': { kind: 'dir' } } })
   await $.agent.spawn(SPAWN)
   await ask($, AGENT)
-  expect([...w.files.keys()]).toEqual([`/store/panes/data/${SID}/spool-r3.jsonl`])
+  expect(w.files.size).toBe(0)
+  expect(w.asks()?.spool).toBe('refused')
 })
 
-test('a linked spool file under a followed root is refused', async ($, on) => {
-  const w = engine(on, { [PANES]: { kind: 'dir', isLink: true, realPath: '/store/panes' }, [`/store/panes/data/${SID}/spool-r3.jsonl`]: { kind: 'file', isLink: true, realPath: '/etc/x' } })
+test('a HOME with .. in it is refused', async ($, on) => {
+  const w = engine(on, { home: '/home/u/../v', disk: { ...READY, '/home/u/../v/.uluops/panes': { kind: 'dir' }, '/home/u/../v/.uluops/panes/data': { kind: 'dir' } } })
   await $.agent.spawn(SPAWN)
   await ask($, AGENT)
   expect(w.files.size).toBe(0)

@@ -13,6 +13,8 @@ export const READ_BUDGET = 8 * 1024 * 1024;
 const NEWLINE = 0x0a;
 /** No inode: a file that vanished comes back as a new one, even on the same number. */
 const GONE = -1;
+/** How many bytes before the offset a `rewrites` Tail keeps, to see that the file it follows was rewritten. */
+export const REWRITE_WITNESS = 64;
 const chunk = Buffer.allocUnsafe(1024 * 1024); // Shared: every read here is synchronous.
 
 export interface TailRead {
@@ -25,7 +27,8 @@ export interface TailRead {
   /**
    * The file shrank or was replaced, so it is read again from the top. A rewrite in place that
    * doesn't shrink reads as an append (D117), and so does a delete and recreate that lands on the
-   * same inode with no read between: ext4 reuses the number at once, APFS doesn't.
+   * same inode with no read between: ext4 reuses the number at once, APFS doesn't. A Tail made with
+   * `rewrites` also restarts when the bytes before its offset changed (R3-5, run #48 F4).
    */
   readonly restarted: boolean;
   readonly mtimeMs: number;
@@ -38,8 +41,19 @@ export class Tail {
   private held: Buffer[] = [];
   private heldBytes = 0;
   private overflowed = false;
+  /** With `rewrites`: the bytes just before the offset, as last read; empty before the first read. */
+  private witness: Buffer = Buffer.alloc(0);
 
-  constructor(readonly path: string) {}
+  /**
+   * `rewrites`: the file may be rewritten whole, in place, by a writer that keeps every line it had but can put one
+   * before another (`spool-r3.jsonl`, which the in-session pane rebuilds from what it holds, D317). An append-only
+   * reader would read on from its offset into shifted bytes. Such a Tail keeps the last `REWRITE_WITNESS` bytes
+   * before its offset and restarts when they changed. The writer's own lines are short, so a shift moves them.
+   */
+  constructor(
+    readonly path: string,
+    private readonly options: { readonly rewrites?: boolean } = {},
+  ) {}
 
   /** Bytes read so far, through the last whole line. */
   get consumed(): number {
@@ -65,7 +79,7 @@ export class Tail {
     let skipped = 0;
     let bytes = 0;
     try {
-      const restarted = stat.size < this.offset || (this.inode !== undefined && stat.ino !== this.inode);
+      const restarted = stat.size < this.offset || (this.inode !== undefined && stat.ino !== this.inode) || this.rewritten(fd);
       if (restarted) this.restart();
       this.inode = stat.ino;
       const done = { restarted, mtimeMs: stat.mtimeMs };
@@ -83,13 +97,29 @@ export class Tail {
         // `more` holds replay open while reads make progress; one that makes none can't spin.
         return { lines, skipped, bytes, more: bytes > 0, ...done, refusal: 'unreadable' };
       }
+      if (this.options.rewrites === true) this.witness = this.before(fd);
       return { lines, skipped, bytes, more: this.offset < stat.size, ...done };
     } finally {
       closeQuietly(fd);
     }
   }
 
+  /** The `REWRITE_WITNESS` bytes before the offset, as they stand now. */
+  private before(fd: number): Buffer {
+    const length = Math.min(REWRITE_WITNESS, this.offset);
+    const out = Buffer.alloc(length);
+    const count = length === 0 ? 0 : readSync(fd, out, 0, length, this.offset - length);
+    return out.subarray(0, count);
+  }
+
+  /** A `rewrites` Tail's check: the bytes before the offset are not the ones it read there. */
+  private rewritten(fd: number): boolean {
+    if (this.options.rewrites !== true || this.witness.length === 0) return false;
+    return !this.before(fd).equals(this.witness);
+  }
+
   private restart(): void {
+    this.witness = Buffer.alloc(0);
     this.offset = 0;
     this.drop();
     this.overflowed = false;

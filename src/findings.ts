@@ -20,8 +20,62 @@ export const FINDINGS_CAP = 500;
 const TITLE_CAP = 120;
 const VERDICT_CAP = 200;
 
-/** The last fenced block, with or without a `json` tag. */
-const FENCE = /```(?:json)?\s*\n([\s\S]*?)\n```/g;
+/** The fence's own regex, kept as the specification `lastFence` is held to (test/findings-fence.test.ts): the last
+ *  fenced block, with or without a `json` tag. Never run on a body: each opener's lazy scan runs to the end of the
+ *  text, so a body of unclosed openers is quadratic (security review run #48, F11: 256 KB took 1.56 s). */
+export const FENCE = /```(?:json)?\s*\n([\s\S]*?)\n```/g;
+
+const WHITESPACE = /\s/;
+
+/** The first index in sorted `at` that is at least `from`, or -1. */
+function firstAtLeast(at: readonly number[], from: number): number {
+  let lo = 0;
+  let hi = at.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((at[mid] as number) < from) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < at.length ? (at[lo] as number) : -1;
+}
+
+/**
+ * What the last match of `FENCE` captures, found in linear time (n log n at worst), or undefined. The regex's own
+ * steps, each kept: an opener is three backticks, then `json` when it follows, then a run of whitespace that must
+ * hold a newline; the greedy run tries its last newline first and steps back to earlier ones; the content runs
+ * lazily to the first newline-and-three-backticks after it. A match resumes the search after its closer; a failed
+ * opener resumes one character on. Where the regex rescans the text for every opener, this finds the closer in a
+ * list of every closer's position, made once.
+ */
+export function lastFence(body: string): string | undefined {
+  const closers: number[] = [];
+  for (let at = body.indexOf('\n```'); at !== -1; at = body.indexOf('\n```', at + 1)) closers.push(at);
+  let last: string | undefined;
+  let from = 0;
+  for (let open = body.indexOf('```', from); open !== -1; open = body.indexOf('```', from)) {
+    let after = open + 3;
+    if (body.startsWith('json', after)) after += 4;
+    // The whitespace run and its newlines, last first: the greedy `\s*` gives back one character at a time.
+    let end = after;
+    const newlines: number[] = [];
+    while (end < body.length && WHITESPACE.test(body[end] as string)) {
+      if (body[end] === '\n') newlines.push(end);
+      end += 1;
+    }
+    let matched = false;
+    for (let k = newlines.length - 1; k >= 0; k -= 1) {
+      const start = (newlines[k] as number) + 1;
+      const close = firstAtLeast(closers, start);
+      if (close === -1) continue;
+      last = body.slice(start, close);
+      from = close + 4;
+      matched = true;
+      break;
+    }
+    if (!matched) from = open + 1;
+  }
+  return last;
+}
 
 /** The objects in a list. Anything else where a list should be is no list at all. */
 function members(value: unknown): Doc[] {
@@ -54,8 +108,7 @@ export function findingsOf(block: unknown): Doc[] | null {
 
 /** The body's last fenced block, parsed. Undefined when there is none or it doesn't parse. */
 export function blockOf(body: string): unknown {
-  const blocks = [...body.matchAll(FENCE)];
-  const last = blocks.at(-1)?.[1];
+  const last = lastFence(body);
   if (last === undefined) return undefined;
   try {
     return JSON.parse(last) as unknown;

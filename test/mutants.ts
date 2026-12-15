@@ -4540,12 +4540,7 @@ function count(value: number): string {
     from: `items.length > FINDINGS_CAP ?`,
     to: `items.length >= FINDINGS_CAP ?`,
   },
-  {
-    file: FINDINGS,
-    name: `the first block, not the last`,
-    from: `const last = blocks.at(-1)?.[1];`,
-    to: `const last = blocks.at(0)?.[1];`,
-  },
+  { file: FINDINGS, name: `the first block, not the last`, from: `      last = body.slice(start, close);`, to: `      last ??= body.slice(start, close);` },
   {
     file: FINDINGS,
     name: `a broken block throws`,
@@ -5172,12 +5167,7 @@ function count(value: number): string {
       t > 0 &&`,
     to: `Number.isFinite(t) &&`,
   },
-  {
-    file: SPOOL,
-    name: `retention keeps a folder exactly at the limit`,
-    from: `standInTime(panes, entry.name) ?? -Infinity) < olderThanMs`,
-    to: `standInTime(panes, entry.name) ?? -Infinity) <= olderThanMs`,
-  },
+  { file: SPOOL, name: `retention keeps a folder exactly at the limit`, from: `r3Time(panes, entry.name) ?? -Infinity) < olderThanMs`, to: `r3Time(panes, entry.name) ?? -Infinity) <= olderThanMs` },
   {
     file: INSTALL,
     name: `any package passes for the global one`,
@@ -7585,22 +7575,12 @@ function count(value: number): string {
     from: `const own = valid && ownDir(dataRoot(panes)) && ownDir(join(dataRoot(panes), sessionId)) ?`,
     to: `const own = valid ?`,
   },
-  {
-    file: SPOOL,
-    name: `retention leaves a session folder holding a marker`,
-    from: `  try {
-    for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {`,
-    to: `  try {
-    for (const name of [SPOOL_FILE]) {`,
-  },
-  {
-    file: SPOOL,
-    name: `a fresh marker doesn't keep its folder`,
-    from: `  const times = [lstatSync(dir).mtimeMs];
-  for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {`,
-    to: `  const times = [lstatSync(dir).mtimeMs];
-  for (const name of [SPOOL_FILE]) {`,
-  },
+  { file: SPOOL, name: `retention leaves a session folder holding a marker`, from: `    for (const name of [SPOOL_FILE, HOOK_FAILED_FILE, SPOOL_R3_FILE]) {
+      const file = join(dir, name);`, to: `    for (const name of [SPOOL_FILE, SPOOL_R3_FILE]) {
+      const file = join(dir, name);` },
+  { file: SPOOL, name: `a fresh marker doesn't keep its folder`, from: `  for (const name of [SPOOL_FILE, HOOK_FAILED_FILE, SPOOL_R3_FILE]) {
+    const file = lstatSync`, to: `  for (const name of [SPOOL_FILE, SPOOL_R3_FILE]) {
+    const file = lstatSync` },
   {
     file: INSTALL,
     name: `the follower's watch has no panes root`,
@@ -7771,18 +7751,12 @@ function count(value: number): string {
 `,
     to: ``,
   },
-  {
-    file: SPOOL,
-    name: `the bound session's stand-in is swept`,
-    from: `|| keep.has(id)) continue;`,
-    to: `) continue;`,
-  },
-  {
-    file: SPOOL,
-    name: `a stand-in name with an invalid id is swept`,
-    from: `id === undefined || !SESSION_ID.test(id) ||`,
-    to: `id === undefined ||`,
-  },
+  { file: SPOOL, name: `the bound session's stand-in is swept`, from: `|| keep.has(id)) continue;
+    const file = join(panes, entry.name);`, to: `) continue;
+    const file = join(panes, entry.name);` },
+  { file: SPOOL, name: `a stand-in name with an invalid id is swept`, from: `id === undefined || !SESSION_ID.test(id) || keep.has(id)) continue;
+    const file = join(panes`, to: `id === undefined || keep.has(id)) continue;
+    const file = join(panes` },
   {
     file: SPOOL,
     name: `a fresh stand-in is swept`,
@@ -7797,12 +7771,7 @@ function count(value: number): string {
     from: `(sessionTime(panes, id) ?? lstatSync(file).mtimeMs)`,
     to: `lstatSync(file).mtimeMs`,
   },
-  {
-    file: SPOOL,
-    name: `a fresh stand-in does not keep its session's folder`,
-    from: `Math.max(touched(dir), standInTime(panes, entry.name) ?? -Infinity)`,
-    to: `touched(dir)`,
-  },
+  { file: SPOOL, name: `a fresh stand-in does not keep its session's folder`, from: `Math.max(touched(dir), standInTime(panes, entry.name) ?? -Infinity, r3Time`, to: `Math.max(touched(dir), r3Time` },
   {
     file: SPOOL,
     name: `the session's failure time is the earlier of its marker and stand-in`,
@@ -8335,15 +8304,9 @@ function count(value: number): string {
   { file: ROWS, name: `DA-3: a prompt is judged against the main file`, from: "statOf(p.agent === null ? transcript : join(folder, 'subagents', `agent-${p.agent}.jsonl`))", to: `statOf(transcript)` },
   { file: ROWS, name: `DA-3: a prompt stands whatever its asker wrote`, from: `return asker !== undefined && p.t > asker.mtimeMs;`, to: `return asker !== undefined;` },
   { file: ROWS, name: `DA-3: a missing asker asks`, from: `return asker !== undefined && p.t > asker.mtimeMs;`, to: `return asker === undefined || p.t > asker.mtimeMs;` },
-  { file: ROWS, name: `DA-3: the screen reads past a SessionEnd`, from: `if (doc['event'] === 'SessionEnd') return { prompts: prompts.reverse(), ended: t };`, to: `if (doc['event'] === 'SessionEnd') continue;` },
-  {
-    file: ROWS,
-    name: `DA-3: the screen reads past the first prompt older than the hold`,
-    from: `        if (now - t >= BLOCKED_HOLD_MS) return { prompts: prompts.reverse(), ended: null };
-`,
-    to: ``,
-    equivalent: `Since R3-5 \`standing\` drops every prompt past the hold, and a \`SessionEnd\` further back is older than every prompt kept, so reading on changes no output: the stop only bounds the read.`,
-  },
+  { file: ROWS, name: `DA-3: the screen reads past a SessionEnd`, from: `if (doc['event'] === 'SessionEnd') return prompts.reverse();`, to: `if (doc['event'] === 'SessionEnd') continue;` },
+  { file: ROWS, name: `DA-3: the screen reads past the first prompt older than the hold`, from: `        if (now - t >= BLOCKED_HOLD_MS) return prompts.reverse();
+`, to: ``, equivalent: `Since R3-5 \`standing\` drops every prompt past the hold, and a \`SessionEnd\` further back is older than every prompt kept, so reading on changes no output: the stop only bounds the read.` },
   { file: ROWS, name: `DA-3: a dismissal is ignored (DB-49)`, from: `now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p))`, to: `now - p.t < BLOCKED_HOLD_MS` },
   { file: ROWS, name: `DA-3: a cached prompt is never aged (DB-50)`, from: `now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p))`, to: `!dismissed?.has(key(p))` },
   { file: ROWS, name: `DA-3: the hold runs from the oldest prompt`, from: `now - p.t < BLOCKED_HOLD_MS && !dismissed`, to: `now - (cached as Screened).prompts[0]!.t < BLOCKED_HOLD_MS && !dismissed` },
@@ -8379,7 +8342,7 @@ function count(value: number): string {
   { file: ROWS, name: `DA-3: needs you ignores headless`, from: `return [0, headless, 0, -found.recency];`, to: `return [0, 0, 0, -found.recency];` },
   { file: ROWS, name: `DA-3: a dismissal is no change`, from: `    row.found = { ...row.found, prompts: [], candidates: [] };\n    return true;`, to: `    row.found = { ...row.found, prompts: [], candidates: [] };\n    return false;` },
   { file: ROWS, name: `DA-3: a moved row is no change`, from: `} else if (row.found.recency !== one.recency ||`, to: `} else if (false && row.found.recency !== one.recency ||` },
-  { file: ROWS, name: `DA-3: a failed screen is cached`, from: `if (!opened.ok) return opened.refusal === 'missing' ? { prompts: [], ended: null } : undefined;`, to: `if (!opened.ok) return { prompts: [], ended: null };` },
+  { file: ROWS, name: `DA-3: a failed screen is cached`, from: `if (!opened.ok) return opened.refusal === 'missing' ? [] : undefined;`, to: `if (!opened.ok) return [];` },
   { file: ROWS, name: `DA-3: a prompt's time is not clamped`, from: `const t = Math.min(doc['t_recv'] * 1000, stat.mtimeMs);`, to: `const t = doc['t_recv'] * 1000;` },
   { file: ROWS, name: `DA-3: a held session's agents are not counted`, from: `now - main < windowMs + DISCOVERY_SLACK_MS || prompts.length > 0`, to: `now - main < windowMs + DISCOVERY_SLACK_MS` },
   { file: ROWS, name: `DA-3: a listing failure reads as empty`, from: `return code === 'ENOENT' || code === 'ENOTDIR' ? [] : undefined;`, to: `return [];` },
@@ -8697,14 +8660,39 @@ function count(value: number): string {
   { file: ASKS, name: `R3-5: the ask cap is not kept`, from: `if (count(asks) >= ASKS_CAP) return`, to: `if (false) return` },
   { file: ASKS, name: `R3-5: input key order changes the digest`, from: `      .sort()\n`, to: `` },
   { file: ASKS, name: `R3-5 D317: spool lines out of time order`, from: `  payloads.sort((a, b) => a.t - b.t);\n`, to: `` },
-  { file: ASKS, name: `R3-5 D317: the main thread's asks are not written`, from: `  for (const a of asks.main) ask(null, a);\n`, to: `` },
+  { file: ASKS, name: `R3-5 D317: the main thread's asks are not written`, from: `  for (const a of asks.main) if (a.cleared === null) ask(null, a);
+`, to: `` },
   { file: ASKS, name: `R3-5 D318: a held record is written unchecked`, from: `const line = Number.isFinite(t) && t > 0 ? spoolRecord(payload, t) : undefined;`, to: `const line = \`\${JSON.stringify({ event: payload['hook_event_name'], t_recv: t / 1000, payload })}\\n\`;` },
   { file: PANE_R3, name: `R3-5: an ask makes an agent not drawn`, from: `Object.entries(asks.agents).filter(([id]) => drawn.has(id))`, to: `Object.entries(asks.agents)` },
   { file: PANE_R3, name: `R3-5: asks are not folded`, from: `    out.push(...askEvents({ ...asks, agents: shown }, ''));\n`, to: `` },
   { file: PANE_R3, name: `R3-5 D124: waits are not vouched for`, from: `return { tokens: true, hooks: true,`, to: `return { tokens: true, hooks: false,` },
   { file: PANE_R3, name: `R3-5 D317: a refused spool is not said`, from: `...(Object.hasOwn(spool, asks.spool) ? [{ kind: 'drift', text: spool[asks.spool] as string }] : []),`, to: `` },
-  { file: INGEST, name: `R3-5: only the first spool is read`, from: `.map((path) => new Tail(path));`, to: `.slice(0, 1).map((path) => new Tail(path));` },
-  { file: INGEST, name: `R3-5: a restart leaves the other spools where they were`, from: `this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : new Tail(spool.path)));`, to: `` },
-  { file: ROWS, name: `R3-5: an end in one spool leaves the other's prompts`, from: `.filter((p) => (ended === null || p.t > ended) &&`, to: `.filter((p) =>` },
-  { file: SPOOL, name: `R3-5 D317: R3's spool is not among a session's`, from: `[SPOOL_FILE, SPOOL_R3_FILE].map(`, to: `[SPOOL_FILE].map(` },
+  { file: INGEST, name: `R3-5: only the first spool is read`, from: `.map((path) => new Tail(path, { rewrites: true }));`, to: `.slice(0, 1).map((path) => new Tail(path, { rewrites: true }));` },
+  { file: INGEST, name: `R3-5: a restart leaves the other spools where they were`, from: `this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : new Tail(spool.path, { rewrites: true })));`, to: `` },
+  { file: ROWS, name: `R3-5 run #48: a spool with no standing prompt wipes the other's`, from: `      if (cached !== undefined) prompts.push(...cached.prompts);
+`, to: `      if (cached !== undefined) prompts.push(...cached.prompts);
+      if (cached !== undefined && cached.prompts.length === 0) prompts.length = 0;
+` },
+  { file: SPOOL, name: `R3-5 D317: R3's spool is not among a session's`, from: `return hooks === undefined || r3 === undefined ? [] : [hooks, r3];`, to: `return hooks === undefined || r3 === undefined ? [] : [hooks];` },
+  // Review run #48's fixes on R3-5.
+  { file: FINDINGS, name: `run #48 F11: the greedy whitespace run does not step back`, from: `for (let k = newlines.length - 1; k >= 0; k -= 1) {`, to: `for (let k = newlines.length - 1; k >= newlines.length - 1; k -= 1) {` },
+  { file: FINDINGS, name: `run #48 F11: a failed opener skips three characters`, from: `    if (!matched) from = open + 1;`, to: `    if (!matched) from = open + 3;` },
+  { file: FINDINGS, name: `run #48 F11: the json tag is not stepped over`, from: `    if (body.startsWith('json', after)) after += 4;\n`, to: `` },
+  { file: FINDINGS, name: `run #48 F11: a match resumes inside itself`, from: `      from = close + 4;`, to: `      from = open + 1;` },
+  { file: FINDINGS, name: `run #48 F11: the quadratic regex runs on the body`, from: `  const last = lastFence(body);`, to: `  const last = [...body.matchAll(FENCE)].at(-1)?.[1];` },
+  { file: ASKS, name: `run #48 F9: an agent id is read through the prototype`, from: `  return Object.hasOwn(asks.agents, who) ? asks.agents[who] : undefined;`, to: `  return asks.agents[who];` },
+  { file: ASKS, name: `run #48 P6: answered asks stay in the spool`, from: `for (const a of list) if (a.cleared === null) ask(who, a);`, to: `for (const a of list) ask(who, a);` },
+  { file: ASKS, name: `run #48: the main thread's asks never end`, from: `  const list = who === null ? asks.main : listOf(asks, who);`, to: `  const list = who === null ? undefined : listOf(asks, who);` },
+  { file: ASKS, name: `run #48: an answer in the ask's millisecond is not moved on`, from: `t_ms: Math.max(ask.cleared, ask.t + 1)`, to: `t_ms: ask.cleared` },
+  { file: TAIL, name: `run #48 F4: the rewrite witness is never checked`, from: ` || this.rewritten(fd);`, to: `;` },
+  { file: TAIL, name: `run #48 F4: the rewrite witness is never kept`, from: `      if (this.options.rewrites === true) this.witness = this.before(fd);\n`, to: `` },
+  { file: INGEST, name: `run #48 F4: the follower reads its spools as append-only`, from: `.map((path) => new Tail(path, { rewrites: true }));`, to: `.map((path) => new Tail(path));` },
+  { file: SPOOL, name: `run #48 F2: a reader's start makes no data root`, from: `  // one and never makes a folder itself (R3-5, run #48 F2). Housekeeping like the rest: its failure stops nothing.\n  ensureDataRoot(panes);\n`, to: `  // one and never makes a folder itself (R3-5, run #48 F2). Housekeeping like the rest: its failure stops nothing.\n` },
+  { file: SPOOL, name: `run #48 F2: the data root takes the umask`, from: `  return ensureDir(dataRoot(panes));\n}`, to: `  try {\n    mkdirSync(dataRoot(panes), { recursive: true });\n  } catch {\n    return false;\n  }\n  return true;\n}` },
+  { file: SPOOL, name: `run #48 F3: retention leaves the pane's files`, from: `  return removed + sweepR3(panes, nowMs, olderThanMs, keep, fault);`, to: `  return removed;` },
+  { file: SPOOL, name: `run #48 F3: the pane's file in a session folder is left`, from: `    for (const name of [SPOOL_FILE, HOOK_FAILED_FILE, SPOOL_R3_FILE]) {\n      const file = join(dir, name);`, to: `    for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {\n      const file = join(dir, name);` },
+  { file: SPOOL, name: `run #48 F3: a kept session's pane file is swept`, from: `|| keep.has(id)) continue;\n    try {`, to: `) continue;\n    try {` },
+  { file: SPOOL, name: `run #48 F3: the pane's file is aged alone, not with its session`, from: `nowMs - (sessionTime(panes, id) ?? lstatSync(join(root, entry.name)).mtimeMs) < olderThanMs`, to: `nowMs - lstatSync(join(root, entry.name)).mtimeMs < olderThanMs` },
+  { file: PANE_R3, name: `run #48 P4: a lost ask is not said`, from: "    ...(lost > 0 ? [{ kind: 'source', text: `${lost} ask${lost === 1 ? '' : 's'} lost` }] : []),\n", to: `` },
+  { file: PANE_R3, name: `run #48 F2: no data root says nothing`, from: `    'no-data': 'spool-r3 not written: run agent-pane once',\n`, to: `` },
 ];

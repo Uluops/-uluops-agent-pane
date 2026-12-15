@@ -522,8 +522,9 @@ and if a prompt stood when it died, its `BLOCKED` stays up, its age growing, sin
 checks that the session is still alive. Each is `async`, prints nothing, exits 0, and
 appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
 name, the agent type, `SessionEnd`'s reason, and the time. The dashboard and `follow` also read
-`spool-r3.jsonl` beside it, which the in-session pane writes in the same shape (see
-[The in-session pane](#the-in-session-pane)), with the same checks. No prompt, no tool input, no path. Install
+`~/.uluops/panes/data/<session>.spool-r3.jsonl`, which the in-session pane writes in the same shape (see
+[The in-session pane](#the-in-session-pane)), with the same checks; a `SessionEnd` in either file ends only
+that file's prompts. No prompt, no tool input, no path. Install
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
 account or API key is needed. A session
@@ -892,20 +893,24 @@ An agent whose transcript is over 4 MiB says `report unavailable: transcript ove
 shell reads it`.
 
 `⏸` needs no install here: the plugin's own `PermissionRequest` hook records each prompt you are asked,
-on the agent it asked about, including one read from its transcript. It clears when the asked call runs
-(the same tool and input), or at that agent's next request; another call finishing does not clear it. A
-prompt nobody is asked (an `auto` mode call the classifier allows) never shows. So `waited` is counted,
-from the prompt to the call's start; the terminal counts to the call's result, which includes the tool's
-run. Main-thread prompts are not drawn here.
+on the agent it asked about, including one read from its transcript. A prompt a settings hook of yours
+answers itself is no prompt (nobody was asked), and neither is an `auto` mode call the classifier allows:
+neither shows. `⏸` clears when the asked call finishes (the same tool and input), or at that agent's next
+request; another call finishing does not clear it. So `waited` is counted, from the prompt to the call's
+result, as the terminal counts it, the tool's run included. Main-thread prompts are not drawn here. A prompt
+the plugin failed to record is said on its own, `N asks lost`.
 
-The plugin also writes the prompts and the session's end to its own spool,
-`~/.uluops/panes/data/<session>/spool-r3.jsonl`, rebuilt whole from what it holds at each prompt and at
-the end, so the terminal dashboard and `follow` show the session's `⏸` with no hooks installed. It writes
-only what the hooks write (the ids, the tool name, the time, `SessionEnd`'s reason), and only where the
-data and session folders and the file are not links and resolve to their own paths; a refusal, or a file
-past 1 MiB, is said on the view line. The plugin cannot set a file's mode, so the file and any folder it
-makes get your default mode, not the hooks' `0600`/`0700`. With both the hooks and the plugin installed,
-each prompt is recorded twice, a few milliseconds apart.
+The plugin also writes the prompts that stand and the session's end to its own spool,
+`~/.uluops/panes/data/<session>.spool-r3.jsonl`, rebuilt whole at each prompt, each answer and the end,
+so the terminal dashboard and `follow` show the session's `⏸` with no hooks installed; an answered prompt
+leaves the file. It writes only what the hooks write (the ids, the tool name, the time, `SessionEnd`'s
+reason). It never makes a folder: the plugin cannot set a mode, and a folder made at your umask can stop
+the hooks writing theirs. It writes only into a data folder that is there, which the hooks, `agent-pane`
+and `agent-pane follow` make (at `0700`); with none, the view line says `run agent-pane once`. The data
+folder and the file must not be links and must resolve to their own paths; a refusal, or a file past 1 MiB,
+is said on the view line. The file itself gets your default mode, inside the `0700` folder. Retention and
+uninstall remove it with the session's other spool. With both the hooks and the plugin installed, each
+prompt is recorded twice, a few milliseconds apart.
 
 ### When scrolling lags
 
