@@ -6,7 +6,7 @@
 // as the terminal dashboard, so the two front ends run one core.
 //
 // What is copied is derived, never typed: the value-import closure of the entries `register.tsx` imports,
-// `frame.js`, `adapter_a.js` (R3-2) and `catch_up.js` (R3-3), the modules that run, and the declarations of those modules and every type they name (what `register.tsx` is type-checked against).
+// `frame.js`, `adapter_a.js` (R3-2), `catch_up.js` (R3-3), `pane_r3.js` and `press.js` (R3-4), the modules that run, and the declarations of those modules and every type they name (what `register.tsx` is type-checked against).
 // `import type` vanishes at compile time, so walking the compiled `.js` counts only what loads.
 //
 // The copy is refused, and nothing is written, when the closure would not run in a hooks module:
@@ -25,7 +25,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const ENTRIES = ['frame', 'adapter_a', 'catch_up'];
+const ENTRIES = ['frame', 'adapter_a', 'catch_up', 'pane_r3', 'press'];
 const HERE = dirname(fileURLToPath(import.meta.url));
 const GLOBALS = join(HERE, 'plugin-runtime-globals.d.ts');
 // Matched on the message, not a code list: the checker says "Cannot find name" under at least eleven

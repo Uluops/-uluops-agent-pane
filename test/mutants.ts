@@ -13,6 +13,9 @@ export interface Mutant {
 const NORMALIZE = 'src/normalize.ts';
 const ADAPTER = 'src/adapter_a.ts';
 const CATCH_UP = 'src/catch_up.ts';
+// R3-4: the in-session pane's view, and the key rule both front ends fold by.
+const PANE_R3 = 'src/pane_r3.ts';
+const PRESS = 'src/press.ts';
 // The marking `ingest` and `catch_up` share since run #47 (`marked`, `messageOf`, `isStart`).
 const LINES = 'src/lines.ts';
 const FOLD = 'src/fold.ts';
@@ -8640,4 +8643,24 @@ function count(value: number): string {
   { file: CATCH_UP, name: `R3-3: the finish comes after the lines`, from: `  const stages: (LineRecord | FinishedRecord)[] =\n    finished && input.metaMtimeMs !== undefined\n      ? [{ event: 'Finished', t_recv: input.metaMtimeMs / 1000, payload: { session_id: input.session, agent_id: input.agent } }]\n      : [];`, to: `  const stages: (LineRecord | FinishedRecord)[] = [];` },
   { file: CATCH_UP, name: `R3-3: the carry is not carried`, from: `    carry = next.carry;\n    for (const event of next.events)`, to: `    for (const event of next.events)` },
   { file: CATCH_UP, name: `R3-3: the cap is not $.fs.read's`, from: `export const TRANSCRIPT_CAP = 4 * 1024 * 1024;`, to: `export const TRANSCRIPT_CAP = 8 * 1024 * 1024;` },
+  { file: PANE_R3, name: `R3-4 D320: a state glyph in agent text is kept`, from: `  return text.replace(STATE_GLYPHS, NEUTRAL);`, to: `  return text;` },
+  { file: PANE_R3, name: `R3-4 D320: ~ is not a state glyph`, from: `const STATE_GLYPHS = /[⏸⚠~]/gu;`, to: `const STATE_GLYPHS = /[⏸⚠]/gu;` },
+  { file: PANE_R3, name: `R3-4 D320: the name is not neutralised`, from: `typeof v === 'string' ? neutral(v) : v`, to: `v` },
+  { file: PANE_R3, name: `R3-4 D316: a caught-up agent does not say so`, from: "task_summary: caught ? `${CAUGHT_UP}${task}` : task", to: `task_summary: task` },
+  { file: PANE_R3, name: `R3-4: an over-cap agent's tokens are not short`, from: `skipped: new Map(over.map(([id]) => [id, 1]))`, to: `skipped: new Map()` },
+  { file: PANE_R3, name: `R3-4: the view line offers the terminal's keys`, from: `notices: heldNotices(held), keys: false };`, to: `notices: heldNotices(held) };` },
+  { file: PANE_R3, name: `R3-4: no archetype binds an unthemed agent`, from: `archetypes: ARCHETYPES };`, to: `archetypes: new Map() };` },
+  { file: PANE_R3, name: `R3-4: a wide character's right half is drawn as a cell`, from: `      if (char === '') continue;\n`, to: ``, equivalent: `a right half ('') always carries its left half's mark: compose's settle marks every cell of a pane by position, and a span covers cells by width (src/compose.ts), so the half joins its own run and adds an empty string. Kept so a later compose that marks halves apart is caught by 'a wide character takes its two cells in one run, and no run is empty'.` },
+  { file: PANE_R3, name: `R3-4: neighbouring cells never split by style`, from: `      if (key !== null && hereKey !== key) {`, to: `      if (false) {` },
+  { file: PANE_R3, name: `R3-4: a run is not cleaned at the last step`, from: `  const shown = clean(text, Number.MAX_SAFE_INTEGER);`, to: `  const shown = text;`, equivalent: `every cell reaching runsOf passed clean in compose (src/compose.ts, "Every character on screen passes clean here"), so a second clean changes nothing; kept as the last-step guard §7.4 asks for, should a later path bypass compose.` },
+  { file: PANE_R3, name: `R3-4 D321: a page move is a row`, from: `  if (size >= page) return`, to: `  if (false) return` },
+  { file: PANE_R3, name: `R3-4 D321: an overshoot is not clamped first`, from: `scroll: Math.min(ui.scroll ?? 0, last) };`, to: `scroll: ui.scroll ?? 0 };` },
+  { file: PANE_R3, name: `R3-4 D321: the page is the whole pane`, from: `  return open === undefined ? 1 : Math.max(1, open.h - 2);`, to: `  return open === undefined ? 1 : Math.max(1, open.h);` },
+  { file: PANE_R3, name: `R3-4 D321: the Buttons overflow the body`, from: `    if (used + need > cols) break;`, to: `` },
+  { file: PANE_R3, name: `R3-4 D321: open is offered with a pane open`, from: `b.action === 'open' ? !opened && last.plan.placements.length > 0`, to: `b.action === 'open' ? last.plan.placements.length > 0` },
+  { file: PANE_R3, name: `R3-4: trailing blank rows are drawn`, from: `  while (end > 1 && (runs[end - 1] as readonly Run[]).every`, to: `  while (false && (runs[end - 1] as readonly Run[]).every` },
+  { file: PANE_R3, name: `R3-4: the label is not the folder's slug`, from: `  return clean(cwd.replace(/[^A-Za-z0-9]/g, '-'), 128);`, to: `  return clean(cwd, 128);` },
+  { file: PANE_R3, name: `R3-4 D321: next and prev are offered with one agent`, from: `  const moves = last.order.length > 1;`, to: `  const moves = true;` },
+  { file: PRESS, name: `R3-4: an open pane walks only the drawn panes`, from: `  const ids = opened ? last.order : drawn;`, to: `  const ids = drawn;` },
+  { file: PRESS, name: `R3-4: a stale cursor is kept`, from: `drawn.includes(ui.cursor) ? ui.cursor : last.cursor;`, to: `true ? ui.cursor : last.cursor;` },
 ];

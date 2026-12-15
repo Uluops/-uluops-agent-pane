@@ -45,12 +45,20 @@ export type Caught = { name: string | null; size: number; mtimeMs: number; over:
  *  for a later pass. `transcripts-2` (`unread` added, run #47). */
 export type Transcripts = { agents: Record<string, Caught>; folder: string | null; refused: number; unread: number }
 
+/** `Ui` (src/interact.ts): what the cursor is on, the open pane and its scroll, and whether the grid's key shows. */
+export type PaneUi = { readonly cursor?: string | null; readonly selected?: string | null; readonly scroll?: number; readonly key?: boolean }
+
+/** The pane's cursor, open pane and scroll (R3-4, D321): written by its Buttons and its scroll hook, read when
+ *  it draws. `view-1`. */
+export type PaneView = { ui: PaneUi }
+
 declare module 'claude-code' {
   interface PluginState {
     'agent-pane': {
       roster: Shaped<Roster>
       agent: StateFamily<Shaped<AgentLog>>
       transcripts: Shaped<Transcripts>
+      view: Shaped<PaneView>
     }
   }
 }

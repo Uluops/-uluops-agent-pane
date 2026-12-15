@@ -21,14 +21,25 @@
 // What waits on the pane (run #47): `HookBudget` stops a hook's clock while its `$` calls are in flight, so
 // nothing here bounds a slow state write. A tool call's start is recorded beside the call, not before it; a
 // hook's `$` work after `next(e)` holds only that event's result, never the work itself.
-// R3-4 draws the facts; until then the pane counts the agents it holds.
+//
+// R3-4: the pane draws R1's own frame (`paneFrame`, `src/pane_r3.ts`) over the facts held here, as runs of
+// `Text` in `styleOf`'s hex colours, at the body's columns and rows from the render envelope. A pane gets no raw
+// keys (D321): ↑ ↓ and the page keys come as `ui.scroll`, taken here and folded by `pressOn` as R1 folds them;
+// next, prev, open, close and the grid's key are Buttons with hotkeys, on a row under the frame, each folded
+// against the frame it was drawn with. A render cannot write `$.state`, and no event tells a handler the body's
+// width, so a scroll's clamp rides in the tree: padded below the window by the open pane's scroll room, which
+// `ui.scroll` hands back as `contentRows − bodyRows` (`scrollUi`). What the cursor is on lives in `$.state` (`view`).
 import { atom, memberOf, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AgentLog, Caught, Roster, Transcripts } from '../types'
+import type { AgentLog, Caught, PaneUi, PaneView, Roster, Transcripts } from '../types'
 import { catchUpSession, type Keeper } from './catch_up.js'
 import { adapt, type AdapterCarry, type EngineEvent, type EngineUsage } from './core/adapter_a.js'
 import { fit } from './core/cells.js'
+import type { Frame } from './core/frame.js'
+import type { Action } from './core/interact.js'
+import { buttonsFor, labelOf, pageOf, paneFrame, runCells, runsOf, scrollRoom, scrollUi, SESSION_MEMBER, shownRows, type Held, type HeldLog } from './core/pane_r3.js'
+import { pressOn } from './core/press.js'
 
 const PANE = 'agent-pane'
 const TITLE = 'Agents'
@@ -61,6 +72,8 @@ const roster = atom({ plugin: 'agent-pane', key: 'roster' } as const, { ids: [],
 const agentLog = atom({ plugin: 'agent-pane', key: 'agent' } as const, { carry: null, events: [] }, { shape: 'agent-log-1' })
 /** The agents caught up from transcripts (R3-3), the folder they were read from, and refusals. */
 const transcripts = atom({ plugin: 'agent-pane', key: 'transcripts' } as const, { agents: {}, folder: null, refused: 0, unread: 0 }, { shape: 'transcripts-2' })
+/** What the cursor is on, the open pane and its scroll (R3-4, D321). */
+const paneView = atom({ plugin: 'agent-pane', key: 'view' } as const, { ui: {} }, { shape: 'view-1' })
 
 /** `agents` without `id`. */
 function dropped<V>(agents: Record<string, V>, id: string): Record<string, V> {
@@ -145,23 +158,48 @@ async function take($: EngineInterface, id: string, make: () => Promise<EngineEv
   }
 }
 
-/**
- * What the pane says until R3-4 draws the agents, each line at most 28 cells so the narrowest docked body
- * (VS Code, §11.1) shows it whole (run #47). Words lead, so a screen reader reads a sentence, not a mark. What
- * was counted and not shown is said: faults, refused files, files left for a later pass, and transcripts over
- * 4 MiB, which the terminal's `agent-pane` reads by offset.
- */
-export function paneLines(held: Roster | null, caught: Transcripts | null): string[] {
-  if (held === null || caught === null) return ['Agents could not be read.']
-  const listed = new Set(held.ids)
-  const count = held.ids.length + Object.keys(caught.agents).filter(id => !listed.has(id)).length
-  const over = Object.values(caught.agents).filter(c => c.over).length
-  const lines = [count === 0 ? 'No agents in this session.' : `${count} agent${count === 1 ? '' : 's'} in this session.`]
-  if (over > 0) lines.push(`${over} over 4 MiB, not read.`, 'Run agent-pane in a shell.')
-  if (caught.unread > 0) lines.push(`${caught.unread} more not read yet.`)
-  if (caught.refused > 0) lines.push(`${caught.refused} file${caught.refused === 1 ? '' : 's'} refused.`)
-  if (held.faults > 0) lines.push(`${held.faults} event${held.faults === 1 ? '' : 's'} not recorded.`)
-  return lines
+/** What the view reads, every value the pane draws from. A value that cannot be read is null, and the view
+ *  line says so. Each agent's member is read once per draw. */
+async function heldOf($: EngineInterface): Promise<Held> {
+  const [r, t] = await Promise.all([read($, roster).catch(() => null), read($, transcripts).catch(() => null)])
+  const ids = [...(r?.ids ?? []), ...Object.keys(t?.agents ?? {}), SESSION_MEMBER]
+  const logs = new Map<string, HeldLog>()
+  await Promise.all(
+    ids.map(async id => {
+      const log = await read($, memberOf(agentLog, { requestId: id })).catch(() => null)
+      if (log !== null) logs.set(id, log)
+    }),
+  )
+  return { roster: r, logs, transcripts: t }
+}
+
+/** The frame at the size given, over what is held now; null when it cannot be made. */
+async function frameAt($: EngineInterface, ui: PaneUi, cols: number, rows: number): Promise<Frame | null> {
+  try {
+    // The session's id, folder and clock name the view line; one that fails costs its word, never the frame.
+    const [held, session, cwd, now] = await Promise.all([heldOf($), $.session.id().catch(() => ''), $.session.cwd().catch(() => ''), $.clock.now()])
+    return paneFrame(held, { session, label: labelOf(cwd), now, viewport: { cols, rows }, ui })
+  } catch {
+    return null
+  }
+}
+
+/** A change to what the pane shows, from a Button or a scroll. A fault is counted, never thrown: a key must not
+ *  fail the pane. */
+async function move($: EngineInterface, fn: (ui: PaneUi) => PaneUi): Promise<void> {
+  try {
+    await update($, paneView, (v: PaneView): PaneView => ({ ...v, ui: fn(v.ui) }))
+  } catch {
+    await fault($)
+  }
+}
+
+/** The width a scroll rebuilds the frame at to read the open pane's page, which no width changes (`pageOf`). */
+const PAGE_COLS = 96
+
+/** A body measure as a count of cells: a finite number, floored, else 0 (no viewport). */
+function measure(n: unknown): number {
+  return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0
 }
 
 export const register: Register = on => {
@@ -265,18 +303,66 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // ↑ ↓ and the page keys (D321): taken here, never left to the engine, which would move a window over a tree
+  // the size of the body. Folded as R1 folds them; the write redraws the pane.
+  // ↑ ↓ and the page keys (D321): taken here and folded by `interact`; the engine's window never moves (`{}`),
+  // since the frame scrolls itself. `contentRows − bodyRows` is the scroll room the render padded the tree by.
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const view = await read($, paneView).catch(() => null)
+    const rows = Math.max(1, measure(e.bodyRows) - 1)
+    const last = view === null ? null : await frameAt($, view.ui, PAGE_COLS, rows)
+    if (last !== null) {
+      const room = Math.max(0, measure(e.contentRows) - measure(e.bodyRows))
+      await move($, ui => scrollUi(ui, e.by, e.bodyRows, room, pageOf(last)))
+    }
+
+    return {}
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
-    const columns = e.props.bodyColumns
-    const width = Number.isFinite(columns) ? Math.max(1, Math.floor(columns)) : 1
-    const lines = paneLines(await read($, roster).catch(() => null), await read($, transcripts).catch(() => null))
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const cols = measure(e.props.bodyColumns)
+    const body = measure(e.props.scroll.bodyRows)
+    // No viewport yet (a pane not placed, `isPlaced` false, is never final, R3-0): nothing to draw at.
+    if (cols < 1 || body < 1) return <Box />
+    // The frame takes every row but the button row's; one row at least, so the view line shows.
+    const rows = Math.max(1, body - 1)
+    const view = await read($, paneView).catch(() => null)
+    const ui = view?.ui ?? {}
+    const last = await frameAt($, ui, cols, rows)
+    if (last === null) {
+      return (
+        <Text dimColor wrap="truncate">
+          {fit('Agents could not be drawn.', cols)}
+        </Text>
+      )
+    }
+    const has = (id: string) => last.order.includes(id)
+    // Folded against this frame, as R1 folds a key against the frame last drawn.
+    const press = (action: Action) => () => void move($, at => pressOn(at, action, last, has))
+    // While a pane scrolls, every row is drawn (the window is the room) and the tree is padded below it by the
+    // scroll room, which `ui.scroll` hands back; otherwise blank rows under the frame are left out.
+    const room = scrollRoom(last)
+    const runs = runsOf(last.canvas)
 
     return (
       <Box flexDirection="column">
-        {lines.map((line, at) => (
-          <Text key={String(at)} dimColor>
-            {fit(line, width)}
+        {(room > 0 ? runs : shownRows(runs)).map((row, y) => (
+          <Text key={`r${y}`} wrap="truncate">
+            {runCells(row) === 0 ? ' ' : row.map((run, at) => (
+              <Text key={String(at)} {...(run.color === undefined ? {} : { color: run.color })} {...(run.backgroundColor === undefined ? {} : { backgroundColor: run.backgroundColor })} {...(run.bold === true ? { bold: true } : {})}>
+                {run.text}
+              </Text>
+            ))}
           </Text>
+        ))}
+        <Box flexDirection="row" gap={1}>
+          {buttonsFor(last, ui, cols, has).map(b => (
+            <Button key={b.action} plain hotkey={b.hotkey} label={b.label} onPress={press(b.action)} />
+          ))}
+        </Box>
+        {Array.from({ length: room }, (_, at) => (
+          <Text key={`pad${at}`}> </Text>
         ))}
       </Box>
     )

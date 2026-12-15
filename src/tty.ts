@@ -4,6 +4,7 @@
 // read whole and folded by `interact` against the frame last drawn (U14, D82). Colour is drawn at the depth the CLI read from the environment
 // (recorder spec §7.3), and `--plain` does not change it (D251); `none` draws plain text.
 import { age } from './apply_layout.js';
+import { ARCHETYPES } from './archetypes.js';
 import type { Notice } from './binding.js';
 import { clockForms } from './clock.js';
 import type { Viewport } from './compose.js';
@@ -12,7 +13,8 @@ import { atEnd, derive, finished, mainActivityAt, mainBlock } from './derive.js'
 import { frame, type Frame, type Looks } from './frame.js';
 import type { HookState } from './install.js';
 import type { HookFailures } from './spool.js';
-import { interact, keys, type Action, type Ui } from './interact.js';
+import { keys, type Action, type Ui } from './interact.js';
+import { pressOn } from './press.js';
 import type { ReportView } from './paint.js';
 import type { Pipeline } from './pipeline.js';
 import type { ViewHealth } from './project.js';
@@ -32,8 +34,8 @@ export const DRAW_MS = 1000;
 /** A label is cleaned and capped like an agent's name (§8.4.6, D114). */
 const LABEL_CAP = 128;
 
-/** The archetype every unthemed agent binds to until the shipped set lands (U20). */
-export const ARCHETYPES: ReadonlyMap<unknown, Theme> = new Map([['default', { theme_id: 'archetype/default', sprite: { glyph: 'o' } }]]);
+/** Kept in `archetypes.ts` so the in-session pane binds agents to the same map (R3-4); re-exported here. */
+export { ARCHETYPES } from './archetypes.js';
 /** Short, so the counts and `+n off screen` still fit beside it at 80 columns (D132). */
 const NO_HOOKS: ViewNotice = { kind: 'hooks', text: 'no hooks' };
 /** D112: the bytes a hook runs are not the ones install checked. A fault: it runs outside the sandbox. */
@@ -464,21 +466,7 @@ export class Follower implements View {
     }
     const last = this.last;
     if (last === null) return;
-    const selected = this.ui.selected;
-    const opened = selected !== undefined && selected !== null && this.pipeline.facts.instances.has(selected);
-    const drawn = last.plan.placements.map((p) => p.id);
-    const ids = opened ? last.order : drawn;
-    // Only the open pane, or a lone agent, scrolls: `arrange` gives that placement a scroll.
-    const open = last.plan.placements.find((p) => p.scroll !== undefined);
-    const lines = open === undefined ? 0 : (last.painted.get(open.id) ?? 0);
-    const page = open === undefined ? 1 : Math.max(1, open.h - 2);
-    const view = open === undefined ? {} : { lines, page };
-    // Lines can shrink under a scroll between frames: start from what is drawn (D143).
-    const scroll = Math.min(this.ui.scroll ?? 0, Math.max(0, lines - page));
-    // The frame's cursor stands in only for one it didn't draw: keys in one chunk come between draws,
-    // and each must start from where the one before it left the cursor.
-    const cursor = this.ui.cursor !== undefined && this.ui.cursor !== null && drawn.includes(this.ui.cursor) ? this.ui.cursor : last.cursor;
-    this.ui = interact({ ...this.ui, cursor, scroll }, action, ids, view);
+    this.ui = pressOn(this.ui, action, last, (id) => this.pipeline.facts.instances.has(id));
   }
 
   /** The last `h`'s refusal, for the CLI to print after the view (D314). */
