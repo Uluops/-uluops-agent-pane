@@ -1,13 +1,15 @@
 // R3-3 exit (main spec §11.1, D316), the half only the hooks runtime can show: a session with agents from
-// before the load shows them, read over `$.fs`; a 4 MiB + 1 file gives `~` and the notice and is never read; a
-// link and a FIFO are refused; an agent seen by both sources is counted once. That `catchUp` makes the
-// follower's events from the same bytes is `test/catch-up.test.ts`'s. The disk here is planted: `$.fs` and
-// `$.env` are answered by hooks, so every read the plugin makes is seen. Run with `claude plugin test plugin`
+// before the load shows them, read over `$.fs`; a 4 MiB + 1 file gives the notice and is never read; a link
+// and a FIFO are refused; an agent seen by both sources is counted once. That `catchUp` makes the follower's
+// events from the same bytes is `test/catch-up.test.ts`'s. The disk here is planted: `$.fs` and `$.env` are
+// answered by hooks, so every read the plugin makes is seen. Catch-up runs when the pane is opened and at an
+// unheld agent's `turn.complete`, never at `session.start` (run #47). Run with `claude plugin test plugin`
 // after `npm run build:plugin`.
 import type { On } from 'claude-code'
 import { expect, test, type Engine } from 'claude-code/testing'
 
 import type { AgentLog, Roster, Transcripts } from '../types'
+import { cells } from '../hooks/core/cells.js'
 import { foldAll, NO_FACTS } from '../hooks/core/fold.js'
 
 const SID = '5ce5fcb2-638e-4f47-8eee-b3a31d44f8ac'
@@ -33,41 +35,64 @@ function transcript(output: number): string {
     .concat('\n')
 }
 
-type Node = { kind: 'file' | 'dir' | 'other'; isLink?: boolean; text?: string; size?: number; mtimeMs?: number; realPath?: string }
+/** A planted path. `stat` answers `kind`/`isLink`/`realPath`; `list` answers the same unless `listed` says
+ *  otherwise, so a test can make exactly one of the two checks see a link or a non-file. */
+type Node = {
+  kind: 'file' | 'dir' | 'other'
+  isLink?: boolean
+  text?: string
+  size?: number
+  mtimeMs?: number
+  realPath?: string
+  listed?: { kind: 'file' | 'dir' | 'other'; isLink: boolean }
+}
 type Disk = Record<string, Node>
 
-const meta = (agentType: string) => ({ kind: 'file' as const, text: JSON.stringify({ agentType, description: 'a task' }) })
+const meta = (agentType: string, extra: Record<string, unknown> = {}) => ({ kind: 'file' as const, text: JSON.stringify({ agentType, description: 'a task', ...extra }) })
 
-function baseDisk(): Disk {
+function baseDisk(root = ROOT): Disk {
   return {
-    '/home/u/.claude/projects': { kind: 'dir' },
-    [`${ROOT}/-repo`]: { kind: 'dir' },
-    [`${ROOT}/-repo/${SID}`]: { kind: 'dir' },
-    [FOLDER]: { kind: 'dir' },
+    [root]: { kind: 'dir' },
+    [`${root}/-repo`]: { kind: 'dir' },
+    [`${root}/-repo/${SID}`]: { kind: 'dir' },
+    [`${root}/-repo/${SID}/subagents`]: { kind: 'dir' },
   }
 }
-
-const SPAWN = { tool_use_id: 't', prompt: 'p', description: 'd', subagentType: 'code-auditor', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'm', background: true, fork: false } as Parameters<Engine['agent']['spawn']>[0]
 
 const sizeOf = (node: Node) => node.size ?? node.text?.length ?? 0
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/'))
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
+type Setup = {
+  env?: Record<string, string>
+  /** The session id, or null for a `$.session.id()` that refuses. */
+  session?: string | null
+  root?: string
+  cwd?: string
+  beforeRead?: (path: string) => Promise<void>
+}
+
 /** Answers `$.fs` and `$.env` from `disk`, records each file read, and keeps what the plugin writes to `$.state`. */
-function engine(on: On, disk: Disk, beforeRead?: (path: string) => Promise<void>) {
+function engine(on: On, disk: Disk, setup: Setup = {}) {
   const reads: string[] = []
   const written = new Map<string, unknown>()
+  const env = setup.env ?? { HOME: '/home/u' }
   on('state.set', (_, e, next) => {
     written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
     return next(e)
   })
-  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
-  on('session.id', () => ({ value: SID }))
-  on('session.root', () => ({ value: '/repo' }))
-  on('session.cwd', () => ({ value: '/repo' }))
+  on('env.get', (_, e) => ({ value: env[e.name] }))
+  on('session.id', () => {
+    if (setup.session === null) throw new Error('session refused')
+    return { value: setup.session ?? SID }
+  })
+  on('session.root', () => ({ value: setup.root ?? '/repo' }))
+  on('session.cwd', () => ({ value: setup.cwd ?? '/repo' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'agent-pane' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'aaaaaaaa01' }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
   on('clock.now', () => ({ value: 1_800_000_000_000 }))
   on('fs.stat', (_, e) => {
     const node = disk[e.path]
@@ -78,10 +103,14 @@ function engine(on: On, disk: Disk, beforeRead?: (path: string) => Promise<void>
   on('fs.list', (_, e) => ({
     value: Object.entries(disk)
       .filter(([path]) => parentOf(path) === e.path)
-      .map(([path, node]) => ({ name: nameOf(path), kind: node.isLink === true ? 'other' : node.kind, size: node.kind === 'file' ? sizeOf(node) : 0, mtimeMs: node.kind === 'file' ? (node.mtimeMs ?? 1) : 0, isLink: node.isLink === true })),
+      .map(([path, node]) => {
+        const listed = node.listed ?? { kind: node.isLink === true ? 'other' : node.kind, isLink: node.isLink === true }
+        const file = listed.kind === 'file'
+        return { name: nameOf(path), kind: listed.kind, size: file ? sizeOf(node) : 0, mtimeMs: file ? (node.mtimeMs ?? 1) : 0, isLink: listed.isLink }
+      }),
   }))
   on('fs.read', async (_, e) => {
-    if (beforeRead !== undefined) await beforeRead(e.path)
+    if (setup.beforeRead !== undefined) await setup.beforeRead(e.path)
     reads.push(e.path)
     const node = disk[e.path]
     if (node === undefined || node.kind !== 'file' || node.text === undefined) throw new Error(`cannot read ${e.path}`)
@@ -96,15 +125,20 @@ function engine(on: On, disk: Disk, beforeRead?: (path: string) => Promise<void>
   }
 }
 
-const start = ($: Engine) => $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+const SPAWN = { tool_use_id: 't', prompt: 'p', description: 'd', subagentType: 'code-auditor', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'm', background: true, fork: false } as Parameters<Engine['agent']['spawn']>[0]
 
-async function paneText($: Engine): Promise<string[]> {
+const start = ($: Engine) => $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+/** `/agent-pane`: opens the pane, and catches up what the pane did not see spawn. */
+const open = ($: Engine) => $.command.run({ command: 'agent-pane', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+const facts = (w: ReturnType<typeof engine>, id: string) => foldAll(NO_FACTS, w.log(id)?.events ?? []).instances.get(id)
+
+async function paneText($: Engine, bodyColumns = 96): Promise<string[]> {
   const ui = await $.ui.mount({
     plugin: 'agent-pane',
     component: 'Pane',
     requestId: 'agent-pane',
-    props: { title: 'Agents', isFocused: false, bodyColumns: 96, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
-    surface: 'terminal',
+    props: { title: 'Agents', isFocused: false, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+    surface: 'vscode',
   })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   await ui.unmount()
@@ -114,65 +148,165 @@ async function paneText($: Engine): Promise<string[]> {
 test('a session with agents from before the load shows them, caught up from their transcripts', async ($, on) => {
   const disk = baseDisk()
   disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(146) }
-  disk[`${FOLDER}/agent-aaaaaaaa01.meta.json`] = meta('code-optimizer')
+  disk[`${FOLDER}/agent-aaaaaaaa01.meta.json`] = meta('code-optimizer', { finished: true })
   disk[`${FOLDER}/agent-bbbbbbbb02.jsonl`] = { kind: 'file', text: transcript(7) }
   const w = engine(on, disk)
 
   await start($)
+  expect(w.reads).toEqual([]) // Not at the session's start: it waits on that hook (run #47).
+  await open($)
 
   const caught = w.caught()
   expect(Object.keys(caught?.agents ?? {}).sort()).toEqual(['aaaaaaaa01', 'bbbbbbbb02'])
-  expect([caught?.agents['aaaaaaaa01']?.name, caught?.agents['bbbbbbbb02']?.name, caught?.folder, caught?.refused]).toEqual(['code-optimizer', null, FOLDER, 0])
-  const facts = foldAll(NO_FACTS, w.log('aaaaaaaa01')?.events ?? []).instances.get('aaaaaaaa01')
-  expect([facts?.tokens.output, facts?.tools.count]).toEqual([146, 1])
+  expect([caught?.agents['aaaaaaaa01']?.name, caught?.agents['bbbbbbbb02']?.name, caught?.folder, caught?.refused, caught?.unread]).toEqual(['code-optimizer', null, FOLDER, 0, 0])
+  const a = facts(w, 'aaaaaaaa01')
+  expect([a?.tokens.output, a?.tools.count]).toEqual([146, 1])
+  // meta.json's `finished` reaches the events through the plugin, timed by meta.json's mtime (`metaMtimeMs`,
+  // 1 ms here): an inferred stop, which `fold` keeps apart from a line's.
+  const stop = (id: string) => (w.log(id)?.events ?? []).filter(e => e.type === 'agent_done' && e.source?.inferred === true).map(e => e.t_ms)
+  expect([stop('aaaaaaaa01'), stop('bbbbbbbb02')]).toEqual([[1], []])
   expect(w.roster()).toBe(undefined) // Adapter A holds none of them.
   expect(await paneText($)).toEqual(['2 agents in this session.'])
 })
 
-test('a 4 MiB + 1 file is never read: its agent is kept as over, and the pane says so', async ($, on) => {
+test('an unheld agent is read again at its turn.complete, and its new spend counts', async ($, on) => {
+  const disk = baseDisk()
+  const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  disk[path] = { kind: 'file', text: transcript(5), mtimeMs: 10 }
+  const w = engine(on, disk)
+  await open($)
+  expect(facts(w, 'aaaaaaaa01')?.tokens.output).toBe(5)
+
+  disk[path] = { kind: 'file', text: transcript(500), mtimeMs: 20 }
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'T1', agentId: 'aaaaaaaa01', reason: 'answer' })
+
+  expect(w.reads.filter(p => p === path).length).toBe(2)
+  expect(facts(w, 'aaaaaaaa01')?.tokens.output).toBe(500)
+})
+
+test('a 4 MiB + 1 file is never read: its agent is kept as over, and the pane says so in words', async ($, on) => {
   const disk = baseDisk()
   disk[`${FOLDER}/agent-cccccccc03.jsonl`] = { kind: 'file', size: CAP + 1 }
-  disk[`${FOLDER}/agent-cccccccc03.meta.json`] = meta('security-analyst')
+  disk[`${FOLDER}/agent-cccccccc03.meta.json`] = meta('security\u001b[31m-analyst')
   disk[`${FOLDER}/agent-dddddddd04.jsonl`] = { kind: 'file', text: 'x'.repeat(CAP - 1).concat('\n') } // At the cap: read.
   const w = engine(on, disk)
 
-  await start($)
+  await open($)
 
   expect(w.reads.includes(`${FOLDER}/agent-cccccccc03.jsonl`)).toBe(false)
   expect(w.reads.includes(`${FOLDER}/agent-dddddddd04.jsonl`)).toBe(true)
-  expect(w.caught()?.agents['cccccccc03']).toEqual({ name: 'security-analyst', size: CAP + 1, mtimeMs: 1, over: true })
+  const over = w.caught()?.agents['cccccccc03']
+  expect([over?.size, over?.over]).toEqual([CAP + 1, true])
+  // The name is cleaned before it is kept (run #47): no escape survives into `$.state`.
+  expect(over?.name?.includes('\u001b')).toBe(false)
+  expect(over?.name?.endsWith('-analyst')).toBe(true)
   expect(w.caught()?.agents['dddddddd04']?.over).toBe(false)
   expect(w.log('cccccccc03')?.events).toEqual([])
-  const texts = await paneText($)
-  expect(texts[0]).toBe('2 agents in this session.')
-  expect(texts[1]?.startsWith('~ 1 over 4 MiB, not read here')).toBe(true)
+  expect(await paneText($)).toEqual(['2 agents in this session.', '1 over 4 MiB, not read.', 'Run agent-pane in a shell.'])
+})
+
+test('every line the pane says fits a 28-column body whole, measured in cells', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-cccccccc03.jsonl`] = { kind: 'file', size: CAP + 1 }
+  disk[`${FOLDER}/agent-eeeeeeee05.jsonl`] = { kind: 'other' } // refused: a line for it too
+  engine(on, disk)
+  await open($)
+
+  const wide = await paneText($, 96)
+  const narrow = await paneText($, 28)
+  expect(wide.length).toBe(4)
+  // Not cut: the same words at 28 as at 96, and none wider than 28 cells.
+  expect(narrow).toEqual(wide)
+  for (const line of narrow) expect(cells(line) <= 28).toBe(true)
 })
 
 test('a link and a FIFO are refused and never read; so is a file that resolves elsewhere', async ($, on) => {
   const disk = baseDisk()
   disk[`${FOLDER}/agent-eeeeeeee05.jsonl`] = { kind: 'file', isLink: true, text: transcript(1) }
   disk[`${FOLDER}/agent-ffffffff06.jsonl`] = { kind: 'other' } // A FIFO lists as `other`.
-  disk[`${FOLDER}/agent-gggggggg07.jsonl`] = { kind: 'file', text: transcript(1), realPath: '/etc/elsewhere.jsonl' } // A hard spelling check.
+  disk[`${FOLDER}/agent-gggggggg07.jsonl`] = { kind: 'file', text: transcript(1), realPath: '/etc/elsewhere.jsonl' }
   disk[`${FOLDER}/agent-hhhhhhhh08.jsonl`] = { kind: 'file', text: transcript(9) } // The control: read.
   const w = engine(on, disk)
 
-  await start($)
+  await open($)
 
   expect(w.reads).toEqual([`${FOLDER}/agent-hhhhhhhh08.jsonl`])
   expect(Object.keys(w.caught()?.agents ?? {})).toEqual(['hhhhhhhh08'])
   expect(w.caught()?.refused).toBe(3)
 })
 
-test('a session folder that resolves anywhere but its own spelling is not read', async ($, on) => {
+test('each refusal holds on its own: a link only stat sees, a non-file only stat sees', async ($, on) => {
   const disk = baseDisk()
-  disk[FOLDER] = { kind: 'dir', isLink: true, realPath: '/tmp/planted/subagents' }
+  const listedAsFile = { kind: 'file' as const, isLink: false }
+  // The listing says a plain file; only `stat`'s isLink can refuse it (its realPath is its own spelling).
+  disk[`${FOLDER}/agent-iiiiiiii09.jsonl`] = { kind: 'file', isLink: true, text: transcript(1), listed: listedAsFile }
+  // The listing says a plain file; only `stat`'s kind can refuse it.
+  disk[`${FOLDER}/agent-jjjjjjjj10.jsonl`] = { kind: 'other', text: transcript(1), listed: listedAsFile }
+  const w = engine(on, disk)
+
+  await open($)
+
+  expect(w.reads).toEqual([])
+  expect(w.caught()?.refused).toBe(2)
+})
+
+test('a session folder that is a link is refused, even when it resolves to its own spelling', async ($, on) => {
+  const disk = baseDisk()
+  disk[FOLDER] = { kind: 'dir', isLink: true }
   disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(1) }
   const w = engine(on, disk)
 
-  await start($)
+  await open($)
 
   expect(w.reads).toEqual([])
   expect(w.caught()?.refused).toBe(1)
+})
+
+test('a session folder that resolves anywhere but its own spelling is not read', async ($, on) => {
+  const disk = baseDisk()
+  disk[FOLDER] = { kind: 'dir', realPath: '/tmp/planted/subagents' }
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(1) }
+  const w = engine(on, disk)
+
+  await open($)
+
+  expect(w.reads).toEqual([])
+  expect(w.caught()?.refused).toBe(1)
+})
+
+test('a session id that fails its pattern reads nothing', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(1) }
+  const w = engine(on, disk, { session: '../x' })
+
+  await open($)
+
+  expect(w.reads).toEqual([])
+  expect(w.caught()).toBe(undefined)
+})
+
+test('$CLAUDE_CONFIG_DIR is the store when set, and a linked projects root is read at its resolved path', async ($, on) => {
+  const real = '/data/claude/projects'
+  const disk = baseDisk(real)
+  disk['/cfg/projects'] = { kind: 'dir', isLink: true, realPath: real } // the store itself is a link (D91)
+  disk[`${real}/-repo/${SID}/subagents/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(3) }
+  disk[`${FOLDER}/agent-zzzzzzzz99.jsonl`] = { kind: 'file', text: transcript(3) } // under HOME: not the store
+  const w = engine(on, disk, { env: { HOME: '/home/u', CLAUDE_CONFIG_DIR: '/cfg' } })
+
+  await open($)
+
+  expect(w.reads).toEqual([`${real}/-repo/${SID}/subagents/agent-aaaaaaaa01.jsonl`])
+  expect(w.caught()?.folder).toBe(`${real}/-repo/${SID}/subagents`)
+})
+
+test('a project entry whose name fails the slug pattern is never searched', async ($, on) => {
+  const disk: Disk = { [ROOT]: { kind: 'dir' }, [`${ROOT}/a.b`]: { kind: 'dir' }, [`${ROOT}/a.b/${SID}`]: { kind: 'dir' }, [`${ROOT}/a.b/${SID}/subagents`]: { kind: 'dir' } }
+  disk[`${ROOT}/a.b/${SID}/subagents/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(3) }
+  const w = engine(on, disk, { root: '/elsewhere', cwd: '/elsewhere' })
+
+  await open($)
+
+  expect(w.reads).toEqual([])
 })
 
 test('an agent Adapter A saw spawn is never read from its file: counted once', async ($, on) => {
@@ -182,7 +316,7 @@ test('an agent Adapter A saw spawn is never read from its file: counted once', a
   await $.agent.spawn(SPAWN)
   disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(146) }
 
-  await start($) // A reload: the file is there now, and the agent is Adapter A's.
+  await open($)
 
   expect(w.reads).toEqual([])
   expect(w.roster()?.ids).toEqual(['aaaaaaaa01'])
@@ -190,11 +324,11 @@ test('an agent Adapter A saw spawn is never read from its file: counted once', a
   expect(await paneText($)).toEqual(['1 agent in this session.'])
 })
 
-test('an agent caught up and then seen spawning is Adapter A\'s from the spawn: its transcript events are dropped', async ($, on) => {
+test("an agent caught up and then seen spawning is Adapter A's from the spawn: its transcript events are dropped", async ($, on) => {
   const disk = baseDisk()
   disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(146) }
   const w = engine(on, disk)
-  await start($)
+  await open($)
   expect((w.log('aaaaaaaa01')?.events ?? []).some(e => e.type === 'token_delta')).toBe(true)
 
   await $.agent.spawn(SPAWN)
@@ -204,37 +338,81 @@ test('an agent caught up and then seen spawning is Adapter A\'s from the spawn: 
   expect(await paneText($)).toEqual(['1 agent in this session.'])
 })
 
-test('a reload reads a file again only when its size or time moved', async ($, on) => {
+test('a file is read again when its size moves, or its time moves; not when neither does', async ($, on) => {
   const disk = baseDisk()
   const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  const reads = () => w.reads.filter(p => p === path).length
   disk[path] = { kind: 'file', text: transcript(5), mtimeMs: 10 }
   const w = engine(on, disk)
-  await start($)
-  await start($)
-  expect(w.reads.filter(p => p === path).length).toBe(1)
+  await open($)
+  await open($)
+  expect(reads()).toBe(1)
 
-  disk[path] = { kind: 'file', text: transcript(500), mtimeMs: 20 }
-  await start($)
+  disk[path] = { kind: 'file', text: transcript(6), mtimeMs: 10 } // the same size, a new time
+  disk[path] = { ...disk[path], mtimeMs: 20 }
+  await open($)
+  expect(reads()).toBe(2)
 
-  expect(w.reads.filter(p => p === path).length).toBe(2)
-  const facts = foldAll(NO_FACTS, w.log('aaaaaaaa01')?.events ?? []).instances.get('aaaaaaaa01')
-  expect(facts?.tokens.output).toBe(500)
+  disk[path] = { kind: 'file', text: transcript(500), mtimeMs: 20 } // a new size, the same time
+  await open($)
+  expect(reads()).toBe(3)
+  expect(facts(w, 'aaaaaaaa01')?.tokens.output).toBe(500)
 })
 
-test('a session whose folder is under another slug (a /cd moved the root) is still found', async ($, on) => {
-  const disk: Disk = {
-    '/home/u/.claude/projects': { kind: 'dir' },
-    [`${ROOT}/-elsewhere`]: { kind: 'dir' },
-    [`${ROOT}/-elsewhere/${SID}`]: { kind: 'dir' },
-    [`${ROOT}/-elsewhere/${SID}/subagents`]: { kind: 'dir' },
-    [`${ROOT}/-elsewhere/${SID}/subagents/agent-aaaaaaaa01.jsonl`]: { kind: 'file', text: transcript(3) },
+test('a pass reads at most 64 files, newest first; the rest are counted and read by the next pass', async ($, on) => {
+  const disk = baseDisk()
+  for (let n = 0; n < 70; n += 1) {
+    const id = `agent${String(n).padStart(4, '0')}x`
+    disk[`${FOLDER}/agent-${id}.jsonl`] = { kind: 'file', text: transcript(1), mtimeMs: 1000 + n }
   }
   const w = engine(on, disk)
 
-  await start($)
+  await open($)
 
-  expect(w.caught()?.folder).toBe(`${ROOT}/-elsewhere/${SID}/subagents`)
-  expect(Object.keys(w.caught()?.agents ?? {})).toEqual(['aaaaaaaa01'])
+  expect(w.reads.length).toBe(64)
+  // Newest first: the six oldest wait.
+  expect(w.reads.some(p => p.includes('agent0005x'))).toBe(false)
+  expect(w.reads.some(p => p.includes('agent0069x'))).toBe(true)
+  expect(w.caught()?.unread).toBe(6)
+  expect((await paneText($)).includes('6 more not read yet.')).toBe(true)
+
+  await open($)
+
+  expect(w.reads.length).toBe(70)
+  expect(w.caught()?.unread).toBe(0)
+  expect(Object.keys(w.caught()?.agents ?? {}).length).toBe(70)
+})
+
+test('a pass reads at most 32 MiB of transcript', async ($, on) => {
+  const disk = baseDisk()
+  const big = 'x'.repeat(CAP - 1).concat('\n')
+  for (let n = 0; n < 9; n += 1) disk[`${FOLDER}/agent-big${n}xxxxx.jsonl`] = { kind: 'file', text: big, mtimeMs: 100 + n }
+  const w = engine(on, disk)
+
+  await open($)
+
+  expect(w.reads.length).toBe(8)
+  expect(w.caught()?.unread).toBe(1)
+})
+
+test('the root and cwd are tried before a folder a listing found earlier', async ($, on) => {
+  const disk = baseDisk()
+  const other = `${ROOT}/-planted/${SID}/subagents`
+  disk[`${ROOT}/-planted`] = { kind: 'dir' }
+  disk[`${ROOT}/-planted/${SID}`] = { kind: 'dir' }
+  disk[other] = { kind: 'dir' }
+  disk[`${other}/agent-pppppppp01.jsonl`] = { kind: 'file', text: transcript(1) }
+  // The session's own folder has no subagents yet, so the listing finds the planted one first.
+  delete disk[FOLDER]
+  const w = engine(on, disk)
+  await open($)
+  expect(w.caught()?.folder).toBe(other)
+
+  disk[FOLDER] = { kind: 'dir' }
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(1) }
+  await open($)
+
+  expect(w.caught()?.folder).toBe(FOLDER)
 })
 
 test('an agent that spawns while its file is being read stays Adapter A\'s: the read is dropped', async ($, on) => {
@@ -247,20 +425,31 @@ test('an agent that spawns while its file is being read stays Adapter A\'s: the 
   const started = new Promise<void>(resolve => (reading = resolve))
   let release = (): void => {}
   const held = new Promise<void>(resolve => (release = resolve))
-  const w = engine(on, disk, async at => {
-    if (at !== path) return
-    reading()
-    await held
+  const w = engine(on, disk, {
+    beforeRead: async at => {
+      if (at !== path) return
+      reading()
+      await held
+    },
   })
 
-  const loading = start($)
+  const opening = open($)
   await started
   await $.agent.spawn(SPAWN)
   release()
-  await loading
+  await opening
 
   expect(w.reads).toEqual([path]) // Not inert: the file was read.
   expect((w.log('aaaaaaaa01')?.events ?? []).map(e => e.type)).toEqual(['agent_spawned'])
   expect(w.caught()?.agents['aaaaaaaa01']).toBe(undefined)
   expect(w.roster()?.ids).toEqual(['aaaaaaaa01'])
+})
+
+test('the pane says what it counted and could not show: faults', async ($, on) => {
+  const disk = baseDisk()
+  engine(on, disk, { session: null })
+
+  await open($) // the catch-up faults on the session id, and is counted
+
+  expect((await paneText($)).includes('1 event not recorded.')).toBe(true)
 })

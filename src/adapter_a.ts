@@ -8,8 +8,10 @@
 //
 // One source per agent (D316): an agent is this adapter's only when its `agent.spawn` was seen. Steps, tool
 // calls and ends of any other agent (one that started before the pane loaded, or before a reload that lost
-// its spawn) make nothing here; R3-3 catches those up from their transcripts. Event ids carry `:A:` so they
-// can never equal `normalize`'s, whose dedupe is by id (U5): a mix of sources for one agent would count twice.
+// its spawn) make nothing here; R3-3 catches those up from their transcripts. That rule is what keeps the
+// two sources' events apart, since `fold`'s dedupe is by id (U5) and a mix for one agent would count twice.
+// Event ids also carry `:A:`, but that alone is not a guarantee: the gate takes any non-empty tool id, so a
+// transcript id spelled `A:toolu_x` makes the same id (run #47).
 //
 // The main loop (no `agentId`) makes nothing: R1 draws the main thread from its own signals (ingest D147),
 // not as an event-0.3 agent.

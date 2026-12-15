@@ -12,9 +12,11 @@
 //   - meta.json is read first, so the start line is named when it is read and no late start is sent.
 //   - A file over `TRANSCRIPT_CAP` is never read (`$.fs.read` rejects it): the plugin draws that agent `~`
 //     with a notice, and nothing here is called. Never a partial read.
-import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, type Doc } from './gate.js';
+import { carriesUsage, isDoc, isRead, lostBlocks, ShapeGate, type Doc } from './gate.js';
 import type { FinishedRecord, Joined, LineRecord } from './ingest.js';
-import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
+import { isStart, marked } from './lines.js';
+import { collapse, EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
+import { clean } from './sanitize.js';
 
 /** `$.fs.read` rejects a file over 4 MiB (Claude Code 2.1.316): a larger transcript cannot be caught up. */
 export const TRANSCRIPT_CAP = 4 * 1024 * 1024;
@@ -53,16 +55,16 @@ function parse(text: string): Doc | undefined {
   }
 }
 
-function messageOf(line: Doc): string | undefined {
-  if (line['type'] !== 'assistant') return undefined;
-  const message = line['message'];
-  const id = isDoc(message) ? message['id'] : undefined;
-  return typeof id === 'string' && id !== '' ? id : undefined;
-}
 
-/** A plain user line: no tool_result in it (`Ingest`'s `isStart`). */
-function isStart(line: Doc): boolean {
-  return line['type'] === 'user' && !blocksOf(line).some((b) => b['type'] === 'tool_result');
+
+/**
+ * The agent's name from meta.json, as it may be drawn: collapsed, cleaned (§7.4) and capped as `normalize` caps
+ * `agent_spawned`'s name, or null when meta.json gives none (run #47: the raw name was kept in `$.state`).
+ */
+export function nameOf(meta: unknown): string | null {
+  if (!isDoc(meta) || typeof meta['agentType'] !== 'string') return null;
+  const name = meta['agentType'];
+  return clean(name === '' ? 'unknown' : collapse(name), 128); // `normalize`'s `spawned` rule, exactly.
 }
 
 /** meta.json as `Ingest.readMeta` reads it: the name and task, and whether the agent has finished. */
@@ -107,21 +109,13 @@ export function catchUp(input: CatchUpInput): CaughtUp {
     const base = { event: 'line', session_id: input.session, agent: input.agent, line } as const;
     records.push(isStart(line) && joined !== undefined ? { ...base, joined } : base);
   }
-  // D279 over the whole read: each assistant line carries its message's last stamp.
-  const last = new Map<string, number>();
-  for (const { line } of records) {
-    const id = messageOf(line);
-    if (id !== undefined) last.set(id, lineTime(line));
-  }
-  // The `finished` flip first, where `Ingest.poll` puts it: meta.json is read before the agent's lines.
+  // The `finished` flip first, where `Ingest.poll` puts it: meta.json is read before the agent's lines. Then
+  // the lines, each assistant line carrying its message's last stamp over the whole read (D279).
   const stages: (LineRecord | FinishedRecord)[] =
     finished && input.metaMtimeMs !== undefined
       ? [{ event: 'Finished', t_recv: input.metaMtimeMs / 1000, payload: { session_id: input.session, agent_id: input.agent } }]
       : [];
-  for (const record of records) {
-    const id = messageOf(record.line);
-    stages.push(id === undefined ? record : { ...record, message_last_ms: last.get(id) as number });
-  }
+  for (const record of marked(records)) stages.push(record);
   let carry: Carry = EMPTY_CARRY;
   const events: PaneEvent[] = [];
   for (const record of stages) {
@@ -131,7 +125,7 @@ export function catchUp(input: CatchUpInput): CaughtUp {
   }
   return {
     events,
-    name: joined?.agent.name ?? null,
+    name: nameOf(input.meta),
     skipped,
     lostBlocks: lost,
     stopped: Object.fromEntries(gate.stopped),

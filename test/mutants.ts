@@ -13,6 +13,8 @@ export interface Mutant {
 const NORMALIZE = 'src/normalize.ts';
 const ADAPTER = 'src/adapter_a.ts';
 const CATCH_UP = 'src/catch_up.ts';
+// The marking `ingest` and `catch_up` share since run #47 (`marked`, `messageOf`, `isStart`).
+const LINES = 'src/lines.ts';
 const FOLD = 'src/fold.ts';
 const SPREAD = 'src/spread.ts';
 const DERIVE = 'src/derive.ts';
@@ -8127,7 +8129,7 @@ function count(value: number): string {
 `, to: `` },
   { file: INGEST, name: `P-f1: held from the last assistant line, not its message's first (h4)`, from: `    if (other === id) first = k;
     else if (other !== undefined) break;`, to: `    break;` },
-  { file: INGEST, name: `P-f1: a message marked with its first stamp, not its last (h4)`, from: `if (id !== undefined) last.set(id, lineTime(record.line));`, to: `if (id !== undefined && !last.has(id)) last.set(id, lineTime(record.line));` },
+  { file: LINES, name: `P-f1: a message marked with its first stamp, not its last (h4)`, from: `    if (id !== undefined) last.set(id, lineTime(record.line));`, to: `    if (id !== undefined && !last.has(id)) last.set(id, lineTime(record.line));` },
   // Review run #34's follow-ups (security F1; the negative spend).
   { file: FOLD, name: `P-f1: held writes kept to the batch's end (run #34 F1, the 256 MB heap test)`, from: `if (list.length >= HELD_WRITES) {`, to: `if (false) {` },
   { file: FOLD, name: `P-f1: a run of held writes applied and then lost (run #34 F1)`, from: `          instances.set(id, { ...folded, trace: written(folded.trace, list) });
@@ -8631,8 +8633,9 @@ function count(value: number): string {
   { file: CATCH_UP, name: `R3-3: a line that does not parse goes uncounted`, from: `      if (kinds.length === 0) skipped += 1;\n`, to: `` },
   { file: CATCH_UP, name: `R3-3: the start goes unnamed`, from: `isStart(line) && joined !== undefined ? { ...base, joined } : base`, to: `base` },
   { file: CATCH_UP, name: `R3-3: every line is named a start`, from: `isStart(line) && joined !== undefined ? { ...base, joined } : base`, to: `joined !== undefined ? { ...base, joined } : base`, equivalent: `normalize reads joined only where it makes agent_spawned, from a plain user line (spawned(), src/normalize.ts); on any other line it is never read, so no event changes. Kept to say the name is the start's alone, as Ingest's isStart has it.` },
-  { file: CATCH_UP, name: `R3-3: no message is marked with its last stamp`, from: `stages.push(id === undefined ? record : { ...record, message_last_ms: last.get(id) as number });`, to: `stages.push(record);` },
-  { file: CATCH_UP, name: `R3-3: a message is marked with its first stamp`, from: `    if (id !== undefined) last.set(id, lineTime(line));`, to: `    if (id !== undefined && !last.has(id)) last.set(id, lineTime(line));` },
+  { file: CATCH_UP, name: `R3-3: no message is marked with its last stamp`, from: `for (const record of marked(records)) stages.push(record);`, to: `for (const record of records) stages.push(record);` },
+  { file: CATCH_UP, name: `R3-3: the name is kept raw`, from: `return clean(name === '' ? 'unknown' : collapse(name), 128);`, to: `return name;` },
+  { file: LINES, name: `run #47: a tool result is a start`, from: `return line['type'] === 'user' && !blocksOf(line).some((b) => b['type'] === 'tool_result');`, to: `return line['type'] === 'user';` },
   { file: CATCH_UP, name: `R3-3: a finished agent is not finished`, from: `finished && input.metaMtimeMs !== undefined`, to: `false` },
   { file: CATCH_UP, name: `R3-3: the finish comes after the lines`, from: `  const stages: (LineRecord | FinishedRecord)[] =\n    finished && input.metaMtimeMs !== undefined\n      ? [{ event: 'Finished', t_recv: input.metaMtimeMs / 1000, payload: { session_id: input.session, agent_id: input.agent } }]\n      : [];`, to: `  const stages: (LineRecord | FinishedRecord)[] = [];` },
   { file: CATCH_UP, name: `R3-3: the carry is not carried`, from: `    carry = next.carry;\n    for (const event of next.events)`, to: `    for (const event of next.events)` },

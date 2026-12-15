@@ -19,9 +19,10 @@ type Written = Map<string, unknown>
  * The engine beneath the plugin: a spawn answers with `agentId`, a step streams one piece and reports usage.
  * The test's `$` has no `state` noun, so what the plugin keeps is read as it is written.
  */
-function engine(on: On, agentId: string): Written {
+function engine(on: On, agentId: string, hold?: () => Promise<void>): Written {
   const written: Written = new Map()
-  on('state.set', (_, e, next) => {
+  on('state.set', async (_, e, next) => {
+    if (hold !== undefined && e.key === 'agent') await hold()
     written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
     return next(e)
   })
@@ -37,11 +38,17 @@ function engine(on: On, agentId: string): Written {
     yield { kind: 'text', index: 0, text: 'ok' }
     return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [], stopReason: 'end_turn', usage: USAGE }
   })
-  on('tool.call', () => ({ result: {} }))
+  on('tool.call', () => {
+    ran.push('tool')
+    return { result: {} }
+  })
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   return written
 }
+
+/** What ran beneath the plugin, in order (the tool's own run). */
+const ran: string[] = []
 
 const log = (w: Written, id: string) => w.get(`agent:${id}`) as AgentLog | undefined
 const roster = (w: Written) => w.get('roster:') as Roster | undefined
@@ -131,4 +138,29 @@ test('session.end is kept as the session member', async ($, on) => {
 
   const held = log(w, 'session')
   expect((held?.events ?? []).map(e => [e.type, e.agent_instance_id, e.data])).toEqual([['session_ended', 'session', { reason: 'prompt_input_exit' }]])
+})
+
+test('a tool call runs before its start is recorded: a slow state write never holds it (run #47)', async ($, on) => {
+  mock.clock(on, { now: T0 })
+  ran.length = 0
+  let holding = false
+  let release = (): void => {}
+  const gate = new Promise<void>(resolve => (release = resolve))
+  const w = engine(on, 'a1', async () => {
+    if (holding) await gate
+  })
+  await spawn($)
+  holding = true
+
+  // The start's state write is held until the tool has run: had the hook waited for it first, this would hang.
+  const call = $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1', tool_use_id: 'toolu_slow' } as Parameters<Engine['tool']['call']>[0])
+  for (let n = 0; n < 10_000 && ran.length === 0; n += 1) await Promise.resolve()
+  const before = [...ran]
+  release() // before asserting, so a regression fails here rather than hanging
+  await call
+
+  expect(before).toEqual(['tool'])
+  // And the record is whole, start before end.
+  const calls = (log(w, 'a1')?.events ?? []).filter(e => e.type === 'tool_call').map(e => e.data['phase'])
+  expect(calls).toEqual(['start', 'end'])
 })

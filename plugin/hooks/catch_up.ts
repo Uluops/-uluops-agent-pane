@@ -7,8 +7,15 @@
 // Where the files are: `<config>/projects/<slug>/<session>/subagents/agent-<id>.jsonl`, beside its
 // `agent-<id>.meta.json`, where `<config>` is `$CLAUDE_CONFIG_DIR` or `~/.claude` (main spec §5.2) and
 // `<slug>` is the session's starting folder with every character but an ASCII letter or digit turned to `-`
-// (`src/sessions.ts`'s `slugOf`). The session's root and its cwd are tried first; failing both, the project
-// folders are listed for the session's own folder, since `/cd` moves the root and not the slug.
+// (`src/sessions.ts`'s `slugOf`). The session's root and its cwd are tried first, then the folder a listing
+// found last time, then a new listing of the project folders, since `/cd` moves the root and not the slug.
+// The remembered folder comes after root and cwd, so a folder a listing once matched cannot pin itself ahead
+// of the session's own (run #47).
+//
+// A pass is bounded (run #47): at most `PASS_FILES` agent files and `PASS_BYTES` of transcript text, newest
+// first; what is left is counted as `unread` and read by a later pass. The held values are read once per
+// pass and the transcripts value written once, so a folder of many files costs one state round trip, not one
+// per file.
 //
 // What is refused, and counted (`refused`), never read:
 //   - an agent file that lists as a link or as anything but a regular file (a FIFO lists as `other`);
@@ -23,12 +30,16 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { AgentLog, Caught } from '../types'
-import { catchUp, TRANSCRIPT_CAP } from './core/catch_up.js'
+import { catchUp, nameOf, TRANSCRIPT_CAP } from './core/catch_up.js'
 
 /** `src/sessions.ts`: an agent file's name, and a session id. Restated: `sessions.js` imports `node:fs`. */
 const AGENT_FILE = /^agent-([A-Za-z0-9_-]{8,64})\.jsonl$/
 const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/
 const SLUG = /^[A-Za-z0-9_-]+$/
+/** The most agent files one pass reads; the rest wait for the next pass (run #47: a planted folder). */
+export const PASS_FILES = 64
+/** The most transcript bytes one pass reads, eight files at the cap. */
+export const PASS_BYTES = 32 * 1024 * 1024
 /** A meta.json is a few hundred bytes; the follower refuses one over its line cap, so does this. */
 const META_CAP = 4 * 1024 * 1024
 
@@ -63,11 +74,11 @@ async function findFolder($: EngineInterface, projects: string, session: string,
     if (seen === 'refused') refused = true
     return seen === 'ok'
   }
-  if (known !== null && known.startsWith(`${projects}/`) && (await attempt(known))) return { folder: known, refused }
   for (const where of [await $.session.root(), await $.session.cwd()]) {
     const path = `${projects}/${slugOf(where)}/${tail}`
     if (await attempt(path)) return { folder: path, refused }
   }
+  if (known !== null && known.startsWith(`${projects}/`) && known.endsWith(`/${tail}`) && (await attempt(known))) return { folder: known, refused }
   const entries = await $.fs.list(projects).catch(() => [])
   for (const entry of entries) {
     if (entry.kind !== 'dir' || entry.isLink || !SLUG.test(entry.name)) continue
@@ -108,72 +119,96 @@ async function metaOf($: EngineInterface, folder: string, id: string): Promise<{
   return meta === undefined ? {} : { meta, metaMtimeMs: got.mtimeMs }
 }
 
-const nameOf = (meta: unknown): string | null => {
-  if (meta === null || typeof meta !== 'object') return null
-  const type = (meta as Record<string, unknown>)['agentType']
-  return typeof type === 'string' ? type : null
+
+/** What the hooks module holds, read once at the start of a pass. */
+export interface Held {
+  /** The folder this session's agents were last read from, or null. */
+  readonly folder: string | null
+  /** The agents Adapter A holds: their files are never read. */
+  readonly adapters: ReadonlySet<string>
+  /** The size and time each agent was last caught up at. */
+  readonly prior: Readonly<Record<string, Caught>>
+}
+
+/** What a pass came to: written once, at its end. */
+export interface PassResult {
+  readonly folder: string | null
+  /** Every agent this pass caught up or kept as over the cap, at its current size and time. */
+  readonly caught: Readonly<Record<string, Caught>>
+  /** Agent files refused (a link, not a regular file, not at its own path), plus 1 for a refused folder. */
+  readonly refused: number
+  /** Agent files left for a later pass by the pass's bounds. */
+  readonly unread: number
 }
 
 /** What the reader asks of, and hands to, the values the hooks module keeps. */
 export interface Keeper {
-  /** The folder this session's agents were last read from, or null. */
-  readonly folder: () => Promise<string | null>
-  /** Whether Adapter A holds the agent: then its file is never read. */
-  readonly isAdapters: (id: string) => Promise<boolean>
-  /** The size and time the agent was last caught up at, if it was. */
-  readonly prior: (id: string) => Promise<Caught | undefined>
-  /** Keeps one agent's catch-up, unless Adapter A took it meanwhile. */
-  readonly keep: (id: string, caught: Caught, events: AgentLog['events']) => Promise<void>
-  /** The pass is done: the folder read, and how many agent files were refused. */
-  readonly done: (folder: string | null, refused: number) => Promise<void>
+  readonly held: () => Promise<Held>
+  /** Keeps one agent's events, unless Adapter A took it meanwhile. */
+  readonly keep: (id: string, events: AgentLog['events']) => Promise<void>
+  /** The pass is done. The keeper drops any agent Adapter A took meanwhile. */
+  readonly done: (result: PassResult) => Promise<void>
 }
 
 /**
- * Catches up every agent of this session the pane did not see spawn and has not read at its current size and
- * time. Run at `session.start` (a load or a reload) and at an unseen agent's `turn.complete`, so a caught-up
- * agent that was still running is read again once it ends. Never throws: a fault is the caller's to count.
+ * Catches up the agents of this session the pane did not see spawn and has not read at their current size and
+ * time, newest first, within the pass's bounds. Run when the pane is opened and at an unseen agent's
+ * `turn.complete`, so a caught-up agent that was still running is read again once it ends. Throws only what
+ * `$` throws: a fault is the caller's to count.
  */
 export async function catchUpSession($: EngineInterface, keeper: Keeper): Promise<void> {
   const session = await $.session.id()
   if (!SESSION_ID.test(session)) return
   const projects = await projectsRoot($)
   if (projects === null) return
-  const found = await findFolder($, projects, session, await keeper.folder())
+  const held = await keeper.held()
+  const found = await findFolder($, projects, session, held.folder)
   if (found.folder === null) {
-    await keeper.done(null, found.refused ? 1 : 0)
+    await keeper.done({ folder: null, caught: {}, refused: found.refused ? 1 : 0, unread: 0 })
     return
   }
   const folder = found.folder
-  const entries = await $.fs.list(folder)
   const refused = new Set<string>()
-  for (const entry of entries) {
+  const waiting: { id: string; name: string; size: number; mtimeMs: number }[] = []
+  for (const entry of await $.fs.list(folder)) {
     const id = AGENT_FILE.exec(entry.name)?.[1]
-    if (id === undefined) continue
-    if (await keeper.isAdapters(id)) continue // Adapter A's (D316).
+    if (id === undefined || held.adapters.has(id)) continue // Adapter A's (D316).
     if (entry.kind !== 'file' || entry.isLink) {
       refused.add(id)
       continue
     }
-    const prior = await keeper.prior(id)
+    const prior = Object.hasOwn(held.prior, id) ? held.prior[id] : undefined
     if (prior !== undefined && prior.size === entry.size && prior.mtimeMs === entry.mtimeMs) continue
-    const path = `${folder}/${entry.name}`
-    const got = await readOwn($, path, TRANSCRIPT_CAP)
-    if (got === 'missing') continue
-    if (got === 'refused') {
-      refused.add(id)
+    waiting.push({ id, name: entry.name, size: entry.size, mtimeMs: entry.mtimeMs })
+  }
+  waiting.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.id < b.id ? -1 : 1))
+  const caught: Record<string, Caught> = {}
+  let files = 0
+  let bytes = 0
+  let unread = 0
+  for (const entry of waiting) {
+    const over = entry.size > TRANSCRIPT_CAP
+    if (files >= PASS_FILES || (!over && bytes + entry.size > PASS_BYTES)) {
+      unread += 1
       continue
     }
-    const { meta, metaMtimeMs } = await metaOf($, folder, id)
-    let caught: Caught
-    let events: AgentLog['events'] = []
-    if (got === 'over') {
-      caught = { name: nameOf(meta), size: entry.size, mtimeMs: entry.mtimeMs, over: true }
-    } else {
-      const result = catchUp({ session, agent: id, text: got.text, ...(meta === undefined ? {} : { meta }), ...(metaMtimeMs === undefined ? {} : { metaMtimeMs }) })
-      caught = { name: result.name, size: entry.size, mtimeMs: entry.mtimeMs, over: false }
-      events = result.events
+    files += 1
+    const got = await readOwn($, `${folder}/${entry.name}`, TRANSCRIPT_CAP)
+    if (got === 'missing') continue
+    if (got === 'refused') {
+      refused.add(entry.id)
+      continue
     }
-    await keeper.keep(id, caught, events)
+    const { meta, metaMtimeMs } = await metaOf($, folder, entry.id)
+    if (got === 'over') {
+      caught[entry.id] = { name: nameOf(meta), size: entry.size, mtimeMs: entry.mtimeMs, over: true }
+      await keeper.keep(entry.id, [])
+      continue
+    }
+    bytes += entry.size
+    const result = catchUp({ session, agent: entry.id, text: got.text, ...(meta === undefined ? {} : { meta }), ...(metaMtimeMs === undefined ? {} : { metaMtimeMs }) })
+    caught[entry.id] = { name: result.name, size: entry.size, mtimeMs: entry.mtimeMs, over: false }
+    await keeper.keep(entry.id, result.events)
   }
-  await keeper.done(folder, refused.size)
+  await keeper.done({ folder, caught, refused: refused.size, unread })
 }

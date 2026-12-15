@@ -13,14 +13,19 @@
 //   session.end    -> session_ended
 //
 // R3-3: an agent whose spawn was not seen (it started before the load or a reload) is caught up from its
-// transcript (`catch_up.ts`, D316), at `session.start` and again at its `turn.complete`. One source per agent:
-// Adapter A's events for such an agent are dropped here, and an agent caught up and then seen spawning is
-// Adapter A's from that spawn.
+// transcript (`catch_up.ts`, D316), when the pane is opened and again at that agent's `turn.complete`. Not at
+// `session.start`: the session's start waits for that hook, and a pass reads files (run #47). One source per
+// agent: Adapter A's events for such an agent are dropped here, and an agent caught up and then seen spawning
+// is Adapter A's from that spawn.
+//
+// What waits on the pane (run #47): `HookBudget` stops a hook's clock while its `$` calls are in flight, so
+// nothing here bounds a slow state write. A tool call's start is recorded beside the call, not before it; a
+// hook's `$` work after `next(e)` holds only that event's result, never the work itself.
 // R3-4 draws the facts; until then the pane counts the agents it holds.
 import { atom, memberOf, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AgentLog, Roster, Transcripts } from '../types'
+import type { AgentLog, Caught, Roster, Transcripts } from '../types'
 import { catchUpSession, type Keeper } from './catch_up.js'
 import { adapt, type AdapterCarry, type EngineEvent, type EngineUsage } from './core/adapter_a.js'
 import { fit } from './core/cells.js'
@@ -33,22 +38,29 @@ const SESSION = 'session'
 /** The time now, or null when the clock refused: a step's send and first piece are not worth a failed step. */
 const now = ($: EngineInterface): Promise<number | null> => $.clock.now().catch(() => null)
 
-/** The usage as the adapter reads it: the engine's `TurnUsage`, numbers only. */
-const usageOf = (usage: unknown): EngineUsage | null => (usage !== null && typeof usage === 'object' ? (usage as EngineUsage) : null)
+/** The engine's `TurnUsage` as the adapter reads it: each of the four counters a number, or the usage is not
+ *  read. The list is made per call: a module-level array is state a reload would not keep (plugin-state test). */
+function usageOf(usage: unknown): EngineUsage | null {
+  if (usage === null || typeof usage !== 'object') return null
+  const doc = usage as Record<string, unknown>
+  const counters = ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens']
+  if (!counters.every(key => typeof doc[key] === 'number')) return null
+  const model = doc['model']
+  return {
+    input_tokens: doc['input_tokens'] as number,
+    output_tokens: doc['output_tokens'] as number,
+    cache_read_input_tokens: doc['cache_read_input_tokens'] as number,
+    cache_creation_input_tokens: doc['cache_creation_input_tokens'] as number,
+    ...(typeof model === 'string' ? { model } : {}),
+  }
+}
 
-/**
- * Takes one engine event: the roster first, so a reload between the two writes leaves an empty agent listed,
- * never a held agent unlisted. Each agent's carry and events are one value, written together, so a reload
- * never keeps one without the other (a step counted in the carry and lost from the events would be spend
- * the turn's end then holds back). `update` retries on a concurrent write, and `adapt` is pure, so a retry
- * is safe. A fault is counted and swallowed, the event's own making (`$.clock`, `$.session`) included: the
- * pane must never fail a spawn, a tool call, a step or a turn.
- */
+/** The agents Adapter A has seen spawn, and the faults counted. */
 const roster = atom({ plugin: 'agent-pane', key: 'roster' } as const, { ids: [], faults: 0 }, { shape: 'roster-1' })
 /** One member per agent, keyed by its id (`memberOf` keys a family by `requestId`; here, the agent's). */
 const agentLog = atom({ plugin: 'agent-pane', key: 'agent' } as const, { carry: null, events: [] }, { shape: 'agent-log-1' })
 /** The agents caught up from transcripts (R3-3), the folder they were read from, and refusals. */
-const transcripts = atom({ plugin: 'agent-pane', key: 'transcripts' } as const, { agents: {}, folder: null, refused: 0 }, { shape: 'transcripts-1' })
+const transcripts = atom({ plugin: 'agent-pane', key: 'transcripts' } as const, { agents: {}, folder: null, refused: 0, unread: 0 }, { shape: 'transcripts-2' })
 
 /** `agents` without `id`. */
 function dropped<V>(agents: Record<string, V>, id: string): Record<string, V> {
@@ -59,17 +71,24 @@ function dropped<V>(agents: Record<string, V>, id: string): Record<string, V> {
 /** The catch-up reader's view of the values kept here (`catch_up.ts` touches no `$.state` itself). */
 function keeper($: EngineInterface): Keeper {
   return {
-    folder: async () => (await read($, transcripts)).folder,
-    isAdapters: async id => (await read($, roster)).ids.includes(id),
-    prior: async id => (await read($, transcripts)).agents[id],
-    keep: async (id, caught, events) => {
+    held: async () => {
+      const [r, t] = await Promise.all([read($, roster), read($, transcripts)])
+      return { folder: t.folder, adapters: new Set(r.ids), prior: t.agents }
+    },
+    keep: async (id, events) => {
       // Adapter A may have seen it spawn during the read: then it is Adapter A's, and nothing here is kept.
       await update($, memberOf(agentLog, { requestId: id }), (log: AgentLog): AgentLog => (log.carry !== null ? log : { carry: null, events }))
-      const listed = (await read($, roster)).ids.includes(id)
-      await update($, transcripts, (t: Transcripts): Transcripts => (listed ? { ...t, agents: dropped(t.agents, id) } : { ...t, agents: { ...t.agents, [id]: caught } }))
     },
-    done: async (folder, refused) => {
-      await update($, transcripts, (t: Transcripts): Transcripts => ({ ...t, folder: folder ?? t.folder, refused }))
+    done: async result => {
+      // One write per pass. An agent Adapter A took during the pass is left out, and dropped if held before.
+      const listed = new Set((await read($, roster)).ids)
+      await update($, transcripts, (t: Transcripts): Transcripts => {
+        const agents: Record<string, Caught> = {}
+        for (const [id, caught] of [...Object.entries(t.agents), ...Object.entries(result.caught)]) {
+          if (!listed.has(id)) agents[id] = caught
+        }
+        return { agents, folder: result.folder ?? t.folder, refused: result.refused, unread: result.unread }
+      })
     },
   }
 }
@@ -79,14 +98,27 @@ async function catchUpQuietly($: EngineInterface): Promise<void> {
   try {
     await catchUpSession($, keeper($))
   } catch {
-    try {
-      await update($, roster, (r: Roster) => ({ ...r, faults: r.faults + 1 }))
-    } catch {
-      // Nothing left to tell.
-    }
+    await fault($)
   }
 }
 
+/** A fault counted, never thrown: the state itself refusing leaves nothing to tell. */
+async function fault($: EngineInterface): Promise<void> {
+  try {
+    await update($, roster, (r: Roster) => ({ ...r, faults: r.faults + 1 }))
+  } catch {
+    // Nothing left to tell.
+  }
+}
+
+/**
+ * Takes one engine event: the roster first, so a reload between the two writes leaves an empty agent listed,
+ * never a held agent unlisted. Each agent's carry and events are one value, written together, so a reload
+ * never keeps one without the other (a step counted in the carry and lost from the events would be spend
+ * the turn's end then holds back). `update` retries on a concurrent write, and `adapt` is pure, so a retry
+ * is safe. A fault is counted and swallowed, the event's own making (`$.clock`, `$.session`) included: the
+ * pane must never fail a spawn, a tool call, a step or a turn.
+ */
 async function take($: EngineInterface, id: string, make: () => Promise<EngineEvent>): Promise<void> {
   try {
     const held = await read($, memberOf(agentLog, { requestId: id }))
@@ -99,37 +131,56 @@ async function take($: EngineInterface, id: string, make: () => Promise<EngineEv
     if (spawned) {
       await update($, roster, r => (r.ids.includes(id) ? r : { ...r, ids: [...r.ids, id] }))
     }
-    await update($, memberOf(agentLog, { requestId: id }), (now: AgentLog): AgentLog => {
-      const carry: AdapterCarry = { agents: now.carry === null ? {} : { [id]: now.carry } }
+    await update($, memberOf(agentLog, { requestId: id }), (current: AgentLog): AgentLog => {
+      const carry: AdapterCarry = { agents: current.carry === null ? {} : { [id]: current.carry } }
       const made = adapt(carry, event, session)
       // A spawn starts the agent's events over: anything held before it was caught up from the transcript
       // (R3-3), and two sources for one agent would count its tokens twice (D316).
-      const before = event.kind === 'spawn' && now.carry === null ? [] : now.events
-      return { carry: made.carry.agents[id] ?? now.carry, events: [...before, ...made.events] }
+      const before = event.kind === 'spawn' && current.carry === null ? [] : current.events
+      return { carry: made.carry.agents[id] ?? current.carry, events: [...before, ...made.events] }
     })
-    if (spawned) await update($, transcripts, (t: Transcripts) => (t.agents[id] === undefined ? t : { ...t, agents: dropped(t.agents, id) }))
+    if (spawned) await update($, transcripts, (t: Transcripts) => (Object.hasOwn(t.agents, id) ? { ...t, agents: dropped(t.agents, id) } : t))
   } catch {
-    try {
-      await update($, roster, (r: Roster) => ({ ...r, faults: r.faults + 1 }))
-    } catch {
-      // Nothing left to tell: the state itself refused.
-    }
+    await fault($)
   }
+}
+
+/**
+ * What the pane says until R3-4 draws the agents, each line at most 28 cells so the narrowest docked body
+ * (VS Code, §11.1) shows it whole (run #47). Words lead, so a screen reader reads a sentence, not a mark. What
+ * was counted and not shown is said: faults, refused files, files left for a later pass, and transcripts over
+ * 4 MiB, which the terminal's `agent-pane` reads by offset.
+ */
+export function paneLines(held: Roster | null, caught: Transcripts | null): string[] {
+  if (held === null || caught === null) return ['Agents could not be read.']
+  const listed = new Set(held.ids)
+  const count = held.ids.length + Object.keys(caught.agents).filter(id => !listed.has(id)).length
+  const over = Object.values(caught.agents).filter(c => c.over).length
+  const lines = [count === 0 ? 'No agents in this session.' : `${count} agent${count === 1 ? '' : 's'} in this session.`]
+  if (over > 0) lines.push(`${over} over 4 MiB, not read.`, 'Run agent-pane in a shell.')
+  if (caught.unread > 0) lines.push(`${caught.unread} more not read yet.`)
+  if (caught.refused > 0) lines.push(`${caught.refused} file${caught.refused === 1 ? '' : 's'} refused.`)
+  if (held.faults > 0) lines.push(`${held.faults} event${held.faults === 1 ? '' : 's'} not recorded.`)
+  return lines
 }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'agent-pane', description: "Show this session's subagents in a pane" })
-    // A load or a reload: agents already running were not seen spawning, so their transcripts are read.
-    const result = await next(e)
-    await catchUpQuietly($)
+    try {
+      await $.command.register({ name: 'agent-pane', description: "Show this session's subagents in a pane" })
+    } catch {
+      await fault($)
+    }
 
-    return result
+    return next(e)
   })
 
   on('command.run', { command: 'agent-pane' }, async $ => {
     // `isPlaced: false` is never final (§11.1, R3-0): the pane is drawn whenever a render comes.
     await $.ui.open({ id: PANE, title: TITLE })
+    // Agents already running were not seen spawning (a session from before the load or a reload): their
+    // transcripts are read now, when someone asks to see them, never at the session's start.
+    await catchUpQuietly($)
 
     return { text: 'agent-pane opened.' }
   })
@@ -183,10 +234,12 @@ export const register: Register = on => {
     const call = e.tool_use_id
     if (id === undefined || call === undefined || call === '') return next(e)
     const { tool, tool_use_id: _call, agentId: _id, ...input } = e
-    await take($, id, async () => ({ kind: 'tool', t: await $.clock.now(), agentId: id, toolUseId: call, tool, phase: 'start', input }))
+    // Recorded beside the call, not before it: the tool runs at once, and the end is taken after the start.
+    const started = take($, id, async () => ({ kind: 'tool', t: await $.clock.now(), agentId: id, toolUseId: call, tool, phase: 'start', input }))
     try {
       return await next(e)
     } finally {
+      await started
       await take($, id, async () => ({ kind: 'tool', t: await $.clock.now(), agentId: id, toolUseId: call, tool, phase: 'end' }))
     }
   })
@@ -214,20 +267,17 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
-    const width = Math.max(1, e.props.bodyColumns)
-    const { ids } = await read($, roster)
-    const caught = await read($, transcripts)
-    const count = ids.length + Object.keys(caught.agents).filter(id => !ids.includes(id)).length
-    const over = Object.values(caught.agents).filter(c => c.over).length
-    const line = count === 0 ? 'No agents in this session yet.' : `${count} agent${count === 1 ? '' : 's'} in this session.`
-    // The notice for a transcript too large to read here (§11.1): its agent is `~`, and the terminal's
-    // `agent-pane` reads it by offset.
-    const notice = over === 0 ? null : `~ ${over} over 4 MiB, not read here: \`agent-pane\` in a terminal reads ${over === 1 ? 'it' : 'them'}.`
+    const columns = e.props.bodyColumns
+    const width = Number.isFinite(columns) ? Math.max(1, Math.floor(columns)) : 1
+    const lines = paneLines(await read($, roster).catch(() => null), await read($, transcripts).catch(() => null))
 
     return (
       <Box flexDirection="column">
-        <Text dimColor>{fit(line, width)}</Text>
-        {notice === null ? null : <Text dimColor>{fit(notice, width)}</Text>}
+        {lines.map((line, at) => (
+          <Text key={String(at)} dimColor>
+            {fit(line, width)}
+          </Text>
+        ))}
       </Box>
     )
   })
