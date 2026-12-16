@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "peirce",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "peirce"
+  },
+  "display": {
+    "title": "Peirce"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#17160f",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#ece6d8",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#a8b84a",
+      "ansi256": 149,
+      "ansi16": "yellow"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#6c695f",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "&",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "..aa..",
+      ".i..i.",
+      "i....i",
+      "i....i",
+      "aiiiia",
+      "......"
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "aristotle",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "aristotle"
+  },
+  "display": {
+    "title": "Aristotle"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0f1622",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e2e8f2",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#6a9be0",
+      "ansi256": 75,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#636a75",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "I",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "aaaaaa",
+      "a.a.a.",
+      "a.a.a.",
+      "a.a.a.",
+      "aaaaaa",
+      "......"
+    ]
+  }
+}

@@ -13,6 +13,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Shipped themes, archetypes and `profiles.json` (U20a-1; spec D325 to D328, Alex 2026-12-15).** The sprite
+  studio's P1e hand-off is package data, taken verbatim by `scripts/take-handoff.mjs` and held to its manifest
+  (`sha256:85785ac4…a86a9`) by `test/shipped.test.ts`: `themes/` (57 themes, now in the tarball and loaded by
+  `follow` as the package's source), `archetypes/` (seven 12×12 bodies, `executor` among them),
+  `handoff-manifest.json`. `profiles.json` maps 267 corpus agents to `{agent_type, profile}` (148 with a profile),
+  written by `npm run gen:profiles -- <uluops-agent-workflows>`, which reads three keys by indentation rather than
+  take a YAML dependency, and refuses a file it cannot read. `src/shipped.ts` is generated from the three
+  (`npm run gen:shipped`; `build:plugin` refuses a stale one, and a test regenerates and compares) so the
+  in-session pane, which reads no package file, draws the same themes; R1 still loads `themes/` from disk.
+  `fold` joins the map onto a start record (`withProfile`), filling `agent_type` and `profile` only where the record
+  has none, so an agent's archetype is known for the first time (it was never set) and a corpus agent binds its
+  profile's theme in both front ends. `ARCHETYPES` now holds one theme per body. `validate` prints the rung a theme
+  binds on (D292). Accepted as shipped: 16 accents under 3:1 on the terminal's background are dropped there by
+  D243 (adoption-drift-detector, chaos-explorer, dieter-rams, docs-validator, hostile-reader, hume, kuhn, laozi,
+  logic-error-detector, machiavelli, marx, perverse-outcome-detector, popper, release-readiness, spec-writer,
+  ubuntu). Rejected: bodies as theme files (seven of the 64 places), a YAML dependency for one maintainer
+  script, joining in `ingest` and Adapter A separately (two sites for one rule). Not yet: sprites drawn (U20a-2).
 - **The plugin's version is derived from its files** (Alex's ruling 2026-12-15). `claude plugin update` compares the
   manifest's version, not the commit: an install from `Uluops/-uluops-agent-pane` at `05c598c` stayed there after
   `20a1476` was pushed ("already at the latest version (0.0.0)"). The version was pinned to the package's `0.0.0`, so

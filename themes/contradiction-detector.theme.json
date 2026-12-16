@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "contradiction-detector",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "contradiction-detector"
+  },
+  "display": {
+    "title": "Contradiction"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#101318",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e6eaf0",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#5aa0f0",
+      "ansi256": 75,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#66696e",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": ">",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "a....m",
+      "aa..mm",
+      "aaammm",
+      "aa..mm",
+      "a....m",
+      "......"
+    ]
+  }
+}

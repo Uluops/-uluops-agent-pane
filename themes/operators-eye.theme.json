@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "operators-eye",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "operators-eye"
+  },
+  "display": {
+    "title": "Operator's Eye"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#140e04",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f4e8d0",
+      "ansi256": 230,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#ffb000",
+      "ansi256": 214,
+      "ansi16": "yellow"
+    },
+    "alert": {
+      "truecolor": "#ff5a3a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#6e6556",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "|",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "......",
+      "..a...",
+      "..aa..",
+      "aa.a.a",
+      "...aa.",
+      "......"
+    ]
+  }
+}

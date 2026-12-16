@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "heidegger",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "heidegger"
+  },
+  "display": {
+    "title": "Heidegger"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#12150e",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e6e9da",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#a3b35e",
+      "ansi256": 143,
+      "ansi16": "yellow"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#676a60",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "h",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "aaaaa.",
+      "aaaaa.",
+      "..i...",
+      "..i...",
+      "..i...",
+      "..i..."
+    ]
+  }
+}

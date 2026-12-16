@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "wittgenstein",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "wittgenstein"
+  },
+  "display": {
+    "title": "Wittgenstein"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#121814",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e3ece4",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#5cc274",
+      "ansi256": 78,
+      "ansi16": "cyan"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#666d67",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "\"",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "aaaaaa",
+      "a....a",
+      "aiiiia",
+      "a....a",
+      "aaaaaa",
+      "a....."
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "hegel",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "hegel"
+  },
+  "display": {
+    "title": "Hegel"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1a1222",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#ece2f2",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#b07ce0",
+      "ansi256": 141,
+      "ansi16": "bright_blue"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#6e6575",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "^",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "..aa..",
+      ".aaaa.",
+      "......",
+      ".a..a.",
+      "aaaaaa",
+      "......"
+    ]
+  }
+}

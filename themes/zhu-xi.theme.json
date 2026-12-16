@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "zhu-xi",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "zhu-xi"
+  },
+  "display": {
+    "title": "Zhu Xi"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0f1a14",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#d9e8dc",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#5fbf7a",
+      "ansi256": 71,
+      "ansi16": "cyan"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#606c64",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "=",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "aa..aa",
+      "a.aa.a",
+      "a.aa.a",
+      "aaaaaa",
+      "..mm..",
+      "......"
+    ]
+  }
+}

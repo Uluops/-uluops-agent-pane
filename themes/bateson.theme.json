@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "bateson",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "bateson"
+  },
+  "display": {
+    "title": "Bateson"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#e8efe9",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#1a2a22",
+      "ansi256": 235,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#2f7d5c",
+      "ansi256": 29,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#c0392b",
+      "ansi256": 124,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#6a7c72",
+      "ansi256": 243,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "B",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".aaa..",
+      "a...a.",
+      "a..aaa",
+      "aaa..a",
+      ".a...a",
+      "..aaa."
+    ]
+  }
+}

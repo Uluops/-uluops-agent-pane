@@ -14,6 +14,8 @@ const dir = () => realpathSync(tempDir('agent-pane-check-'));
 const json = (value: unknown) => JSON.stringify(value);
 const byProfile = (name: string) => ({ ...starterTheme(name), agent: { profile: name } });
 const ESC = String.fromCharCode(27);
+/** D292: the rung line a starter theme for a name `profiles.json` doesn't list prints under `loads`. */
+const own = (name: string) => `  binds by name: ${name} (not in the shipped profiles: your own agent, or a misspelled one)`;
 
 function setup(): { readonly folders: Folders; readonly user: string; readonly shipped: string; readonly away: string } {
   const user = dir();
@@ -26,7 +28,7 @@ test('a file outside every folder follow reads is checked alone', () => {
   writeFileSync(join(away, 'scout.theme.json'), json(starterTheme('scout')));
   const report = checkTheme(join(away, 'scout.theme.json'), folders);
   assert.equal(report.loads, true);
-  assert.deepEqual(report.lines, ['scout.theme.json: loads', 'not in a folder follow reads; checked alone']);
+  assert.deepEqual(report.lines, ['scout.theme.json: loads', own('scout'), 'not in a folder follow reads; checked alone']);
 });
 
 test('in a folder, a file names what it overrides and what overrides it (D169)', () => {
@@ -34,20 +36,21 @@ test('in a folder, a file names what it overrides and what overrides it (D169)',
   for (const file of ['10-scout.theme.json', 'scout.theme.json', 'zz-scout.theme.json']) writeFileSync(join(user, file), json(starterTheme('scout')));
   assert.deepEqual(checkTheme(join(user, '10-scout.theme.json'), folders).lines, [
     '10-scout.theme.json: loads',
+    own('scout'),
     'in your themes folder',
     '  overrides scout.theme.json',
     '  overrides zz-scout.theme.json',
   ]);
   const later = checkTheme(join(user, 'scout.theme.json'), folders);
   assert.equal(later.loads, true, 'an overridden file still loads');
-  assert.deepEqual(later.lines.slice(1), ['in your themes folder', '  overridden by 10-scout.theme.json']);
+  assert.deepEqual(later.lines.slice(1), [own('scout'), 'in your themes folder', '  overridden by 10-scout.theme.json']);
 });
 
 test('a name and a profile on one value name nothing; neither does a file alone on its key', () => {
   const { folders, user } = setup();
   writeFileSync(join(user, 'a.theme.json'), json(starterTheme('socrates')));
   writeFileSync(join(user, 'b.theme.json'), json(byProfile('socrates')));
-  assert.deepEqual(checkTheme(join(user, 'b.theme.json'), folders).lines, ['b.theme.json: loads', 'in your themes folder']);
+  assert.deepEqual(checkTheme(join(user, 'b.theme.json'), folders).lines, ['b.theme.json: loads', '  binds by profile: socrates (2 agents in the shipped profiles)', 'in your themes folder']);
 });
 
 test('an invalid file is reported with every problem, and overrides nothing', () => {
@@ -57,14 +60,14 @@ test('an invalid file is reported with every problem, and overrides nothing', ()
   const bad = checkTheme(join(user, '10-scout.theme.json'), folders);
   assert.equal(bad.loads, false);
   assert.deepEqual(bad.lines, ['10-scout.theme.json: does not load (data-only)', '  data-only: /display/title reads as a URL, script or control character', 'in your themes folder']);
-  assert.deepEqual(checkTheme(join(user, 'scout.theme.json'), folders).lines.slice(1), ['in your themes folder'], 'the next file on the key is not overridden');
+  assert.deepEqual(checkTheme(join(user, 'scout.theme.json'), folders).lines.slice(1), [own('scout'), 'in your themes folder'], 'the next file on the key is not overridden');
 });
 
 test('a symlinked folder counts as itself (D91)', () => {
   const { folders, user, away } = setup();
   writeFileSync(join(user, 'scout.theme.json'), json(starterTheme('scout')));
   symlinkSync(user, join(away, 'link'));
-  assert.equal(checkTheme(join(away, 'link', 'scout.theme.json'), folders).lines[1], 'in your themes folder');
+  assert.equal(checkTheme(join(away, 'link', 'scout.theme.json'), folders).lines[2], 'in your themes folder');
 });
 
 test("the package's folder needs no ownership; the person's does", () => {
@@ -72,7 +75,7 @@ test("the package's folder needs no ownership; the person's does", () => {
   const folders = { user, shipped, uid: uid + 1 };
   writeFileSync(join(shipped, 'scout.theme.json'), json(starterTheme('scout')));
   writeFileSync(join(user, 'scout.theme.json'), json(starterTheme('scout')));
-  assert.deepEqual(checkTheme(join(shipped, 'scout.theme.json'), folders).lines, ['scout.theme.json: loads', "in the package's themes folder"]);
+  assert.deepEqual(checkTheme(join(shipped, 'scout.theme.json'), folders).lines, ['scout.theme.json: loads', own('scout'), "in the package's themes folder"]);
   assert.equal(checkTheme(join(user, 'scout.theme.json'), folders).lines[0], 'scout.theme.json: does not load (not yours)');
 });
 
@@ -81,7 +84,7 @@ test('the 65th file in name order is not loaded, however valid', () => {
   for (let n = 0; n < 65; n += 1) writeFileSync(join(user, `${String(n).padStart(2, '0')}.theme.json`), json(starterTheme(`a${n}`)));
   const last = checkTheme(join(user, '64.theme.json'), folders);
   assert.equal(last.loads, false);
-  assert.deepEqual(last.lines, ['64.theme.json: loads', 'in your themes folder', '  not loaded: past the first 64 files in name order']);
+  assert.deepEqual(last.lines, ['64.theme.json: loads', own('a64'), 'in your themes folder', '  not loaded: past the first 64 files in name order']);
   assert.equal(checkTheme(join(user, '63.theme.json'), folders).loads, true);
 });
 
@@ -90,7 +93,7 @@ test('a file in the folder without the suffix is never read there', () => {
   writeFileSync(join(user, 'scout.json'), json(starterTheme('scout')));
   const report = checkTheme(join(user, 'scout.json'), folders);
   assert.equal(report.loads, false);
-  assert.equal(report.lines[1], 'in your themes folder, but only *.theme.json files load there');
+  assert.equal(report.lines[2], 'in your themes folder, but only *.theme.json files load there');
 });
 
 test('a folder that cannot be listed is said once; the file is still checked, and does not load (F7)', { skip: uid === 0 ? 'root reads anything' : false }, () => {
@@ -100,7 +103,7 @@ test('a folder that cannot be listed is said once; the file is still checked, an
   chmodSync(user, 0o300);
   try {
     const report = checkTheme(join(user, 'scout.theme.json'), folders);
-    assert.deepEqual(report.lines, ['scout.theme.json: loads', "in your themes folder, which can't be read, so follow loads nothing from it"]);
+    assert.deepEqual(report.lines, ['scout.theme.json: loads', own('scout'), "in your themes folder, which can't be read, so follow loads nothing from it"]);
     assert.equal(report.loads, false, 'follow loads nothing from it, so neither does validate (D172)');
     assert.equal(report.reason, "scout.theme.json: in your themes folder, which can't be read, so follow loads nothing from it");
     const bad = checkTheme(join(user, 'bad.theme.json'), folders);
@@ -234,13 +237,13 @@ test('a themes folder reached in another case is that folder', { skip: foldsCase
   const { folders, user } = setup();
   for (const file of ['10-scout.theme.json', 'scout.theme.json']) writeFileSync(join(user, file), json(starterTheme('scout')));
   const shouted = join(dirname(user), basename(user).toUpperCase(), 'scout.theme.json');
-  assert.deepEqual(checkTheme(shouted, folders).lines, ['scout.theme.json: loads', 'in your themes folder', '  overridden by 10-scout.theme.json']);
+  assert.deepEqual(checkTheme(shouted, folders).lines, ['scout.theme.json: loads', own('scout'), 'in your themes folder', '  overridden by 10-scout.theme.json']);
 });
 
 test('a file named in another case goes by the name its folder lists', { skip: foldsCase ? false : 'this file system keeps case' }, () => {
   const { folders, user } = setup();
   for (const file of ['10-scout.theme.json', 'scout.theme.json']) writeFileSync(join(user, file), json(starterTheme('scout')));
-  assert.deepEqual(checkTheme(join(user, 'SCOUT.THEME.JSON'), folders).lines, ['SCOUT.THEME.JSON: loads', 'in your themes folder', '  overridden by 10-scout.theme.json']);
+  assert.deepEqual(checkTheme(join(user, 'SCOUT.THEME.JSON'), folders).lines, ['SCOUT.THEME.JSON: loads', own('scout'), 'in your themes folder', '  overridden by 10-scout.theme.json']);
   for (let i = 0; i <= 64; i++) writeFileSync(join(user, `t${String(i).padStart(3, '0')}.theme.json`), json(byProfile(`p${i}`)));
   assert.equal(checkTheme(join(user, 'T064.theme.json'), folders).loads, false, 'the cap finds it under its listed name too');
 });
@@ -258,6 +261,7 @@ test('a dropped accent and a light ground are named under loads, with the basis 
     'confucius.theme.json: loads',
     "  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)",
     "  ground: light (luminance 0.79, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used",
+    '  binds by profile: confucius (4 agents in the shipped profiles)',
     'not in a folder follow reads; checked alone',
   ]);
   const rams = JSON.parse(fixture('rams')) as Theme;

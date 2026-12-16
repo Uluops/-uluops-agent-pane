@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "docs-validator",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "docs-validator"
+  },
+  "display": {
+    "title": "Docs"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#f4f1ea",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#1e1e24",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#2f5fa8",
+      "ansi256": 25,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#c0392b",
+      "ansi256": 124,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#737380",
+      "ansi256": 243,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "D",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "aaaa..",
+      "a...a.",
+      "a.iiia",
+      "a....a",
+      "a.iiia",
+      "aaaaaa"
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "code-validator",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "code-validator"
+  },
+  "display": {
+    "title": "Code"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0d1117",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e6edf3",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#3fb950",
+      "ansi256": 77,
+      "ansi16": "green"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#64696f",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "v",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".....a",
+      "....a.",
+      "a..a..",
+      ".aa...",
+      "......",
+      "iiiiii"
+    ]
+  }
+}

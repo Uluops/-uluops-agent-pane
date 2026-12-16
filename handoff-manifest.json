@@ -1,0 +1,1904 @@
+{
+  "spec": "sprite-studio-handoff/0.1",
+  "for": "agent-pane U20 (pane checklist): archetype bodies and the first shipped themes",
+  "engine_version": "sprite-engine/0.1.0",
+  "validator": "@uluops/agent-pane dist/validate.js at 08e71a6",
+  "note": "No names (purge spec PG6). Offline there are no registry ids: published_by and approved_by are the role. self_approved is true because the owner both approved and published, with no second reviewer.",
+  "bodies": {
+    "analyst": {
+      "file": "bodies/analyst.body.json",
+      "sha256": "sha256:3a33d7f61759eec418a90c0406c2c58f212766b7607b54758500ca3bfd5f8a87",
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1c: the seven bodies in the Bodies view; default the circle, generator 4 px brackets",
+      "gates": {
+        "schema": "pass",
+        "window": "pass",
+        "coverage": "pass",
+        "lineup": "pass",
+        "small": "pass"
+      },
+      "verdict": "pass"
+    },
+    "explorer": {
+      "file": "bodies/explorer.body.json",
+      "sha256": "sha256:2e42ce7d16cceb2a13d2134ccfc4b97f31ffc91cc41868bffdc8ed0c3370a0e1",
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1c: the seven bodies in the Bodies view; default the circle, generator 4 px brackets",
+      "gates": {
+        "schema": "pass",
+        "window": "pass",
+        "coverage": "pass",
+        "lineup": "pass",
+        "small": "pass"
+      },
+      "verdict": "pass"
+    },
+    "validator": {
+      "file": "bodies/validator.body.json",
+      "sha256": "sha256:48f82d1643f9d565fc636a375304dec4766f9fa700688a738453ccd7cf3b5bac",
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1c: the seven bodies in the Bodies view; default the circle, generator 4 px brackets",
+      "gates": {
+        "schema": "pass",
+        "window": "pass",
+        "coverage": "pass",
+        "lineup": "pass",
+        "small": "pass"
+      },
+      "verdict": "pass"
+    },
+    "generator": {
+      "file": "bodies/generator.body.json",
+      "sha256": "sha256:21f83067a071af872a60e34fb378745307e1cad3587ca0cd2a5b5079bc1bb762",
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1c: the seven bodies in the Bodies view; default the circle, generator 4 px brackets",
+      "gates": {
+        "schema": "pass",
+        "window": "pass",
+        "coverage": "pass",
+        "lineup": "pass",
+        "small": "pass"
+      },
+      "verdict": "pass"
+    },
+    "executor": {
+      "file": "bodies/executor.body.json",
+      "sha256": "sha256:e3c00f2047cc4580ab06a73c85a2dd97d61ae9017eeb84cf5d00d65c11e2ca3a",
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1c: the seven bodies in the Bodies view; default the circle, generator 4 px brackets",
+      "gates": {
+        "schema": "pass",
+        "window": "pass",
+        "coverage": "pass",
+        "lineup": "pass",
+        "small": "pass"
+      },
+      "verdict": "pass"
+    },
+    "forecaster": {
+      "file": "bodies/forecaster.body.json",
+      "sha256": "sha256:104dd56063789b80463400eb9ef86205c41e7301fe422f330141f5e6f3fb5076",
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1c: the seven bodies in the Bodies view; default the circle, generator 4 px brackets",
+      "gates": {
+        "schema": "pass",
+        "window": "pass",
+        "coverage": "pass",
+        "lineup": "pass",
+        "small": "pass"
+      },
+      "verdict": "pass"
+    },
+    "default": {
+      "file": "bodies/default.body.json",
+      "sha256": "sha256:6a81b2f50386fb7f32eb90db3c10146071641ab745cdfd56aa7b2637edf92ab0",
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1c: the seven bodies in the Bodies view; default the circle, generator 4 px brackets",
+      "gates": {
+        "schema": "pass",
+        "window": "pass",
+        "coverage": "pass",
+        "lineup": "pass",
+        "small": "pass"
+      },
+      "verdict": "pass"
+    }
+  },
+  "themes": {
+    "adoption-drift-detector": {
+      "file": "themes/adoption-drift-detector.theme.json",
+      "sha256": "sha256:dcab1af92ba7d63cc174ad4aff7c17f498f8fc414c678f3ae7dc7703633a22b4",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "adoption-drift-detector"
+      },
+      "agents": [
+        "adoption-drift-detector"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 4.52,
+          "ansi256": 3.54,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "alien-frame": {
+      "file": "themes/alien-frame.theme.json",
+      "sha256": "sha256:2f799914e252eba98f33e1dda934d7c38efe8611f97813cf3389120f98b1e83d",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "alien-frame"
+      },
+      "agents": [
+        "alien-frame-generator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 9.06,
+          "ansi256": 9.03,
+          "ansi16": 7.73
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "aristotle": {
+      "file": "themes/aristotle.theme.json",
+      "sha256": "sha256:0c5b094a6660dec8930cf4a3a40e41e7e7496e4986ce6bfb5905d039287aaa93",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "aristotle"
+      },
+      "agents": [
+        "aristotle-validator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 5.86,
+          "ansi256": 7.19,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "assumption-excavator": {
+      "file": "themes/assumption-excavator.theme.json",
+      "sha256": "sha256:211d5b372b875b4edba7c91666a8bf351ed36d8d4df8294c3afb671c1673efc9",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "assumption-excavator"
+      },
+      "agents": [
+        "assumption-excavator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.2,
+          "ansi256": 8.09,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "bateson": {
+      "file": "themes/bateson.theme.json",
+      "sha256": "sha256:a81e90b8ddd9ee746bab4854a6bfd865c8514c356004afdfd5172b9cb18b910f",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "bateson"
+      },
+      "agents": [
+        "bateson-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 3.34,
+          "ansi256": 3.68,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "bored-observer": {
+      "file": "themes/bored-observer.theme.json",
+      "sha256": "sha256:db760f8285601641da3463b8b464c9c16da6f00291b7e8cfedc285e342e070bb",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "bored-observer"
+      },
+      "agents": [
+        "bored-observer"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.63,
+          "ansi256": 7.39,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "chaos-explorer": {
+      "file": "themes/chaos-explorer.theme.json",
+      "sha256": "sha256:841358efac32f681dd34c8a7b771c64d2ad3d865c93aaca6ca7c71c3c0bc1b67",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "chaos-explorer"
+      },
+      "agents": [
+        "chaos-explorer"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 4.94,
+          "ansi256": 5.6,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "circumvention-forecaster": {
+      "file": "themes/circumvention-forecaster.theme.json",
+      "sha256": "sha256:b38c1858b8ab818521ff5ece08f4a2e8657035d715eef31d8ff75b1f1da9e247",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "circumvention-forecaster"
+      },
+      "agents": [
+        "circumvention-forecaster"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 5.11,
+          "ansi256": 4.32,
+          "ansi16": 3.52
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "code-auditor": {
+      "file": "themes/code-auditor.theme.json",
+      "sha256": "sha256:8ee3c4ff4f010086780c30b3642d9431697cfd36ea869cb0699f88385cd606f7",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "code-auditor"
+      },
+      "agents": [
+        "code-auditor"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 5.01,
+          "ansi256": 5.51,
+          "ansi16": 3.52
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "code-validator": {
+      "file": "themes/code-validator.theme.json",
+      "sha256": "sha256:ba3c6bf9001e924b3d0a3b2ee63c5bbdc2aa8ee9d9ada13981d1a08d4c439e5f",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "code-validator"
+      },
+      "agents": [
+        "code-validator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 6.56,
+          "ansi256": 9.03,
+          "ansi16": 7.73
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "confucius": {
+      "file": "themes/confucius.theme.json",
+      "sha256": "sha256:02d3a1a5911e8b0ad678b4e2821483d6999339e22af5dab435244d2b23a54733",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "confucius"
+      },
+      "agents": [
+        "confucius-validator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 3.47,
+          "ansi256": 3.68,
+          "ansi16": 3.52
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "contradiction-detector": {
+      "file": "themes/contradiction-detector.theme.json",
+      "sha256": "sha256:11b90d5aaa36437bb17e8459bf1e4d42f9c12b0854d7ac64e2eb54ffcfded564",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "contradiction-detector"
+      },
+      "agents": [
+        "contradiction-detector"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 6.13,
+          "ansi256": 7.19,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "descartes": {
+      "file": "themes/descartes.theme.json",
+      "sha256": "sha256:62c3cb7c8c6270b4bc7b4d5659188eb3052b5d8be202eb5bea92cbe2404990e0",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "descartes"
+      },
+      "agents": [
+        "descartes-validator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 8.03,
+          "ansi256": 9.68,
+          "ansi16": 8.43
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "dieter-rams": {
+      "file": "themes/dieter-rams.theme.json",
+      "sha256": "sha256:fd0473b5e214584c9844ed89b2de0f449b49f33ee4a187030ca04ce41380a6d4",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "dieter-rams"
+      },
+      "agents": [
+        "dieter-rams-generator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 3.55,
+          "ansi256": 3.54,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "docs-validator": {
+      "file": "themes/docs-validator.theme.json",
+      "sha256": "sha256:1c7ca56ae15c097316e03575d7da327f5143662218f230492380bf98c84b7342",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "docs-validator"
+      },
+      "agents": [
+        "docs-validator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 2.64,
+          "ansi256": 2.58,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "embodiment-lens": {
+      "file": "themes/embodiment-lens.theme.json",
+      "sha256": "sha256:d9efd2e83c8b2c22c14c23a10ddb148f413954be501581d9ff9ea1e83af9d0a6",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "embodiment-lens"
+      },
+      "agents": [
+        "embodiment-lens"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 6.88,
+          "ansi256": 7.2,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "epicurus": {
+      "file": "themes/epicurus.theme.json",
+      "sha256": "sha256:8e1e55bdcae1b599df60add987f68b0208f7c4f671c92086891a7669599ce78e",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "epicurus"
+      },
+      "agents": [
+        "epicurus-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 3.91,
+          "ansi256": 3.68,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "executor": {
+      "file": "themes/executor.theme.json",
+      "sha256": "sha256:c3d78bd82f4823cde5be1d45cd91f1a7bb0e265faa73fedacca6b42cdd12a2d1",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "executor"
+      },
+      "agents": [
+        "executor"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 8.23,
+          "ansi256": 9.04,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "foucault": {
+      "file": "themes/foucault.theme.json",
+      "sha256": "sha256:d77e94fb0d44c38a944c9210491633943ec4be471e88c9d5f780294539cbeedc",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "foucault"
+      },
+      "agents": [
+        "foucault-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.81,
+          "ansi256": 7.26,
+          "ansi16": 13.23
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "hegel": {
+      "file": "themes/hegel.theme.json",
+      "sha256": "sha256:6cb4806842cbce24a5b406d60b9d3dea5f775fe3f6fa835ca81878454419b46d",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "hegel"
+      },
+      "agents": [
+        "hegel-forecaster"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 5.4,
+          "ansi256": 6.14,
+          "ansi16": 3.52
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "heidegger": {
+      "file": "themes/heidegger.theme.json",
+      "sha256": "sha256:842394dd0c0e0f7c9b7ef18f9b52fa4c28765a4161f661a5c1b224f542e800ab",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "heidegger"
+      },
+      "agents": [
+        "heidegger-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.28,
+          "ansi256": 7.24,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "heraclitus": {
+      "file": "themes/heraclitus.theme.json",
+      "sha256": "sha256:4bfdae1913c90bbf260a7f6dd0183416849094f2d7d9d56c9e3820a3dfa3f77e",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "heraclitus"
+      },
+      "agents": [
+        "heraclitus-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 6.12,
+          "ansi256": 6.83,
+          "ansi16": 8.43
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "hostile-reader": {
+      "file": "themes/hostile-reader.theme.json",
+      "sha256": "sha256:be9fe68456bd32bf9a897982c86190615ba5445b31b4e991ecaa412dfebaa390",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "hostile-reader"
+      },
+      "agents": [
+        "hostile-reader"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 4.82,
+          "ansi256": 4.3,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "hume": {
+      "file": "themes/hume.theme.json",
+      "sha256": "sha256:0aee6eb21c272afbd6968598a5146ed3ae027a7b630449526de54831483bdfa0",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "hume"
+      },
+      "agents": [
+        "hume-explorer"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 6.04,
+          "ansi256": 4.39,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "husserl": {
+      "file": "themes/husserl.theme.json",
+      "sha256": "sha256:7e9ad7699d748e50600cf6af721dffbabb5b4e271896239612fde181dbf2d244",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "husserl"
+      },
+      "agents": [
+        "husserl-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 6.4,
+          "ansi256": 6.33,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "incentive-mapper": {
+      "file": "themes/incentive-mapper.theme.json",
+      "sha256": "sha256:26e26e7b27cd282daaf44b96a6b51669da00bdab39fea90e269dd0157b5e0d0a",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "incentive-mapper"
+      },
+      "agents": [
+        "incentive-mapper"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 9.67,
+          "ansi256": 7.96,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "kintsugi": {
+      "file": "themes/kintsugi.theme.json",
+      "sha256": "sha256:fbb450fb6ab4acfdfa8bc1560cb6d302830fd08687382248010a5ac627294a4c",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "kintsugi"
+      },
+      "agents": [
+        "kintsugi-explorer"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 5.85,
+          "ansi256": 6.83,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "kuhn": {
+      "file": "themes/kuhn.theme.json",
+      "sha256": "sha256:2bef25e6fc6eb09ee9e5e6ab49d30057c76ce9ec17bb32f893c0426030ee53e4",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "kuhn"
+      },
+      "agents": [
+        "kuhn-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 2.85,
+          "ansi256": 2.97,
+          "ansi16": 3.52
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "laozi": {
+      "file": "themes/laozi.theme.json",
+      "sha256": "sha256:e43c064c8832f10e493ffecbecc5a88af727a57ceadfba2f0272619a9eacecaf",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "laozi"
+      },
+      "agents": [
+        "laozi-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 2.84,
+          "ansi256": 4.21,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "logic-error-detector": {
+      "file": "themes/logic-error-detector.theme.json",
+      "sha256": "sha256:4520c7be7fd0c5dc6a30a6bb786b4bc088f376ad78885412f4c0351507301715",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "logic-error-detector"
+      },
+      "agents": [
+        "logic-error-detector"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 4.09,
+          "ansi256": 5.6,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "machiavelli": {
+      "file": "themes/machiavelli.theme.json",
+      "sha256": "sha256:1a2859fe70559dce1206a43bc02bf7c72c5395ebab56fabcb8dd3e4e3f8a0a83",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "machiavelli"
+      },
+      "agents": [
+        "machiavelli-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 3.63,
+          "ansi256": 5.6,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "maintainers-lens": {
+      "file": "themes/maintainers-lens.theme.json",
+      "sha256": "sha256:ae1813fc723de67e5190ea54e15fbd40c8a8a80350ab603f53454711f0f5c54f",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "maintainers-lens"
+      },
+      "agents": [
+        "maintainers-lens"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.69,
+          "ansi256": 7.26,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "marx": {
+      "file": "themes/marx.theme.json",
+      "sha256": "sha256:ce740a38ce1c2deba4da62f9111c9d783f37c5832b289f7d02ed0f8edd314ec4",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "marx"
+      },
+      "agents": [
+        "marx-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 2.82,
+          "ansi256": 1.61,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "meadows": {
+      "file": "themes/meadows.theme.json",
+      "sha256": "sha256:7b223527977fd1ce0403db7013e7561528e4a09fffd787cc15b86ee97fa70e7a",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "meadows"
+      },
+      "agents": [
+        "meadows-forecaster"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 6.68,
+          "ansi256": 6.44,
+          "ansi16": 8.43
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "nagarjuna": {
+      "file": "themes/nagarjuna.theme.json",
+      "sha256": "sha256:a95ead9211e95de81e844319b4eeb6ab01beb21c1c6f751368b669ea379914f2",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "nagarjuna"
+      },
+      "agents": [
+        "nagarjuna-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.79,
+          "ansi256": 9.17,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "nietzsche": {
+      "file": "themes/nietzsche.theme.json",
+      "sha256": "sha256:6f7baeb36fdc8daf2ca3724f8e5cd1d4f96fdc9fdb4f380158974b55a7c98deb",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "nietzsche"
+      },
+      "agents": [
+        "nietzsche-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 4.12,
+          "ansi256": 4.66,
+          "ansi16": 3.55
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "operators-eye": {
+      "file": "themes/operators-eye.theme.json",
+      "sha256": "sha256:90370114cca7463337d26ffe29c95640836f8baddf4f22f5d2504187ae46e6c0",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "operators-eye"
+      },
+      "agents": [
+        "operators-eye"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 9.1,
+          "ansi256": 9.04,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "peirce": {
+      "file": "themes/peirce.theme.json",
+      "sha256": "sha256:999f6594d089c687698602fe42425d95e5289721d197814e191805875cac1692",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "peirce"
+      },
+      "agents": [
+        "peirce-forecaster"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.64,
+          "ansi256": 10.09,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "performance-validator": {
+      "file": "themes/performance-validator.theme.json",
+      "sha256": "sha256:b70cadb1988bb551f9951b48c4d3993486cc94279ca1e9b92bc0a5af5a0dd860",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "performance-validator"
+      },
+      "agents": [
+        "performance-validator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 8.55,
+          "ansi256": 9,
+          "ansi16": 8.43
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "perverse-outcome-detector": {
+      "file": "themes/perverse-outcome-detector.theme.json",
+      "sha256": "sha256:8416d58f666f4c50d0fc728b6bb53c3812e1ba04853fbaca953dbf2bbf6eef6f",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "perverse-outcome-detector"
+      },
+      "agents": [
+        "perverse-outcome-detector"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 4.65,
+          "ansi256": 5.75,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "plato": {
+      "file": "themes/plato.theme.json",
+      "sha256": "sha256:4a55de92ac0476b209cf982e9a5c4e67e8f1611e3077970a73a078921007fba5",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "plato"
+      },
+      "agents": [
+        "plato-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 10.24,
+          "ansi256": 12.16,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "popper": {
+      "file": "themes/popper.theme.json",
+      "sha256": "sha256:6decf34b1394d84c16a2aa9d195828f8a7a5485ae65eaa431d1cb24e066913c5",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "popper"
+      },
+      "agents": [
+        "popper-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 3.16,
+          "ansi256": 4.52,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "public-interface-validator": {
+      "file": "themes/public-interface-validator.theme.json",
+      "sha256": "sha256:e98ec53b93c2da8c08d8d7b45a6bafdc0016a57c3be2a7366af0e1e80e6dc469",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "public-interface-validator"
+      },
+      "agents": [
+        "public-interface-validator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 10.53,
+          "ansi256": 10.94,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "release-readiness": {
+      "file": "themes/release-readiness.theme.json",
+      "sha256": "sha256:2ce8a3557f00664e1d67ac90ee5b9e39e689557223e630c3465b2f047ac6a528",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "release-readiness"
+      },
+      "agents": [
+        "release-readiness"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 6.45,
+          "ansi256": 7.05,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "security-analyst": {
+      "file": "themes/security-analyst.theme.json",
+      "sha256": "sha256:0f94fd692a8f2d8eb3ccfa170d573ba15a4d69cb5d8b492e9c917ffe0c66c2e2",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "security-analyst"
+      },
+      "agents": [
+        "security-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 9.93,
+          "ansi256": 12.02,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "seneca": {
+      "file": "themes/seneca.theme.json",
+      "sha256": "sha256:a41a4e8504e2b90a38ca07f0f31069adb54a01edebb427301e8d83a4372b0cf2",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "seneca"
+      },
+      "agents": [
+        "seneca-forecaster"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 6.54,
+          "ansi256": 8.09,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "socrates": {
+      "file": "themes/socrates.theme.json",
+      "sha256": "sha256:71ae48575f54e319d6ce2643a31a04103c4b66c4de0fedfffaebde0189842790",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "socrates"
+      },
+      "agents": [
+        "socrates-explorer"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.41,
+          "ansi256": 8.09,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "spec-writer": {
+      "file": "themes/spec-writer.theme.json",
+      "sha256": "sha256:b28ef5a10da2e2093f7b68ef2b5844f59ccb5472632e9dfa006a3644b858a051",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "spec-writer"
+      },
+      "agents": [
+        "spec-writer"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 2.95,
+          "ansi256": 3.69,
+          "ansi16": 3.52
+        },
+        "floor": 3,
+        "light_ground": true
+      }
+    },
+    "sql-validator": {
+      "file": "themes/sql-validator.theme.json",
+      "sha256": "sha256:629e1973803fd9d4dfeffea7eff010b0d0322cb2ba2fb8fe634ab968df1be65d",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "sql-validator"
+      },
+      "agents": [
+        "sql-validator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 5,
+          "ansi256": 4.71,
+          "ansi16": 3.52
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "sunzi": {
+      "file": "themes/sunzi.theme.json",
+      "sha256": "sha256:dd5b3a3bdc0315c21b7ce3618559c973b9265c72d4630a3517803a9a892a9a0e",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "sunzi"
+      },
+      "agents": [
+        "sunzi-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 6.89,
+          "ansi256": 4.99,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "test-architect": {
+      "file": "themes/test-architect.theme.json",
+      "sha256": "sha256:225bf263ca49505245cada70adab56f220903eb9718513a6cb97c3e9dbc721b9",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "test-architect"
+      },
+      "agents": [
+        "test-architect"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 8.11,
+          "ansi256": 9.68,
+          "ansi16": 8.43
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "type-safety-validator": {
+      "file": "themes/type-safety-validator.theme.json",
+      "sha256": "sha256:ecfb9c9de42311a1507c68a747b3b854f813e93dc9dcfabf7ec55a987db64570",
+      "theme_version": "0.1.0",
+      "binds": {
+        "name": "type-safety-validator"
+      },
+      "agents": [
+        "type-safety-validator"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 3.68,
+          "ansi256": 4.32,
+          "ansi16": 4.16
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "ubuntu": {
+      "file": "themes/ubuntu.theme.json",
+      "sha256": "sha256:19dd4d83b1c335078af1b8f5df67d48f2b4a403fa6f40427346aea489d0ff84a",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "ubuntu"
+      },
+      "agents": [
+        "ubuntu-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "warn",
+        "on_terminal": {
+          "truecolor": 6.75,
+          "ansi256": 7.05,
+          "ansi16": 2.85
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "william-james": {
+      "file": "themes/william-james.theme.json",
+      "sha256": "sha256:b5f92b909e06ef2cf76bbdf95079df1e567ef6498a81d74f7be111f516552b35",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "william-james"
+      },
+      "agents": [
+        "william-james-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.92,
+          "ansi256": 9.17,
+          "ansi16": 9.79
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "wittgenstein": {
+      "file": "themes/wittgenstein.theme.json",
+      "sha256": "sha256:ee03a0065fb24a3cc3114f68d12cd04bd55f6f77beff07810511ece60c6ea347",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "wittgenstein"
+      },
+      "agents": [
+        "wittgenstein-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.48,
+          "ansi256": 9.17,
+          "ansi16": 8.43
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "zhu-xi": {
+      "file": "themes/zhu-xi.theme.json",
+      "sha256": "sha256:3bf2fe99dfd76f6257a67a1aeef3cc30616a5a53139fc1124c0e66644b41e854",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "zhu-xi"
+      },
+      "agents": [
+        "zhu-xi-analyst"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 7.32,
+          "ansi256": 6.18,
+          "ansi16": 8.43
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    },
+    "zhuangzi": {
+      "file": "themes/zhuangzi.theme.json",
+      "sha256": "sha256:25ba7c8107b5a5404cf6220740fa3eb8aa5adb704954aabbc04d64daf118d1b3",
+      "theme_version": "0.1.0",
+      "binds": {
+        "profile": "zhuangzi"
+      },
+      "agents": [
+        "zhuangzi-explorer"
+      ],
+      "published": true,
+      "published_at": "2026-12-11",
+      "published_by": "owner",
+      "approved_by": "owner",
+      "self_approved": true,
+      "review": "checklist P1d: the batch on mockups/cast-themes-review-2026-12-11.html; glyphs amended (Laozi L, Seneca S, security-analyst W, sql-validator Q)",
+      "validator": {
+        "verdict": "accepts"
+      },
+      "agent_pane_validate": "loads",
+      "host": {
+        "verdict": "pass",
+        "on_terminal": {
+          "truecolor": 9.28,
+          "ansi256": 10.11,
+          "ansi16": 8.43
+        },
+        "floor": 3,
+        "light_ground": false
+      }
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "public-interface-validator",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "public-interface-validator"
+  },
+  "display": {
+    "title": "Public Interface"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1a1a0c",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f0f0d8",
+      "ansi256": 230,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#e0d040",
+      "ansi256": 185,
+      "ansi16": "yellow"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#70705e",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "O",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".aaaa.",
+      "a.aa.a",
+      "aaaaaa",
+      "a.aa.a",
+      ".aaaa.",
+      "......"
+    ]
+  }
+}

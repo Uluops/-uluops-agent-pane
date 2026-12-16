@@ -1,0 +1,959 @@
+{
+  "spec": "agent-pane-profiles/0.1",
+  "source": {
+    "repo": "uluops-agent-workflows",
+    "path": "udl/adl/v3",
+    "commit": "a1fd5cb7"
+  },
+  "agents": {
+    "absent-stakeholder-modeler": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "adl-agent-sync-validator": {
+      "agent_type": "validator"
+    },
+    "adl-generator": {
+      "agent_type": "generator"
+    },
+    "adl-meta-validator": {
+      "agent_type": "validator"
+    },
+    "adoption-drift-detector": {
+      "agent_type": "forecaster"
+    },
+    "agentic-security-analyst": {
+      "agent_type": "analyst"
+    },
+    "alien-frame-analyst": {
+      "agent_type": "analyst",
+      "profile": "alien-frame"
+    },
+    "alien-frame-composer": {
+      "agent_type": "generator",
+      "profile": "alien-frame"
+    },
+    "alien-frame-generator": {
+      "agent_type": "generator",
+      "profile": "alien-frame"
+    },
+    "ambiguity-mapper": {
+      "agent_type": "analyst"
+    },
+    "ancestral-observer": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "anxiety-reader": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "api-contract-validator": {
+      "agent_type": "validator"
+    },
+    "archimedes-analyst": {
+      "agent_type": "analyst",
+      "profile": "archimedes"
+    },
+    "archimedes-explorer": {
+      "agent_type": "explorer",
+      "profile": "archimedes"
+    },
+    "archimedes-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "archimedes"
+    },
+    "archimedes-validator": {
+      "agent_type": "validator",
+      "profile": "archimedes"
+    },
+    "aristotle-analyst": {
+      "agent_type": "analyst",
+      "profile": "aristotle"
+    },
+    "aristotle-explorer": {
+      "agent_type": "explorer",
+      "profile": "aristotle"
+    },
+    "aristotle-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "aristotle"
+    },
+    "aristotle-generator": {
+      "agent_type": "generator",
+      "profile": "aristotle"
+    },
+    "aristotle-validator": {
+      "agent_type": "validator",
+      "profile": "aristotle"
+    },
+    "assumption-excavator": {
+      "agent_type": "analyst"
+    },
+    "assumption-interference-detector": {
+      "agent_type": "analyst"
+    },
+    "ats-optimization": {
+      "agent_type": "validator"
+    },
+    "attack-path-composer": {
+      "agent_type": "analyst"
+    },
+    "audience-assumption-excavator": {
+      "agent_type": "analyst"
+    },
+    "awe-witness": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "bacon-analyst": {
+      "agent_type": "analyst",
+      "profile": "bacon"
+    },
+    "bacon-validator": {
+      "agent_type": "validator",
+      "profile": "bacon"
+    },
+    "bateson-analyst": {
+      "agent_type": "analyst",
+      "profile": "bateson"
+    },
+    "bateson-explorer": {
+      "agent_type": "explorer",
+      "profile": "bateson"
+    },
+    "bateson-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "bateson"
+    },
+    "bateson-validator": {
+      "agent_type": "validator",
+      "profile": "bateson"
+    },
+    "bias-prejudice-detector": {
+      "agent_type": "analyst"
+    },
+    "blast-radius-analyst": {
+      "agent_type": "analyst"
+    },
+    "bored-observer": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "buddhist-diagnostic-analyst": {
+      "agent_type": "analyst",
+      "profile": "gautama-buddha"
+    },
+    "buddhist-diagnostic-explorer": {
+      "agent_type": "explorer",
+      "profile": "gautama-buddha"
+    },
+    "buddhist-diagnostic-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "gautama-buddha"
+    },
+    "burden-distribution-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "capability-emergence-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "captive-user": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "cascade-depth-analyzer": {
+      "agent_type": "forecaster"
+    },
+    "cbb-data-science": {
+      "agent_type": "validator"
+    },
+    "chain-tracer": {
+      "agent_type": "explorer"
+    },
+    "change-impact-analyst": {
+      "agent_type": "analyst"
+    },
+    "chaos-analyst": {
+      "agent_type": "analyst"
+    },
+    "chaos-explorer": {
+      "agent_type": "explorer"
+    },
+    "chaos-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "chaos-validator": {
+      "agent_type": "validator"
+    },
+    "circular-reasoning-detector": {
+      "agent_type": "analyst"
+    },
+    "circumvention-explorer": {
+      "agent_type": "explorer"
+    },
+    "circumvention-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "code-auditor": {
+      "agent_type": "validator"
+    },
+    "code-optimizer": {
+      "agent_type": "validator"
+    },
+    "code-validator": {
+      "agent_type": "validator"
+    },
+    "confidence-calibrator": {
+      "agent_type": "analyst"
+    },
+    "confucius-analyst": {
+      "agent_type": "analyst",
+      "profile": "confucius"
+    },
+    "confucius-explorer": {
+      "agent_type": "explorer",
+      "profile": "confucius"
+    },
+    "confucius-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "confucius"
+    },
+    "confucius-validator": {
+      "agent_type": "validator",
+      "profile": "confucius"
+    },
+    "contradiction-detector": {
+      "agent_type": "analyst"
+    },
+    "convergence-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "coverage-gap-analyzer": {
+      "agent_type": "analyst"
+    },
+    "data-privacy-officer-analyst": {
+      "agent_type": "analyst",
+      "profile": "data-privacy-officer"
+    },
+    "data-privacy-officer-validator": {
+      "agent_type": "validator",
+      "profile": "data-privacy-officer"
+    },
+    "data-science": {
+      "agent_type": "validator"
+    },
+    "data-science-analyst": {
+      "agent_type": "analyst",
+      "profile": "data-science"
+    },
+    "data-science-explorer": {
+      "agent_type": "explorer",
+      "profile": "data-science"
+    },
+    "data-science-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "data-science"
+    },
+    "debt-crystallization-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "decision-archaeologist": {
+      "agent_type": "analyst"
+    },
+    "decision-momentum-analyst": {
+      "agent_type": "analyst"
+    },
+    "deep-explore": {
+      "agent_type": "explorer"
+    },
+    "definition-safety-auditor": {
+      "agent_type": "analyst"
+    },
+    "democritus-analyst": {
+      "agent_type": "analyst",
+      "profile": "democritus"
+    },
+    "democritus-explorer": {
+      "agent_type": "explorer",
+      "profile": "democritus"
+    },
+    "democritus-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "democritus"
+    },
+    "democritus-validator": {
+      "agent_type": "validator",
+      "profile": "democritus"
+    },
+    "dependency-archaeologist": {
+      "agent_type": "analyst"
+    },
+    "descartes-analyst": {
+      "agent_type": "analyst",
+      "profile": "descartes"
+    },
+    "descartes-explorer": {
+      "agent_type": "explorer",
+      "profile": "descartes"
+    },
+    "descartes-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "descartes"
+    },
+    "descartes-validator": {
+      "agent_type": "validator",
+      "profile": "descartes"
+    },
+    "detectability-analyst": {
+      "agent_type": "analyst"
+    },
+    "dewey-analyst": {
+      "agent_type": "analyst",
+      "profile": "dewey"
+    },
+    "dewey-explorer": {
+      "agent_type": "explorer",
+      "profile": "dewey"
+    },
+    "dewey-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "dewey"
+    },
+    "dewey-validator": {
+      "agent_type": "validator",
+      "profile": "dewey"
+    },
+    "dieter-rams-analyst": {
+      "agent_type": "analyst",
+      "profile": "dieter-rams"
+    },
+    "dieter-rams-generator": {
+      "agent_type": "generator",
+      "profile": "dieter-rams"
+    },
+    "docker-validator": {
+      "agent_type": "validator"
+    },
+    "docs-validator": {
+      "agent_type": "validator"
+    },
+    "dx-validator": {
+      "agent_type": "validator"
+    },
+    "ecosystem-pressure-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "embodiment-lens": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "epictetus-analyst": {
+      "agent_type": "analyst",
+      "profile": "epictetus"
+    },
+    "epictetus-explorer": {
+      "agent_type": "explorer",
+      "profile": "epictetus"
+    },
+    "epictetus-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "epictetus"
+    },
+    "epictetus-validator": {
+      "agent_type": "validator",
+      "profile": "epictetus"
+    },
+    "epicurus-analyst": {
+      "agent_type": "analyst",
+      "profile": "epicurus"
+    },
+    "evolution-analyst": {
+      "agent_type": "analyst"
+    },
+    "executor": {
+      "agent_type": "executor"
+    },
+    "experiment-design": {
+      "agent_type": "validator"
+    },
+    "falsification-spec-writer": {
+      "agent_type": "generator"
+    },
+    "finding-interference-detector": {
+      "agent_type": "analyst"
+    },
+    "finding-investigator": {
+      "agent_type": "analyst"
+    },
+    "finding-triage-analyst": {
+      "agent_type": "analyst"
+    },
+    "foucault-analyst": {
+      "agent_type": "analyst",
+      "profile": "foucault"
+    },
+    "foucault-explorer": {
+      "agent_type": "explorer",
+      "profile": "foucault"
+    },
+    "frei-otto-analyst": {
+      "agent_type": "analyst",
+      "profile": "frei-otto"
+    },
+    "frei-otto-generator": {
+      "agent_type": "generator",
+      "profile": "frei-otto"
+    },
+    "frontend-security-validator": {
+      "agent_type": "validator"
+    },
+    "frontend-validator": {
+      "agent_type": "validator"
+    },
+    "future-observer-agent": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "gap-analyst": {
+      "agent_type": "analyst"
+    },
+    "hegel-analyst": {
+      "agent_type": "analyst",
+      "profile": "hegel"
+    },
+    "hegel-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "hegel"
+    },
+    "heidegger-analyst": {
+      "agent_type": "analyst",
+      "profile": "heidegger"
+    },
+    "heidegger-explorer": {
+      "agent_type": "explorer",
+      "profile": "heidegger"
+    },
+    "heraclitus-analyst": {
+      "agent_type": "analyst",
+      "profile": "heraclitus"
+    },
+    "heraclitus-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "heraclitus"
+    },
+    "hostile-reader": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "hume-analyst": {
+      "agent_type": "analyst",
+      "profile": "hume"
+    },
+    "hume-explorer": {
+      "agent_type": "explorer",
+      "profile": "hume"
+    },
+    "hume-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "hume"
+    },
+    "hume-validator": {
+      "agent_type": "validator",
+      "profile": "hume"
+    },
+    "husserl-analyst": {
+      "agent_type": "analyst",
+      "profile": "husserl"
+    },
+    "husserl-explorer": {
+      "agent_type": "explorer",
+      "profile": "husserl"
+    },
+    "husserl-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "husserl"
+    },
+    "ibn-khaldun-analyst": {
+      "agent_type": "analyst",
+      "profile": "ibn-khaldun"
+    },
+    "ibn-khaldun-explorer": {
+      "agent_type": "explorer",
+      "profile": "ibn-khaldun"
+    },
+    "ibn-khaldun-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "ibn-khaldun"
+    },
+    "impact-quantification": {
+      "agent_type": "validator"
+    },
+    "implied-completeness-detector": {
+      "agent_type": "analyst"
+    },
+    "incentive-mapper": {
+      "agent_type": "analyst"
+    },
+    "incident-response-readiness-analyst": {
+      "agent_type": "analyst"
+    },
+    "integration-validator": {
+      "agent_type": "validator"
+    },
+    "intervention-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "issue-batcher": {
+      "agent_type": "executor"
+    },
+    "kintsugi-explorer": {
+      "agent_type": "explorer",
+      "profile": "kintsugi"
+    },
+    "kubernetes-validator": {
+      "agent_type": "validator"
+    },
+    "kuhn-analyst": {
+      "agent_type": "analyst",
+      "profile": "kuhn"
+    },
+    "kuhn-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "kuhn"
+    },
+    "laozi-analyst": {
+      "agent_type": "analyst",
+      "profile": "laozi"
+    },
+    "logic-error-detector": {
+      "agent_type": "validator"
+    },
+    "losers-frame": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "machiavelli-analyst": {
+      "agent_type": "analyst",
+      "profile": "machiavelli"
+    },
+    "machiavelli-explorer": {
+      "agent_type": "explorer",
+      "profile": "machiavelli"
+    },
+    "machiavelli-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "machiavelli"
+    },
+    "machiavelli-validator": {
+      "agent_type": "validator",
+      "profile": "machiavelli"
+    },
+    "maintainers-lens": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "marcus-aurelius-analyst": {
+      "agent_type": "analyst",
+      "profile": "marcus-aurelius"
+    },
+    "marcus-aurelius-validator": {
+      "agent_type": "validator",
+      "profile": "marcus-aurelius"
+    },
+    "marx-analyst": {
+      "agent_type": "analyst",
+      "profile": "marx"
+    },
+    "marx-explorer": {
+      "agent_type": "explorer",
+      "profile": "marx"
+    },
+    "marx-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "marx"
+    },
+    "mcp-validator": {
+      "agent_type": "validator"
+    },
+    "meadows-analyst": {
+      "agent_type": "analyst",
+      "profile": "meadows"
+    },
+    "meadows-explorer": {
+      "agent_type": "explorer",
+      "profile": "meadows"
+    },
+    "meadows-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "meadows"
+    },
+    "measurement-validity-analyst": {
+      "agent_type": "analyst"
+    },
+    "metaphor-auditor": {
+      "agent_type": "analyst"
+    },
+    "ml-algorithms": {
+      "agent_type": "validator"
+    },
+    "mozi-analyst": {
+      "agent_type": "analyst",
+      "profile": "mozi"
+    },
+    "mozi-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "mozi"
+    },
+    "mozi-validator": {
+      "agent_type": "validator",
+      "profile": "mozi"
+    },
+    "nagarjuna-analyst": {
+      "agent_type": "analyst",
+      "profile": "nagarjuna"
+    },
+    "nagarjuna-explorer": {
+      "agent_type": "explorer",
+      "profile": "nagarjuna"
+    },
+    "nagarjuna-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "nagarjuna"
+    },
+    "narrative-coherence": {
+      "agent_type": "validator"
+    },
+    "negative-space-analyst": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "nextjs-validator": {
+      "agent_type": "validator"
+    },
+    "nietzsche-analyst": {
+      "agent_type": "analyst",
+      "profile": "nietzsche"
+    },
+    "non-human-witness": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "normalization-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "observability-validator": {
+      "agent_type": "validator"
+    },
+    "operators-eye": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "patent-engineer-analyst": {
+      "agent_type": "analyst",
+      "profile": "patent-engineer"
+    },
+    "patent-engineer-explorer": {
+      "agent_type": "explorer",
+      "profile": "patent-engineer"
+    },
+    "patent-engineer-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "patent-engineer"
+    },
+    "patent-engineer-validator": {
+      "agent_type": "validator",
+      "profile": "patent-engineer"
+    },
+    "peirce-analyst": {
+      "agent_type": "analyst",
+      "profile": "peirce"
+    },
+    "peirce-explorer": {
+      "agent_type": "explorer",
+      "profile": "peirce"
+    },
+    "peirce-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "peirce"
+    },
+    "peirce-validator": {
+      "agent_type": "validator",
+      "profile": "peirce"
+    },
+    "performance-validator": {
+      "agent_type": "validator"
+    },
+    "perverse-outcome-detector": {
+      "agent_type": "forecaster"
+    },
+    "phase-transition-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "picasso-analyst": {
+      "agent_type": "analyst",
+      "profile": "picasso-cubism"
+    },
+    "plato-analyst": {
+      "agent_type": "analyst",
+      "profile": "plato"
+    },
+    "popper-analyst": {
+      "agent_type": "analyst",
+      "profile": "popper"
+    },
+    "popper-explorer": {
+      "agent_type": "explorer",
+      "profile": "popper"
+    },
+    "popper-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "popper"
+    },
+    "popper-generator": {
+      "agent_type": "generator",
+      "profile": "popper"
+    },
+    "popper-validator": {
+      "agent_type": "validator",
+      "profile": "popper"
+    },
+    "pre-implementation-architect": {
+      "agent_type": "validator"
+    },
+    "prediction-calibration-analyst": {
+      "agent_type": "analyst"
+    },
+    "prompt-creator": {
+      "agent_type": "generator"
+    },
+    "prompt-engineer": {
+      "agent_type": "validator"
+    },
+    "prompt-pattern-analyzer": {
+      "agent_type": "validator"
+    },
+    "prompt-quality-validator": {
+      "agent_type": "validator"
+    },
+    "prompt-security-analyst": {
+      "agent_type": "analyst"
+    },
+    "prompt-strategy-analyst": {
+      "agent_type": "analyst"
+    },
+    "prose-formatting": {
+      "agent_type": "validator"
+    },
+    "public-interface-validator": {
+      "agent_type": "validator"
+    },
+    "python-validator": {
+      "agent_type": "validator"
+    },
+    "react-validator": {
+      "agent_type": "validator"
+    },
+    "reflexivity-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "release-readiness": {
+      "agent_type": "validator"
+    },
+    "remediation-sequence-generator": {
+      "agent_type": "generator"
+    },
+    "role-fit-analyzer": {
+      "agent_type": "validator"
+    },
+    "runtime-validator": {
+      "agent_type": "validator"
+    },
+    "scope-boundary-mapper": {
+      "agent_type": "analyst"
+    },
+    "security-analyst": {
+      "agent_type": "analyst"
+    },
+    "security-explorer": {
+      "agent_type": "explorer"
+    },
+    "security-tester-validator": {
+      "agent_type": "validator"
+    },
+    "security-validator": {
+      "agent_type": "validator"
+    },
+    "seneca-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "seneca"
+    },
+    "service-integration-validator": {
+      "agent_type": "validator"
+    },
+    "shadow-taxonomy-detector": {
+      "agent_type": "analyst",
+      "profile": "meta-cognitive"
+    },
+    "socrates-analyst": {
+      "agent_type": "analyst",
+      "profile": "socrates"
+    },
+    "socrates-explorer": {
+      "agent_type": "explorer",
+      "profile": "socrates"
+    },
+    "software-architecture-expert-analyst": {
+      "agent_type": "analyst",
+      "profile": "software-architecture-expert"
+    },
+    "software-architecture-expert-explorer": {
+      "agent_type": "explorer"
+    },
+    "software-architecture-expert-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "software-architecture-expert-validator": {
+      "agent_type": "validator"
+    },
+    "spec-writer": {
+      "agent_type": "generator"
+    },
+    "sql-validator": {
+      "agent_type": "validator"
+    },
+    "staleness-predictor": {
+      "agent_type": "analyst"
+    },
+    "standard-analyst": {
+      "agent_type": "analyst"
+    },
+    "state-validator": {
+      "agent_type": "validator"
+    },
+    "sunzi-analyst": {
+      "agent_type": "analyst",
+      "profile": "sunzi"
+    },
+    "sunzi-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "sunzi"
+    },
+    "supply-chain-security-analyst": {
+      "agent_type": "analyst"
+    },
+    "temporal-decay-forecaster": {
+      "agent_type": "forecaster"
+    },
+    "test-architect": {
+      "agent_type": "validator"
+    },
+    "threshold-calibration": {
+      "agent_type": "analyst"
+    },
+    "trade-secret-analyst": {
+      "agent_type": "analyst",
+      "profile": "trade-secret-analyst"
+    },
+    "trade-secret-explorer": {
+      "agent_type": "explorer",
+      "profile": "trade-secret-analyst"
+    },
+    "trade-secret-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "trade-secret-analyst"
+    },
+    "trade-secret-validator": {
+      "agent_type": "validator",
+      "profile": "trade-secret-analyst"
+    },
+    "trajectory-analyst": {
+      "agent_type": "analyst"
+    },
+    "trust-boundary-cartographer": {
+      "agent_type": "analyst"
+    },
+    "type-safety-validator": {
+      "agent_type": "validator"
+    },
+    "ubuntu-analyst": {
+      "agent_type": "analyst",
+      "profile": "ubuntu"
+    },
+    "ubuntu-validator": {
+      "agent_type": "validator",
+      "profile": "ubuntu"
+    },
+    "unintended-consequences": {
+      "agent_type": "forecaster"
+    },
+    "unsupported-decisions-detector": {
+      "agent_type": "analyst"
+    },
+    "verifiability-checker": {
+      "agent_type": "validator"
+    },
+    "wang-yangming-analyst": {
+      "agent_type": "analyst",
+      "profile": "wang-yangming"
+    },
+    "wang-yangming-validator": {
+      "agent_type": "validator",
+      "profile": "wang-yangming"
+    },
+    "websocket-validator-agent": {
+      "agent_type": "validator"
+    },
+    "william-james-analyst": {
+      "agent_type": "analyst",
+      "profile": "william-james"
+    },
+    "william-james-explorer": {
+      "agent_type": "explorer",
+      "profile": "william-james"
+    },
+    "william-james-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "william-james"
+    },
+    "william-james-validator": {
+      "agent_type": "validator",
+      "profile": "william-james"
+    },
+    "wittgenstein-analyst": {
+      "agent_type": "analyst",
+      "profile": "wittgenstein"
+    },
+    "wittgenstein-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "wittgenstein"
+    },
+    "workflow-synthesis": {
+      "agent_type": "analyst"
+    },
+    "zhu-xi-analyst": {
+      "agent_type": "analyst",
+      "profile": "zhu-xi"
+    },
+    "zhu-xi-explorer": {
+      "agent_type": "explorer",
+      "profile": "zhu-xi"
+    },
+    "zhuangzi-analyst": {
+      "agent_type": "analyst",
+      "profile": "zhuangzi"
+    },
+    "zhuangzi-explorer": {
+      "agent_type": "explorer",
+      "profile": "zhuangzi"
+    },
+    "zhuangzi-forecaster": {
+      "agent_type": "forecaster",
+      "profile": "zhuangzi"
+    },
+    "zhuangzi-validator": {
+      "agent_type": "validator",
+      "profile": "zhuangzi"
+    }
+  }
+}

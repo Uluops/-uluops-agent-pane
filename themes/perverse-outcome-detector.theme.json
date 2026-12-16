@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "perverse-outcome-detector",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "perverse-outcome-detector"
+  },
+  "display": {
+    "title": "Perverse Outcome"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#200f18",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f4e2ea",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#e8507a",
+      "ansi256": 204,
+      "ansi16": "red"
+    },
+    "alert": {
+      "truecolor": "#f0b040",
+      "ansi256": 215,
+      "ansi16": "yellow"
+    },
+    "muted": {
+      "truecolor": "#75636c",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "<",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".aaaa.",
+      "a....a",
+      "a....a",
+      "aaa..a",
+      ".a...a",
+      "......"
+    ]
+  }
+}

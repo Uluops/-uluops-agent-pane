@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "popper",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "popper"
+  },
+  "display": {
+    "title": "Popper"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#f3e6ea",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#2a1a1f",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#c8304a",
+      "ansi256": 167,
+      "ansi16": "red"
+    },
+    "alert": {
+      "truecolor": "#9a5a00",
+      "ansi256": 130,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#7e6a70",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "x",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "iiii..",
+      "ia.i..",
+      "i.ai..",
+      "iiii..",
+      "....i.",
+      ".....i"
+    ]
+  }
+}

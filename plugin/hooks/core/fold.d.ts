@@ -139,6 +139,11 @@ export interface Facts {
     readonly skipped: ReadonlyMap<string, number>;
 }
 export declare const NO_FACTS: Facts;
+/** D328: the identity with `agent_type` and `profile` filled from `profiles.json` for its name, each only where the
+ *  start record carried none (the event contract's own fields, §4, which an adapter that knows them may set). One
+ *  join in `fold`, so both front ends join alike. A `Map` lookup, so a name like `__proto__` joins nothing. A name
+ *  is a claim, not a proof (§8.4.1). */
+export declare function withProfile(identity: Doc): Doc;
 /** In time order, whichever arrived first, so replays give the same facts and not just the same set. */
 export declare function inOrder(times: readonly number[], t: number): readonly number[];
 /**

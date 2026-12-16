@@ -54,6 +54,10 @@ try {
   if (missing.length || stray.length) {
     throw new Error(`tarball wrong: missing ${missing}; stray ${stray}`);
   }
+  // D326: every shipped theme is in the tarball, since `follow` loads them from the package's `themes/` on disk.
+  const themes = readdirSync('themes').filter((f) => f.endsWith('.theme.json')).map((f) => `themes/${f}`);
+  const unpacked = themes.filter((f) => !files.includes(f));
+  if (themes.length === 0 || unpacked.length > 0) throw new Error(`tarball lacks shipped themes: ${unpacked.join(', ') || 'themes/ is empty'}`);
 
   const prefix = join(dir, 'prefix');
   npm('install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', join(dir, pack.filename));
@@ -74,7 +78,11 @@ try {
   if (exported !== 'function true function function 3 3') {
     throw new Error(`the ./validate export printed ${exported}`);
   }
-  console.log(`check:pack ok: ${files.length} files, installed binary printed ${printed}`);
+  // The installed binary reads its own themes folder: `validate` places a shipped theme there and it loads.
+  const installedTheme = join(prefix, 'lib', 'node_modules', '@uluops', 'agent-pane', themes[0]);
+  const placed = execFileSync(join(prefix, 'bin', 'agent-pane'), ['validate', installedTheme], { encoding: 'utf8', env }).trim();
+  if (!placed.includes("in the package's themes folder")) throw new Error(`validate on an installed theme printed: ${placed}`);
+  console.log(`check:pack ok: ${files.length} files (${themes.length} themes), installed binary printed ${printed}`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

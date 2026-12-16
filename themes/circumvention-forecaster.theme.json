@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "circumvention-forecaster",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "circumvention-forecaster"
+  },
+  "display": {
+    "title": "Circumvention"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#120e18",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#ece6f4",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#b66df0",
+      "ansi256": 134,
+      "ansi16": "bright_blue"
+    },
+    "alert": {
+      "truecolor": "#f0b040",
+      "ansi256": 215,
+      "ansi16": "yellow"
+    },
+    "muted": {
+      "truecolor": "#696470",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "n",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".aaaa.",
+      "a....a",
+      "iiii.a",
+      "iiii.a",
+      "iiii..",
+      "iiii.."
+    ]
+  }
+}

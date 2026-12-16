@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "meadows",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "meadows"
+  },
+  "display": {
+    "title": "Meadows"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0e171c",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e0eef2",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#2fb3c9",
+      "ansi256": 38,
+      "ansi16": "cyan"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#626d72",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "@",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".aaaa.",
+      "a....a",
+      "a.ii.a",
+      "a.ii.a",
+      "a....a",
+      ".aa.a."
+    ]
+  }
+}

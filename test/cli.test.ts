@@ -120,7 +120,7 @@ test('init theme writes a starter that validate passes, and never twice', () => 
   assert.ok(first.stdout.includes('scout.theme.json'), first.stdout);
   const checked = runIn(home, 'validate', path);
   assert.equal(checked.status, 0, checked.stdout);
-  assert.equal(checked.stdout, 'scout.theme.json: loads\nin your themes folder\n');
+  assert.equal(checked.stdout, 'scout.theme.json: loads\n  binds by name: scout (not in the shipped profiles: your own agent, or a misspelled one)\nin your themes folder\n');
   const again = runIn(home, 'init', 'theme', 'scout');
   assert.equal(again.status, 2);
   assert.match(again.stderr, /already there; nothing was written/);
@@ -176,11 +176,11 @@ test('validate names a field the fence drops under loads, and exits 0 (D233, rec
   const r = runIn(home, 'validate', join(home, 'x.theme.json'));
   // Exit 2 is "does not load" and exit 1 an internal failure: a dropped field is neither.
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.equal(r.stdout, 'x.theme.json: loads\n  fence: /voice/labels/findings "reported" is a pane word\nnot in a folder follow reads; checked alone\n');
+  assert.equal(r.stdout, 'x.theme.json: loads\n  fence: /voice/labels/findings "reported" is a pane word\n  binds by profile: socrates (2 agents in the shipped profiles)\nnot in a folder follow reads; checked alone\n');
   // init's starter for a name with a digit loads whole: its glyph is the first letter, its title the name.
   assert.equal(runIn(home, 'init', 'theme', '2fa-auditor').status, 0);
   const starter = runIn(home, 'validate', join(home, '.uluops', 'panes', '2fa-auditor.theme.json'));
-  assert.equal(starter.stdout, '2fa-auditor.theme.json: loads\nin your themes folder\n');
+  assert.equal(starter.stdout, '2fa-auditor.theme.json: loads\n  binds by name: 2fa-auditor (not in the shipped profiles: your own agent, or a misspelled one)\nin your themes folder\n');
 });
 
 test('validate names a dropped accent and a light ground under loads, and exits 0 (D243, D261, recorder spec §7.4)', () => {
@@ -194,14 +194,14 @@ test('validate names a dropped accent and a light ground under loads, and exits 
   }
   assert.equal(
     out['confucius'],
-    "confucius.theme.json: loads\n  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)\n  ground: light (luminance 0.79, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used\nnot in a folder follow reads; checked alone\n",
+    "confucius.theme.json: loads\n  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)\n  ground: light (luminance 0.79, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used\n  binds by profile: confucius (4 agents in the shipped profiles)\nnot in a folder follow reads; checked alone\n",
   );
   assert.equal(
     out['rams'],
-    "rams.theme.json: loads\n  accent: dropped on the terminal at ansi16 (2.85:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)\n  ground: light (luminance 0.80, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used\nnot in a folder follow reads; checked alone\n",
+    "rams.theme.json: loads\n  accent: dropped on the terminal at ansi16 (2.85:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)\n  ground: light (luminance 0.80, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used\n  binds by profile: dieter-rams (2 agents in the shipped profiles)\nnot in a folder follow reads; checked alone\n",
   );
   // A dark theme whose accent is kept at every depth prints neither line.
-  for (const name of ['socrates', 'nietzsche']) assert.equal(out[name], `${name}.theme.json: loads\nnot in a folder follow reads; checked alone\n`);
+  for (const name of ['socrates', 'nietzsche']) assert.equal(out[name], `${name}.theme.json: loads\n  binds by profile: ${name} (${name === 'socrates' ? 2 : 1} agent${name === 'socrates' ? 's' : ''} in the shipped profiles)\nnot in a folder follow reads; checked alone\n`);
 });
 
 // ab 6ab5db6b: each usage error names its own mistake in one line, never dumps USAGE, never echoes the argument.

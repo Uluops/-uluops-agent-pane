@@ -28,10 +28,11 @@ Early build. Two front ends draw the same frame from one core:
   hooks to install ([In a Claude Code session](#in-a-claude-code-session)).
 
 In both, a session's subagents are drawn as rows, tiles, cards and larger panes, by how many fit, in one
-design for every agent. A theme you put in `~/.uluops/panes/` restyles them; with none, panes draw grey
-borders ([Themes](#themes)).
+design for every agent. The package ships themes for 57 UluOps agents and families, and a theme you put in
+`~/.uluops/panes/` restyles any agent, yours included; an agent no theme binds draws grey borders
+([Themes](#themes)).
 
-Not yet: shipped themes and `--host-surface`. Not published to npm: it will go out restricted and
+Not yet: sprites drawn on cards, your own themes in the in-session pane, and `--host-surface`. Not published to npm: it will go out restricted and
 unlicensed until it is polished (`LICENSE`: all rights reserved). Claude Code on macOS and Linux only.
 
 ## Install
@@ -777,8 +778,15 @@ invisible character anywhere (one the pane would not draw as itself), a `working
 spells a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the
 contrast floor. At most 64 files are read. A themes folder that is there but can't be listed is said on the
 view line too, and `validate` exits 2 for a file in it, since nothing there loads; a missing one says
-nothing. Binding by `agent.profile` waits for the shipped profile
-map.
+nothing.
+
+**Shipped themes and profiles.** The package's `themes/` holds 57 themes made in the sprite studio, 32
+bound by profile and 25 by name, and loads under the same rules. Which UluOps agent belongs to which
+profile and archetype comes from `profiles.json`, generated from the ADL corpus and committed, so an
+agent named `socrates-analyst` takes the `socrates` profile's theme. A name is all the pane has, so your
+own agent given a corpus agent's name takes that agent's profile too. `validate` prints the rung a theme
+binds on, as information: `binds by name: scout (not in the shipped profiles: your own agent, or a
+misspelled one)`, or `binds by profile: socrates (2 agents in the shipped profiles)`.
 
 **The word fence.** Theme text sits where the pane draws facts, so a few things are kept out of it,
 to stop a theme reading as a fact by accident: a number in a caption, the word `done` as a working

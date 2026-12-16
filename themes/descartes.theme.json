@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "descartes",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "descartes"
+  },
+  "display": {
+    "title": "Descartes"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#121821",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e8eaf0",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#4fc3d6",
+      "ansi256": 80,
+      "ansi16": "cyan"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#686c74",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "+",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "i.....",
+      "i...a.",
+      "i.....",
+      "i.a...",
+      "i.....",
+      "iiiiii"
+    ]
+  }
+}

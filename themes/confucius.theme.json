@@ -1,0 +1,68 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "confucius",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "confucius"
+  },
+  "display": {
+    "title": "Confucius",
+    "epigraph": "Let the names be correct."
+  },
+  "voice": {
+    "labels": {
+      "file_ledger": "RECORDS",
+      "findings": "RECTIFICATIONS",
+      "report": "THE ANALECT"
+    },
+    "closing": "If names be not correct, language is not in accordance with the truth of things."
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#ece6d6",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#1f2620",
+      "ansi256": 235,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#387f5e",
+      "ansi256": 29,
+      "ansi16": "bright_blue"
+    },
+    "alert": {
+      "truecolor": "#a63a2a",
+      "ansi256": 124,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#6f7868",
+      "ansi256": 243,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "#",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "aaaaaa",
+      "a....a",
+      "a.aa.a",
+      "a....a",
+      "aaaaaa",
+      "......"
+    ]
+  },
+  "status_words": {
+    "working": "rectifying names",
+    "done": "harmony assessed"
+  }
+}

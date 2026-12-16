@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "william-james",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "william-james"
+  },
+  "display": {
+    "title": "William James"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#14181e",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e6ecf4",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#f0a24a",
+      "ansi256": 215,
+      "ansi16": "yellow"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#686d74",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "Y",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "a....a",
+      ".a..a.",
+      "..aa..",
+      "..i...",
+      "..i...",
+      "..i..."
+    ]
+  }
+}
