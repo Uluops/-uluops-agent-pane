@@ -144,9 +144,11 @@ only once that folder exists, which running `agent-pane` once creates. More unde
 `claude plugin uninstall agent-pane`, and the marketplace with `claude plugin marketplace remove
 uluops-agent-pane`.
 
-The plugin and the npm package are installed and updated apart, so the two can run different builds of
-the core. Before the first publish both say version `0.0.0`, so the version does not tell them apart. The
-dashboard reads the plugin's spool with its own checks either way, and counts a line it cannot read.
+The plugin's version is the package's with a hash of the plugin's files after it (for example `0.0.0-8e8c8aad`), so
+`/plugin` names the build you run, and any change to the plugin is a new version that
+`claude plugin update` picks up. The plugin and the npm package are installed and updated apart, so the
+two can run different builds of the core. The dashboard reads the plugin's spool with its own checks
+either way, and counts a line it cannot read.
 
 ## Use
 
@@ -886,7 +888,11 @@ claude --plugin-dir "$PWD/plugin"    # a session with it loaded; then /agent-pan
 `plugin/hooks/core/` is build output, and it is committed: a marketplace install reads the plugin
 from git, with no build step. `test/plugin-core-fresh.test.ts` fails when the committed copy is not
 what `build:plugin` makes from the current `src/`, a file missing or extra included, so run
-`npm run build:plugin` and commit `plugin/hooks/core/` with any change to `src/` it reaches.
+`npm run build:plugin` and commit `plugin/hooks/core/` with any change to `src/` it reaches. `build:plugin`
+also writes the plugin's version into `plugin/.claude-plugin/plugin.json`, derived from the plugin's files
+(`scripts/plugin-version.mjs`), and `test/plugin-manifest.test.ts` fails when it is stale: `claude plugin
+update` compares versions, not commits, so a plugin change at an unchanged version reaches nobody who
+installed it.
 `build:plugin` derives what it copies by walking imports, and refuses, copying nothing, when the
 closure imports anything but its own files, holds an `import()`, or names a global the hooks runtime
 lacks (`Buffer`, `process`, `console`, `setTimeout`). A global read through `globalThis` is not caught.
