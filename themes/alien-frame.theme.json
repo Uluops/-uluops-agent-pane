@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "alien-frame",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "alien-frame"
+  },
+  "display": {
+    "title": "Alien Frame"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0f1a10",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e0f0e0",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#4cd964",
+      "ansi256": 77,
+      "ansi16": "green"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#637063",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "A",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".aaaa.",
+      "aaaaaa",
+      "a.aa.a",
+      "aaaaaa",
+      ".aaaa.",
+      "..aa.."
+    ]
+  }
+}

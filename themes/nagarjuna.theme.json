@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "nagarjuna",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "nagarjuna"
+  },
+  "display": {
+    "title": "Nāgārjuna"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#161009",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f2e8d8",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#e6a53a",
+      "ansi256": 215,
+      "ansi16": "yellow"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#6e665c",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "C",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".aaa..",
+      "a...a.",
+      "a....a",
+      "a....a",
+      ".a..a.",
+      "..aa.."
+    ]
+  }
+}

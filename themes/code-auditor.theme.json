@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "code-auditor",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "code-auditor"
+  },
+  "display": {
+    "title": "Code Auditor"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#12101c",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e8e4f4",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#8b7cf6",
+      "ansi256": 105,
+      "ansi16": "bright_blue"
+    },
+    "alert": {
+      "truecolor": "#f0b040",
+      "ansi256": 215,
+      "ansi16": "yellow"
+    },
+    "muted": {
+      "truecolor": "#686572",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "a",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "a....a",
+      ".aaaa.",
+      "a.i..a",
+      "a.ii.a",
+      "a....a",
+      ".aaaa."
+    ]
+  }
+}

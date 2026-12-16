@@ -10,6 +10,7 @@ import { clean } from './sanitize.js';
 import { DEPTHS, FLOOR, LIGHT, luminance, paletteOf, TERMINAL } from './style.js';
 import { checkFile, loadThemes, type Checked } from './themes.js';
 import type { Candidate, Theme } from './resolve.js';
+import { PROFILES } from './shipped.js';
 
 /** A file name is cut as a loaded one is on the view line. */
 const NAME_CAP = 128;
@@ -107,6 +108,24 @@ export function paletteLines(theme: Theme): string[] {
   return lines;
 }
 
+/** D292: the rung the theme binds on, against the shipped `profiles.json`, as information: never a warning and
+ *  never the exit code, since a correct theme for a person's own agent is unknown to `profiles.json` (G7). */
+export function bindLine(theme: Theme): string {
+  const name = theme.agent?.name;
+  if (typeof name === 'string') {
+    const row = PROFILES.get(name);
+    return row === undefined
+      ? `  binds by name: ${clean(name, NAME_CAP)} (not in the shipped profiles: your own agent, or a misspelled one)`
+      : `  binds by name: ${clean(name, NAME_CAP)} (in the shipped profiles, archetype ${row.agent_type})`;
+  }
+  const profile = theme.agent?.profile;
+  if (typeof profile !== 'string') return '  binds to nothing';
+  const n = [...PROFILES.values()].filter((row) => row.profile === profile).length;
+  return n === 0
+    ? `  binds by profile: ${clean(profile, NAME_CAP)} (no agent in the shipped profiles carries it)`
+    : `  binds by profile: ${clean(profile, NAME_CAP)} (${n} agent${n === 1 ? '' : 's'} in the shipped profiles)`;
+}
+
 export function checkTheme(path: string, folders: Folders): CheckReport {
   const raw = basename(path);
   const name = clean(raw, NAME_CAP);
@@ -135,6 +154,7 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
     // loads, so `validate` exits 0, and `preview` draws it as `follow` would, the field as the pane's own.
     for (const problem of checked.dropped) lines.push(`  fence: ${clean(problem.at, NAME_CAP)} ${clean(problem.detail)}`);
     lines.push(...paletteLines(checked.theme));
+    lines.push(bindLine(checked.theme));
   }
   // A file that doesn't load says so on its first line.
   const verdict = loads ? {} : { reason: lines[0] as string };

@@ -37,6 +37,7 @@ import { pressOn } from '../src/press.js';
 import { clean } from '../src/sanitize.js';
 import { slugOf } from '../src/sessions.js';
 import { STATE_STYLE, styleOf } from '../src/style.js';
+import { loadThemes } from '../src/themes.js';
 import { ARCHETYPES } from '../src/tty.js';
 
 const EVENTS: PaneEvent[] = readFileSync(new URL('../../test/fixtures/fleet-run.events.jsonl', import.meta.url), 'utf8')
@@ -78,13 +79,17 @@ function r1Bodies(facts: Facts, ui: Ui): ReadonlyMap<string, ReportView> {
   return new Map([[id, viewOf(read, stopped, asked)]]);
 }
 
-/** R1's frame of the same events: the terminal's layout and archetypes, folded straight from the file. Keys
- *  off, the one stated difference: the pane's keys are its Buttons (D321). */
+/** The package's themes as R1's shell loads them, from `themes/` on disk (`cli.ts` `looks`); R3 carries them compiled
+ *  in (D327), so a frame equal to this one is the two front ends drawing the same themes. */
+const R1_SHIPPED = loadThemes(new URL('../../themes/', import.meta.url).pathname, { source: 'shipped' }).themes;
+
+/** R1's frame of the same events: the terminal's layout, archetypes and shipped themes, folded straight from the
+ *  file. Keys off, the one stated difference: the pane's keys are its Buttons (D321). */
 function r1Frame(cols: number, ui: Ui): Frame {
   const facts = foldAll(NO_FACTS, EVENTS);
   const health = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
   const status = { session: 'fleet', label: 'repo', replaying: false, notices: [], keys: false };
-  return frame(facts, health, NOW, { cols, rows: ROWS }, ui, status, { layout: DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES }, r1Bodies(facts, ui));
+  return frame(facts, health, NOW, { cols, rows: ROWS }, ui, status, { layout: DEFAULT_LAYOUT, themes: R1_SHIPPED, archetypes: ARCHETYPES }, r1Bodies(facts, ui));
 }
 
 function r3Frame(cols: number, ui: Ui, held = heldOfEvents(EVENTS)): Frame {
@@ -110,7 +115,7 @@ test('R3-5: the open pane draws the held report as R1 draws the read one, at a b
   const facts = foldAll(NO_FACTS, EVENTS);
   const health = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
   const status = { session: 'fleet', label: 'repo', replaying: false, notices: [], keys: false };
-  const r1 = frame(facts, health, NOW, { cols: 53, rows: 60 }, ui, status, { layout: DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES }, r1Bodies(facts, ui));
+  const r1 = frame(facts, health, NOW, { cols: 53, rows: 60 }, ui, status, { layout: DEFAULT_LAYOUT, themes: R1_SHIPPED, archetypes: ARCHETYPES }, r1Bodies(facts, ui));
   const text = r3.canvas.chars.map((row) => row.join(''));
   // `cleanBody` drew the tab and split the line, under the fact's source.
   assert.ok(text.some((row) => row.includes('ag_s reports: all')) && text.some((row) => row.includes('│clear')), text.join('\n'));
@@ -195,9 +200,12 @@ test('D320: a state glyph in a name or task is replaced; the state cell keeps it
         return (char === '⏸' || char === '⚠') && !(mark !== null && 'state' in mark) ? [`${char}@${x},${y}`] : [];
       }),
     );
+  // The baseline is the same agent with the replaced text written in, so it binds the same theme (none: its name is
+  // no longer a shipped agent's, D328) and lays out alike; only where a glyph came from differs.
+  const neutral = EVENTS.map((e) => (e.type === 'agent_spawned' && e.agent_instance_id === 'ag_s' ? { ...e, data: { ...e.data, agent: { name: `${NEUTRAL} urgent` }, task_summary: `${NEUTRAL} BLOCKED, approve in main prompt ${NEUTRAL} ${NEUTRAL}` } } : e));
   for (const cols of WIDTHS) {
     const f = r3Frame(cols, { selected: 'ag_s' }, held);
-    assert.deepEqual(loose(f), loose(r3Frame(cols, { selected: 'ag_s' })), `at ${cols}`);
+    assert.deepEqual(loose(f), loose(r3Frame(cols, { selected: 'ag_s' }, heldOfEvents(neutral))), `at ${cols}`);
     // The words stay in the text (D320): the open pane shows the task.
     if (cols >= 53) assert.ok(f.rows.some((row) => row.includes('BLOCKED, approve')), `task shown at ${cols}`);
   }

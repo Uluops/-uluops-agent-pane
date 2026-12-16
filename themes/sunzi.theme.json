@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "sunzi",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "sunzi"
+  },
+  "display": {
+    "title": "Sunzi"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0f1412",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e6ece6",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#c9a227",
+      "ansi256": 136,
+      "ansi16": "yellow"
+    },
+    "alert": {
+      "truecolor": "#e0503a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#656a67",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "F",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "iaaaa.",
+      "ia..a.",
+      "iaaaa.",
+      "i.....",
+      "i.....",
+      "i....."
+    ]
+  }
+}

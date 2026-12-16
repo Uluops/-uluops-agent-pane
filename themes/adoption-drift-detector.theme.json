@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "adoption-drift-detector",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "adoption-drift-detector"
+  },
+  "display": {
+    "title": "Adoption Drift"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#f3efe6",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#262018",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#bb752b",
+      "ansi256": 130,
+      "ansi16": "red"
+    },
+    "alert": {
+      "truecolor": "#c0392b",
+      "ansi256": 124,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#7a7266",
+      "ansi256": 243,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "d",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "i.....",
+      ".i....",
+      "..i...",
+      "..ia..",
+      "..i.a.",
+      "..i..a"
+    ]
+  }
+}

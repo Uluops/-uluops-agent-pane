@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "epicurus",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "epicurus"
+  },
+  "display": {
+    "title": "Epicurus"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#f1eedf",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#1f2a1c",
+      "ansi256": 235,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#3c8a4a",
+      "ansi256": 29,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#c0392b",
+      "ansi256": 124,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#6f7a66",
+      "ansi256": 243,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "u",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "..mm..",
+      ".m.mm.",
+      "..a...",
+      "aaaaaa",
+      ".aaaa.",
+      "......"
+    ]
+  }
+}

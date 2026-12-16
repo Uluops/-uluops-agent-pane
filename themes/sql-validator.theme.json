@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "sql-validator",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "sql-validator"
+  },
+  "display": {
+    "title": "SQL"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0e1424",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e0e8f8",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#4a8cf0",
+      "ansi256": 68,
+      "ansi16": "bright_blue"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#626979",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "Q",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".aaaa.",
+      "aaaaaa",
+      "a....a",
+      "aaaaaa",
+      "a....a",
+      "aaaaaa"
+    ]
+  }
+}

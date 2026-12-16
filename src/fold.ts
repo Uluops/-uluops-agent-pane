@@ -8,6 +8,7 @@
 import { isDoc, type Doc } from './gate.js';
 import { count, FILE_TOOLS, HANDBACK, NAMES_A_MODEL, type PaneEvent } from './normalize.js';
 import { SEVERITIES, type Severity } from './severity.js';
+import { PROFILES } from './shipped.js';
 import { spread } from './spread.js';
 import { SOURCES, type Source } from './words.js';
 
@@ -447,10 +448,21 @@ function spawnedFacts(agent: AgentFacts, data: Doc): AgentFacts {
   const { name, ...rest } = docOf(data, 'agent');
   const known = agent.identity['name'] !== '?';
   const task = Object.hasOwn(data, 'task_summary') ? { task_summary: data['task_summary'] } : {};
-  return {
-    ...agent,
-    identity: { ...agent.identity, ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task },
-  };
+  const identity: Doc = { ...agent.identity, ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task };
+  return { ...agent, identity: withProfile(identity) };
+}
+
+/** D328: the identity with `agent_type` and `profile` filled from `profiles.json` for its name, each only where the
+ *  start record carried none (the event contract's own fields, §4, which an adapter that knows them may set). One
+ *  join in `fold`, so both front ends join alike. A `Map` lookup, so a name like `__proto__` joins nothing. A name
+ *  is a claim, not a proof (§8.4.1). */
+export function withProfile(identity: Doc): Doc {
+  const name = identity['name'];
+  const row = typeof name === 'string' ? PROFILES.get(name) : undefined;
+  if (row === undefined) return identity;
+  const type = Object.hasOwn(identity, 'agent_type') ? {} : { agent_type: row.agent_type };
+  const profile = Object.hasOwn(identity, 'profile') || row.profile === undefined ? {} : { profile: row.profile };
+  return { ...identity, ...type, ...profile };
 }
 
 function tokenFacts(agent: AgentFacts, data: Doc, t: number): AgentFacts {

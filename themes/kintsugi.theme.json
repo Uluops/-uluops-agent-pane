@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "kintsugi",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "kintsugi"
+  },
+  "display": {
+    "title": "Kintsugi"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0e1620",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#dfe8f0",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#5a9fd6",
+      "ansi256": 74,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#626a73",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "U",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "......",
+      "aamaaa",
+      ".amaa.",
+      ".aama.",
+      "..aa..",
+      "......"
+    ]
+  }
+}

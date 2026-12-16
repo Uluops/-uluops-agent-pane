@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "ubuntu",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "ubuntu"
+  },
+  "display": {
+    "title": "Ubuntu"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1a110e",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f4e6de",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#f08a5d",
+      "ansi256": 209,
+      "ansi16": "red"
+    },
+    "alert": {
+      "truecolor": "#f0b040",
+      "ansi256": 215,
+      "ansi16": "yellow"
+    },
+    "muted": {
+      "truecolor": "#716661",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": ":",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "..aa..",
+      ".iaai.",
+      ".i..i.",
+      "aaiiaa",
+      "aa..aa",
+      "......"
+    ]
+  }
+}

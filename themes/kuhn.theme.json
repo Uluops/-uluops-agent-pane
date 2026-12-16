@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "kuhn",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "kuhn"
+  },
+  "display": {
+    "title": "Kuhn"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#eef0f4",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#1c2230",
+      "ansi256": 235,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#3b5fc0",
+      "ansi256": 61,
+      "ansi16": "bright_blue"
+    },
+    "alert": {
+      "truecolor": "#c0392b",
+      "ansi256": 124,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#6c7484",
+      "ansi256": 243,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "K",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "iiii..",
+      "i..i..",
+      "i.aaaa",
+      "iia..a",
+      "..a..a",
+      "..aaaa"
+    ]
+  }
+}

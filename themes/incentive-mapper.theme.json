@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "incentive-mapper",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "incentive-mapper"
+  },
+  "display": {
+    "title": "Incentive Mapper"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1a1608",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f2ecd0",
+      "ansi256": 230,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#e8c22a",
+      "ansi256": 178,
+      "ansi16": "yellow"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#706c58",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "$",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "......",
+      ".....a",
+      "...a.a",
+      "...a.a",
+      ".a.a.a",
+      "iiiiii"
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "machiavelli",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "machiavelli"
+  },
+  "display": {
+    "title": "Machiavelli"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1a1010",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f2e4e0",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#d0443a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "alert": {
+      "truecolor": "#f0b040",
+      "ansi256": 215,
+      "ansi16": "yellow"
+    },
+    "muted": {
+      "truecolor": "#706563",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "M",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "......",
+      "a.a.a.",
+      "aaaaaa",
+      "amaama",
+      "aaaaaa",
+      "......"
+    ]
+  }
+}

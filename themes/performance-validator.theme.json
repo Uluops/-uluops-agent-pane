@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "performance-validator",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "performance-validator"
+  },
+  "display": {
+    "title": "Performance"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0c1a1a",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#def2ee",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#2ed0b0",
+      "ansi256": 43,
+      "ansi16": "cyan"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#60706f",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "P",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".aaaa.",
+      "a....a",
+      "a...ia",
+      "a..i.a",
+      "..i...",
+      "......"
+    ]
+  }
+}

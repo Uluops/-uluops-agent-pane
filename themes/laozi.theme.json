@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "laozi",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "laozi"
+  },
+  "display": {
+    "title": "Laozi"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#efede6",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#22262a",
+      "ansi256": 235,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#3d6b78",
+      "ansi256": 66,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#c0392b",
+      "ansi256": 124,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#7a8084",
+      "ansi256": 244,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "L",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      ".aaaa.",
+      "a.aa.a",
+      "aa..aa",
+      "aa..aa",
+      "a.aa.a",
+      ".aaaa."
+    ]
+  }
+}

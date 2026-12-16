@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "husserl",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "husserl"
+  },
+  "display": {
+    "title": "Husserl"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1a1218",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f0e4ec",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#d08cb0",
+      "ansi256": 175,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#70666d",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "[",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "aa..aa",
+      "a....a",
+      "a.ii.a",
+      "a.ii.a",
+      "a....a",
+      "aa..aa"
+    ]
+  }
+}

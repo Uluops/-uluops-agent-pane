@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "embodiment-lens",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "embodiment-lens"
+  },
+  "display": {
+    "title": "Embodiment"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1c1214",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f4e6e8",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#ef8a8a",
+      "ansi256": 210,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#f0b040",
+      "ansi256": 215,
+      "ansi16": "yellow"
+    },
+    "muted": {
+      "truecolor": "#726769",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "]",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "iiiii.",
+      "iaa.i.",
+      "iaa.ii",
+      "iaa.ii",
+      "iaa.i.",
+      "iiiii."
+    ]
+  }
+}

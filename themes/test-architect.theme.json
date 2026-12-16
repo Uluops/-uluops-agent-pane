@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "test-architect",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "test-architect"
+  },
+  "display": {
+    "title": "Test Architect"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0f1719",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e0eef0",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#41c7c7",
+      "ansi256": 80,
+      "ansi16": "cyan"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#636d6f",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "t",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "..ii..",
+      "..aa..",
+      ".a..a.",
+      "a....a",
+      "aaaaaa",
+      ".aaaa."
+    ]
+  }
+}

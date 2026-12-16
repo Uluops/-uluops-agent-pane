@@ -219,10 +219,12 @@ test('nothing is overridden across sources: each folder is its own', () => {
 });
 
 test('the package\'s own folder overrides nothing, so no release puts the notice on every screen', () => {
-  // Read where cli.ts reads it. The package ships no themes until U20, so this binds from then.
+  // Read where cli.ts reads it. Since U20a-1 the folder holds the sprite studio's 57 (D326), so this binds.
   const shipped = loadThemes(fileURLToPath(new URL('themes/', root)), { source: 'shipped' });
+  assert.equal(shipped.themes.length, 57, 'not vacuous: the shipped folder loads');
   assert.deepEqual(shipped.overridden, []);
   assert.deepEqual(shipped.skipped, []);
+  assert.deepEqual(shipped.dropped, []);
 });
 
 test('every source\'s skips are named and its overrides counted together, skips first', () => {

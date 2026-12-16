@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "assumption-excavator",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "assumption-excavator"
+  },
+  "display": {
+    "title": "Assumption Excavator"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#191510",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f0e8da",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#d4a24c",
+      "ansi256": 179,
+      "ansi16": "yellow"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#6f6961",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "J",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "..i...",
+      "..i...",
+      "..i...",
+      ".aaa..",
+      ".aaa..",
+      "..a..."
+    ]
+  }
+}

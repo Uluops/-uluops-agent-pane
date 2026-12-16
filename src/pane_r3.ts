@@ -17,6 +17,7 @@
 //   - Colour. A cell's style is `styleOf` at `truecolor`, passed as hex: the host reduces hex to its own depth
 //     (R3-0) and a named colour would be the host theme's, so §8.8's state table survives as written.
 import { ARCHETYPES } from './archetypes.js';
+import { SHIPPED_THEMES } from './shipped.js';
 import { askEvents, type Asks } from './asks.js';
 import { heldView, type HeldBody } from './body.js';
 import { cells } from './cells.js';
@@ -227,12 +228,15 @@ export function heldBodies(held: Held, facts: Facts, open: string | null | undef
   return new Map([[open, heldView(body, stopped, asked)]]);
 }
 
+/** D327: the package's themes, as R1 loads them from `themes/`. The person's own folder is a later row. */
+const SHIPPED_CANDIDATES = SHIPPED_THEMES.map((theme) => ({ source: 'shipped' as const, theme }));
+
 /** The pane's one frame: R1's `frame()` over the held facts, with the terminal's layout and archetypes. */
 export function paneFrame(held: Held, seat: Seat): Frame {
   const facts = foldAll(NO_FACTS, heldEvents(held));
   // `keys: false`: the view line's key hints are the terminal's; the pane's keys are its Buttons (D321).
   const status = { session: seat.session, label: seat.label, replaying: false, notices: heldNotices(held), keys: false };
-  const looks = { layout: DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES };
+  const looks = { layout: DEFAULT_LAYOUT, themes: SHIPPED_CANDIDATES, archetypes: ARCHETYPES };
   return frame(facts, heldHealth(held), seat.now, seat.viewport, seat.ui, status, looks, heldBodies(held, facts, seat.ui.selected, seat.now));
 }
 

@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "marx",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "marx"
+  },
+  "display": {
+    "title": "Marx"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#efe7dc",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#2a1714",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#b33a2a",
+      "ansi256": 88,
+      "ansi16": "red"
+    },
+    "alert": {
+      "truecolor": "#c0392b",
+      "ansi256": 124,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#7d6a64",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "G",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "a.aa.a",
+      ".aaaa.",
+      "aa..aa",
+      "aa..aa",
+      ".aaaa.",
+      "a.aa.a"
+    ]
+  }
+}

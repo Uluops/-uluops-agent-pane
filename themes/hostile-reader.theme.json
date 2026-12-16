@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "hostile-reader",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "hostile-reader"
+  },
+  "display": {
+    "title": "Hostile Reader"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1a0b0e",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f4e0e4",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#ff3d5a",
+      "ansi256": 197,
+      "ansi16": "red"
+    },
+    "alert": {
+      "truecolor": "#f0b040",
+      "ansi256": 215,
+      "ansi16": "yellow"
+    },
+    "muted": {
+      "truecolor": "#716064",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "H",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "a.a.a.",
+      "aaaaaa",
+      "a.ii.a",
+      "aaaaaa",
+      ".a.a.a",
+      "a....."
+    ]
+  }
+}

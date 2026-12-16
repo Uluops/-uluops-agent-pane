@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "hume",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "hume"
+  },
+  "display": {
+    "title": "Hume"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1a1410",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f0e6da",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#e8812f",
+      "ansi256": 166,
+      "ansi16": "red"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#706861",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "*",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "..a...",
+      "..aa..",
+      ".aaa..",
+      ".amaa.",
+      "aammaa",
+      ".aaaa."
+    ]
+  }
+}

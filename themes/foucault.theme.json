@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "foucault",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "foucault"
+  },
+  "display": {
+    "title": "Foucault"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0e1013",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e4e6ea",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#9fb4c8",
+      "ansi256": 110,
+      "ansi16": "white"
+    },
+    "alert": {
+      "truecolor": "#ff6f61",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#646669",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "e",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "......",
+      ".aaaa.",
+      "a.ii.a",
+      "a.ii.a",
+      ".aaaa.",
+      "......"
+    ]
+  }
+}

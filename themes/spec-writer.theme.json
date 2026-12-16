@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "spec-writer",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "spec-writer"
+  },
+  "display": {
+    "title": "Spec Writer"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#f2f0f7",
+      "ansi256": 255,
+      "ansi16": "white"
+    },
+    "ink": {
+      "truecolor": "#221d30",
+      "ansi256": 234,
+      "ansi16": "black"
+    },
+    "accent": {
+      "truecolor": "#6b4fd6",
+      "ansi256": 98,
+      "ansi16": "bright_blue"
+    },
+    "alert": {
+      "truecolor": "#c0392b",
+      "ansi256": 124,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#77708a",
+      "ansi256": 60,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "/",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "....aa",
+      "...aaa",
+      "..aaa.",
+      ".aaa..",
+      "ia....",
+      "i.iiii"
+    ]
+  }
+}

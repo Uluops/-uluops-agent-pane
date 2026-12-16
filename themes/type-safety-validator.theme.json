@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "type-safety-validator",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "type-safety-validator"
+  },
+  "display": {
+    "title": "Type Safety"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0e1626",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e0e9f8",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#3178c6",
+      "ansi256": 32,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#626a7a",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "T",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "aaaaaa",
+      "aaaaaa",
+      "..aa..",
+      "..aa..",
+      "..aa..",
+      ".iiii."
+    ]
+  }
+}

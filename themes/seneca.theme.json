@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "seneca",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "seneca"
+  },
+  "display": {
+    "title": "Seneca"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1a1512",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f0e6da",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#c89a5c",
+      "ansi256": 179,
+      "ansi16": "bright_black"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#706962",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "S",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "aaaaaa",
+      ".a..a.",
+      "..aa..",
+      "..aa..",
+      ".aiia.",
+      "aaaaaa"
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "plato",
+  "theme_version": "0.1.0",
+  "agent": {
+    "profile": "plato"
+  },
+  "display": {
+    "title": "Plato"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#0f1320",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#e4e8f6",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#e8c86a",
+      "ansi256": 222,
+      "ansi16": "yellow"
+    },
+    "alert": {
+      "truecolor": "#e8574a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "muted": {
+      "truecolor": "#646876",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "p",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "..aa..",
+      ".aaaa.",
+      "......",
+      ".iiii.",
+      "i....i",
+      "i....i"
+    ]
+  }
+}

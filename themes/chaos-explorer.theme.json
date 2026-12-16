@@ -1,0 +1,55 @@
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "chaos-explorer",
+  "theme_version": "0.1.0",
+  "agent": {
+    "name": "chaos-explorer"
+  },
+  "display": {
+    "title": "Chaos"
+  },
+  "palette": {
+    "ground": {
+      "truecolor": "#1e0f0c",
+      "ansi256": 233,
+      "ansi16": "black"
+    },
+    "ink": {
+      "truecolor": "#f4e4de",
+      "ansi256": 254,
+      "ansi16": "white"
+    },
+    "accent": {
+      "truecolor": "#f05a3a",
+      "ansi256": 203,
+      "ansi16": "red"
+    },
+    "alert": {
+      "truecolor": "#f0c040",
+      "ansi256": 221,
+      "ansi16": "yellow"
+    },
+    "muted": {
+      "truecolor": "#746460",
+      "ansi256": 242,
+      "ansi16": "bright_black"
+    }
+  },
+  "sprite": {
+    "glyph": "X",
+    "legend": {
+      ".": "transparent",
+      "a": "accent",
+      "i": "ink",
+      "m": "muted"
+    },
+    "emblem": [
+      "...a..",
+      "a.aaa.",
+      ".aaaaa",
+      "aaaaa.",
+      ".aaa.a",
+      "..a..."
+    ]
+  }
+}

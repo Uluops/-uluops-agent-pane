@@ -64,6 +64,8 @@ const WORDS = 'src/words.ts';
 const THEMES = 'src/themes.ts';
 const INIT = 'src/init.ts';
 const CHECK = 'src/check.ts';
+// U20a-1: the shipped data (D326 to D328).
+const ARCHETYPES_TS = 'src/archetypes.ts';
 const PREVIEW = 'src/preview.ts';
 const VERSIONS = 'src/versions.ts';
 const TABLE = 'src/table.ts';
@@ -8695,4 +8697,16 @@ function count(value: number): string {
   { file: SPOOL, name: `run #48 F3: the pane's file is aged alone, not with its session`, from: `nowMs - (sessionTime(panes, id) ?? lstatSync(join(root, entry.name)).mtimeMs) < olderThanMs`, to: `nowMs - lstatSync(join(root, entry.name)).mtimeMs < olderThanMs` },
   { file: PANE_R3, name: `run #48 P4: a lost ask is not said`, from: "    ...(lost > 0 ? [{ kind: 'source', text: `${lost} ask${lost === 1 ? '' : 's'} lost` }] : []),\n", to: `` },
   { file: PANE_R3, name: `run #48 F2: no data root says nothing`, from: `    'no-data': 'spool-r3 not written: run agent-pane once',\n`, to: `` },
+  // U20a-1: the shipped data (spec D326 to D328).
+  { file: FOLD, name: `U20a-1 D328: the start record is not joined to profiles.json`, from: `  return { ...agent, identity: withProfile(identity) };`, to: `  return { ...agent, identity };` },
+  { file: FOLD, name: `U20a-1 D328: the join overwrites the start record's own fields`, from: `  const type = Object.hasOwn(identity, 'agent_type') ? {} : { agent_type: row.agent_type };`, to: `  const type = { agent_type: row.agent_type };` },
+  { file: FOLD, name: `U20a-1 D328: the join drops the profile`, from: `  const profile = Object.hasOwn(identity, 'profile') || row.profile === undefined ? {} : { profile: row.profile };`, to: `  const profile = {};` },
+  { file: FOLD, name: `U20a-1 D328: the join reads through the prototype`, from: `  const row = typeof name === 'string' ? PROFILES.get(name) : undefined;`, to: `  const row = typeof name === 'string' ? (Object.fromEntries(PROFILES) as Record<string, (typeof PROFILES extends ReadonlyMap<string, infer P> ? P : never) | undefined>)[name] : undefined;` },
+  { file: PANE_R3, name: `U20a-1 D327: the in-session pane draws no shipped theme`, from: `themes: SHIPPED_CANDIDATES, archetypes: ARCHETYPES };`, to: `themes: [], archetypes: ARCHETYPES };` },
+  { file: ARCHETYPES_TS, name: `U20a-1 D326: only the default archetype binds`, from: `  [...BODIES.keys()].map(`, to: `  [...BODIES.keys()].filter((type) => type === 'default').map(` },
+  { file: CHECK, name: `U20a-1 D292: validate says nothing of the rung`, from: `    lines.push(bindLine(checked.theme));
+`, to: `` },
+  { file: CHECK, name: `U20a-1 D292: a known name reads as unknown`, from: `    return row === undefined
+`, to: `    return row !== null
+` },
 ];
