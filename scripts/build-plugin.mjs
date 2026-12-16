@@ -14,7 +14,7 @@
 //   - a dynamic `import()` (a module holding one does not load at all);
 //   - a reference to a global the hooks runtime does not have (`Buffer`, `process`, `setTimeout`,
 //     `console`, `require`), found by type-checking the closure's `.js` against ECMAScript plus the
-//     engine's own declarations as pinned in `plugin/engine-types/` (R3-6; their `declare global` block is
+//     engine's own declarations as pinned in `engine-types/` (R3-6; their `declare global` block is
 //     the runtime's globals, so nothing here restates them) and keeping only the diagnostics
 //     that say a name is undeclared. Limit: a global read as a property of `globalThis`
 //     (`globalThis.process`) is not a name, and the JS checker lets it pass; tested, not caught.
@@ -28,9 +28,9 @@ import ts from 'typescript';
 
 const ENTRIES = ['frame', 'adapter_a', 'catch_up', 'pane_r3', 'press'];
 const HERE = dirname(fileURLToPath(import.meta.url));
-// The pinned engine declarations, every `.d.ts` under `plugin/engine-types/` (one file when pinned from the
+// The pinned engine declarations, every `.d.ts` under `engine-types/` (one file when pinned from the
 // bundled copy, two when pinned from a loaded plugin's folder: see `scripts/engine-types.mjs`).
-const PIN = join(HERE, '..', 'plugin', 'engine-types');
+const PIN = join(HERE, '..', 'engine-types');
 const GLOBALS = readdirSync(PIN, { recursive: true }).filter((f) => String(f).endsWith('.d.ts')).map((f) => join(PIN, String(f))).sort();
 // Matched on the message, not a code list: the checker says "Cannot find name" under at least eleven
 // codes (2304, 2552, 2580-2585, 2591-2593), and a list missed `console`'s 2584 on the first run.

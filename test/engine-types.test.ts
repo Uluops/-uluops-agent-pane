@@ -16,14 +16,14 @@ type EngineTypes = {
 };
 
 const root = new URL('../../', import.meta.url).pathname;
-const pin = join(root, 'plugin', 'engine-types');
+const pin = join(root, 'engine-types');
 const load = async (): Promise<EngineTypes> => (await import(new URL('scripts/engine-types.mjs', new URL('../../', import.meta.url)).href)) as EngineTypes;
 const pinned = (): string[] => readdirSync(pin, { recursive: true }).map(String).filter((f) => f.endsWith('.d.ts')).map((f) => join(pin, f));
 
 test('R3-6: the pin names one build on every file, read from the files themselves', async () => {
   const { versionOf } = await load();
   const files = pinned();
-  assert.ok(files.length > 0, 'plugin/engine-types holds no declarations');
+  assert.ok(files.length > 0, 'engine-types/ holds no declarations');
   assert.match(versionOf(files), /^\d+\.\d+\.\d+$/);
 });
 

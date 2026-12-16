@@ -13,6 +13,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Consumer review run #49 fixes on R3-6** (tracker `-uluops-agent-pane` run #49, `pipelines:consumer-validate` 1.3.1).
+  - *README.* Status no longer lists the in-session pane under "Not yet" (docs F, dx, bored-observer) and is split into
+    the two front ends; the theme detail it repeated is left to Themes. Quickstart points to the plugin. Install >
+    In a Claude Code session now says how to use the pane (keys, `⏸`, the one file it writes and that it needs the
+    data folder `agent-pane` makes), how to update and remove it and its marketplace, the marketplace's name, and
+    that both channels say `0.0.0` before the first publish. The compatibility line no longer claims "a later build
+    its types still check against": a newer build is only type-checked, on the building machine (EPI-OVR).
+  - *The engine-types pin moved to `engine-types/`*, beside `plugin/`: a marketplace install copies `plugin/` whole,
+    and the 848 KB declarations are no use to an installer. The plugin's tests (60 KB) stay, since
+    `claude plugin test` reads them from the plugin.
+  - *The plugin carries `LICENSE`* (held equal to the repository's by `test/plugin-license.test.ts`), and its manifest
+    names `license`, `repository` and `keywords`. `package.json` gains `keywords`.
+  - *A missing or stale core says how to fix it.* `typecheck:plugin` refuses a missing `plugin/hooks/core/` with
+    "run npm run build:plugin"; the freshness test names missing, extra and stale files with the same fix.
+  - *`prepublishOnly` runs `check:engine --strict`*, so a publish cannot pass without checking the installed build.
+
 - **R3-6: the in-session pane ships** (spec §11.1; Alex's rulings 2026-12-15).
   - *A marketplace in this repository.* `.claude-plugin/marketplace.json` lists `agent-pane` at `./plugin`, so
     `/plugin install agent-pane --marketplace Uluops/-uluops-agent-pane` installs it. The repository is private:

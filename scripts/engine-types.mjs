@@ -4,7 +4,7 @@
 //
 // Why a pin: the engine writes its declarations beside a plugin only when it loads one
 // (`plugin/.claude-plugin/types/`, ignored by git), so before R3-6 a fresh clone could not type-check the
-// plugin at all (review run #48, F20). `plugin/engine-types/` holds the declarations of one build, and
+// plugin at all (review run #48, F20). `engine-types/` holds the declarations of one build, and
 // `plugin/tsconfig.json` type-checks `hooks/`, `types/` and `tests/` against them; `build-plugin.mjs`
 // takes the runtime's globals from the same files. The pinned version is read from the files' own first
 // line (`// Written by Claude Code X.`), never typed anywhere else.
@@ -21,7 +21,7 @@
 //             or no `claude` / no types for the installed build (said; `--strict` makes these two exit 1)
 //     exit 1  the plugin does not type-check against the installed build's types (errors printed)
 //   node scripts/engine-types.mjs pin
-//     replaces `plugin/engine-types/` with the installed build's types, then type-checks the plugin
+//     replaces `engine-types/` with the installed build's types, then type-checks the plugin
 //     against them; exit 1 (nothing replaced) when it cannot find them or the check fails.
 //
 // Limit: the MCP declarations a loaded plugin's folder holds (`claude-code-mcp/`) are this machine's
@@ -34,7 +34,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN = join(ROOT, 'plugin');
-const PIN = join(PLUGIN, 'engine-types');
+// Beside the plugin, not in it: a marketplace install copies `plugin/` whole, and installers need no types
+// (review run #49).
+const PIN = join(ROOT, 'engine-types');
 const LAID = join(PLUGIN, '.claude-plugin', 'types');
 const TSC = join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 const WRITTEN_BY = /^\/\/ Written by Claude Code (\d+\.\d+\.\d+)\./;
@@ -104,7 +106,7 @@ export function typecheckAgainst(files) {
     const config = join(scratch, 'tsconfig.json');
     writeFileSync(config, JSON.stringify({
       compilerOptions: own.compilerOptions,
-      include: [...files, ...own.include.filter((d) => d !== 'engine-types').map((d) => join(PLUGIN, d))],
+      include: [...files, ...own.include.filter((d) => d !== '../engine-types').map((d) => join(PLUGIN, d))],
     }));
     // tsc turns on Node's compile cache, which writes `node-compile-cache/` into the temp folder and leaves it.
     const env = { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' };
