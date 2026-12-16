@@ -147,6 +147,13 @@ export const TERMINAL = '#1e1e1e';
  *  under it (Alex's reading, D262, 2026-11-24); the terminal's default foreground is the one 16-colour
  *  value every terminal theme keeps legible. */
 export const GREY = { truecolor: '#8a8a8a', ansi256: 245, ansi16: 'bright_black' };
+/** A sprite's roles on the terminal's background, where a pane has no ground to draw on (U20a-2). A half-block
+ *  cell whose halves differ needs both as colours, so ink can't be left to the terminal as a word's is: it is
+ *  the state table's light ink. `alert` is the sprite's own (an error body), held to 3:1 on the terminal by a
+ *  test. At 16 colours a muted body is `bright_black`, unlike a muted word (D262): a done body may dim to
+ *  nothing under a terminal theme, and the state cell beside it still says done. */
+export const SPRITE_INK = { truecolor: '#e6e6e6', ansi256: 254, ansi16: 'white' };
+export const SPRITE_ALERT = { truecolor: '#ff5f57', ansi256: 203, ansi16: 'bright_red' };
 /** A ground whose luminance is over this is light, and is drawn in the terminal's own colours on a dark
  *  terminal (D238). */
 export const LIGHT = 0.4;
@@ -241,6 +248,8 @@ export function styleOf(mark, depth) {
         return Object.hasOwn(STATE_STYLE, mark.state) ? STATE_STYLE[mark.state] : {};
     if (depth === 'none')
         return {};
+    if ('halves' in mark)
+        return spriteStyle(mark, depth);
     // Weight, or the unpainted grey: the dashboard has no palette to draw a colour from (DB-48, DB-104). At 16
     // colours there is no grey, so muted is the terminal's own ink there, as an unpainted pane's is (D262).
     if ('emphasis' in mark)
@@ -263,6 +272,37 @@ export function styleOf(mark, depth) {
     const fg = mark.role === 'muted' ? grey : mark.role === 'accent' ? accent : mark.role === 'cursor' ? (accent ?? grey) : undefined;
     return fg === undefined ? {} : { fg };
 }
+/**
+ * A sprite cell's colours (§8.7, U20a-2). The painter picked its character from its halves: one half set draws
+ * `▀` or `▄` in that half's colour, both in one role `█`, two roles `▀` with the bottom's as the background.
+ * A grounded pane draws each role from its palette (muted as ink at 16 colours, D264) and an empty half on its
+ * ground; elsewhere the roles take {@link SPRITE_INK}, {@link GREY}, the accent where it is kept (else ink), and
+ * {@link SPRITE_ALERT}, and an empty half shows the terminal.
+ */
+function spriteStyle({ halves, paint }, depth) {
+    const { palette, grounded } = paint;
+    const colour = (role) => {
+        if (palette !== null && grounded) {
+            return role === 'ink' ? palette.ink : role === 'muted' ? (depth === 'ansi16' ? palette.ink : palette.muted) : role === 'accent' ? palette.accent : palette.alert;
+        }
+        if (role === 'muted')
+            return GREY;
+        if (role === 'alert')
+            return SPRITE_ALERT;
+        return role === 'accent' && palette !== null && palette.kept[depth] ? palette.accent : SPRITE_INK;
+    };
+    const front = halves.top ?? halves.bottom;
+    if (front === null)
+        return grounded && palette !== null ? { bg: palette.ground } : {};
+    const split = halves.top !== null && halves.bottom !== null && halves.top !== halves.bottom;
+    const back = split ? colour(halves.bottom) : grounded && palette !== null ? palette.ground : undefined;
+    return back === undefined ? { fg: colour(front) } : { fg: colour(front), bg: back };
+}
+/** The character a sprite cell draws with no colour: a cell whose halves are both set is whole, since `▀` over
+ *  a background can't show its lower half at `none`. Any other cell draws as written. */
+function plainChar(char, mark) {
+    return mark !== null && 'halves' in mark && mark.halves.top !== null && mark.halves.bottom !== null ? '█' : char;
+}
 /** One row of cells and the mark of each, as `compose` leaves it, to one line of terminal output. Every
  *  line ends in the default style, so clearing to its end can't paint a ground across the screen. */
 export function render(chars, marks, depth) {
@@ -280,7 +320,7 @@ export function render(chars, marks, depth) {
             out += open === '' ? want : RESET + want;
             open = want;
         }
-        out += chars[at];
+        out += depth === 'none' ? plainChar(chars[at], mark) : chars[at];
     }
     return open === '' ? out : out + RESET;
 }

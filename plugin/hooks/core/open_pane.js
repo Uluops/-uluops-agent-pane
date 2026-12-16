@@ -1,5 +1,6 @@
 // The open pane's header, laid out as mockup q8d H (recorder spec §6.3, D183, D221): the 12×6 sprite
-// space at the left with the glyph in its corner (D192), and beside it a column of rows: identity, the
+// at the left (D192's space; drawn from U20a-2, D328: the agent's archetype body, the bound theme's emblem,
+// coloured by mood, §8.7), and beside it a column of rows: identity, the
 // lead, the task, the counts, the action, the tally and the meter. Which rows exist is decided by the
 // width, the state and the facts that have arrived, never by a value's width, so the band below starts
 // on the same row while a live agent's numbers grow (Alex 2026-11-21: rows follow state). Below
@@ -12,13 +13,15 @@
 // `BESIDE`'s `card` regions, then the tally and the outcome under it, and the strip `paint` pins below.
 import { count, DEFAULT_LABELS, specWord, } from './apply_layout.js';
 import { cells, duration, DURATION_CELLS, fit, wrap } from './cells.js';
+import { BODIES } from './shipped.js';
+import { sprite } from './sprite.js';
 import { activityParts, BAR_FLOOR, bar, bodyLines, cacheRead, caption, countersFull, doing, findingsLines, GAP, headLines, fitLine, INDENT, join, leadText, ledgerLines, legendPart, marked, meterLines, modelPart, sourced, stated, STATE_RESERVE, tallyText, TITLE_FLOOR, verdictText, whole, who, } from './regions.js';
 import { COUNT_WORDS } from './words.js';
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export const H_TIER = 'focus';
 /** The tier q9 D's card draws at (§6.8). */
 export const CARD_TIER = 'card';
-/** The sprite's space, kept before U20 with the glyph in its corner (D192), and the gap after it. */
+/** The sprite's space (D192), where the sprite draws (U20a-2), and the gap after it. */
 export const SPRITE_COLS = 12;
 export const SPRITE_ROWS = 6;
 /** Where the header's column starts: the space and two cells. Row 1's spans are shifted by it. */
@@ -75,20 +78,37 @@ function stateCell(header, room = STATE_RESERVE) {
     const aged = age === null ? shown : `${shown} ${age}`;
     return cells(aged) <= room ? aged : shown;
 }
-/** A column beside the sprite's space: each row prefixed by its row of the space, the glyph in its corner
- *  (D192), the space kept six rows tall. A styled row's spans move with it. The glyph takes the accent on
- *  the open pane and the card alike (recorder spec §7.6). */
-function besideSprite(column, glyph) {
+/** The sprite's six rows of twelve cells (§8.7, D328): the body of the agent's archetype (`default`'s when it has
+ *  none, or none the package ships), the bound theme's emblem over it, the body's role by mood. Each cell's
+ *  character is chosen from its halves: one set draws `▀` or `▄`, both in one role `█`, two roles `▀` with the
+ *  lower half's colour behind it (`styleOf`), so an emblem's edge keeps both colours. */
+export function spriteLines(header) {
+    const body = (header.body !== null ? BODIES.get(header.body) : undefined) ?? BODIES.get('default') ?? [];
+    const drawn = sprite(body, header.emblem, header.sprite.mood, header.sprite.second);
+    return drawn.cells.map((row) => {
+        let text = '';
+        const spans = [];
+        row.forEach(({ top, bottom }, x) => {
+            text += top === null ? (bottom === null ? ' ' : '▄') : bottom === null || bottom !== top ? '▀' : '█';
+            if (top !== null || bottom !== null)
+                spans.push({ at: x, cells: 1, mark: { halves: { top, bottom } } });
+        });
+        return { text, spans };
+    });
+}
+/** A column beside the sprite: each row prefixed by its row of the sprite (D192's space, six rows tall), the
+ *  column starting at `COLUMN_AT` on every row so the sprite never moves. A styled row's spans move with it. */
+function besideSprite(column, header) {
+    const art = spriteLines(header);
     const lines = [];
     for (let row = 0; row < Math.max(SPRITE_ROWS, column.length); row += 1) {
-        const mark = row === 0 && glyph !== null ? glyph : '';
-        const head = marked(mark, 'accent');
+        const head = art[row] ?? { text: ' '.repeat(SPRITE_COLS), spans: [] };
         const line = column[row];
-        // An empty row, plain or styled, draws the sprite's cell alone, with no padding after it (run #31).
+        // An empty row draws the sprite's row alone, with no padding after it (run #31).
         if (line === undefined || (typeof line === 'string' ? line : line.text) === '')
-            lines.push(head);
+            lines.push(row < SPRITE_ROWS ? head : marked('', 'accent'));
         else
-            lines.push(join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], ''));
+            lines.push(join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(head.text))), line], ''));
     }
     return lines;
 }
@@ -222,7 +242,7 @@ export function openHead(tree, header, surface, look) {
                 : meterHead(meter, width),
         ];
     const column = [identity(header, width, surface), ...lead, ...task, ...activity, ...metered];
-    const lines = besideSprite(column, header.glyph);
+    const lines = besideSprite(column, header);
     return { lines, beside: new Set([...regions].filter((r) => tree.regions.some((n) => n.region === r))), barBeside, filesCounted: counts?.files === true };
 }
 /** The report rule (§6.6): `— REPORT — 9.1 kB · transcript · d0b24a59 —`. The id is never dropped: the
@@ -236,6 +256,34 @@ function reportRule(report, cap, width) {
     const rule = (cap, facts) => join([dash, ...(cap === null ? [] : [marked(cap, 'accent'), dash]), ...facts.flatMap((fact, n) => (n === 0 ? [fact] : [marked('·', 'muted'), fact])), dash], ' ');
     const tries = [rule(cap, [report.size, store, id]), rule(null, [report.size, store, id]), rule(null, [report.size, id]), rule(null, [id])];
     return tries.find((line) => cells(line.text) <= width) ?? join([id]);
+}
+/** The tier whose full header draws beside the sprite with today's text header as its column (§8.7, Alex
+ *  2026-12-16): the meter, findings, ledger and counters stay full under it, as before. */
+export const STANDARD_TIER = 'standard';
+/** `standard`'s header: the sprite, and beside it `headLines` in the column (title, version and state, the lead,
+ *  the name, the task), the glyph left to rows and tiles. Narrower than the card's floor, the text header alone,
+ *  so the state cell is never cut for the sprite. */
+export function standardHead(header, width) {
+    if (width < CARD_FLOOR)
+        return headLines(header, width);
+    const room = width - COLUMN_AT;
+    return besideSprite(headLines({ ...header, glyph: null }, room).map((line) => fitLine(line, room)), header);
+}
+/** The words a look rule names a source by (D293). */
+const SOURCE_WORDS = { user: 'your file', injected: 'injected', shipped: 'shipped' };
+/**
+ * The open pane's last line (D293): `— LOOK — socrates · by profile · shipped —`, or with no theme bound
+ * `— LOOK — default · no theme matched —`. Muted throughout. Narrow, the source goes first, then the rung, then
+ * the caption; the theme id is never cut, since a cut id names another theme.
+ */
+export function lookRule(look, width) {
+    const matched = look.rung !== null;
+    const id = matched ? look.theme_id : 'default';
+    const facts = matched
+        ? [[id, `by ${look.rung}`, ...(look.source === null ? [] : [SOURCE_WORDS[look.source]])], [id, `by ${look.rung}`], [id]]
+        : [[id, 'no theme matched'], [id]];
+    const tries = [...facts.map((f) => `— LOOK — ${f.join(' · ')} —`), `— ${id} —`, id];
+    return marked(tries.find((line) => cells(line) <= width) ?? id, 'muted');
 }
 /** The report once its agent has stopped (§6.6 done 5-7): the rule, the body under its label, then the
  *  theme's closing, so no theme text sits between the provenance and what it labels. With no report, the
@@ -355,7 +403,7 @@ export function cardHead(tree, header, surface) {
         task[1] ?? '',
         ...tree.regions.filter((r) => regions.has(r.region)).map((r) => line(r, room) ?? ''),
     ];
-    const lines = besideSprite(column, header.glyph);
+    const lines = besideSprite(column, header);
     const headed = lines.length;
     let action = null;
     for (const region of tree.regions) {

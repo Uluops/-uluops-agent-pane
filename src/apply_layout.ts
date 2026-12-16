@@ -12,7 +12,8 @@
 import type { Tier } from './arrange.js';
 import type { Signal, StopCause } from './derive.js';
 import type { FindingsState, PaneView, RecorderView } from './project.js';
-import type { Theme } from './resolve.js';
+import type { Binding, Theme } from './resolve.js';
+import type { Emblem } from './sprite.js';
 import { COUNT_WORDS, DEFAULT_LABELS as LABELS, SEVERITY_MARKS, STATE_MARKS, STATE_WORDS, STOPPED_WORDS, TAPE, type Source } from './words.js';
 
 type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report' | 'recorder';
@@ -44,6 +45,18 @@ export interface PaneContext {
   readonly tier: string;
   /** `2`, `3` … when agents share a name, from `ordinals` (a look proves a name, not a definition). */
   readonly ordinal?: number | null;
+  /** The whole second of the frame, for the `waiting` body's alternation (§8.7). Absent, 0. */
+  readonly second?: number;
+  /** How the theme was bound, for the open pane's look rule (D293). Absent, the rule says no theme matched. */
+  readonly bound?: Omit<Binding, 'theme'>;
+}
+
+/** The open pane's look rule's facts (D293): the theme's id, and the rung and source that bound it, or null
+ *  for both where no theme matched and `archetype/default` was the fall-back. */
+export interface LookNode {
+  readonly theme_id: string;
+  readonly rung: Binding['rung'];
+  readonly source: Binding['source'];
 }
 
 export interface HeaderNode {
@@ -69,8 +82,13 @@ export interface HeaderNode {
     readonly stop: StopCause | null;
     readonly age: string | null;
   };
-  readonly sprite: { readonly level: string; readonly mood: string };
+  readonly sprite: { readonly level: string; readonly mood: string; readonly second: number };
+  /** The archetype whose body draws (D328), from `agent_type`; null draws `default`'s. */
   readonly body: string | null;
+  /** The bound theme's emblem with its legend (§8.7); empty rows where it has none, as an archetype has, so the
+   *  header's shape never depends on the theme (D18). */
+  readonly emblem: Emblem;
+  readonly look: LookNode;
 }
 
 export interface TokenNode {
@@ -286,6 +304,20 @@ function label(layout: Layout, key: Labelled): string {
   return layout.labels?.[key] ?? DEFAULT_LABELS[key];
 }
 
+/** A theme's emblem rows and legend, when both are there in the shapes the validator admits (§8.7), else an
+ *  empty emblem. The renderer keeps only legend roles an emblem may paint, so a stray entry loses pixels. */
+const NO_EMBLEM: Emblem = Object.freeze({ rows: Object.freeze([]), legend: Object.freeze({}) });
+
+function emblemOf(theme: Theme): Emblem {
+  const sprite = theme.sprite as Record<string, unknown> | undefined;
+  const rows = sprite?.['emblem'];
+  const legend = sprite?.['legend'];
+  if (!Array.isArray(rows) || !rows.every((row) => typeof row === 'string')) return NO_EMBLEM;
+  if (legend === null || typeof legend !== 'object' || Array.isArray(legend)) return NO_EMBLEM;
+  const roles = Object.entries(legend).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+  return { rows: rows as string[], legend: Object.fromEntries(roles) };
+}
+
 function header(
   entry: RegionEntry,
   identity: PaneView['identity'],
@@ -293,6 +325,7 @@ function header(
   profile: Theme,
   plain: boolean,
   ordinal: number | null,
+  ctx: PaneContext,
 ): HeaderNode {
   const { signal } = status;
   const state = STATE[signal];
@@ -328,8 +361,10 @@ function header(
       // as `⏸ BLOCKED 7h` does (Alex 2026-11-23, d15).
       age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s) : null,
     },
-    sprite: { level: entry.sprite ?? 'small', mood: status.mood },
+    sprite: { level: entry.sprite ?? 'small', mood: status.mood, second: ctx.second ?? 0 },
     body: (identity['agent_type'] as string | undefined) ?? null,
+    emblem: emblemOf(profile),
+    look: { theme_id: profile.theme_id, rung: ctx.bound?.rung ?? null, source: ctx.bound?.source ?? null },
   };
 }
 
@@ -465,7 +500,7 @@ export function applyLayout(layout: Layout, view: PaneView, profile: Theme, ctx:
   const regions = entries.map((entry): RegionNode => {
     switch (entry.region) {
       case 'header':
-        return header(entry, view.identity, view.status, profile, layout.voice === false, ctx.ordinal ?? null);
+        return header(entry, view.identity, view.status, profile, layout.voice === false, ctx.ordinal ?? null, ctx);
       case 'token_meter':
         return tokens(entry, layout, view.tokens);
       case 'file_ledger':

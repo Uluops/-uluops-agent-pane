@@ -1,7 +1,8 @@
 import type { Tier } from './arrange.js';
 import type { Signal, StopCause } from './derive.js';
 import type { FindingsState, PaneView, RecorderView } from './project.js';
-import type { Theme } from './resolve.js';
+import type { Binding, Theme } from './resolve.js';
+import type { Emblem } from './sprite.js';
 import { type Source } from './words.js';
 type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report' | 'recorder';
 /** The band takes no caption: its lane words name it (recorder spec §4). */
@@ -28,6 +29,17 @@ export interface PaneContext {
     readonly tier: string;
     /** `2`, `3` … when agents share a name, from `ordinals` (a look proves a name, not a definition). */
     readonly ordinal?: number | null;
+    /** The whole second of the frame, for the `waiting` body's alternation (§8.7). Absent, 0. */
+    readonly second?: number;
+    /** How the theme was bound, for the open pane's look rule (D293). Absent, the rule says no theme matched. */
+    readonly bound?: Omit<Binding, 'theme'>;
+}
+/** The open pane's look rule's facts (D293): the theme's id, and the rung and source that bound it, or null
+ *  for both where no theme matched and `archetype/default` was the fall-back. */
+export interface LookNode {
+    readonly theme_id: string;
+    readonly rung: Binding['rung'];
+    readonly source: Binding['source'];
 }
 export interface HeaderNode {
     readonly region: 'header';
@@ -55,8 +67,14 @@ export interface HeaderNode {
     readonly sprite: {
         readonly level: string;
         readonly mood: string;
+        readonly second: number;
     };
+    /** The archetype whose body draws (D328), from `agent_type`; null draws `default`'s. */
     readonly body: string | null;
+    /** The bound theme's emblem with its legend (§8.7); empty rows where it has none, as an archetype has, so the
+     *  header's shape never depends on the theme (D18). */
+    readonly emblem: Emblem;
+    readonly look: LookNode;
 }
 export interface TokenNode {
     readonly region: 'token_meter';

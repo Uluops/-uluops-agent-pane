@@ -56,9 +56,9 @@ test('d12: the card at 36x13, 40x25 and the tier\'s widest: rows as §6.8, blank
     const { lines, bottom } = card(view, width, rows);
     const tag = `${width}x${rows}:\n${lines.join('\n')}`;
     assert.equal(lines.length, rows, tag);
-    // Rows 0-5: the glyph in the sprite's corner, and beside it the column from `COLUMN_AT`.
-    assert.ok(lines[0]?.startsWith('o '), tag);
-    for (const line of lines.slice(1, SPRITE_ROWS)) assert.ok(line.slice(0, COLUMN_AT).trim() === '', `the sprite's space is kept: ${tag}`);
+    // Rows 0-5: the sprite in its space (U20a-2), the gap blank, and beside it the column from `COLUMN_AT`.
+    for (const line of lines.slice(0, SPRITE_ROWS)) assert.match(line.slice(0, COLUMN_AT), /^[ ▀▄█]{12}( {2})?$/, `the sprite's space: ${tag}`);
+    assert.match(lines.slice(0, SPRITE_ROWS).join(''), /[▀▄█]/, `the sprite draws: ${tag}`);
     const [title, state, task0, task1, meter, found] = column(lines);
     assert.equal(title, 'socrates-analyst #2', tag);
     assert.equal(state, '● WORKING', tag);
@@ -178,7 +178,7 @@ test('under CARD_FLOOR a card is the stacked form, and the floor holds the state
   const under = card(view, CARD_FLOOR - 1, 11).lines;
   assert.ok(under[0]?.startsWith('o socrates-'), `stacked: the glyph before the title: ${under[0]}`);
   const at = card(view, CARD_FLOOR, 11).lines;
-  assert.ok(at[0]?.startsWith(`o${' '.repeat(COLUMN_AT - 1)}socrates-`), at[0]);
+  assert.match(at[0] ?? '', /^[ ▀▄█]{12} {2}socrates-/, at[0]);
   assert.equal(column(at)[1], '● WORKING');
 });
 
@@ -282,11 +282,13 @@ test('e9 (card): a task that wraps is ink on both rows; a title with no ordinal 
   assert.ok(head !== undefined);
   const title = head.text.slice(COLUMN_AT);
   assert.ok(!title.includes('#'), `no ordinal: ${head.text}`);
-  assert.equal(letters(head), `a${all('.', ' '.repeat(COLUMN_AT - 1))}${all('a', title)}`, 'the corner glyph and the whole title');
+  assert.equal(letters(head).slice(COLUMN_AT), all('a', title), 'the whole title in the accent');
+  assert.match(letters(head).slice(0, COLUMN_AT), /^[.p]{12}\.\.$/, 'the sprite\'s cells, then the gap, unmarked');
 });
 
 test('e9 (card): a themed card\'s state cell keeps its own mark, with no role beside it on its row', () => {
   const done = tweak({ status: { signal: 'done', stop: 'handback' } });
   const row = roleRow(done, 38, 1, nietzsche);
-  assert.equal(row, `${all('.', ' '.repeat(COLUMN_AT))}${all('s', '■ REVALUATION COMPLETE')}`);
+  assert.equal(row.slice(COLUMN_AT), all('s', '■ REVALUATION COMPLETE'));
+  assert.match(row.slice(0, COLUMN_AT), /^[.p]{12}\.\.$/, 'only sprite cells before it');
 });

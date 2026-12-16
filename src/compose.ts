@@ -9,7 +9,7 @@
 import type { Placement, Viewport } from './arrange.js';
 import { cells, fit } from './cells.js';
 import { clean } from './sanitize.js';
-import type { CellMark, CellRole, HeaderMark, HeaderSpan, Mark, PaneMark, PanePaint, Span } from './style.js';
+import type { CellMark, CellRole, Halves, HeaderMark, HeaderSpan, Mark, PaneMark, PanePaint, Span, SpriteMark } from './style.js';
 
 export interface PaintedPane extends Placement {
   readonly lines: readonly string[];
@@ -99,6 +99,16 @@ function settle(canvas: readonly Row[], marking: readonly Marks[], pane: Painted
     made.set(role, mark);
     return mark;
   };
+  // A sprite cell keeps its halves and takes the pane's paint, one mark per pair of halves (U20a-2).
+  const sprites = new Map<string, SpriteMark>();
+  const spriteOf = (halves: Halves): SpriteMark => {
+    const key = `${halves.top}|${halves.bottom}`;
+    const known = sprites.get(key);
+    if (known !== undefined) return known;
+    const mark = { halves, paint };
+    sprites.set(key, mark);
+    return mark;
+  };
   const selected = pane.id === cursor;
   const edge: CellRole = selected ? 'cursor' : 'muted';
   const bottom = top + pane.h - 1;
@@ -110,6 +120,10 @@ function settle(canvas: readonly Row[], marking: readonly Marks[], pane: Painted
     for (let x = Math.max(0, pane.x); x <= right && x < row.length; x += 1) {
       const mark = marks[x] ?? null;
       if (mark !== null && 'state' in mark) continue;
+      if (mark !== null && 'halves' in mark) {
+        if (!('paint' in mark) || mark.paint === undefined) marks[x] = spriteOf(mark.halves);
+        continue;
+      }
       let role: CellRole;
       if (mark !== null && 'role' in mark && !('paint' in mark)) role = mark.role;
       else if (pane.h === 1) role = selected && x === pane.x ? 'cursor' : 'ink';

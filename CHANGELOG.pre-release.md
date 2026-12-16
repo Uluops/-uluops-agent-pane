@@ -13,6 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Sprites drawn, and the look rule (U20a-2; spec §8.7, D139, D192, D293, D328).** Cards, `standard` panes and the open pane draw
+  the agent's sprite in D192's 12 × 6 space, where the glyph stood: its archetype's body (from `profiles.json`, D328;
+  `default`'s circle otherwise) with the bound theme's emblem, the body's role by mood (`waiting` alternating with
+  the frame's second). A new cell mark carries a sprite cell's two halves (`halves`), settled by `compose` with the
+  pane's paint, so a cell whose halves take two roles draws `▀` with the lower role behind it; under `NO_COLOR` that
+  cell draws `█`, keeping the shape. On the terminal's background, where ink is otherwise left to the terminal, a
+  sprite takes `SPRITE_INK` (the state table's light ink), `GREY`, a kept accent or ink, and its own
+  `SPRITE_ALERT`, held to 3:1 (xterm's plain red at 16 colours is not, so bright red). Both front ends draw it from
+  one change; R3's frame stays equal to R1's cell by cell. The open pane ends with `— LOOK — <theme> · by <rung> ·
+  <source> —` (D293): `resolve` gained `binding`, which says the rung and source. Calls of mine, for review: the
+  sprite replaces the glyph at cards, `standard` and the open pane (the glyph stays at rows and tiles; `standard`
+  sets its text header beside the sprite from the card's floor, Alex 2026-12-16, and below it keeps the text header); a muted body at 16 colours on the terminal is `bright_black`,
+  unlike a muted word (D262); `sprite.ts` is unchanged, so the studio's conformance check (SP15) still holds.
 - **Shipped themes, archetypes and `profiles.json` (U20a-1; spec D325 to D328, Alex 2026-12-15).** The sprite
   studio's P1e hand-off is package data, taken verbatim by `scripts/take-handoff.mjs` and held to its manifest
   (`sha256:85785ac4…a86a9`) by `test/shipped.test.ts`: `themes/` (57 themes, now in the tarball and loaded by

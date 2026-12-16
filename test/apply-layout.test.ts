@@ -132,7 +132,9 @@ test('a profile changes header values and nothing else (D18)', () => {
     const seen = tree(view, tier);
     for (const other of [rams, bare, nameless]) {
       const theirs = tree(view, tier, other);
-      assert.deepEqual(shape(theirs), shape(seen), `${tier}: structure depends on ${other.theme_id}`);
+      // The emblem is the theme's art, a value like its title: its rows and legend are the theme's (U20a-2).
+      const art = (t: PaneTree) => ({ ...t, regions: t.regions.map((r) => (r.region === 'header' ? { ...r, emblem: 'art' } : r)) });
+      assert.deepEqual(shape(art(theirs)), shape(art(seen)), `${tier}: structure depends on ${other.theme_id}`);
       assert.equal(dump(theirs.regions.slice(1)), dump(seen.regions.slice(1)), `${tier}: a data region depends on ${other.theme_id}`);
     }
     assert.ok(!('face' in (seen.regions[0] as object)), 'the header has no typeface');

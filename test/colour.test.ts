@@ -42,7 +42,7 @@ function slice(text: string, at: number, n: number): string {
   return out;
 }
 
-test('every pane marks exactly one state cell, in its tone, at every tier and width; every other span is a role', () => {
+test('every pane marks exactly one state cell, in its tone, at every tier and width; every other span is a role or a sprite cell', () => {
   let checked = 0;
   for (const signal of SIGNALS) {
     for (const tier of TIERS) {
@@ -58,8 +58,12 @@ test('every pane marks exactly one state cell, in its tone, at every tier and wi
           'the text is paint’s',
         );
         const spans = lines.flatMap((line) => line.spans.map((span) => ({ line, span })));
-        // Role spans arrive with P-d2a (recorder spec §7.6); none of them is a state.
-        for (const { span } of spans) if (!('state' in span.mark)) assert.ok(span.mark.role === 'accent' || span.mark.role === 'muted', `${signal} ${tier} ${width}: a role`);
+        // Role spans arrive with P-d2a (recorder spec §7.6), sprite cells with U20a-2 (one cell each, a half set); none is a state.
+        for (const { span } of spans) {
+          if ('state' in span.mark) continue;
+          if ('halves' in span.mark) assert.ok(span.cells === 1 && (span.mark.halves.top !== null || span.mark.halves.bottom !== null), `${signal} ${tier} ${width}: a sprite cell`);
+          else assert.ok(span.mark.role === 'accent' || span.mark.role === 'muted', `${signal} ${tier} ${width}: a role`);
+        }
         for (const line of lines) {
           const taken = new Set<number>();
           for (const span of line.spans) {
@@ -134,7 +138,7 @@ const pane = (more: Partial<PaintedPane> = {}): PaintedPane => ({ id: 'a', tier:
  *  `M`uted, `C`ursor, `A`ccent), `.` for none. */
 const ROLE_LETTER: Record<string, string> = { ink: 'I', muted: 'M', cursor: 'C', accent: 'A' };
 const marksOf = (row: readonly (CellMark | null)[] | undefined) =>
-  (row ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? mark.state[0] : 'emphasis' in mark ? 'B' : (ROLE_LETTER[mark.role] ?? '?')));
+  (row ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? mark.state[0] : 'emphasis' in mark ? 'B' : 'halves' in mark ? 'P' : (ROLE_LETTER[mark.role] ?? '?')));
 
 test('a box carries its state marks inside its border; the pass gives the border its role and the rest ink', () => {
   const canvas = composeCanvas([pane({ spans: [[{ at: 3, cells: 2, mark: N }]] })], '', { cols: 12, rows: 4 });

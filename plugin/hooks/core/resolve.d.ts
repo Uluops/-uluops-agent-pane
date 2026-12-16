@@ -25,4 +25,13 @@ export interface IdentitySlice {
     readonly profile?: unknown;
     readonly agent_type?: unknown;
 }
-export declare function resolve({ name, profile, agent_type: agentType }: IdentitySlice, candidates: readonly Candidate[], archetypes: ReadonlyMap<unknown, Theme>): Theme;
+/** How a theme was bound (D293): the rung and the source, or `null` for both where `archetype/default` was the
+ *  fall-back and no theme matched. An archetype is the package's own. */
+export interface Binding {
+    readonly theme: Theme;
+    readonly rung: 'name' | 'profile' | 'archetype' | null;
+    readonly source: Candidate['source'] | null;
+}
+export declare function resolve(identity: IdentitySlice, candidates: readonly Candidate[], archetypes: ReadonlyMap<unknown, Theme>): Theme;
+/** `resolve`, saying which rung and source bound the theme, for the open pane's look rule (D293). */
+export declare function binding({ name, profile, agent_type: agentType }: IdentitySlice, candidates: readonly Candidate[], archetypes: ReadonlyMap<unknown, Theme>): Binding;

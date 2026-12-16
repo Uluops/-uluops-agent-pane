@@ -15,9 +15,9 @@ test('the frame opens the finished agent and lists the working one as a row (D25
   for (const row of rows) assert.ok(cells(row) <= 80, row);
   const text = rows.join('\n');
   assert.ok(rows[0]?.includes('1 running · 1 finished'), rows[0]);
-  // One pane is open: one top border, the theme's glyph in the sprite's corner and its title beside it (§6.8).
+  // One pane is open: one top border, the sprite in its space (U20a-2) and the theme's title beside it (§6.8).
   assert.equal(text.match(/┌/g)?.length, 1, 'one pane, the open one');
-  assert.equal(text.match(/│s {13}scout/g)?.length, 1, 'the open pane wears the theme: its glyph and title');
+  assert.equal(text.match(/│[ ▀▄█]{12} {2}scout/g)?.length, 1, 'the open pane wears the theme: its title beside the sprite');
   assert.ok(text.includes('■ DONE'), 'the finished agent is the open one');
   // The working agent is a row, under the row heading, in lower case as a row draws its state (paint.ts).
   assert.match(rows.at(-2) ?? '', /^ {2}agent +status +tokens +cache +findings$/);
@@ -39,7 +39,7 @@ test("a theme's own words and a profile binding both reach the frame", () => {
   assert.ok(text.includes('● scouting'), 'the row draws the theme\'s word in lower case');
   const family = { ...scout, agent: { profile: 'scouts' } } as Theme;
   const bound = previewRows(family, 80, 'none').join('\n');
-  assert.equal(bound.match(/│s {13}scout/g)?.length, 1, 'bound by profile, the open pane is still themed');
+  assert.equal(bound.match(/│[ ▀▄█]{12} {2}scout/g)?.length, 1, 'bound by profile, the open pane is still themed');
   assert.match(bound, /\n {2}s scout #2 /, 'and so is the row');
   const spawned = cannedRun(family).filter((e) => e.type === 'agent_spawned').map((e) => (e.data['agent'] as { profile?: string }).profile);
   assert.deepEqual(spawned, ['scouts', 'scouts']);
@@ -70,11 +70,11 @@ test('i6 (P-g), j5 (P-g2): a themed canned pane draws the stamp on one row 1, th
   const rows = previewRows(theme, previewCols(false, 200), previewDepth(false, {}));
   assert.equal(rows.length, PREVIEW_ROWS);
   // By hand at 80: the name gets 33 - 3 - 8 - 2 - 7 - 11 = 2 cells, under 3, so it is dropped (D286).
-  assert.match(rows[2] ?? '', /^│S {13}Socrates {2}1\.0\.0 · opus-5\.5 +2s {2}■ DONE│$/, rows[2]);
-  assert.match(rows[3] ?? '', /^│ {14}Review the session store +│$/, 'no row 1a: the task follows row 1');
+  assert.match(rows[2] ?? '', /^│[ ▀▄█]{12} {2}Socrates {2}1\.0\.0 · opus-5\.5 +2s {2}■ DONE│$/, rows[2]);
+  assert.match(rows[3] ?? '', /^│[ ▀▄█]{12} {2}Review the session store +│$/, 'no row 1a: the task follows row 1');
   assert.match(rows.at(-2) ?? '', /^ {2}agent +status +tokens +cache +findings$/, 'the row heading still in the frame');
   // At 90 it gets 12 cells, cut from the right.
   const wide = previewRows(theme, 90, 'none');
-  assert.match(wide[2] ?? '', /^│S {13}Socrates {2}socrates-an… {2}1\.0\.0 · opus-5\.5 /, wide[2]);
+  assert.match(wide[2] ?? '', /^│[ ▀▄█]{12} {2}Socrates {2}socrates-an… {2}1\.0\.0 · opus-5\.5 /, wide[2]);
   assert.ok(cannedRun(theme).filter((e) => e.type === 'token_delta').every((e) => e.data['model'] === 'claude-opus-5-5'));
 });

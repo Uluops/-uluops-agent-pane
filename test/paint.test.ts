@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { COLUMN_AT } from '../src/open_pane.js';
 import { applyLayout, type Layout } from '../src/apply_layout.js';
 import { cells } from '../src/cells.js';
 import type { Signal } from '../src/derive.js';
@@ -323,8 +324,13 @@ const stopped = tweak({ status: { signal: 'done', stop: 'handback' } });
 
 test('a standard pane is its header, then each region under its caption (U13a)', () => {
   assert.deepEqual(at(named('scout'), 'standard', 36), [
-    'o scout 1.3.5              ● WORKING',
-    'Examine the auth design',
+    // The sprite and, beside it, the text header in a 22-cell column (Alex 2026-12-16): the version gives way.
+    '  ▄▀▀▀▀▀▀▄    scout        ● WORKING',
+    '▄▀        ▀▄  Examine the auth desi…',
+    '█          █',
+    '█          █',
+    ' ▀▄      ▄█ ',
+    '   ▀▀▀▀▀▀ ▀█',
     'TOKENS   51.0k  cache read 93%',
     '▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒▒▚▚▚',
     '█ input 12  ▓ cache write 41.2k',
@@ -346,15 +352,17 @@ test('a standard pane is its header, then each region under its caption (U13a)',
 });
 
 test('the full header shows a themed title, the lead, the name, and status at the right edge', () => {
-  // `headLines`, which `standard` and `card` draw, and `focus` below `H_FLOOR` (recorder spec §6.3).
-  const [top, lead, name, task] = at(view, 'standard', 54, socrates);
-  assert.equal(top, '? Socrates 1.3.5                         ● QUESTIONING');
-  assert.equal(cells(top as string), 54);
+  // `headLines`, which `standard` draws beside the sprite (its column from `COLUMN_AT`), and `focus` below `H_FLOOR`
+  // (recorder spec §6.3).
+  const column = (lines: readonly string[]) => lines.map((line) => line.slice(COLUMN_AT));
+  const [top, lead, name, task] = column(at(view, 'standard', 56, socrates));
+  assert.equal(top, 'Socrates 1.3.5' + ' '.repeat(15) + '● QUESTIONING');
+  assert.equal(cells(top as string), 56 - COLUMN_AT);
   assert.deepEqual([lead, name, task], ['"An unexamined life is not worth living."', 'socrates-analyst', 'Examine the auth design']);
-  const failed = at(tweak({ status: { signal: 'error', error_kind: 'server_error' } }), 'standard', 54, socrates);
-  assert.equal(failed[1], 'server_error', 'on error the lead is what went wrong, a fact, not quoted (D107; Alex 2026-11-22)');
-  assert.equal(at(view, 'standard', 54, socrates)[1], '"An unexamined life is not worth living."', 'the epigraph keeps its quotes');
-  const stopped = at(tweak({ status: { signal: 'done', stop: 'interrupt' } }), 'standard', 54, socrates);
+  const failed = at(tweak({ status: { signal: 'error', error_kind: 'server_error' } }), 'standard', 56, socrates);
+  assert.equal(column(failed)[1], 'server_error', 'on error the lead is what went wrong, a fact, not quoted (D107; Alex 2026-11-22)');
+  assert.equal(column(at(view, 'standard', 56, socrates))[1], '"An unexamined life is not worth living."', 'the epigraph keeps its quotes');
+  const stopped = at(tweak({ status: { signal: 'done', stop: 'interrupt' } }), 'standard', 56, socrates);
   assert.ok(stopped[0]?.endsWith('■ INTERRUPTED'), stopped[0]);
   assert.ok(!stopped.includes('interrupted'), 'no separate stop line: the state says it (D137)');
 });
@@ -468,7 +476,9 @@ test('a stopped pane draws its report under the rule, the body under its label, 
   const quiet = paint(applyLayout({ ...layout, voice: false }, stopped, socrates, { tier: 'focus' }), { width: 60 }, look);
   assert.ok(quiet.includes('— REPORT — 4.1 kB · transcript · 3f9a5d1c —') && !quiet.some((line) => line.includes('I know that')), 'voice off: plain caption, no closing line');
   const none = at({ ...stopped, report: null }, 'focus', 60);
-  assert.ok(none.includes('REPORT  —') && !none.some((line) => line.startsWith('—')), none.join(' | '));
+  // No report rule; the one `—` line is the look rule, last (D293).
+  assert.ok(none.includes('REPORT  —') && !none.slice(0, -1).some((line) => line.startsWith('—')), none.join(' | '));
+  assert.equal(none.at(-1), '— LOOK — default · no theme matched —');
   // Stopped with no report read, the body the shell read still shows, under its label.
   const unread = at({ ...stopped, report: null }, 'focus', 60, plain, undefined, { report: { label: 'report unavailable: transcript gone', lines: [] } });
   assert.equal(unread[unread.indexOf('REPORT  —') + 1], 'report unavailable: transcript gone', unread.join(' | '));
@@ -527,7 +537,7 @@ test('an estimated tally marks its calls and its counts', () => {
   assert.ok(shown.includes('ACTIVITY  ~11 tools  4.2s waited'), shown.join(' | '));
   assert.ok(shown.includes('  ~5 read · ~1 written · +~41 bash'));
   // H's counts row and tally row carry the same marks beside the sprite (recorder spec §6.2, D205).
-  const open = at(tweak({ activity: { tally_estimated: true } }), 'focus', 80).map((line) => line.trim());
+  const open = at(tweak({ activity: { tally_estimated: true } }), 'focus', 80).map((line) => line.replace(/^[ ▀▄█]{12} {2}/, '').trim());
   assert.ok(open.includes('ACTIVITY ~11 tools  4.2s waited   FILES 6'), open.join(' | '));
   assert.ok(open.includes('~5 read · ~1 written · +~41 bash'), open.join(' | '));
 });

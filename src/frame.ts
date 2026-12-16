@@ -11,7 +11,7 @@ import { paintPane, PLAIN_LOOK, rowColumns, rowHeading, type Look, type ReportVi
 import { project, type PaneView, type ViewHealth } from './project.js';
 import { cells } from './cells.js';
 import { keyLine, peakRate, scalePart, type KeyPart, type Scale, type StripSpan } from './recorder.js';
-import { resolve, type Candidate, type Theme } from './resolve.js';
+import { binding, resolve, type Candidate, type Theme } from './resolve.js';
 import { paletteOf, type Palette } from './style.js';
 import { viewLine, type ViewNotice } from './view_line.js';
 import { H_TIER } from './open_pane.js';
@@ -116,7 +116,8 @@ export function frame(
   const rowTier = (looks.layout.tiers[0] as { id: string }).id;
   const treeOf = (id: string, tier: string) => {
     const { agent, view } = of(id);
-    return applyLayout(looks.layout, view, resolve(agent.identity, looks.themes, looks.archetypes), { tier, ordinal: numbers.get(id) ?? null });
+    const { theme, ...bound } = binding(agent.identity, looks.themes, looks.archetypes);
+    return applyLayout(looks.layout, view, theme, { tier, ordinal: numbers.get(id) ?? null, second: Math.floor(now / 1000), bound });
   };
   // D180: a strip's columns are measured over every agent in the view, so they hold still as the strip changes.
   const columns: RowColumns | undefined = plan.placements.some((p) => p.tier === rowTier)
