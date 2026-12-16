@@ -13,6 +13,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **R3-6: the in-session pane ships** (spec §11.1; Alex's rulings 2026-12-15).
+  - *A marketplace in this repository.* `.claude-plugin/marketplace.json` lists `agent-pane` at `./plugin`, so
+    `/plugin install agent-pane --marketplace Uluops/-uluops-agent-pane` installs it. The repository is private:
+    only people who can read it, with a git credential on their machine, can install. Rejected: a separate
+    marketplace repository (a second repo for one plugin) and a public one (publishes the code, against D85).
+  - *The core copy is committed.* `plugin/hooks/core/` stays build output but is no longer ignored, since a
+    marketplace install reads the plugin from git with no build step. `test/plugin-core-fresh.test.ts` now
+    rebuilds the copy and compares it whole (a missing, extra or changed file fails), and fails when the copy is
+    absent from a checkout (review run #48, F22). Rejected: a release branch or tags carrying the core (a release
+    step someone must remember, and main's plugin would not install).
+  - *Engine types pinned* (review run #48, F20). `plugin/engine-types/` holds Claude Code 2.1.316's declarations;
+    `plugin/tsconfig.json` type-checks against them, so a fresh clone can (`npm run typecheck:plugin`), and
+    `build:plugin` takes the runtime's globals from them, replacing the hand copy
+    `scripts/plugin-runtime-globals.d.ts`. `scripts/engine-types.mjs` (`check:engine`, `pin:engine-types`) checks
+    the plugin against a newer installed build's declarations, so an API change the plugin relies on fails the
+    check, not a session (D313). Control: removing `fs` from a copy of the pin fails it. `verify` runs both.
+  - *`LICENSE`*, all rights reserved, as `@uluops/deploy`'s; `package.json` stays `UNLICENSED` (D85). No icon:
+    it matters only to a directory listing, where the first one is permanent.
+  - *Manifest and README held to each other.* The plugin's version is the package's, and the marketplace lists
+    the manifest's name at `./plugin` (`test/plugin-manifest.test.ts`); the README's install lines name that
+    plugin and this repository, and its command is the one `register.tsx` registers (`test/readme.test.ts`).
+
 - **Security review run #48 fixes on R3-5** (tracker `-uluops-agent-pane` run #48; Alex's rulings 2026-12-15).
   - *The R3 spool makes no folder* (F2). `$.fs.write` takes no mode, so a folder the plugin made took the umask;
     under 002 a group-writable `data/` or session folder made `ensureDir` refuse every settings-hook line after it,

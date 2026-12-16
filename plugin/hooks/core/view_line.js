@@ -1,0 +1,81 @@
+// The one line that speaks for the view: what is watched, what is wrong, what is off screen (spec §7.5).
+// The session and the worst notice come first, so a narrow terminal keeps them, and counts give way.
+import { cells, fit, fitTail } from './cells.js';
+/** Most severe first. A kind this list doesn't know ranks last: a notice added later must not stop the line. */
+export const NOTICE_RANK = ['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'dropped', 'overridden'];
+/** Information, not a fault: it takes the slot only when nothing is wrong, and carries no ⚠, so ⚠
+ *  always means look (D135). Pieces of information take turns with each other, `hooks` first (D169).
+ *  A theme field the fence dropped is information too: the theme loaded (recorder spec §6.5). */
+export const INFO = ['hooks', 'dropped', 'overridden'];
+/** The keys that work, when there is room (spec §7.5); quitting alone when there isn't, since that is
+ *  the one a person must find. */
+const KEYS = ['   ←→ pane  ⏎ open  esc back  q quit', '   q quit'];
+/** With the grid's key behind `?` (recorder spec §5.4), in the ruled order: `? key` never pushes out the
+ *  long form, and comes back short where the long form does not fit. */
+const HINTED = ['   ←→ pane  ⏎ open  ? key  esc back  q quit', KEYS[0], '   ? key  q quit', KEYS[1]];
+export const LABEL_CELLS = 24;
+/** Below this a label that would be cut is left out: a few cells of a slug's tail tell no two apart (D294).
+ *  A label that fits whole is not a stub, and stays at any room (D310). */
+export const LABEL_FLOOR = 8;
+/** The least space between what the line says and its clock. */
+const CLOCK_GAP = 3;
+/** A notice's place, worst first: the view line's and the dashboard header's one order (§5.2). */
+export function noticeRank({ kind }) {
+    const at = kind === undefined ? -1 : NOTICE_RANK.indexOf(kind);
+    return at === -1 ? NOTICE_RANK.length : at;
+}
+export function viewLine(view, cols) {
+    const parts = [];
+    // Before the notice: a prompt standing open now is what to act on, it is short, and it shows only
+    // while it stands. A guess notice can run past a line on its own (D147).
+    if (view.mainBlocked !== undefined && view.mainBlocked !== null)
+        parts.push(`main ⏸ BLOCKED ${view.mainBlocked}`);
+    // The session you are in comes first, then the others asking. The notice after it gives way first on a narrow line.
+    if (view.elsewhere !== undefined && view.elsewhere > 0)
+        parts.push(`⚠ ${view.elsewhere} elsewhere`);
+    const notes = [...view.notices].sort((a, b) => noticeRank(a) - noticeRank(b));
+    const faults = notes.filter((note) => note.kind === undefined || !INFO.includes(note.kind));
+    const turning = faults.length > 0 ? faults : notes;
+    const at = turning.length === 0 ? 0 : (view.turn ?? 0) % turning.length;
+    const shown = turning[at];
+    if (shown !== undefined) {
+        const mark = faults.length > 0 ? '⚠ ' : '';
+        parts.push(`${mark}${shown.text}${turning.length > 1 ? ` (${at + 1}/${turning.length})` : ''}`);
+    }
+    if (view.replaying)
+        parts.push('catching up');
+    parts.push(`${view.running} running · ${view.finished} finished`);
+    if (view.hidden > 0)
+        parts.push(`+${view.hidden} off screen`);
+    // The session comes first, sized last. A label gets a quarter of the line at most: it must not cost the
+    // notice D114 keeps it for. Nor may it cost the counts or `+n off screen` (D294, D132): it takes only
+    // what everything after it leaves. Cut under LABEL_FLOOR cells it would be a stub, so it goes; whole, it
+    // stays, however little room is left (D310). While a fault holds the slot it
+    // keeps its quarter and the counts give way to the fault, as they do without a label (D135). The keys
+    // and the clock yield to everything before them, so they leave it no less.
+    const quarter = Math.min(LABEL_CELLS, Math.floor(cols / 4));
+    const room = cols - cells(view.session.slice(0, 8)) - 1 - cells(` · ${parts.join(' · ')}`);
+    const budget = faults.length > 0 ? quarter : Math.min(quarter, room);
+    // A title, on a dashboard, stands in the label's place: cut from its end, where a slug keeps its tail, and by the
+    // same floor (dashboard §5.1 Identity).
+    const title = view.title ?? '';
+    const titled = title === '' ? null : cells(title) <= budget ? title : budget < LABEL_FLOOR ? '' : fit(title, budget);
+    const label = cells(view.label) <= budget ? view.label : budget < LABEL_FLOOR ? '' : fitTail(view.label, budget);
+    if (titled !== null)
+        parts.unshift(titled === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${titled}`);
+    else
+        parts.unshift(label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`);
+    const text = parts.join(' · ');
+    const offers = view.keyHint === true ? HINTED : KEYS;
+    const pick = (room) => (view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= room) ?? ''));
+    // The clock sits at the right edge (Alex 2026-11-20). It yields to everything before it, the session,
+    // a main BLOCKED, the notice and the counts: its widest form that fits whole beside them is drawn, the
+    // time alone when the date won't fit (Alex 2026-11-21), and none when neither does. It stays ahead of
+    // the keys, whose long form gives way to it first.
+    const clock = (view.clock ?? []).find((form) => form !== '' && cells(text) + CLOCK_GAP + cells(form) <= cols);
+    if (clock !== undefined) {
+        const keys = pick(cols - CLOCK_GAP - cells(clock));
+        return text + keys + ' '.repeat(cols - cells(text + keys) - cells(clock)) + clock;
+    }
+    return fit(text + pick(cols), cols);
+}

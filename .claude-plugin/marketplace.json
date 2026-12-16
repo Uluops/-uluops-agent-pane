@@ -1,0 +1,14 @@
+{
+  "name": "uluops-agent-pane",
+  "owner": {
+    "name": "UluOps"
+  },
+  "description": "The UluOps agent pane as a Claude Code plugin: one pane per subagent of the session, beside the chat.",
+  "plugins": [
+    {
+      "name": "agent-pane",
+      "source": "./plugin",
+      "description": "A pane per subagent of this session, drawn beside the chat"
+    }
+  ]
+}

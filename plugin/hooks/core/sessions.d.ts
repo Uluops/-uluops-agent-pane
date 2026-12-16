@@ -1,0 +1,62 @@
+export { SESSION_ID } from './ids.js';
+/** What `ingest` reads and `sessions` counts, so the two can't disagree on what an agent file is. */
+export declare const AGENT_FILE: RegExp;
+/** D113. No dot, so `.` and `..` can't pass. */
+export declare const SLUG: RegExp;
+export interface Roots {
+    readonly projects: string;
+}
+export interface Session {
+    readonly id: string;
+    readonly slug: string;
+    readonly transcript: string;
+    readonly mtimeMs: number;
+}
+/** The root is resolved once, at start, so a dotfile-managed folder works (D91). */
+export declare function resolveRoots(env: NodeJS.ProcessEnv, home: string): Roots;
+export declare function realpathOrSelf(path: string): string;
+/** Sessions in one project folder. `isFile()` is false for a symlink, so one is never listed. */
+export declare function sessionsIn(roots: Roots, slug: string): Session[];
+/** Every session under the root, newest first; equal times fall back to the id, so order is stable. */
+export declare function listSessions(roots: Roots): Session[];
+/**
+ * The folder name Claude Code files a session under: the launch cwd with every character that isn't
+ * an ASCII letter or digit turned to `-` (298 of 298 sessions, spec §5.2). `follow`'s guess and
+ * `sessions --folder` both use it, so the two can't disagree on what a folder's sessions are.
+ */
+export declare function slugOf(cwd: string): string;
+/** D178. `sessions` prints this many unless `--all`. */
+export declare const SESSIONS_SHOWN = 20;
+/**
+ * D178. `--since` in the age column's own units: a whole number from 1, then `m`, `h` or `d`. The
+ * column rounds down, so a row printed `2h` is anywhere from 2h00m to 2h59m old; `--since 2h` keeps
+ * every row printed 2h or less (Alex 2026-11-15). This returns the first age it drops, N + 1 units.
+ * Undefined for anything else.
+ */
+export declare function parseSince(text: string): number | undefined;
+/**
+ * D178. The folder name Claude Code files a session launched from `path` under. It files by the
+ * launch folder's real path in the case on disk, so the path goes through `realpathSync.native`,
+ * which also gives that case on macOS (the JS `realpathSync` keeps the case typed). A folder that no
+ * longer exists, a deleted scratchpad, resolves its longest existing ancestor and keeps the rest, so
+ * `/tmp/gone` still names `-private-tmp-gone`.
+ */
+export declare function folderSlug(path: string, cwd: string): string;
+export interface Selection {
+    /** Exact folder name; a substring would match every scratchpad under the same home. */
+    readonly slug?: string;
+    /** Keep a session younger than this, from `parseSince`; a file from the future is negative, so it is kept. */
+    readonly sinceMs?: number;
+    /** Keep at most this many, newest first; undefined keeps all. */
+    readonly limit?: number;
+}
+/** D178. Filters a newest-first list, then cuts it; `older` counts what the cut left out, not what the filters did. */
+export declare function selectSessions(sessions: readonly Session[], nowMs: number, { slug, sinceMs, limit }: Selection): {
+    readonly shown: readonly Session[];
+    readonly older: number;
+};
+export declare function agentCount(session: Session): number;
+/** An age in `sessions` form: minutes, hours under two days, then days (D178). The list's age cell reads it too (dashboard §5.1). */
+export declare function sessionAge(ms: number): string;
+/** One line a session: the prefix `--session` accepts, age, agents, then the launch-cwd slug. */
+export declare function formatSessions(sessions: readonly Session[], nowMs: number): string;
