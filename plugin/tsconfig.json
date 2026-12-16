@@ -6,5 +6,5 @@
     "noEmit": true, "skipLibCheck": true,
     "jsx": "react", "jsxFactory": "h", "jsxFragmentFactory": "Fragment"
   },
-  "include": ["engine-types", "hooks", "types", "tests"]
+  "include": ["../engine-types", "hooks", "types", "tests"]
 }

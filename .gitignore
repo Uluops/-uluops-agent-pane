@@ -12,6 +12,6 @@ dist-test/
 # Local Verdaccio opt-in (per-project, never commit)
 .npmrc
 
-# The engine writes the plugin types beside a loaded plugin (the repository pins its own: plugin/engine-types/).
+# The engine writes the plugin types beside a loaded plugin (the repository pins its own: engine-types/).
 # plugin/hooks/core/ is build output but committed (R3-6): a marketplace install reads the plugin from git.
 plugin/.claude-plugin/types/

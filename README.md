@@ -13,27 +13,26 @@ agent-pane                          # your recent sessions; ⏎ enters one, esc 
 
 Run it in a second terminal beside a Claude Code session that starts subagents: each gets a pane as it
 starts. `h` installs the hooks that show when a session waits on you (`⏸ BLOCKED`). Under `auto`
-nothing asks, so `⏸` never shows. To look without installing: `npx @uluops/agent-pane`.
+nothing asks, so `⏸` never shows. To look without installing: `npx @uluops/agent-pane`. For the pane
+inside a Claude Code session instead, see [In a Claude Code session](#in-a-claude-code-session).
 
 ## Status
 
-Early build, the walking skeleton. `agent-pane` alone opens the dashboard: your recent
-sessions, those asking for an answer or waiting for your prompt at the top, and `⏎` to enter one
-([The dashboard](#the-dashboard)). `agent-pane follow` shows one session for its whole life. In
-both, a session's subagents are drawn as rows, tiles, cards and larger panes, by how many fit, in
-one design for every agent. A theme you put
-in `~/.uluops/panes/` sets an agent's title, words and glyph, the open pane's ground and ink, and the
-cursor border's accent, which also colours the agent's glyph and title, the captions, the meter's bar
-and the finding and action marks; the version, model, epigraph, harness name and the words a count is
-counted in go quieter. A pane with no theme, which is every pane until you
-add one, draws grey borders (see **Colour** under [Reading a pane](#reading-a-pane)). `agent-pane
-hooks install` adds `BLOCKED` and the session's end (not when it is killed with `SIGKILL`: see
-[Hooks](#hooks)). Not yet: shipped themes and `--host-surface`, and the second front end, a pane
-inside a Claude Code session, which in `plugin/` draws the same frame from each subagent's events (from
-the engine, or caught up from its transcript when it started before the plugin loaded), with `⏸`, reports
-and a spool the dashboard reads; it installs from this repository's marketplace (see
-[In a Claude Code session](#in-a-claude-code-session)). Not published: it will go out
-restricted and unlicensed until it is polished (`LICENSE`: all rights reserved). Claude Code on macOS and Linux only.
+Early build. Two front ends draw the same frame from one core:
+
+- **In a terminal:** `agent-pane` alone opens the dashboard: your recent sessions, those asking for an
+  answer or waiting for your prompt at the top, and `⏎` to enter one ([The dashboard](#the-dashboard)).
+  `agent-pane follow` shows one session for its whole life. `agent-pane hooks install` adds `⏸ BLOCKED`
+  and the session's end (not when it is killed with `SIGKILL`: see [Hooks](#hooks)).
+- **In a Claude Code session:** a plugin that draws the pane beside the chat, with `⏸` and reports and no
+  hooks to install ([In a Claude Code session](#in-a-claude-code-session)).
+
+In both, a session's subagents are drawn as rows, tiles, cards and larger panes, by how many fit, in one
+design for every agent. A theme you put in `~/.uluops/panes/` restyles them; with none, panes draw grey
+borders ([Themes](#themes)).
+
+Not yet: shipped themes and `--host-surface`. Not published to npm: it will go out restricted and
+unlicensed until it is polished (`LICENSE`: all rights reserved). Claude Code on macOS and Linux only.
 
 ## Install
 
@@ -119,7 +118,8 @@ or from a shell:
 claude plugin install agent-pane --marketplace Uluops/-uluops-agent-pane
 ```
 
-Answer `y` to add the marketplace, then pick a scope (user, the first, loads it in every session). Then
+Answer `y` to add the marketplace (it is named `uluops-agent-pane`, so `/plugin` lists the plugin as
+`agent-pane@uluops-agent-pane`), then pick a scope (user, the first, loads it in every session). Then
 `/agent-pane` opens the pane. In the desktop app, where `/plugin` does not run: + next to the prompt
 box, Plugins, Add marketplace with `Uluops/-uluops-agent-pane`, then Add plugin. A plugin installed from a
 terminal at user scope loads in the desktop app's sessions too.
@@ -127,13 +127,26 @@ terminal at user scope loads in the desktop app's sessions too.
 The repository is private, so the install works only for someone who can read it on GitHub and whose
 machine already holds a git credential for github.com (an SSH key, or `gh auth login` then
 `gh auth setup-git`); the install never asks for one. The plugin needs neither Node nor the npm package:
-it carries its own copy of the core. It needs Claude Code 2.1.316 or a later build its types still
-check against (see [The in-session pane](#the-in-session-pane)). Remove it with
-`claude plugin uninstall agent-pane`.
+it carries its own copy of the core. It was measured on Claude Code 2.1.316; a newer build is checked
+only by type-checking the plugin against that build's API types, on the machine that builds it, not by
+running it (see [The in-session pane](#the-in-session-pane)).
 
-The plugin and the npm package are installed and updated apart, so the two can run different versions
-of the core; both say theirs (`agent-pane --version`, and the plugin's in `/plugin`). The dashboard
-reads the plugin's spool with its own checks either way, and counts a line it cannot read.
+**Using it.** Click the pane, or press ctrl+x tab, to give it the keyboard: `n` / `p` move between agents,
+`o` opens one, `c` closes it, `k` shows the grid's key, and `↑` `↓` PgUp PgDn scroll the open agent; Escape
+gives the keyboard back. `⏸` shows when one of the session's agents is waiting on your answer, with no hooks
+installed. The plugin writes one file, the prompts that stand and the session's end, to
+`~/.uluops/panes/data/<session>.spool-r3.jsonl`, so the terminal dashboard can show them too; it writes it
+only once that folder exists, which running `agent-pane` once creates. More under
+[The in-session pane](#the-in-session-pane).
+
+**Update and remove.** `claude plugin marketplace update uluops-agent-pane`, then
+`claude plugin update agent-pane@uluops-agent-pane`, then restart the session. Remove the plugin with
+`claude plugin uninstall agent-pane`, and the marketplace with `claude plugin marketplace remove
+uluops-agent-pane`.
+
+The plugin and the npm package are installed and updated apart, so the two can run different builds of
+the core. Before the first publish both say version `0.0.0`, so the version does not tell them apart. The
+dashboard reads the plugin's spool with its own checks either way, and counts a line it cannot read.
 
 ## Use
 
@@ -864,9 +877,9 @@ Node, so the plugin carries a copy of the core, built from `src/`:
 
 ```bash
 npm run build:plugin                 # build, then copy the import closure of frame.js, adapter_a.js, catch_up.js, pane_r3.js and press.js to plugin/hooks/core/
-claude plugin validate .             # the marketplace file
-claude plugin validate plugin        # the plugin: what the engine would refuse
-claude plugin test plugin            # plugin/tests, run in the hooks runtime
+claude plugin validate .             # the marketplace file only: passes with plugin/hooks/core missing
+claude plugin validate plugin        # the plugin: what the engine would refuse; "Validation passed" (an icon warning is expected)
+claude plugin test plugin            # plugin/tests, run in the hooks runtime; "N pass, 0 fail"
 claude --plugin-dir "$PWD/plugin"    # a session with it loaded; then /agent-pane
 ```
 
@@ -879,7 +892,7 @@ closure imports anything but its own files, holds an `import()`, or names a glob
 lacks (`Buffer`, `process`, `console`, `setTimeout`). A global read through `globalThis` is not caught.
 `test/plugin-closure.test.ts` holds those refusals.
 
-The engine's API types are pinned in `plugin/engine-types/` (the declarations Claude Code 2.1.316
+The engine's API types are pinned in `engine-types/`, beside `plugin/` so installers do not receive them (the declarations Claude Code 2.1.316
 writes; the build is read from their first line), since the engine writes its own copy only beside a
 plugin it has loaded. `npm run typecheck:plugin` checks `plugin/` against the pin, and `build:plugin`
 takes the runtime's globals from it. The mod API may change between releases, so `npm run check:engine`
@@ -887,7 +900,8 @@ asks `claude --version`, and on a newer build type-checks the plugin against tha
 it fails when the plugin no longer fits them, and says so, exiting 0, when they fit or are not on this
 machine yet (`--strict` fails those too). A build's declarations appear once it has loaded the plugin
 (`claude --plugin-dir "$PWD/plugin"`), or the plugin-authoring skill. `npm run pin:engine-types`
-moves the pin to the installed build, after the same check. `npm run verify` runs both.
+moves the pin to the installed build, after the same check. `npm run verify` runs both; `prepublishOnly`
+also runs `check:engine --strict`, so a publish needs `claude` and that build's types on the machine.
 
 What the pane knows comes from the engine, not the transcripts (Adapter A, spec §5.1, D316):
 `src/adapter_a.ts` turns `agent.spawn`, `turn.start`, `turn.step`, `tool.call`, `turn.complete` and

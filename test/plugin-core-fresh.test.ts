@@ -33,7 +33,10 @@ test('the plugin\'s core copy is the current build: rerun `npm run build:plugin`
   const committed = names(new URL(core).pathname);
   const built = names(fresh);
   assert.ok(built.length > 0);
-  assert.deepEqual(committed, built);
+  const fix = 'run `npm run build:plugin` and commit plugin/hooks/core/';
+  const missing = built.filter((name) => !committed.includes(name));
+  const extra = committed.filter((name) => !built.includes(name));
+  assert.deepEqual({ missing, extra }, { missing: [], extra: [] }, `plugin/hooks/core lacks ${missing.join(', ') || 'nothing'} and holds ${extra.join(', ') || 'nothing'} the build no longer makes: ${fix}`);
   const stale = built.filter((name) => !readFileSync(new URL(name, core)).equals(readFileSync(join(fresh, name))));
-  assert.deepEqual(stale, []);
+  assert.deepEqual(stale, [], `plugin/hooks/core is stale for ${stale.join(', ')}: ${fix}`);
 });
