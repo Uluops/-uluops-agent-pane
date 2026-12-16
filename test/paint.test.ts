@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { COLUMN_AT } from '../src/open_pane.js';
 import { applyLayout, type Layout } from '../src/apply_layout.js';
 import { cells } from '../src/cells.js';
 import type { Signal } from '../src/derive.js';
@@ -323,8 +324,13 @@ const stopped = tweak({ status: { signal: 'done', stop: 'handback' } });
 
 test('a standard pane is its header, then each region under its caption (U13a)', () => {
   assert.deepEqual(at(named('scout'), 'standard', 36), [
-    'o scout 1.3.5              ● WORKING',
-    'Examine the auth design',
+    // The sprite and, beside it, the text header in a 22-cell column (Alex 2026-12-16): the version gives way.
+    '  ▄▀▀▀▀▀▀▄    scout        ● WORKING',
+    '▄▀        ▀▄  Examine the auth desi…',
+    '█          █',
+    '█          █',
+    ' ▀▄      ▄█ ',
+    '   ▀▀▀▀▀▀ ▀█',
     'TOKENS   51.0k  cache read 93%',
     '▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒▒▚▚▚',
     '█ input 12  ▓ cache write 41.2k',
@@ -346,15 +352,17 @@ test('a standard pane is its header, then each region under its caption (U13a)',
 });
 
 test('the full header shows a themed title, the lead, the name, and status at the right edge', () => {
-  // `headLines`, which `standard` and `card` draw, and `focus` below `H_FLOOR` (recorder spec §6.3).
-  const [top, lead, name, task] = at(view, 'standard', 54, socrates);
-  assert.equal(top, '? Socrates 1.3.5                         ● QUESTIONING');
-  assert.equal(cells(top as string), 54);
+  // `headLines`, which `standard` draws beside the sprite (its column from `COLUMN_AT`), and `focus` below `H_FLOOR`
+  // (recorder spec §6.3).
+  const column = (lines: readonly string[]) => lines.map((line) => line.slice(COLUMN_AT));
+  const [top, lead, name, task] = column(at(view, 'standard', 56, socrates));
+  assert.equal(top, 'Socrates 1.3.5' + ' '.repeat(15) + '● QUESTIONING');
+  assert.equal(cells(top as string), 56 - COLUMN_AT);
   assert.deepEqual([lead, name, task], ['"An unexamined life is not worth living."', 'socrates-analyst', 'Examine the auth design']);
-  const failed = at(tweak({ status: { signal: 'error', error_kind: 'server_error' } }), 'standard', 54, socrates);
-  assert.equal(failed[1], 'server_error', 'on error the lead is what went wrong, a fact, not quoted (D107; Alex 2026-11-22)');
-  assert.equal(at(view, 'standard', 54, socrates)[1], '"An unexamined life is not worth living."', 'the epigraph keeps its quotes');
-  const stopped = at(tweak({ status: { signal: 'done', stop: 'interrupt' } }), 'standard', 54, socrates);
+  const failed = at(tweak({ status: { signal: 'error', error_kind: 'server_error' } }), 'standard', 56, socrates);
+  assert.equal(column(failed)[1], 'server_error', 'on error the lead is what went wrong, a fact, not quoted (D107; Alex 2026-11-22)');
+  assert.equal(column(at(view, 'standard', 56, socrates))[1], '"An unexamined life is not worth living."', 'the epigraph keeps its quotes');
+  const stopped = at(tweak({ status: { signal: 'done', stop: 'interrupt' } }), 'standard', 56, socrates);
   assert.ok(stopped[0]?.endsWith('■ INTERRUPTED'), stopped[0]);
   assert.ok(!stopped.includes('interrupted'), 'no separate stop line: the state says it (D137)');
 });

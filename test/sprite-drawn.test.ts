@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import { applyLayout, type HeaderNode, type Layout, type LookNode } from '../src/apply_layout.js';
 import { ARCHETYPES } from '../src/archetypes.js';
 import { composeCanvas, type PaintedPane } from '../src/compose.js';
-import { lookRule, spriteLines } from '../src/open_pane.js';
+import { cells } from '../src/cells.js';
+import { CARD_FLOOR, COLUMN_AT, lookRule, spriteLines, standardHead } from '../src/open_pane.js';
 import type { PaneView } from '../src/project.js';
 import { binding, type Candidate, type Theme } from '../src/resolve.js';
 import { BODIES, SHIPPED_THEMES } from '../src/shipped.js';
@@ -167,4 +168,18 @@ test('compose keeps a sprite cell\'s halves and gives it the pane\'s paint, one 
   assert.deepEqual(first, { halves: { top: 'accent', bottom: 'muted' }, paint });
   assert.equal(first, second, 'one mark for one pair of halves');
   assert.deepEqual(third, { halves: { top: 'ink', bottom: 'ink' }, paint });
+});
+
+test('standard draws the sprite beside its text header from the card\'s floor, and below it the text header with the glyph', () => {
+  const header = applyLayout(layout, sample, socrates, { tier: 'standard' }).regions[0] as HeaderNode;
+  const art = spriteLines(header).map((l) => l.text);
+  for (const width of [CARD_FLOOR, 60, 120]) {
+    const lines = standardHead(header, width).map((l) => l.text);
+    assert.deepEqual(lines.slice(0, 6).map((l) => l.slice(0, 12)), art, `${width}: the sprite in its space`);
+    assert.ok(lines[0]?.slice(COLUMN_AT).startsWith('Soc') && lines[0]?.endsWith('● QUESTIONING'), `${width}: the title beside it, no glyph, the state whole: ${lines[0]}`);
+    assert.ok(lines.every((l) => cells(l) <= width), `${width}`);
+  }
+  const under = standardHead(header, CARD_FLOOR - 1).map((l) => l.text);
+  assert.ok(under[0]?.startsWith(`${socrates.sprite?.glyph} Socrates`), `below the floor: ${under[0]}`);
+  assert.ok(!under.some((l) => /[▀▄█]/.test(l)), 'and no sprite');
 });

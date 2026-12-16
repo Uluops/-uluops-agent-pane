@@ -404,7 +404,9 @@ Each region names its glyphs on its own header line. All of them:
   border; `↓ N more` there instead means lines were lost below. A tile draws the tools lane alone,
   where it has a row for it. One key serves every strip: in the first free row below the grid, or
   behind `?` when there is none.
-- **A card** draws the agent's sprite as the open pane does. Beside
+- **A card** draws the agent's sprite as the open pane does. So does a **standard** pane (the size
+  between a card and the open pane, when a few agents share a large terminal), with its usual header
+  beside the sprite. Beside
   it: the title (`#2` when agents share a definition), the state, the task in two rows, the tokens
   (`46.3k  cache 63%`) and the findings count with a count per mark (`3 reported  ▲1 ●1 ○1`). A mark
   counts every severity that draws it, so `▲2` may be one critical and one high; the least severe

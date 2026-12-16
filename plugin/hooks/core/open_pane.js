@@ -257,6 +257,18 @@ function reportRule(report, cap, width) {
     const tries = [rule(cap, [report.size, store, id]), rule(null, [report.size, store, id]), rule(null, [report.size, id]), rule(null, [id])];
     return tries.find((line) => cells(line.text) <= width) ?? join([id]);
 }
+/** The tier whose full header draws beside the sprite with today's text header as its column (§8.7, Alex
+ *  2026-12-16): the meter, findings, ledger and counters stay full under it, as before. */
+export const STANDARD_TIER = 'standard';
+/** `standard`'s header: the sprite, and beside it `headLines` in the column (title, version and state, the lead,
+ *  the name, the task), the glyph left to rows and tiles. Narrower than the card's floor, the text header alone,
+ *  so the state cell is never cut for the sprite. */
+export function standardHead(header, width) {
+    if (width < CARD_FLOOR)
+        return headLines(header, width);
+    const room = width - COLUMN_AT;
+    return besideSprite(headLines({ ...header, glyph: null }, room).map((line) => fitLine(line, room)), header);
+}
 /** The words a look rule names a source by (D293). */
 const SOURCE_WORDS = { user: 'your file', injected: 'injected', shipped: 'shipped' };
 /**

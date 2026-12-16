@@ -8723,4 +8723,6 @@ function count(value: number): string {
   { file: STYLE_TS, name: `U20a-2: a sprite on the terminal takes the dropped accent`, from: `return role === 'accent' && palette !== null && palette.kept[depth] ? palette.accent : SPRITE_INK;`, to: `return role === 'accent' && palette !== null ? palette.accent : SPRITE_INK;` },
   { file: STYLE_TS, name: `U20a-2: NO_COLOR draws a split cell as written`, from: `    out += depth === 'none' ? plainChar(chars[at] as string, mark) : (chars[at] as string);`, to: `    out += chars[at] as string;` },
   { file: COMPOSE, name: `U20a-2: a sprite cell is settled as ink`, from: `        if (!('paint' in mark) || mark.paint === undefined) marks[x] = spriteOf(mark.halves);\n        continue;\n`, to: `` },
+  { file: OPEN_PANE, name: `U20a-2: standard draws no sprite`, from: `  if (width < CARD_FLOOR) return headLines(header, width);\n  const room`, to: `  return headLines(header, width);\n  const room` },
+  { file: PAINT, name: `U20a-2: standard draws the text header`, from: `(tree.tier === STANDARD_TIER ? standardHead(region, width) : headLines(region, width))`, to: `headLines(region, width)` },
 ];

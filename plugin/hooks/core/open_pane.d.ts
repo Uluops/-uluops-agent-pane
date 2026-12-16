@@ -44,6 +44,13 @@ export interface OpenHead {
  * and nothing beside.
  */
 export declare function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, look: Look): OpenHead;
+/** The tier whose full header draws beside the sprite with today's text header as its column (§8.7, Alex
+ *  2026-12-16): the meter, findings, ledger and counters stay full under it, as before. */
+export declare const STANDARD_TIER = "standard";
+/** `standard`'s header: the sprite, and beside it `headLines` in the column (title, version and state, the lead,
+ *  the name, the task), the glyph left to rows and tiles. Narrower than the card's floor, the text header alone,
+ *  so the state cell is never cut for the sprite. */
+export declare function standardHead(header: HeaderNode, width: number): StyledLine[];
 /**
  * The open pane's last line (D293): `— LOOK — socrates · by profile · shipped —`, or with no theme bound
  * `— LOOK — default · no theme matched —`. Muted throughout. Narrow, the source goes first, then the rung, then

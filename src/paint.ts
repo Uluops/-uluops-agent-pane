@@ -11,7 +11,7 @@
 // so `paint` imports types only.
 import type { CountersNode, FindingsNode, HeaderNode, PaneTree, RecorderNode, RegionNode, TokenNode } from './apply_layout.js';
 import { cells } from './cells.js';
-import { CARD_TIER, cardHead, H_TIER, lookRule, openHead, reportPart, underBand } from './open_pane.js';
+import { CARD_TIER, cardHead, H_TIER, lookRule, openHead, reportPart, STANDARD_TIER, standardHead, underBand } from './open_pane.js';
 import {
   ACTION_FLOOR,
   caption,
@@ -225,7 +225,7 @@ export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_L
     if (open !== null && region.region !== 'header' && region.region !== 'recorder') continue;
     switch (region.region) {
       case 'header':
-        lines.push(...(open !== null ? open.lines : region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));
+        lines.push(...(open !== null ? open.lines : region.mode === 'full' ? (tree.tier === STANDARD_TIER ? standardHead(region, width) : headLines(region, width)) : [headerLine(region, width)]));
         headed = lines.length;
         break;
       case 'token_meter':

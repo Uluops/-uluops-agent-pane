@@ -81,12 +81,13 @@ test('e9: row 1 draws the harness name muted, cut from the right, and the … of
   assert.ok(second !== undefined && !second.text.includes('a-very'), `no row 1a: ${second?.text}`);
 });
 
-test('e9: headLines, at standard and at focus under H_FLOOR: glyph and title accent, version, epigraph and name muted, task none', () => {
+test('e9: headLines, at standard (beside the sprite) and at focus under H_FLOOR (with the glyph): title accent, version, epigraph and name muted, task none', () => {
   for (const [tier, width] of [['standard', 80], ['focus', H_FLOOR + COLUMN_AT - 1]] as const) {
     const ls = lines(tier, width);
     const top = ls[0];
     assert.equal(roles(top, 'Socrates'), all('a', 'Socrates'), tier);
-    assert.equal(letters(top as StyledLine)[0], 'a', `${tier}: the glyph`);
+    if (tier === 'focus') assert.equal(letters(top as StyledLine)[0], 'a', `${tier}: the glyph`);
+    else assert.match(letters(top as StyledLine).slice(0, COLUMN_AT), /^[.p]{12}\.\.$/, `${tier}: the sprite, no glyph (Alex 2026-12-16)`);
     assert.equal(roles(top, '#3'), 'aa', tier);
     assert.equal(roles(top, '1.3.5'), 'mmmmm', tier);
     assert.equal(roles(top, ' 1.3.5'), '.mmmmm', `${tier}: the version's space takes nothing`);

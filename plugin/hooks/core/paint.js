@@ -1,5 +1,5 @@
 import { cells } from './cells.js';
-import { CARD_TIER, cardHead, H_TIER, lookRule, openHead, reportPart, underBand } from './open_pane.js';
+import { CARD_TIER, cardHead, H_TIER, lookRule, openHead, reportPart, STANDARD_TIER, standardHead, underBand } from './open_pane.js';
 import { ACTION_FLOOR, caption, countersFull, doing, findingsLines, fitLine, GAP, headLines, join, ledgerLines, marked, meterLines, plain, recorderLines, state, stated, tallyText, TITLE_FLOOR, who, } from './regions.js';
 /** Under these a row drops the fact, so the title keeps room: all of them cost about 41 cells, and at 60
  *  columns that would leave 17 for a name whose p90 is 25 (D121). With cache gone from 72 down, the title
@@ -151,7 +151,7 @@ export function paintPane(tree, surface, look = PLAIN_LOOK) {
             continue;
         switch (region.region) {
             case 'header':
-                lines.push(...(open !== null ? open.lines : region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));
+                lines.push(...(open !== null ? open.lines : region.mode === 'full' ? (tree.tier === STANDARD_TIER ? standardHead(region, width) : headLines(region, width)) : [headerLine(region, width)]));
                 headed = lines.length;
                 break;
             case 'token_meter':
