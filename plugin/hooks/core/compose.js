@@ -59,6 +59,17 @@ function settle(canvas, marking, pane, top, cursor) {
         made.set(role, mark);
         return mark;
     };
+    // A sprite cell keeps its halves and takes the pane's paint, one mark per pair of halves (U20a-2).
+    const sprites = new Map();
+    const spriteOf = (halves) => {
+        const key = `${halves.top}|${halves.bottom}`;
+        const known = sprites.get(key);
+        if (known !== undefined)
+            return known;
+        const mark = { halves, paint };
+        sprites.set(key, mark);
+        return mark;
+    };
     const selected = pane.id === cursor;
     const edge = selected ? 'cursor' : 'muted';
     const bottom = top + pane.h - 1;
@@ -72,6 +83,11 @@ function settle(canvas, marking, pane, top, cursor) {
             const mark = marks[x] ?? null;
             if (mark !== null && 'state' in mark)
                 continue;
+            if (mark !== null && 'halves' in mark) {
+                if (!('paint' in mark) || mark.paint === undefined)
+                    marks[x] = spriteOf(mark.halves);
+                continue;
+            }
             let role;
             if (mark !== null && 'role' in mark && !('paint' in mark))
                 role = mark.role;

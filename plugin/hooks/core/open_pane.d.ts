@@ -1,10 +1,11 @@
-import { type HeaderNode, type PaneTree, type RegionNode, type ReportNode } from './apply_layout.js';
+import { type HeaderNode, type LookNode, type PaneTree, type RegionNode, type ReportNode } from './apply_layout.js';
 import { STATE_RESERVE, type Look, type Part, type ReportView, type Surface } from './regions.js';
+import type { StyledLine } from './style.js';
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export declare const H_TIER = "focus";
 /** The tier q9 D's card draws at (§6.8). */
 export declare const CARD_TIER = "card";
-/** The sprite's space, kept before U20 with the glyph in its corner (D192), and the gap after it. */
+/** The sprite's space (D192), where the sprite draws (U20a-2), and the gap after it. */
 export declare const SPRITE_COLS = 12;
 export declare const SPRITE_ROWS = 6;
 /** Where the header's column starts: the space and two cells. Row 1's spans are shifted by it. */
@@ -22,6 +23,11 @@ export declare const H_FLOOR: number;
 export declare const BAR_BESIDE: number;
 /** The elapsed time of a life, or `—` for none (§6.4). */
 export declare function elapsed(surface: Surface): string;
+/** The sprite's six rows of twelve cells (§8.7, D328): the body of the agent's archetype (`default`'s when it has
+ *  none, or none the package ships), the bound theme's emblem over it, the body's role by mood. Each cell's
+ *  character is chosen from its halves: one set draws `▀` or `▄`, both in one role `█`, two roles `▀` with the
+ *  lower half's colour behind it (`styleOf`), so an emblem's edge keeps both colours. */
+export declare function spriteLines(header: HeaderNode): StyledLine[];
 /** The header's column and the space beside it, or `null` where the tier has no H. */
 export interface OpenHead {
     readonly lines: readonly Part[];
@@ -38,6 +44,12 @@ export interface OpenHead {
  * and nothing beside.
  */
 export declare function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, look: Look): OpenHead;
+/**
+ * The open pane's last line (D293): `— LOOK — socrates · by profile · shipped —`, or with no theme bound
+ * `— LOOK — default · no theme matched —`. Muted throughout. Narrow, the source goes first, then the rung, then
+ * the caption; the theme id is never cut, since a cut id names another theme.
+ */
+export declare function lookRule(look: LookNode, width: number): StyledLine;
 /** The report once its agent has stopped (§6.6 done 5-7): the rule, the body under its label, then the
  *  theme's closing, so no theme text sits between the provenance and what it labels. With no report, the
  *  caption and `—`, and whatever body the shell read, labelled (D100). The body stays out of the tree:

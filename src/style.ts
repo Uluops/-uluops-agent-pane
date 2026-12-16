@@ -187,6 +187,13 @@ export const TERMINAL = '#1e1e1e';
  *  under it (Alex's reading, D262, 2026-11-24); the terminal's default foreground is the one 16-colour
  *  value every terminal theme keeps legible. */
 export const GREY: Colour = { truecolor: '#8a8a8a', ansi256: 245, ansi16: 'bright_black' };
+/** A sprite's roles on the terminal's background, where a pane has no ground to draw on (U20a-2). A half-block
+ *  cell whose halves differ needs both as colours, so ink can't be left to the terminal as a word's is: it is
+ *  the state table's light ink. `alert` is the sprite's own (an error body), held to 3:1 on the terminal by a
+ *  test. At 16 colours a muted body is `bright_black`, unlike a muted word (D262): a done body may dim to
+ *  nothing under a terminal theme, and the state cell beside it still says done. */
+export const SPRITE_INK: Colour = { truecolor: '#e6e6e6', ansi256: 254, ansi16: 'white' };
+export const SPRITE_ALERT: Colour = { truecolor: '#ff5f57', ansi256: 203, ansi16: 'bright_red' };
 /** A ground whose luminance is over this is light, and is drawn in the terminal's own colours on a dark
  *  terminal (D238). */
 export const LIGHT = 0.4;
@@ -262,7 +269,27 @@ export type SpanRole = Extract<CellRole, 'accent' | 'muted'>;
 
 /** What a run of cells is, which `paint` knows and the painter turns into colour: the state cell, or a
  *  role (D246). */
-export type Mark = StateMark | { readonly role: SpanRole; readonly paint?: never; readonly state?: never };
+export type Mark = StateMark | { readonly role: SpanRole; readonly paint?: never; readonly state?: never } | SpriteSpanMark;
+
+/** A sprite cell's two halves (§8.7, U20a-2): each a palette role, or null where the half is empty. */
+export interface Halves {
+  readonly top: Role | null;
+  readonly bottom: Role | null;
+}
+
+/** A sprite cell as the painter marks it, before `compose` gives it its pane's paint. */
+export interface SpriteSpanMark {
+  readonly halves: Halves;
+  readonly paint?: never;
+  readonly state?: never;
+  readonly role?: never;
+}
+
+/** A sprite cell once settled: its halves and its pane's paint. */
+export interface SpriteMark {
+  readonly halves: Halves;
+  readonly paint: PanePaint;
+}
 
 /** How one pane is drawn: its theme's palette, and whether it stands on that palette's ground (D235). A
  *  pane with no theme, or whose theme has no palette, is `{ palette: null, grounded: false }`. */
@@ -297,7 +324,7 @@ export interface HeaderSpan {
 }
 
 /** What a canvas cell carries: the state, a pane's mark, header emphasis, or (outside every pane) nothing. */
-export type CellMark = StateMark | PaneMark | EmphasisMark;
+export type CellMark = StateMark | PaneMark | EmphasisMark | SpriteMark;
 
 /** A run of cells on one line. `at` and `cells` count terminal cells, not characters. */
 export interface Span {
@@ -369,6 +396,7 @@ export function sgr(style: Style, depth: Depth): string {
 export function styleOf(mark: CellMark, depth: Depth): Style {
   if ('state' in mark) return Object.hasOwn(STATE_STYLE, mark.state) ? STATE_STYLE[mark.state] : {};
   if (depth === 'none') return {};
+  if ('halves' in mark) return spriteStyle(mark, depth);
   // Weight, or the unpainted grey: the dashboard has no palette to draw a colour from (DB-48, DB-104). At 16
   // colours there is no grey, so muted is the terminal's own ink there, as an unpainted pane's is (D262).
   if ('emphasis' in mark) return mark.emphasis === 'bold' ? { bold: true } : mark.emphasis === 'muted' && depth !== 'ansi16' ? { fg: GREY } : {};
@@ -390,6 +418,36 @@ export function styleOf(mark: CellMark, depth: Depth): Style {
   return fg === undefined ? {} : { fg };
 }
 
+/**
+ * A sprite cell's colours (§8.7, U20a-2). The painter picked its character from its halves: one half set draws
+ * `▀` or `▄` in that half's colour, both in one role `█`, two roles `▀` with the bottom's as the background.
+ * A grounded pane draws each role from its palette (muted as ink at 16 colours, D264) and an empty half on its
+ * ground; elsewhere the roles take {@link SPRITE_INK}, {@link GREY}, the accent where it is kept (else ink), and
+ * {@link SPRITE_ALERT}, and an empty half shows the terminal.
+ */
+function spriteStyle({ halves, paint }: SpriteMark, depth: Exclude<Depth, 'none'>): Style {
+  const { palette, grounded } = paint;
+  const colour = (role: Role): Colour => {
+    if (palette !== null && grounded) {
+      return role === 'ink' ? palette.ink : role === 'muted' ? (depth === 'ansi16' ? palette.ink : palette.muted) : role === 'accent' ? palette.accent : palette.alert;
+    }
+    if (role === 'muted') return GREY;
+    if (role === 'alert') return SPRITE_ALERT;
+    return role === 'accent' && palette !== null && palette.kept[depth] ? palette.accent : SPRITE_INK;
+  };
+  const front = halves.top ?? halves.bottom;
+  if (front === null) return grounded && palette !== null ? { bg: palette.ground } : {};
+  const split = halves.top !== null && halves.bottom !== null && halves.top !== halves.bottom;
+  const back = split ? colour(halves.bottom as Role) : grounded && palette !== null ? palette.ground : undefined;
+  return back === undefined ? { fg: colour(front) } : { fg: colour(front), bg: back };
+}
+
+/** The character a sprite cell draws with no colour: a cell whose halves are both set is whole, since `▀` over
+ *  a background can't show its lower half at `none`. Any other cell draws as written. */
+function plainChar(char: string, mark: CellMark | null): string {
+  return mark !== null && 'halves' in mark && mark.halves.top !== null && mark.halves.bottom !== null ? '█' : char;
+}
+
 /** One row of cells and the mark of each, as `compose` leaves it, to one line of terminal output. Every
  *  line ends in the default style, so clearing to its end can't paint a ground across the screen. */
 export function render(chars: readonly string[], marks: readonly (CellMark | null)[], depth: Depth): string {
@@ -407,7 +465,7 @@ export function render(chars: readonly string[], marks: readonly (CellMark | nul
       out += open === '' ? want : RESET + want;
       open = want;
     }
-    out += chars[at] as string;
+    out += depth === 'none' ? plainChar(chars[at] as string, mark) : (chars[at] as string);
   }
   return open === '' ? out : out + RESET;
 }

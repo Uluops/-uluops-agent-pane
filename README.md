@@ -32,7 +32,7 @@ design for every agent. The package ships themes for 57 UluOps agents and famili
 `~/.uluops/panes/` restyles any agent, yours included; an agent no theme binds draws grey borders
 ([Themes](#themes)).
 
-Not yet: sprites drawn on cards, your own themes in the in-session pane, and `--host-surface`. Not published to npm: it will go out restricted and
+Not yet: your own themes in the in-session pane, the 24 × 24 icon, and `--host-surface`. Not published to npm: it will go out restricted and
 unlicensed until it is polished (`LICENSE`: all rights reserved). Claude Code on macOS and Linux only.
 
 ## Install
@@ -341,8 +341,10 @@ Each region names its glyphs on its own header line. All of them:
 | `⋯` | recorder, `spend` | the open pane's band only, while the agent runs with the meter on: a request is open, from the prompt or tool result it answers to `now`, with no call open. It is read from the absence of lines (Claude Code writes none while it waits on a response), so it says a request is open, not that tokens are flowing; spend takes its cells back once the message lands, and an API error ends it |
 | `⏸` `═` `┄` `≈` | recorder, `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
 
-- **The open pane's header.** At its left is a 12 × 6 space kept for the agent's sprite, with the
-  glyph in its corner. Beside it, the first row holds the title, `#2` when agents share a name,
+- **The open pane's header.** At its left is the agent's sprite, 12 cells by 6 rows: the body of its
+  kind (analyst, validator, explorer and so on, or a circle for an agent the package doesn't know)
+  with its theme's emblem over it, the body dimmed when done, red on error, and blinking while it
+  waits on you. Beside it, the first row holds the title, `#2` when agents share a name,
   the name Claude Code reports, the version and the model the agent ran on (`2.5.2 · opus-5.5`, from its
   first response; an id with no short form is drawn whole; an agent that switches model mid-run shows the
   newer one, unmarked), and at its right how long the agent has
@@ -365,7 +367,10 @@ Each region names its glyphs on its own header line. All of them:
   one, then the token bar and its legend when they are not beside the sprite. A stalled agent with
   no report shows its last text there instead. Once it stops: its verdict, the findings under their
   caption, the ledger's rows, the report rule (`— REPORT — 9.1 kB · transcript · d0b24a59 —`), the
-  report under a label that names where it was found, and last the theme's closing line.
+  report under a label that names where it was found, and the theme's closing line.
+- **Last, the look rule:** which theme drew the pane and how it was chosen,
+  `— LOOK — socrates · by profile · shipped —`, or `— LOOK — default · no theme matched —`. When your
+  theme didn't apply, this says what did.
 - **Every verdict says where it was found.** `(handback)` is the message the agent handed back,
   `(final text)` its last text, `(transcript tail)` the end of its transcript, and `(source
   unknown)` a record that names none. The report under the rule is labelled with the same word and
@@ -399,7 +404,7 @@ Each region names its glyphs on its own header line. All of them:
   border; `↓ N more` there instead means lines were lost below. A tile draws the tools lane alone,
   where it has a row for it. One key serves every strip: in the first free row below the grid, or
   behind `?` when there is none.
-- **A card** keeps the open pane's 12 × 6 space for the sprite, with the glyph in its corner. Beside
+- **A card** draws the agent's sprite as the open pane does. Beside
   it: the title (`#2` when agents share a definition), the state, the task in two rows, the tokens
   (`46.3k  cache 63%`) and the findings count with a count per mark (`3 reported  ▲1 ●1 ○1`). A mark
   counts every severity that draws it, so `▲2` may be one critical and one high; the least severe
@@ -417,7 +422,7 @@ Each region names its glyphs on its own header line. All of them:
     state's colour is the same on every pane, though a theme may word it: working, in a tool call
     and done on dark grey, blocked on yellow, stalled on orange, error on red.
   - **The accent** is the agent's own colour, from its theme. It marks who the pane is and the pane's
-    marks: the glyph, the title and its `#N`; the captions; the meter's bar and its key's blocks; the
+    marks: the glyph, the sprite's emblem, the title and its `#N`; the captions; the meter's bar and its key's blocks; the
     finding marks `▲ ● ○` and the action marks `›` `⏸`; a theme's closing line; and the cursor, as its
     pane's border and a row's `▸`.
   - **Muted** is for the words a count is counted in (`tools`, `waited`, `read`, `written`, `cache`,
@@ -720,7 +725,8 @@ What these rules do not cover:
 
 A theme gives one agent its own title, epigraph, status words for `working` and `done`, captions,
 and a one-cell glyph. It can't move or hide a fact, or change a state: `BLOCKED`, `STALLED` and
-`ERROR` are the pane's, not the theme's. Its sprite is not drawn yet; of its colours, the open pane
+`ERROR` are the pane's, not the theme's. Its emblem (6 × 6 over its `legend`) is drawn on the agent's
+body in the sprite at cards and the open pane; of its colours, the open pane
 draws its ground, ink and muted, and its accent colours a selected border and the agent's glyph and
 title. A colour gives `truecolor` and `ansi16`;
 `ansi256` can be left out, and is then derived from the hex.

@@ -4,13 +4,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applyLayout, type Layout } from '../src/apply_layout.js';
+import { applyLayout, type HeaderNode, type Layout } from '../src/apply_layout.js';
 import { cells, duration, DURATION_CELLS } from '../src/cells.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';
 import { frame, lookOf, type Looks, type Status } from '../src/frame.js';
 import type { PaneEvent } from '../src/normalize.js';
-import { BAR_BESIDE, BESIDE, COLUMN_AT, H_FLOOR, STATE_RESERVE } from '../src/open_pane.js';
+import { BAR_BESIDE, BESIDE, COLUMN_AT, H_FLOOR, SPRITE_COLS, spriteLines, STATE_RESERVE } from '../src/open_pane.js';
 import { paint, paintStyled, type Surface } from '../src/paint.js';
 import type { PaneView, ViewHealth } from '../src/project.js';
 import type { StripSpan } from '../src/recorder.js';
@@ -37,12 +37,14 @@ const open = (v: PaneView, inside: number, profile: Theme = plain, more: Partial
   const life = more.life ?? lived(ms, v.status.signal !== 'done');
   return paint(applyLayout(layout, v, theme, { tier: 'focus', ordinal: more.ordinal ?? null }), { width: inside, life, ...more }, lookOf(theme));
 };
+/** A line that starts in the sprite's space: twelve cells of sprite or blank, then the gap or nothing (U20a-2). */
+const SPACE = new RegExp(`^[ ▀▄█]{${SPRITE_COLS}}( |$)|^[ ▀▄█]*$`);
 /** The header column's rows: each line's text from `COLUMN_AT`, until the first line that is not in the
  *  column (the band's rule, the meter's bar, a region's caption). */
 const column = (lines: readonly string[]): string[] => {
   const out: string[] = [];
   for (const [n, line] of lines.entries()) {
-    if (n > 0 && line !== '' && !line.startsWith(' '.repeat(COLUMN_AT))) break;
+    if (n > 0 && line !== '' && !SPACE.test(line)) break;
     out.push(line.slice(COLUMN_AT));
   }
   return out;
@@ -103,7 +105,8 @@ test('d1: the H rows at 80, 120 and 160 columns, live and done, themed and plain
   for (const inside of [78, 118, 158]) {
     for (const lines of [open(view, inside), open(view, inside, socrates), open(tweak({ status: { signal: 'done', stop: 'handback' } }), inside, socrates)]) {
       for (const line of lines) assert.ok(cells(line) <= inside, `${inside}: ${line}`);
-      assert.match(lines[0]?.slice(0, COLUMN_AT) ?? '', /^[o?] {13}$/, `${inside}: the glyph alone in the corner`);
+      assert.match(lines[0]?.slice(0, COLUMN_AT) ?? '', /^[ ▀▄█]{12} {2}$/, `${inside}: the sprite's first row in the space (U20a-2)`);
+      assert.match(lines[0] ?? '', /[▀▄█]/, `${inside}: and it draws`);
     }
   }
 });
@@ -137,12 +140,12 @@ test('d1: H draws from H_FLOOR with row 1\'s protected parts whole, and below it
   for (let inside = H_FLOOR + COLUMN_AT; inside <= 200; inside += 1) {
     const top = open(blocked, inside, plain, { ordinal: 12 }, 641_000)[0] ?? '';
     assert.ok(top.endsWith('10m 41s  ⏸ BLOCKED 23h'), `${inside}: ${top}`);
-    assert.ok(top.startsWith('o '.padEnd(COLUMN_AT)), `${inside}: the space and its glyph`);
+    assert.match(top.slice(0, COLUMN_AT), /^[ ▀▄█]{12} {2}$/, `${inside}: the space and its sprite`);
   }
   const atFloor = open(view, H_FLOOR + COLUMN_AT, plain, { ordinal: 2 }, 641_000);
-  assert.match(atFloor[0] ?? '', /^o {13}\S.* #2 +10m 41s {2}● WORKING$/, atFloor[0]);
+  assert.match(atFloor[0] ?? '', /^[ ▀▄█]{12} {2}\S.* #2 +10m 41s {2}● WORKING$/, atFloor[0]);
   const under = open(view, H_FLOOR + COLUMN_AT - 1, plain, {}, 641_000);
-  assert.ok(!(under[0] ?? '').startsWith('o '.padEnd(COLUMN_AT)), `below H_FLOOR, no space: ${under[0]}`);
+  assert.doesNotMatch(under[0] ?? '', /^[ ▀▄█]{12} {2}/, `below H_FLOOR, no space: ${under[0]}`);
   assert.match(under[0] ?? '', /^o socrates-analyst.* {2}10m 41s {2}● WORKING$/, under[0]);
   // A pane too narrow for the elapsed time beside the state cell drops it: status is never cut.
   assert.equal(open(blocked, 13)[0], '⏸ BLOCKED 23h');
@@ -376,10 +379,11 @@ test('d4: the §6.2 rows H draws', () => {
   // D130: the action on its own row, the tally's row under it.
   const r = rows(view);
   assert.equal(r[r.findIndex((l) => l.startsWith('› Read')) + 1], '5 read · 1 written · +41 bash');
-  // D138, D192: the glyph in the space's corner, the space kept six rows.
+  // D192, D328: the space six rows tall, holding the sprite exactly (U20a-2), then the gap.
   const space = open(view, inside, socrates);
-  assert.equal(space[0]?.slice(0, COLUMN_AT), '?'.padEnd(COLUMN_AT));
-  for (const line of space.slice(1, 6)) assert.equal(line.slice(0, COLUMN_AT).trim(), '', 'nothing else in the space');
+  const art = spriteLines(applyLayout(layout, view, socrates, { tier: 'focus' }).regions[0] as HeaderNode).map((l) => l.text);
+  assert.deepEqual(space.slice(0, 6).map((line) => line.slice(0, SPRITE_COLS)), art);
+  for (const line of space.slice(0, 6)) assert.equal(line.slice(SPRITE_COLS, COLUMN_AT).trim(), '', 'the gap stays blank');
   // D124, D205: `~` and `— waited` on the counts row.
   assert.ok(rows(tweak({ activity: { tally_estimated: true, waited_estimated: true } })).some((l) => /^ACTIVITY ~11 tools {2}~4\.2s waited {3}FILES 6$/.test(l)));
   assert.ok(rows(tweak({ activity: { waited_ms: null } })).some((l) => /^ACTIVITY 11 tools {2}— waited {3}FILES 6$/.test(l)));

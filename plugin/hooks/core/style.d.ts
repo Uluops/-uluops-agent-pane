@@ -82,6 +82,13 @@ export declare const TERMINAL = "#1e1e1e";
  *  under it (Alex's reading, D262, 2026-11-24); the terminal's default foreground is the one 16-colour
  *  value every terminal theme keeps legible. */
 export declare const GREY: Colour;
+/** A sprite's roles on the terminal's background, where a pane has no ground to draw on (U20a-2). A half-block
+ *  cell whose halves differ needs both as colours, so ink can't be left to the terminal as a word's is: it is
+ *  the state table's light ink. `alert` is the sprite's own (an error body), held to 3:1 on the terminal by a
+ *  test. At 16 colours a muted body is `bright_black`, unlike a muted word (D262): a done body may dim to
+ *  nothing under a terminal theme, and the state cell beside it still says done. */
+export declare const SPRITE_INK: Colour;
+export declare const SPRITE_ALERT: Colour;
 /** A ground whose luminance is over this is light, and is drawn in the terminal's own colours on a dark
  *  terminal (D238). */
 export declare const LIGHT = 0.4;
@@ -137,7 +144,24 @@ export type Mark = StateMark | {
     readonly role: SpanRole;
     readonly paint?: never;
     readonly state?: never;
-};
+} | SpriteSpanMark;
+/** A sprite cell's two halves (§8.7, U20a-2): each a palette role, or null where the half is empty. */
+export interface Halves {
+    readonly top: Role | null;
+    readonly bottom: Role | null;
+}
+/** A sprite cell as the painter marks it, before `compose` gives it its pane's paint. */
+export interface SpriteSpanMark {
+    readonly halves: Halves;
+    readonly paint?: never;
+    readonly state?: never;
+    readonly role?: never;
+}
+/** A sprite cell once settled: its halves and its pane's paint. */
+export interface SpriteMark {
+    readonly halves: Halves;
+    readonly paint: PanePaint;
+}
 /** How one pane is drawn: its theme's palette, and whether it stands on that palette's ground (D235). A
  *  pane with no theme, or whose theme has no palette, is `{ palette: null, grounded: false }`. */
 export interface PanePaint {
@@ -166,7 +190,7 @@ export interface HeaderSpan {
     readonly mark: HeaderMark;
 }
 /** What a canvas cell carries: the state, a pane's mark, header emphasis, or (outside every pane) nothing. */
-export type CellMark = StateMark | PaneMark | EmphasisMark;
+export type CellMark = StateMark | PaneMark | EmphasisMark | SpriteMark;
 /** A run of cells on one line. `at` and `cells` count terminal cells, not characters. */
 export interface Span {
     readonly at: number;

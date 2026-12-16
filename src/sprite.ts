@@ -1,8 +1,8 @@
 // The small sprite (spec §8.7): a 12×12 body the spec owns, keyed by agent type, with the theme's 6×6
 // emblem at (3,3), drawn as half-blocks, so 12 cells by 6 rows. The body says what kind of agent and the
-// emblem says who. Built and tested here, and drawn by nothing yet (D139): no agent has a type until
-// `profiles.json` is joined (U20), no theme loads until U18, and the six bodies are lab placeholders
-// (OQ8), so drawing now would put one silhouette on every card.
+// emblem says who. Built at U13b and drawn from U20a-2 (`open_pane.ts` `spriteLines`), once D139's
+// condition held: `profiles.json` gives each agent its type (D328) and the seven bodies are the sprite
+// studio's (D326). The studio's engine conforms to this file (studio SP15): change it and its check fails.
 //
 // Each half of each cell keeps its role, so a painter can colour the body by mood and the emblem by its
 // legend. The cell's character is the shape alone, as the prototype draws it.

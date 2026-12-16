@@ -29,17 +29,32 @@ export interface IdentitySlice {
 /** D169, spec §8.4.4: the person's own, then injected, then the package's. */
 const SOURCES: readonly Candidate['source'][] = ['user', 'injected', 'shipped'];
 
-export function resolve(
+/** How a theme was bound (D293): the rung and the source, or `null` for both where `archetype/default` was the
+ *  fall-back and no theme matched. An archetype is the package's own. */
+export interface Binding {
+  readonly theme: Theme;
+  readonly rung: 'name' | 'profile' | 'archetype' | null;
+  readonly source: Candidate['source'] | null;
+}
+
+export function resolve(identity: IdentitySlice, candidates: readonly Candidate[], archetypes: ReadonlyMap<unknown, Theme>): Theme {
+  return binding(identity, candidates, archetypes).theme;
+}
+
+/** `resolve`, saying which rung and source bound the theme, for the open pane's look rule (D293). */
+export function binding(
   { name, profile, agent_type: agentType }: IdentitySlice,
   candidates: readonly Candidate[],
   archetypes: ReadonlyMap<unknown, Theme>,
-): Theme {
+): Binding {
   for (const source of SOURCES) {
     const own = candidates.filter((c) => c.source === source);
     const byName = own.find(({ theme }) => Boolean(name) && theme.agent?.name === name);
-    if (byName !== undefined) return byName.theme;
+    if (byName !== undefined) return { theme: byName.theme, rung: 'name', source };
     const byProfile = own.find(({ theme }) => Boolean(profile) && theme.agent?.profile === profile);
-    if (byProfile !== undefined) return byProfile.theme;
+    if (byProfile !== undefined) return { theme: byProfile.theme, rung: 'profile', source };
   }
-  return archetypes.get(agentType) ?? (archetypes.get('default') as Theme);
+  const typed = agentType === 'default' ? undefined : archetypes.get(agentType);
+  if (typed !== undefined) return { theme: typed, rung: 'archetype', source: 'shipped' };
+  return { theme: archetypes.get('default') as Theme, rung: null, source: null };
 }

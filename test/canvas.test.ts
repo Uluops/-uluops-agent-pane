@@ -13,7 +13,7 @@ import { frame, type Frame } from '../src/frame.js';
 import type { Ui } from '../src/interact.js';
 import type { PaneEvent } from '../src/normalize.js';
 import type { Theme } from '../src/resolve.js';
-import { GREY, paletteOf, RESET, screenRows, sgr, STATE_STYLE, styleOf, type CellMark, type Depth, type HeaderSpan, type PaneMark, type PanePaint, type Palette } from '../src/style.js';
+import { GREY, paletteOf, RESET, screenRows, sgr, STATE_STYLE, styleOf, type CellMark, type Depth, type HeaderSpan, type PaneMark, type PanePaint, type Palette, type SpriteMark } from '../src/style.js';
 import { ARCHETYPES } from '../src/tty.js';
 
 const DEPTHS = ['truecolor', 'ansi256', 'ansi16'] as const;
@@ -73,9 +73,17 @@ function cellsOf(f: Frame, id: string): { x: number; y: number; char: string; ma
 
 const isState = (mark: CellMark | null) => mark !== null && 'state' in mark;
 const paneMark = (mark: CellMark | null): PaneMark => {
-  assert.ok(mark !== null && 'paint' in mark, `a settled pane mark: ${JSON.stringify(mark)}`);
+  assert.ok(mark !== null && 'paint' in mark && 'role' in mark, `a settled pane mark: ${JSON.stringify(mark)}`);
   return mark;
 };
+/** A settled cell in a pane: a role's mark, or a sprite cell's (U20a-2), each with its pane's paint. */
+const settled = (mark: CellMark | null): PaneMark | SpriteMark => {
+  assert.ok(mark !== null && 'paint' in mark, `a settled cell: ${JSON.stringify(mark)}`);
+  return mark;
+};
+/** A sprite cell whose halves take two roles draws the lower one behind the upper (U20a-2): its background is
+ *  that role's colour, not a ground, which `sprite.test.ts` checks. Every other cell's background is the ground's. */
+const split = (mark: CellMark | null) => mark !== null && 'halves' in mark && mark.halves.top !== null && mark.halves.bottom !== null && mark.halves.top !== mark.halves.bottom;
 const LINES = new Set(['─', '━', '│', '┌', '┐', '└', '┘']);
 /** The line characters on a pane's border, as `compose` draws them. */
 function borderOf(f: Frame, id: string) {
@@ -115,12 +123,12 @@ test('e2: an open Socrates pane, a lone agent, stands on its ground at every dep
   const cells = cellsOf(f, 'a');
   assert.ok(cells.some(({ mark }) => isState(mark)), 'the state cell is there');
   for (const depth of DEPTHS) {
-    for (const { x, y, mark } of cells.filter(({ mark }) => !isState(mark))) {
-      assert.deepEqual(styleOf(paneMark(mark), depth).bg, palette.ground, `${depth} at ${x},${y}`);
+    for (const { x, y, mark } of cells.filter(({ mark }) => !isState(mark) && !split(mark))) {
+      assert.deepEqual(styleOf(settled(mark), depth).bg, palette.ground, `${depth} at ${x},${y}`);
     }
   }
   // One paint for the whole rectangle, read from the theme, grounded.
-  const paints = new Set(cells.filter(({ mark }) => !isState(mark)).map(({ mark }) => paneMark(mark).paint));
+  const paints = new Set(cells.filter(({ mark }) => !isState(mark)).map(({ mark }) => settled(mark).paint));
   assert.equal(paints.size, 1);
   const [paint] = [...paints] as [PanePaint];
   assert.equal(paint.grounded, true);
@@ -134,7 +142,7 @@ test('e2: after the pass every cell of a pane is the state or a pane mark with i
     spans: [[{ at: 0, cells: 2, mark: { role: 'accent' } }, { at: 3, cells: 2, mark: { role: 'muted' } }, { at: 6, cells: 2, mark: { state: 'neutral' } }]],
   };
   const canvas = composeCanvas([pane], '', { cols: 12, rows: 4 });
-  const roles = (canvas.marks[2] ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? 's' : 'emphasis' in mark ? 'b' : mark.role[0]));
+  const roles = (canvas.marks[2] ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? 's' : 'emphasis' in mark ? 'b' : 'halves' in mark ? 'p' : mark.role[0]));
   assert.equal(roles.join(''), 'maaimmissiim', 'border muted, accent and muted spans kept as roles, the state left, the rest ink');
   for (let y = 1; y <= 3; y += 1) {
     for (const mark of canvas.marks[y] ?? []) if (mark !== null && !('state' in mark)) assert.equal('paint' in mark ? mark.paint : undefined, paint);
@@ -146,21 +154,21 @@ test('e2: no grid pane carries a ground, and a host surface draws none', () => {
   assert.equal(grid.plan.placements.length, 4);
   assert.ok(grid.plan.placements.every((p) => p.scroll === undefined), 'nothing is open');
   for (const depth of DEPTHS) {
-    for (const mark of grid.canvas.marks.flat()) if (mark !== null && !isState(mark)) assert.equal(styleOf(mark, depth).bg, undefined, depth);
+    for (const mark of grid.canvas.marks.flat()) if (mark !== null && !isState(mark) && !split(mark)) assert.equal(styleOf(mark, depth).bg, undefined, depth);
   }
   // A hand-built host layout: no user path reaches it yet (§7.5), so this is the read's one check.
   const host = frameOf([{ id: 'a', profile: 'socrates' }], [THEMES['socrates'] as Theme], {}, { cols: 120, rows: 40 }, { ...DEFAULT_LAYOUT, surface: 'host' });
-  for (const { mark } of cellsOf(host, 'a').filter(({ mark }) => !isState(mark))) {
-    assert.equal(paneMark(mark).paint.grounded, false);
-    for (const depth of DEPTHS) assert.equal(styleOf(paneMark(mark), depth).bg, undefined);
+  for (const { mark } of cellsOf(host, 'a').filter(({ mark }) => !isState(mark) && !split(mark))) {
+    assert.equal(settled(mark).paint.grounded, false);
+    for (const depth of DEPTHS) assert.equal(styleOf(settled(mark), depth).bg, undefined);
   }
 });
 
 test('e2: a light theme\'s open pane draws no ground (D238)', () => {
   for (const name of ['confucius', 'rams']) {
     const f = frameOf([{ id: 'a', profile: profileOf(THEMES[name] as Theme) }], [THEMES[name] as Theme]);
-    for (const { mark } of cellsOf(f, 'a').filter(({ mark }) => !isState(mark))) {
-      for (const depth of DEPTHS) assert.equal(styleOf(paneMark(mark), depth).bg, undefined, `${name} ${depth}`);
+    for (const { mark } of cellsOf(f, 'a').filter(({ mark }) => !isState(mark) && !split(mark))) {
+      for (const depth of DEPTHS) assert.equal(styleOf(settled(mark), depth).bg, undefined, `${name} ${depth}`);
     }
   }
 });
@@ -171,7 +179,7 @@ test('e2: a one-row open pane stands on its ground, and its trailing ground surv
   const [open] = f.plan.placements;
   assert.ok(open !== undefined && open.h === 1 && open.scroll !== undefined, 'a two-row terminal draws the open pane as a row');
   const ground = paletteFor(socrates).ground;
-  for (const { mark } of cellsOf(f, 'a').filter(({ mark }) => !isState(mark))) assert.deepEqual(styleOf(paneMark(mark), 'truecolor').bg, ground);
+  for (const { mark } of cellsOf(f, 'a').filter(({ mark }) => !isState(mark) && !split(mark))) assert.deepEqual(styleOf(settled(mark), 'truecolor').bg, ground);
   // That row fills its width, so the trailing blanks are read on a short grounded row: they carry the
   // ground, so `screenRows` keeps them where `textOf` trims them.
   const short = composeCanvas([{ id: 'r', tier: 'focus', x: 0, y: 0, w: 20, h: 1, lines: ['ab'], scroll: 0, paint: { palette: paletteFor(socrates), grounded: true } }], '', { cols: 20, rows: 2 });
@@ -319,7 +327,7 @@ test('e8: a role span laid over the state cell leaves it the state\'s, in either
   const role = { at: 0, cells: 4, mark: { role: 'accent' } } as const;
   for (const spans of [[role, state], [state, role]]) {
     const canvas: Canvas = composeCanvas([{ id: 'a', tier: 'tile', x: 0, y: 0, w: 8, h: 3, lines: ['abcd'], spans: [spans] }], '', { cols: 8, rows: 4 });
-    const marks = (canvas.marks[2] ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? 'S' : 'emphasis' in mark ? 'B' : mark.role[0]));
+    const marks = (canvas.marks[2] ?? []).map((mark) => (mark === null ? '.' : 'state' in mark ? 'S' : 'emphasis' in mark ? 'B' : 'halves' in mark ? 'P' : mark.role[0]));
     assert.equal(marks.join(''), 'maSSaiim', JSON.stringify(spans.map((span) => span.mark)));
     assert.deepEqual(canvas.marks[2]?.[2], { state: 'alert' });
   }

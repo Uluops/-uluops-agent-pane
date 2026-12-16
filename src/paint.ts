@@ -11,7 +11,7 @@
 // so `paint` imports types only.
 import type { CountersNode, FindingsNode, HeaderNode, PaneTree, RecorderNode, RegionNode, TokenNode } from './apply_layout.js';
 import { cells } from './cells.js';
-import { CARD_TIER, cardHead, H_TIER, openHead, reportPart, underBand } from './open_pane.js';
+import { CARD_TIER, cardHead, H_TIER, lookRule, openHead, reportPart, underBand } from './open_pane.js';
 import {
   ACTION_FLOOR,
   caption,
@@ -254,7 +254,8 @@ export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_L
         break;
     }
   }
-  if (open !== null) lines.push(...underBand(tree, surface, look, open));
+  // D293: the open pane's last line says which theme drew it and how it was bound.
+  if (open !== null) lines.push(...underBand(tree, surface, look, open), lookRule(header.look, width));
   if (drawn === null || band === undefined) return { lines: lines.map((line) => fitLine(line, width)) };
   if (band.mode === 'inline') {
     // Where a row is left; a 3-row tile, or a partial agent's 4-row one, has none.

@@ -35,10 +35,10 @@ function lines(tier: string, width: number, v: PaneView = view, more: Partial<Su
 }
 
 
-test('e9: the H header: the corner glyph, the title and #N accent; the name and version muted; the clock and task none', () => {
+test('e9: the H header: the sprite, the title and #N accent; the name and version muted; the clock and task none', () => {
   const ls = lines('focus', 118);
   const [top] = ls;
-  assert.equal(letters(top as StyledLine)[0], 'a', 'the glyph in the sprite\'s corner');
+  assert.match(letters(top as StyledLine).slice(0, COLUMN_AT), /^[.p]{12}\.\.$/, 'the sprite\'s cells in the space, no glyph (U20a-2)');
   assert.equal(roles(top, 'Socrates', COLUMN_AT), all('a', 'Socrates'));
   assert.equal(roles(top, '#3'), 'aa');
   assert.equal(roles(top, ' #3'), '.aa', 'the space before #N takes nothing');

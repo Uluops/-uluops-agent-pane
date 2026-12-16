@@ -468,7 +468,9 @@ test('a stopped pane draws its report under the rule, the body under its label, 
   const quiet = paint(applyLayout({ ...layout, voice: false }, stopped, socrates, { tier: 'focus' }), { width: 60 }, look);
   assert.ok(quiet.includes('— REPORT — 4.1 kB · transcript · 3f9a5d1c —') && !quiet.some((line) => line.includes('I know that')), 'voice off: plain caption, no closing line');
   const none = at({ ...stopped, report: null }, 'focus', 60);
-  assert.ok(none.includes('REPORT  —') && !none.some((line) => line.startsWith('—')), none.join(' | '));
+  // No report rule; the one `—` line is the look rule, last (D293).
+  assert.ok(none.includes('REPORT  —') && !none.slice(0, -1).some((line) => line.startsWith('—')), none.join(' | '));
+  assert.equal(none.at(-1), '— LOOK — default · no theme matched —');
   // Stopped with no report read, the body the shell read still shows, under its label.
   const unread = at({ ...stopped, report: null }, 'focus', 60, plain, undefined, { report: { label: 'report unavailable: transcript gone', lines: [] } });
   assert.equal(unread[unread.indexOf('REPORT  —') + 1], 'report unavailable: transcript gone', unread.join(' | '));
@@ -527,7 +529,7 @@ test('an estimated tally marks its calls and its counts', () => {
   assert.ok(shown.includes('ACTIVITY  ~11 tools  4.2s waited'), shown.join(' | '));
   assert.ok(shown.includes('  ~5 read · ~1 written · +~41 bash'));
   // H's counts row and tally row carry the same marks beside the sprite (recorder spec §6.2, D205).
-  const open = at(tweak({ activity: { tally_estimated: true } }), 'focus', 80).map((line) => line.trim());
+  const open = at(tweak({ activity: { tally_estimated: true } }), 'focus', 80).map((line) => line.replace(/^[ ▀▄█]{12} {2}/, '').trim());
   assert.ok(open.includes('ACTIVITY ~11 tools  4.2s waited   FILES 6'), open.join(' | '));
   assert.ok(open.includes('~5 read · ~1 written · +~41 bash'), open.join(' | '));
 });

@@ -1622,8 +1622,9 @@ test('a theme bound by name draws its title, epigraph and working word, and a ve
   for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
   const screen = f.draw({ cols: 80, rows: 24 }, Date.UTC(2026, 10, 7, 0, 0, 3)).join('\n');
   // The full header sets the status word in capitals.
-  // H (recorder spec §6.3): the glyph in the sprite space's corner, then row 1's title, name and version.
-  for (const want of ['│?             Scout Prime  scout  1.2.0', 'Look before you leap.', 'SCOUTING']) assert.ok(screen.includes(want), `${want}\n${screen}`);
+  // H (recorder spec §6.3): the sprite in its space (U20a-2), then row 1's title, name and version.
+  assert.match(screen, /│[ ▀▄█]{12} {2}Scout Prime {2}scout {2}1\.2\.0/, screen);
+  for (const want of ['Look before you leap.', 'SCOUTING', '— LOOK — scout · by name · your file —']) assert.ok(screen.includes(want), `${want}\n${screen}`);
   assert.equal(f.health().versions.get(AGENT), '1.2.0');
   // Voice off: plain words, the theme's title still names it.
   const plain = follower(session(), { themes: [{ source: 'user', theme: scoutTheme }], plain: true });

@@ -5,12 +5,12 @@ import { cells } from '../src/cells.js';
 import type { PaneEvent } from '../src/normalize.js';
 import type { StyledLine } from '../src/style.js';
 
-/** The role letter of each cell of a line: `a`ccent, `m`uted, `s`tate, `.` none. A span outside its line fails. */
+/** The role letter of each cell of a line: `a`ccent, `m`uted, `s`tate, `p` a sprite cell (U20a-2), `.` none. A span outside its line fails. */
 export function letters(line: StyledLine): string {
   const out = Array.from({ length: cells(line.text) }, () => '.');
   for (const span of line.spans) {
     assert.ok(span.at >= 0 && span.at + span.cells <= out.length, `a span inside ${JSON.stringify(line.text)}`);
-    const letter = 'state' in span.mark ? 's' : span.mark.role[0];
+    const letter = 'state' in span.mark ? 's' : 'halves' in span.mark ? 'p' : (span.mark.role as string)[0];
     for (let at = span.at; at < span.at + span.cells; at += 1) out[at] = letter as string;
   }
   return out.join('');

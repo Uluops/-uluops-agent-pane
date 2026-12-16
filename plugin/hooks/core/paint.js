@@ -1,5 +1,5 @@
 import { cells } from './cells.js';
-import { CARD_TIER, cardHead, H_TIER, openHead, reportPart, underBand } from './open_pane.js';
+import { CARD_TIER, cardHead, H_TIER, lookRule, openHead, reportPart, underBand } from './open_pane.js';
 import { ACTION_FLOOR, caption, countersFull, doing, findingsLines, fitLine, GAP, headLines, join, ledgerLines, marked, meterLines, plain, recorderLines, state, stated, tallyText, TITLE_FLOOR, who, } from './regions.js';
 /** Under these a row drops the fact, so the title keeps room: all of them cost about 41 cells, and at 60
  *  columns that would leave 17 for a name whose p90 is 25 (D121). With cache gone from 72 down, the title
@@ -183,8 +183,9 @@ export function paintPane(tree, surface, look = PLAIN_LOOK) {
                 break;
         }
     }
+    // D293: the open pane's last line says which theme drew it and how it was bound.
     if (open !== null)
-        lines.push(...underBand(tree, surface, look, open));
+        lines.push(...underBand(tree, surface, look, open), lookRule(header.look, width));
     if (drawn === null || band === undefined)
         return { lines: lines.map((line) => fitLine(line, width)) };
     if (band.mode === 'inline') {

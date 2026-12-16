@@ -80,7 +80,21 @@ export function shortModel(id) {
 function label(layout, key) {
     return layout.labels?.[key] ?? DEFAULT_LABELS[key];
 }
-function header(entry, identity, status, profile, plain, ordinal) {
+/** A theme's emblem rows and legend, when both are there in the shapes the validator admits (§8.7), else an
+ *  empty emblem. The renderer keeps only legend roles an emblem may paint, so a stray entry loses pixels. */
+const NO_EMBLEM = Object.freeze({ rows: Object.freeze([]), legend: Object.freeze({}) });
+function emblemOf(theme) {
+    const sprite = theme.sprite;
+    const rows = sprite?.['emblem'];
+    const legend = sprite?.['legend'];
+    if (!Array.isArray(rows) || !rows.every((row) => typeof row === 'string'))
+        return NO_EMBLEM;
+    if (legend === null || typeof legend !== 'object' || Array.isArray(legend))
+        return NO_EMBLEM;
+    const roles = Object.entries(legend).filter((entry) => typeof entry[1] === 'string');
+    return { rows: rows, legend: Object.fromEntries(roles) };
+}
+function header(entry, identity, status, profile, plain, ordinal, ctx) {
     const { signal } = status;
     const state = STATE[signal];
     // With voice off the pane speaks plainly everywhere, status included.
@@ -115,8 +129,10 @@ function header(entry, identity, status, profile, plain, ordinal) {
             // as `⏸ BLOCKED 7h` does (Alex 2026-11-23, d15).
             age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s) : null,
         },
-        sprite: { level: entry.sprite ?? 'small', mood: status.mood },
+        sprite: { level: entry.sprite ?? 'small', mood: status.mood, second: ctx.second ?? 0 },
         body: identity['agent_type'] ?? null,
+        emblem: emblemOf(profile),
+        look: { theme_id: profile.theme_id, rung: ctx.bound?.rung ?? null, source: ctx.bound?.source ?? null },
     };
 }
 function tokens(entry, layout, t) {
@@ -245,7 +261,7 @@ export function applyLayout(layout, view, profile, ctx) {
     const regions = entries.map((entry) => {
         switch (entry.region) {
             case 'header':
-                return header(entry, view.identity, view.status, profile, layout.voice === false, ctx.ordinal ?? null);
+                return header(entry, view.identity, view.status, profile, layout.voice === false, ctx.ordinal ?? null, ctx);
             case 'token_meter':
                 return tokens(entry, layout, view.tokens);
             case 'file_ledger':

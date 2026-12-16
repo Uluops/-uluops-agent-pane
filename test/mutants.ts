@@ -66,6 +66,7 @@ const INIT = 'src/init.ts';
 const CHECK = 'src/check.ts';
 // U20a-1: the shipped data (D326 to D328).
 const ARCHETYPES_TS = 'src/archetypes.ts';
+const STYLE_TS = 'src/style.ts';
 const PREVIEW = 'src/preview.ts';
 const VERSIONS = 'src/versions.ts';
 const TABLE = 'src/table.ts';
@@ -8709,4 +8710,17 @@ function count(value: number): string {
   { file: CHECK, name: `U20a-1 D292: a known name reads as unknown`, from: `    return row === undefined
 `, to: `    return row !== null
 ` },
+  // U20a-2: sprites drawn and the look rule (spec §8.7, D293, D328).
+  { file: OPEN_PANE, name: `U20a-2 D328: every agent draws the default body`, from: `const body = (header.body !== null ? BODIES.get(header.body) : undefined) ?? BODIES.get('default') ?? [];`, to: `const body = BODIES.get('default') ?? [];` },
+  { file: OPEN_PANE, name: `U20a-2 D328: the theme's emblem is not drawn`, from: `const drawn = sprite(body, header.emblem, header.sprite.mood, header.sprite.second);`, to: `const drawn = sprite(body, null, header.sprite.mood, header.sprite.second);` },
+  { file: OPEN_PANE, name: `U20a-2: a two-role cell draws whole`, from: `bottom === null || bottom !== top ? '▀' : '█'`, to: `bottom === null ? '▀' : '█'` },
+  { file: OPEN_PANE, name: `U20a-2: waiting does not alternate`, from: `header.sprite.mood, header.sprite.second);`, to: `header.sprite.mood, 0);` },
+  { file: OPEN_PANE, name: `U20a-2 D293: the source is never dropped`, from: `[[id, \`by \${look.rung}\`, ...(look.source === null ? [] : [SOURCE_WORDS[look.source]])], [id, \`by \${look.rung}\`], [id]]`, to: `[[id, \`by \${look.rung}\`, ...(look.source === null ? [] : [SOURCE_WORDS[look.source]])], [id]]` },
+  { file: OPEN_PANE, name: `U20a-2 D293: the id is cut to the width`, from: `?? id, 'muted');`, to: `?? id.slice(0, width), 'muted');` },
+  { file: PAINT, name: `U20a-2 D293: the open pane has no look rule`, from: `lines.push(...underBand(tree, surface, look, open), lookRule(header.look, width));`, to: `lines.push(...underBand(tree, surface, look, open));` },
+  { file: RESOLVE, name: `U20a-2 D293: a typed archetype reads as no match`, from: `if (typed !== undefined) return { theme: typed, rung: 'archetype', source: 'shipped' };`, to: `if (typed !== undefined) return { theme: typed, rung: null, source: null };` },
+  { file: STYLE_TS, name: `U20a-2: a split cell's lower half is not drawn behind it`, from: `const back = split ? colour(halves.bottom as Role) : grounded`, to: `const back = split ? undefined : grounded` },
+  { file: STYLE_TS, name: `U20a-2: a sprite on the terminal takes the dropped accent`, from: `return role === 'accent' && palette !== null && palette.kept[depth] ? palette.accent : SPRITE_INK;`, to: `return role === 'accent' && palette !== null ? palette.accent : SPRITE_INK;` },
+  { file: STYLE_TS, name: `U20a-2: NO_COLOR draws a split cell as written`, from: `    out += depth === 'none' ? plainChar(chars[at] as string, mark) : (chars[at] as string);`, to: `    out += chars[at] as string;` },
+  { file: COMPOSE, name: `U20a-2: a sprite cell is settled as ink`, from: `        if (!('paint' in mark) || mark.paint === undefined) marks[x] = spriteOf(mark.halves);\n        continue;\n`, to: `` },
 ];

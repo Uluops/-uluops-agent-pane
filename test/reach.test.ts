@@ -150,11 +150,11 @@ test('e9: a tile, and a card stacked under CARD_FLOOR: the tally, the action, a 
   assert.equal(roles(found, '2 reported'), all('.', '2 reported'));
 });
 
-test('e9: the card (P-d2c): the corner glyph, the title and `#N`, `cache`, the finding marks, the tally, the verdict', () => {
+test('e9: the card (P-d2c): the sprite, the title and `#N`, `cache`, the finding marks, the tally, the verdict', () => {
   for (const width of [CARD_FLOOR, 60]) {
     const card = lines('card', width, live);
     const [head] = card;
-    assert.equal(roles(head, '?'), 'a', `the corner glyph at ${width}`);
+    assert.match(letters(head as StyledLine).slice(0, 12), /^[.p]{12}$/, `the sprite's cells at ${width} (U20a-2)`);
     assert.equal(roles(head, 'Socrates #3'), `${all('a', 'Socrates')}.aa`, 'the title and its `#N` (`who`, as on the open pane)');
     assert.equal(roles(find(card, 'Examine'), 'Examine the auth'), all('.', 'Examine the auth'), 'the task is ink (D244)');
     assert.equal(roles(find(card, 'cache'), '51.0k  cache 93%'), `.......${all('m', 'cache')}....`, '`cache` is a unit word; the total and share ink');
