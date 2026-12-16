@@ -25,6 +25,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { writePluginVersion } from './plugin-version.mjs';
 
 const ENTRIES = ['frame', 'adapter_a', 'catch_up', 'pane_r3', 'press'];
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -127,3 +128,5 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 for (const file of [...values, ...types]) copyFileSync(join(dist, file), join(out, file));
 console.log(`build-plugin: ${values.length} modules and ${types.length} declarations from ${ENTRIES.join(' + ')} copied to ${out}`);
+// The plugin's own copy, not a test's `--out`: its contents changed, so its version does (scripts/plugin-version.mjs).
+if (out === resolve(join(HERE, '..', 'plugin', 'hooks', 'core'))) console.log(`build-plugin: plugin version ${writePluginVersion()}`);

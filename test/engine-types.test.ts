@@ -57,8 +57,8 @@ test('R3-6: a newer build\'s types are found in a loaded plugin\'s folder first,
 });
 
 test('R3-6: the plugin type-checks against the pin, and fails when the engine drops a noun it uses (control)', async (t) => {
-  if (!existsSync(join(root, 'plugin', '.claude-plugin', 'plugin.json'))) {
-    t.skip('no plugin manifest: not a checkout (the mutant runner\'s tree has no plugin core to type-check)');
+  if (!existsSync(join(root, 'plugin', 'hooks', 'core'))) {
+    t.skip('no plugin/hooks/core to type-check (the mutant runner\'s tree)');
     return;
   }
   const { typecheckAgainst } = await load();

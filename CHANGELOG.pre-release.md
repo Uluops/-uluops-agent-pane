@@ -13,6 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The plugin's version is derived from its files** (Alex's ruling 2026-12-15). `claude plugin update` compares the
+  manifest's version, not the commit: an install from `Uluops/-uluops-agent-pane` at `05c598c` stayed there after
+  `20a1476` was pushed ("already at the latest version (0.0.0)"). The version was pinned to the package's `0.0.0`, so
+  no plugin change reached anyone who had installed it, and it could not say which build ran (run #49, CGC-1).
+  `build:plugin` now writes `<package version>-<8 hex of a sha256 over plugin/>` (tests, the manifest and the
+  engine-written types left out; `scripts/plugin-version.mjs`), and `test/plugin-manifest.test.ts` fails when it is
+  stale. Rejected: a counter bumped by hand (a step to remember), dropping the field (unmeasured fallback). Limit: a
+  hash is not ordered; that Claude Code updates on a different version, not only a greater one, is [VERIFY] on the
+  first push that moves it.
+- **The mutant runner's copy holds the plugin again.** Since R3-6 its baseline was red: it lacked
+  `scripts/engine-types.mjs`, the marketplace and the manifest. It now copies `plugin/` without its built core, and
+  the tests that compare against the core skip where it is absent (a checkout's `typecheck:plugin` refuses that).
+
 - **Consumer review run #49 fixes on R3-6** (tracker `-uluops-agent-pane` run #49, `pipelines:consumer-validate` 1.3.1).
   - *README.* Status no longer lists the in-session pane under "Not yet" (docs F, dx, bored-observer) and is split into
     the two front ends; the theme detail it repeated is left to Themes. Quickstart points to the plugin. Install >

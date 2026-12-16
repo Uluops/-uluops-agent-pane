@@ -20,7 +20,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
@@ -28,7 +28,10 @@ const here = process.cwd();
 // README.md: `test/readme.test.ts` holds its usage block to the built `--help` (DA-7).
 // The two plugin scripts: `test/plugin-closure.test.ts` runs the core copy (R3-1).
 // `plugin/hooks/register.tsx`, `catch_up.ts` and `spool_r3.ts`: `test/plugin-state.test.ts` reads them (R3-2, R3-3, R3-5).
-const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json', 'README.md', 'scripts/build-plugin.mjs', 'engine-types', 'plugin/hooks/register.tsx', 'plugin/hooks/catch_up.ts', 'plugin/hooks/spool_r3.ts'];
+const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json', 'README.md', 'scripts/build-plugin.mjs', 'scripts/engine-types.mjs', 'scripts/plugin-version.mjs', 'engine-types', '.claude-plugin', 'LICENSE', 'plugin'];
+// `plugin/` without its built core: a mutated build would differ from any copy, so the tests that compare against
+// the core skip where it is absent (test/plugin-core-fresh.test.ts).
+const NOT_COPIED = [join('plugin', 'hooks', 'core'), join('plugin', '.claude-plugin', 'types')];
 const RUN_MS = 60_000;
 
 function checkoutHash() {
@@ -58,7 +61,7 @@ const work = mkdtempSync(join(realpathSync(tmpdir()), 'agent-pane-mutants-'));
 const tmp = mkdtempSync(join(tmpdir(), 'agent-pane-mt-'));
 let failed = false;
 try {
-  for (const entry of COPIED) cpSync(entry, join(work, entry), { recursive: true });
+  for (const entry of COPIED) cpSync(entry, join(work, entry), { recursive: true, filter: (from) => !NOT_COPIED.some((skip) => from === skip || from.startsWith(skip + sep)) });
   symlinkSync(join(here, 'node_modules'), join(work, 'node_modules'));
   for (const config of ['tsconfig.json', 'tsconfig.test.json']) { // `dist` too: the CLI's tests run it.
     const built = spawnSync(join(here, 'node_modules/.bin/tsc'), ['-p', config], { cwd: work, encoding: 'utf8' });

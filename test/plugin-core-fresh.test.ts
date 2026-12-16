@@ -2,9 +2,9 @@
 // git, and nothing checked that it was the current build. `claude plugin test` ran against whatever copy was there, so
 // a change to `src/` could pass the plugin's tests on the old core. This holds every copied file equal to the build
 // `npm test` just made. Since R3-6 the copy is committed, since a marketplace install reads the plugin from git, so
-// this is also what stops a commit carrying `src/` changes without the core they build: where the plugin's manifest
-// is there, a missing core fails too. The mutant runner's tree copies `src/` and a few plugin files but neither the
-// manifest nor the core (a mutated build would differ from any copy), so there it is skipped.
+// this is also what stops a commit carrying `src/` changes without the core they build. A missing core is skipped
+// here: the mutant runner's tree has none (a mutated build would differ from any copy), and in a checkout
+// `npm run typecheck:plugin` (in verify) refuses a missing core with the fix.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -15,14 +15,12 @@ import { tempDir } from './tmp.js';
 const root = new URL('../../', import.meta.url);
 const core = new URL('plugin/hooks/core/', root);
 const dist = new URL('dist/', root);
-const manifest = new URL('plugin/.claude-plugin/plugin.json', root);
 
 test('the plugin\'s core copy is the current build: rerun `npm run build:plugin` when this fails', (t) => {
-  if (!existsSync(manifest)) {
-    t.skip('no plugin manifest: not a checkout (the mutant runner\'s tree)');
+  if (!existsSync(core)) {
+    t.skip('no plugin/hooks/core (the mutant runner\'s tree; in a checkout typecheck:plugin refuses this)');
     return;
   }
-  assert.ok(existsSync(core), 'plugin/hooks/core is missing: run `npm run build:plugin` and commit it');
   // A fresh copy from the build `npm test` just made, compared whole: a file the committed core lacks (a module
   // newly in the closure) or still holds (one that left it) is stale as surely as a changed one.
   const fresh = join(tempDir('ap-core-'), 'core');
