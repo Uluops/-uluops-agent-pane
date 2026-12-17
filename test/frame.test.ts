@@ -233,3 +233,26 @@ test('D293: scrolled to its end, the open pane\'s last visible row is the look r
     assert.deepEqual(at(last + 100).inside, atEnd.inside, `${rows}: clamped at the rule`);
   }
 });
+
+// U20b (D331) at frame level (run of U20b mutants: `Surface.open` from `frame` survived paint-level tests): only the
+// open pane draws a theme's icon at 24×24; a grid's focus panes, however wide, draw the 12×12.
+test('D331: frame tells the open pane it is open, so it alone draws the 24×24 icon', () => {
+  const icon = Array.from({ length: 24 }, () => 'a'.repeat(24));
+  const iconed: Theme = { theme_id: 'archetype/default', sprite: { glyph: 'o', legend: { '.': 'transparent', a: 'accent' }, emblem: [], icon } };
+  const looks: Looks = { ...LOOKS, archetypes: new Map([['default', iconed]]) };
+  const selected = [...facts.instances.keys()][0] as string;
+  const f = frame(facts, HEALTH, end, { cols: 120, rows: 40 }, { selected, scroll: 0 }, STATUS, looks);
+  const open = f.plan.placements.find((p) => p.id === selected);
+  assert.ok(open !== undefined && open.scroll !== undefined && open.w - 2 >= 64, 'the open pane is placed, 64 or more inside');
+  const inside = f.rows.slice(open.y + 2, open.y + 2 + 12).map((row) => row.slice(open.x + 1, open.x + 1 + 26));
+  assert.deepEqual(inside.map((r) => r.slice(0, 24)), Array.from({ length: 12 }, () => '█'.repeat(24)), inside.join('\n'));
+  // A grid of focus panes 118 wide inside, far past ICON_BESIDE: each draws the 12×12, the column at 14.
+  const grid = frame(facts, HEALTH, end, { cols: 240, rows: 160 }, {}, STATUS, looks);
+  const panes = grid.plan.placements.filter((p) => p.id !== '');
+  assert.ok(panes.length > 1 && panes.every((p) => p.tier === 'focus' && p.scroll === undefined && p.w - 2 >= 64), panes.map((p) => `${p.tier} ${p.w}`).join(' '));
+  for (const p of panes) {
+    // Inside the border, one row under the view line, as the open pane's above.
+    const head = grid.rows.slice(p.y + 2, p.y + 2 + 6).map((row) => row.slice(p.x + 1, p.x + 1 + 14));
+    assert.deepEqual(head, Array.from({ length: 6 }, () => `${'█'.repeat(12)}  `), `${p.id}: the 12×12, then the gap\n${head.join('\n')}`);
+  }
+});
