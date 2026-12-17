@@ -32,7 +32,8 @@ async function drift(base: string): Promise<string[]> {
   const folders = take['FOLDERS'] as unknown as Record<string, string>;
   const manifest = JSON.parse(readFileSync(join(base, 'handoff-manifest.json'), 'utf8')) as unknown;
   const entries = (take['entriesOf'] as (m: unknown) => Entry[])(manifest);
-  assert.equal(entries.length, 64, 'not vacuous: seven bodies and 57 themes are listed');
+  // Not vacuous. The count is the acknowledged manifest's (ACKNOWLEDGED below pins which one).
+  assert.equal(entries.length, 64, 'seven bodies and 57 themes are listed');
   return entries.flatMap(({ kind, name, sha256 }) => {
     const bytes = readFileSync(join(base, folders[kind] as string, name));
     return `sha256:${createHash('sha256').update(bytes).digest('hex')}` === sha256 ? [] : [`${kind}/${name}`];
@@ -42,8 +43,32 @@ async function drift(base: string): Promise<string[]> {
 test('D326: every committed hand-off file matches the manifest it came with', async () => {
   assert.deepEqual(await drift(at('.')), []);
   // Nothing else sits in the two folders: a stray file would ship (themes/) or compile in (archetypes/) unrecorded.
-  assert.equal(readdirSync(at('archetypes')).length, 7);
-  assert.equal(readdirSync(at('themes')).length, 57);
+  const manifest = JSON.parse(readFileSync(at('handoff-manifest.json'), 'utf8')) as Record<string, object>;
+  assert.equal(readdirSync(at('archetypes')).length, Object.keys(manifest['bodies'] ?? {}).length);
+  assert.equal(readdirSync(at('themes')).length, Object.keys(manifest['themes'] ?? {}).length);
+});
+
+/** The manifest this package acknowledged (spec D326; `draft/sprite-studio` `7450a431`). A re-take changes it here
+ *  and in D326 in the same change, with `@uluops/sprites` bumped to the release carrying it (FI-1, X-1). */
+const ACKNOWLEDGED = 'sha256:85785ac44dfb52539120f9c4b9cca2962db8ae1e725c9b68bacf4fc237cd86a9';
+
+test('D326 (FI-1): the committed manifest is the one acknowledged, so the three-way equality is with that manifest', () => {
+  const bytes = readFileSync(at('handoff-manifest.json'));
+  assert.equal(`sha256:${createHash('sha256').update(bytes).digest('hex')}`, ACKNOWLEDGED);
+});
+
+test('SG-1: the committed hand-off is all published and passed, and an unpublished or failed entry is refused', async () => {
+  const take = await script('take-handoff.mjs');
+  const unpassed = take['unpassed'] as (m: unknown) => string[];
+  const manifest = JSON.parse(readFileSync(at('handoff-manifest.json'), 'utf8')) as { bodies: Record<string, Record<string, unknown>>; themes: Record<string, Record<string, unknown>> };
+  assert.deepEqual(unpassed(manifest), []);
+  const body = manifest.bodies['analyst'] as Record<string, unknown>;
+  const theme = manifest.themes['socrates'] as Record<string, unknown>;
+  const changed = (kind: 'bodies' | 'themes', name: string, entry: Record<string, unknown>) => unpassed({ ...manifest, [kind]: { ...manifest[kind], [name]: entry } });
+  assert.deepEqual(changed('bodies', 'analyst', { ...body, published: false }), ['bodies/analyst: not published']);
+  assert.deepEqual(changed('bodies', 'analyst', { ...body, gates: { ...(body['gates'] as object), window: 'fail' } }), ['bodies/analyst: a gate or the verdict did not pass']);
+  assert.deepEqual(changed('themes', 'socrates', { ...theme, host: { verdict: 'fail' } }), ['themes/socrates: a gate did not pass']);
+  assert.deepEqual(changed('themes', 'socrates', { ...theme, agent_pane_validate: 'refused' }), ['themes/socrates: a gate did not pass']);
 });
 
 test('D326 control: one changed byte in a theme is caught', async () => {
@@ -67,11 +92,25 @@ test('D327 control: a theme removed from the folder changes the generated module
   rmSync(join(base, 'themes', 'socrates.theme.json'));
   const gen = await script('gen-shipped.mjs');
   const made = await (gen['shippedSource'] as (r?: string) => Promise<string>)(base);
-  assert.notEqual(made, readFileSync(at('src/shipped.ts'), 'utf8'));
+  // The change is the theme removed, not any difference (run #50): Socrates' id leaves, the others stay.
+  const ids = (source: string) => [...source.matchAll(/"theme_id":"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids(made), ids(readFileSync(at('src/shipped.ts'), 'utf8')).filter((id) => id !== 'socrates'));
 });
 
-test('D327: the compiled themes are the 57 the folder holds, each valid, none binding a key another binds', () => {
-  assert.equal(SHIPPED_THEMES.length, 57);
+test('D327: a source that holds a comment terminator is escaped in the generated module (run #50)', async () => {
+  const base = tempDir('ap-gen-esc-');
+  for (const part of ['archetypes', 'themes']) cpSync(at(part), join(base, part), { recursive: true });
+  symlinkSync(at('dist'), join(base, 'dist'));
+  const profiles = JSON.parse(readFileSync(at('profiles.json'), 'utf8')) as { source?: Record<string, unknown> };
+  writeFileSync(join(base, 'profiles.json'), JSON.stringify({ ...profiles, source: { ...profiles.source, repo: 'x*/y' } }));
+  const gen = await script('gen-shipped.mjs');
+  const made = await (gen['shippedSource'] as (r?: string) => Promise<string>)(base);
+  assert.ok(made.includes('"x*\\/y"'), 'escaped');
+  assert.ok(!made.includes('x*/y'), 'never raw');
+});
+
+test('D327: the compiled themes are the ones the folder holds, each valid, none binding a key another binds', () => {
+  assert.deepEqual(SHIPPED_THEMES.map((t) => `${t.theme_id}.theme.json`).sort(), readdirSync(at('themes')).sort());
   for (const theme of SHIPPED_THEMES) assert.deepEqual(validateTheme(theme), [], theme.theme_id);
   const keys = SHIPPED_THEMES.map((t) => JSON.stringify(t.agent));
   assert.equal(new Set(keys).size, keys.length);
@@ -86,13 +125,15 @@ test('D326: seven archetype bodies, executor among them; an archetype theme for 
   assert.deepEqual([...ARCHETYPES.keys()].sort(), [...BODIES.keys()].sort());
   for (const [type, theme] of ARCHETYPES) {
     assert.equal(theme.theme_id, `archetype/${String(type)}`);
-    assert.equal((theme.sprite as Record<string, unknown>)['emblem'], undefined);
+    assert.equal(theme.sprite?.emblem, undefined);
   }
 });
 
 test('D28: profiles.json holds the corpus census: 267 agents, 148 with a profile, every type a body', () => {
   const doc = JSON.parse(readFileSync(at('profiles.json'), 'utf8')) as { spec: string; agents: Record<string, { agent_type: string; profile?: string }> };
   assert.equal(doc.spec, 'agent-pane-profiles/0.1');
+  // Census pins, deliberately: a regenerated profiles.json changes them in the same commit, so the change is read
+  // (gen:profiles prints who joined or left), never absorbed.
   assert.equal(PROFILES.size, 267);
   assert.equal([...PROFILES.values()].filter((p) => p.profile !== undefined).length, 148);
   for (const { agent_type } of PROFILES.values()) assert.ok(BODIES.has(agent_type), agent_type);
@@ -108,6 +149,8 @@ test('D328: the join fills agent_type and profile for a corpus name, only where 
   // The event contract's own fields (§4) win: an adapter that knows them says so.
   assert.deepEqual(withProfile({ name: 'seneca-forecaster', profile: 'mine' }), { name: 'seneca-forecaster', profile: 'mine', agent_type: 'forecaster' });
   assert.deepEqual(withProfile({ name: 'seneca-forecaster', agent_type: 'analyst' }), { name: 'seneca-forecaster', agent_type: 'analyst', profile: 'seneca' });
+  // Null is not supplied (run #50): the join fills it, as it fills an absent one.
+  assert.deepEqual(withProfile({ name: 'seneca-forecaster', agent_type: null, profile: null }), { name: 'seneca-forecaster', agent_type: 'forecaster', profile: 'seneca' });
 });
 
 const spawned = (name: string, id: string): PaneEvent =>
