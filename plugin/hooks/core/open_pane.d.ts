@@ -1,6 +1,6 @@
 import { type HeaderNode, type LookNode, type PaneTree, type RegionNode, type ReportNode } from './apply_layout.js';
 import { STATE_RESERVE, type Look, type Part, type ReportView, type Surface } from './regions.js';
-import type { StyledLine } from './style.js';
+import { type StyledLine } from './style.js';
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export declare const H_TIER = "focus";
 /** The tier q9 D's card draws at (§6.8). */
@@ -25,8 +25,8 @@ export declare const BAR_BESIDE: number;
 export declare function elapsed(surface: Surface): string;
 /** The sprite's six rows of twelve cells (§8.7, D328): the body of the agent's archetype (`default`'s when it has
  *  none, or none the package ships), the bound theme's emblem over it, the body's role by mood. Each cell's
- *  character is chosen from its halves: one set draws `▀` or `▄`, both in one role `█`, two roles `▀` with the
- *  lower half's colour behind it (`styleOf`), so an emblem's edge keeps both colours. */
+ *  character is its halves' {@link halfBlock}, so an emblem's edge keeps both colours; the terminal writers
+ *  re-read it at their depth (`cellChar`). */
 export declare function spriteLines(header: HeaderNode): StyledLine[];
 /** The header's column and the space beside it, or `null` where the tier has no H. */
 export interface OpenHead {

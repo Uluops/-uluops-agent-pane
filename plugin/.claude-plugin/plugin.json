@@ -1,6 +1,6 @@
 {
   "name": "agent-pane",
-  "version": "0.0.0-14e43c32",
+  "version": "0.0.0-226e835c",
   "description": "A pane per subagent of this session, drawn beside the chat",
   "author": {
     "name": "UluOps",

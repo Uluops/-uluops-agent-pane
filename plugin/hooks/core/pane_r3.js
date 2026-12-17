@@ -27,7 +27,7 @@ import { foldAll, NO_FACTS } from './fold.js';
 import { frame } from './frame.js';
 import { interact } from './interact.js';
 import { clean } from './sanitize.js';
-import { styleOf } from './style.js';
+import { cellChar, styleOf } from './style.js';
 import { BODY_HEADS } from './words.js';
 /** What stands in for a state glyph in agent text (D320): the mark `clean` already draws for a character it
  *  replaced, so it reads as replaced, never as a state. */
@@ -221,10 +221,11 @@ export function runsOf(canvas) {
         let key = null;
         let mark = null;
         for (let x = 0; x < chars.length; x += 1) {
-            const char = chars[x];
-            if (char === '')
+            if (chars[x] === '')
                 continue;
             const here = marks[x] ?? null;
+            // A sprite cell's character is read at the depth its colours are (D330's cut-out).
+            const char = cellChar(chars[x], here, 'truecolor');
             const hereKey = styleKey(here);
             if (key !== null && hereKey !== key) {
                 runs.push(runOf(text, mark));
