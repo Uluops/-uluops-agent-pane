@@ -62,7 +62,7 @@ function settle(canvas, marking, pane, top, cursor) {
     // A sprite cell keeps its halves and takes the pane's paint, one mark per pair of halves (U20a-2).
     const sprites = new Map();
     const spriteOf = (halves) => {
-        const key = `${halves.top}|${halves.bottom}`;
+        const key = `${halves.top}|${halves.bottom}|${halves.emblem ?? ''}`;
         const known = sprites.get(key);
         if (known !== undefined)
             return known;

@@ -31,7 +31,7 @@ import { interact, type Action, type Ui } from './interact.js';
 import type { PaneEvent } from './normalize.js';
 import type { ViewHealth } from './project.js';
 import { clean } from './sanitize.js';
-import { styleOf, type CellMark } from './style.js';
+import { cellChar, styleOf, type CellMark } from './style.js';
 import { BODY_HEADS } from './words.js';
 import type { ViewNotice } from './view_line.js';
 
@@ -277,9 +277,10 @@ export function runsOf(canvas: Frame['canvas']): Run[][] {
     let key: string | null = null;
     let mark: CellMark | null = null;
     for (let x = 0; x < chars.length; x += 1) {
-      const char = chars[x] as string;
-      if (char === '') continue;
+      if (chars[x] === '') continue;
       const here = marks[x] ?? null;
+      // A sprite cell's character is read at the depth its colours are (D330's cut-out).
+      const char = cellChar(chars[x] as string, here, 'truecolor');
       const hereKey = styleKey(here);
       if (key !== null && hereKey !== key) {
         runs.push(runOf(text, mark));

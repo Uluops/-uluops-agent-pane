@@ -8,13 +8,20 @@
 // taken again, so the studio, `@uluops/sprites` and this package compare the same bytes by the same hashes.
 //
 // Refused, with nothing written: a file the manifest lists that is missing or does not match its hash, a
-// file in the hand-off the manifest does not list, a listed path outside `bodies/` or `themes/`. A take
-// replaces `archetypes/` and `themes/` whole, so a body or theme the studio dropped leaves the package too.
+// file in the hand-off the manifest does not list, a listed path outside `bodies/` or `themes/`, and an entry
+// the studio has not published or whose gates did not pass (review run #51, SG-1): a body needs `published`,
+// every gate `pass` and `verdict: pass`; a theme `published`, the validator's `accepts`, `loads`, and a host
+// verdict of `pass` or `warn` (D326 ships the low accents, D243 drops them). The hashes prove the bytes are the
+// studio's; these fields are the studio's word that it meant to ship them. A take replaces `archetypes/` and
+// `themes/` whole, so a body or theme the studio dropped leaves the package too. It copies into staging folders
+// first and swaps them in, so a failure part way leaves the old files in place.
 //
 // Usage: node scripts/take-handoff.mjs <handoff folder>
-// Then: `npm run gen:shipped` (src/shipped.ts) and commit all four.
+// Then, in the same change (D326, X-1): `npm run gen:shipped` (src/shipped.ts); the acknowledged manifest hash
+// this prints, in `test/shipped.test.ts` and in spec D326; and a bump of `@uluops/sprites` to the release that
+// carries the same manifest, whose test is the cross-repo equality this package relies on.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,11 +49,27 @@ export function entriesOf(manifest) {
   return out;
 }
 
+const passed = (gates) => gates !== null && typeof gates === 'object' && Object.values(gates).length > 0 && Object.values(gates).every((v) => v === 'pass');
+
+/** Every listed entry the studio has not published, or whose gates or verdicts did not pass, as `kind/file: why`. */
+export function unpassed(manifest) {
+  const out = [];
+  for (const [name, e] of Object.entries(manifest?.bodies ?? {})) {
+    if (e?.published !== true) out.push(`bodies/${name}: not published`);
+    else if (!passed(e.gates) || e.verdict !== 'pass') out.push(`bodies/${name}: a gate or the verdict did not pass`);
+  }
+  for (const [name, e] of Object.entries(manifest?.themes ?? {})) {
+    if (e?.published !== true) out.push(`themes/${name}: not published`);
+    else if (e.validator?.verdict !== 'accepts' || e.agent_pane_validate !== 'loads' || !['pass', 'warn'].includes(e.host?.verdict)) out.push(`themes/${name}: a gate did not pass`);
+  }
+  return out;
+}
+
 function take(from) {
   const manifestPath = join(from, 'manifest.json');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   const entries = entriesOf(manifest);
-  const problems = [];
+  const problems = unpassed(manifest);
   for (const { kind, name, sha256 } of entries) {
     const path = join(from, kind, name);
     if (!existsSync(path)) problems.push(`${kind}/${name}: missing`);
@@ -60,15 +83,24 @@ function take(from) {
     console.error(`take-handoff: refused, nothing written\n  ${problems.join('\n  ')}`);
     process.exit(1);
   }
-  for (const [kind, folder] of Object.entries(FOLDERS)) {
-    const to = join(ROOT, folder);
-    rmSync(to, { recursive: true, force: true });
-    mkdirSync(to);
-    for (const { name } of entries.filter((e) => e.kind === kind)) copyFileSync(join(from, kind, name), join(to, name));
+  // Copy, then swap: the old folders are moved aside only once every new file is in place.
+  const staged = Object.entries(FOLDERS).map(([kind, folder]) => {
+    const stage = join(ROOT, `${folder}.take`);
+    rmSync(stage, { recursive: true, force: true });
+    mkdirSync(stage);
+    for (const { name } of entries.filter((e) => e.kind === kind)) copyFileSync(join(from, kind, name), join(stage, name));
+    return { stage, to: join(ROOT, folder), old: join(ROOT, `${folder}.old`) };
+  });
+  copyFileSync(manifestPath, join(ROOT, `${MANIFEST}.take`));
+  for (const { stage, to, old } of staged) {
+    rmSync(old, { recursive: true, force: true });
+    if (existsSync(to)) renameSync(to, old);
+    renameSync(stage, to);
   }
-  copyFileSync(manifestPath, join(ROOT, MANIFEST));
+  renameSync(join(ROOT, `${MANIFEST}.take`), join(ROOT, MANIFEST));
+  for (const { old } of staged) rmSync(old, { recursive: true, force: true });
   const counts = Object.keys(FOLDERS).map((k) => `${entries.filter((e) => e.kind === k).length} ${k}`).join(', ');
-  console.log(`take-handoff: ${counts}, manifest ${sha(manifestPath)}; now npm run gen:shipped`);
+  console.log(`take-handoff: ${counts}, manifest ${sha(manifestPath)}; now npm run gen:shipped, pin this hash (test/shipped.test.ts, D326), bump @uluops/sprites`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

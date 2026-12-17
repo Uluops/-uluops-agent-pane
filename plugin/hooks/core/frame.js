@@ -9,7 +9,7 @@ import { paintPane, PLAIN_LOOK, rowColumns, rowHeading } from './paint.js';
 import { project } from './project.js';
 import { cells } from './cells.js';
 import { keyLine, peakRate, scalePart } from './recorder.js';
-import { binding, resolve } from './resolve.js';
+import { binding } from './resolve.js';
 import { paletteOf } from './style.js';
 import { viewLine } from './view_line.js';
 import { H_TIER } from './open_pane.js';
@@ -54,9 +54,19 @@ bodies = new Map()) {
     const plan = arrange(panes, { cols: viewport.cols, rows: viewport.rows - 1 }, ui, looks.layout.tiers);
     const numbers = ordinals(facts.instances);
     const rowTier = looks.layout.tiers[0].id;
+    // One binding per agent per frame (run #51): the strip's columns, the trees and the painter all read it.
+    const bindings = new Map();
+    const boundOf = (id) => {
+        const known = bindings.get(id);
+        if (known !== undefined)
+            return known;
+        const made = binding(of(id).agent.identity, looks.themes, looks.archetypes);
+        bindings.set(id, made);
+        return made;
+    };
     const treeOf = (id, tier) => {
-        const { agent, view } = of(id);
-        const { theme, ...bound } = binding(agent.identity, looks.themes, looks.archetypes);
+        const { view } = of(id);
+        const { theme, ...bound } = boundOf(id);
         return applyLayout(looks.layout, view, theme, { tier, ordinal: numbers.get(id) ?? null, second: Math.floor(now / 1000), bound });
     };
     // D180: a strip's columns are measured over every agent in the view, so they hold still as the strip changes.
@@ -140,9 +150,8 @@ bodies = new Map()) {
     };
     const keyed = [];
     const placed = plan.placements.map((placement, k) => {
-        const { agent } = of(placement.id);
         try {
-            const theme = resolve(agent.identity, looks.themes, looks.archetypes);
+            const { theme } = boundOf(placement.id);
             const entry = trees[k];
             if (entry === undefined || entry === null)
                 throw new Error('no tree');
@@ -161,7 +170,7 @@ bodies = new Map()) {
             return { ...placement, lines: lines.map((l) => l.text), spans: lines.map((l) => l.spans), paint: { palette, grounded }, ...(bottom === undefined ? {} : { bottom }) };
         }
         catch {
-            const name = agent.identity['name'];
+            const name = of(placement.id).agent.identity['name'];
             return { ...placement, lines: [`${typeof name === 'string' ? name : 'Agent'}  pane failed`] };
         }
     });

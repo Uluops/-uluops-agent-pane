@@ -2,7 +2,9 @@
 // a frame's events. A role is read from the spans a paint function put on its line, never from its text.
 import assert from 'node:assert/strict';
 import { cells } from '../src/cells.js';
+import type { HeaderNode } from '../src/apply_layout.js';
 import type { PaneEvent } from '../src/normalize.js';
+import { spriteLines } from '../src/open_pane.js';
 import type { StyledLine } from '../src/style.js';
 
 /** The role letter of each cell of a line: `a`ccent, `m`uted, `s`tate, `p` a sprite cell (U20a-2), `.` none. A span outside its line fails. */
@@ -26,6 +28,17 @@ export function roles(line: StyledLine | undefined, part: string, after = 0): st
     if (chars.slice(n).join('').startsWith(part)) return letters(line).slice(cellAt(n), cellAt(n) + cells(part));
   }
   assert.fail(`${JSON.stringify(part)} not in ${JSON.stringify(line.text)}`);
+}
+
+/** The sprite's row `row` as a header draws it (§8.7): its text and its role letters, which a tier's first twelve
+ *  cells must equal exactly (run #50: a character class let a blank or mis-drawn sprite pass). Not vacuous: the
+ *  row holds a sprite cell. */
+export function spriteRow(header: HeaderNode, row = 0): { readonly text: string; readonly letters: string } {
+  const line = spriteLines(header)[row];
+  assert.ok(line !== undefined, `sprite row ${row}`);
+  const marked = letters(line);
+  assert.ok(marked.includes('p'), `sprite row ${row} draws something`);
+  return { text: line.text, letters: marked };
 }
 
 export const find = (ls: readonly StyledLine[], part: string): StyledLine | undefined => ls.find((l) => l.text.includes(part));

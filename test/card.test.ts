@@ -5,16 +5,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applyLayout, type FindingsNode, type Layout } from '../src/apply_layout.js';
+import { applyLayout, type FindingsNode, type HeaderNode, type Layout } from '../src/apply_layout.js';
 import { arrange, type Tier } from '../src/arrange.js';
 import { cells } from '../src/cells.js';
 import { lookOf } from '../src/frame.js';
-import { BESIDE, CARD_FLOOR, COLUMN_AT, SPRITE_ROWS, STATE_RESERVE } from '../src/open_pane.js';
+import { BESIDE, CARD_FLOOR, COLUMN_AT, SPRITE_ROWS, spriteLines, STATE_RESERVE } from '../src/open_pane.js';
 import { paintPane, type Surface } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';
 import { doing } from '../src/regions.js';
 import type { Theme } from '../src/resolve.js';
-import { all, letters } from './roles.js';
+import { all, letters, spriteRow } from './roles.js';
 
 const root = new URL('../../', import.meta.url);
 const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;
@@ -33,10 +33,14 @@ const span = { start: born, end: born + 480_000, live: true, held: true };
 const VERDICT = 'UNEXAMINED: two commitments rest on nothing.';
 
 /** A card `width` by `rows` inside its border, its strip drawn. */
+/** The header a card lays out, for its sprite rows. */
+const cardHead = (v: PaneView, theme: Theme = plain, ordinal: number | null = 2): HeaderNode => applyLayout(layout, v, theme, { tier: 'card', ordinal }).regions[0] as HeaderNode;
 const card = (v: PaneView, width: number, rows: number, theme: Theme = plain, more: Partial<Surface> = {}) => {
   const painted = paintPane(applyLayout(layout, v, theme, { tier: 'card', ordinal: 2 }), { width, rows, span, ...more }, lookOf(theme));
   return { lines: painted.lines.map((l) => l.text), styled: painted.lines, bottom: painted.bottom };
 };
+/** The sprite's six rows of text as a card under `plain` draws them. */
+const spriteLinesOf = (v: PaneView): string[] => spriteLines(cardHead(v)).map((l) => l.text);
 /** The column beside the sprite: rows 0-5 from `COLUMN_AT`. */
 const column = (lines: readonly string[]) => lines.slice(0, SPRITE_ROWS).map((l) => l.slice(COLUMN_AT));
 const isStrip = (l: string) => /^[▁▂▃▄▅▆▇RWB▬ ]+$/.test(l) && l.trim() !== '';
@@ -57,8 +61,10 @@ test('d12: the card at 36x13, 40x25 and the tier\'s widest: rows as §6.8, blank
     const tag = `${width}x${rows}:\n${lines.join('\n')}`;
     assert.equal(lines.length, rows, tag);
     // Rows 0-5: the sprite in its space (U20a-2), the gap blank, and beside it the column from `COLUMN_AT`.
-    for (const line of lines.slice(0, SPRITE_ROWS)) assert.match(line.slice(0, COLUMN_AT), /^[ ▀▄█]{12}( {2})?$/, `the sprite's space: ${tag}`);
-    assert.match(lines.slice(0, SPRITE_ROWS).join(''), /[▀▄█]/, `the sprite draws: ${tag}`);
+    lines.slice(0, SPRITE_ROWS).forEach((line, row) => {
+      assert.match(line.slice(0, COLUMN_AT), /^.{12}( {2})?$/u, `the sprite's space: ${tag}`);
+      assert.equal(line.slice(0, 12), spriteLinesOf(view)[row], `the sprite's row ${row}: ${tag}`);
+    });
     const [title, state, task0, task1, meter, found] = column(lines);
     assert.equal(title, 'socrates-analyst #2', tag);
     assert.equal(state, '● WORKING', tag);
@@ -283,12 +289,12 @@ test('e9 (card): a task that wraps is ink on both rows; a title with no ordinal 
   const title = head.text.slice(COLUMN_AT);
   assert.ok(!title.includes('#'), `no ordinal: ${head.text}`);
   assert.equal(letters(head).slice(COLUMN_AT), all('a', title), 'the whole title in the accent');
-  assert.match(letters(head).slice(0, COLUMN_AT), /^[.p]{12}\.\.$/, 'the sprite\'s cells, then the gap, unmarked');
+  assert.equal(letters(head).slice(0, COLUMN_AT), `${spriteRow(cardHead(view, plain, null)).letters}..`, 'the sprite\'s cells, then the gap, unmarked');
 });
 
 test('e9 (card): a themed card\'s state cell keeps its own mark, with no role beside it on its row', () => {
   const done = tweak({ status: { signal: 'done', stop: 'handback' } });
   const row = roleRow(done, 38, 1, nietzsche);
   assert.equal(row.slice(COLUMN_AT), all('s', '■ REVALUATION COMPLETE'));
-  assert.match(row.slice(0, COLUMN_AT), /^[.p]{12}\.\.$/, 'only sprite cells before it');
+  assert.equal(row.slice(0, COLUMN_AT), `${spriteRow(cardHead(done, nietzsche), 1).letters}..`, 'only sprite cells before it');
 });

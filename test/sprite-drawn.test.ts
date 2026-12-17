@@ -13,7 +13,7 @@ import type { PaneView } from '../src/project.js';
 import { binding, type Candidate, type Theme } from '../src/resolve.js';
 import { BODIES, SHIPPED_THEMES } from '../src/shipped.js';
 import { sprite } from '../src/sprite.js';
-import { contrast, DEPTHS, FLOOR, GREY, hexAt, paletteOf, render, SPRITE_ALERT, SPRITE_INK, styleOf, TERMINAL, type Halves, type PanePaint, type SpriteMark } from '../src/style.js';
+import { contrast, DEPTHS, FLOOR, GREY, hexAt, paletteOf, render, SPRITE_ALERT, SPRITE_INK, spriteCell, styleOf, TERMINAL, type Halves, type PanePaint, type SpriteMark } from '../src/style.js';
 
 const root = new URL('../../', import.meta.url);
 const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(path, root), 'utf8')) as T;
@@ -94,19 +94,66 @@ test('a grounded pane draws a sprite cell from its palette, on its ground, the l
   }
 });
 
-test('on the terminal\'s background a sprite cell takes fixed colours, a dropped accent draws as ink, and nothing has a ground', () => {
+test('on the terminal\'s background a sprite cell takes fixed colours, a dropped accent draws as ink, muted is ink at 16 (D329), and nothing has a ground', () => {
   assert.ok(paletteOfTheme !== null);
   const dropped = { ...paletteOfTheme, kept: { truecolor: false, ansi256: true, ansi16: false } };
   for (const paint of [{ palette: null, grounded: false }, { palette: dropped, grounded: false }]) {
     for (const depth of DEPTHS) {
+      const muted = depth === 'ansi16' ? SPRITE_INK : GREY;
       assert.deepEqual(styleOf(mark('ink', null, paint), depth), { fg: SPRITE_INK });
-      assert.deepEqual(styleOf(mark('muted', null, paint), depth), { fg: GREY });
+      assert.deepEqual(styleOf(mark('muted', null, paint), depth), { fg: muted });
       assert.deepEqual(styleOf(mark('alert', null, paint), depth), { fg: SPRITE_ALERT });
       const accent = paint.palette !== null && paint.palette.kept[depth] ? paint.palette.accent : SPRITE_INK;
-      assert.deepEqual(styleOf(mark('accent', 'muted', paint), depth), { fg: accent, bg: GREY });
+      assert.deepEqual(styleOf(mark('accent', 'alert', paint), depth), { fg: accent, bg: SPRITE_ALERT });
     }
   }
   assert.deepEqual(styleOf(mark('ink', 'muted', { palette: null, grounded: false }), 'none'), {});
+});
+
+test('D330: where an emblem half and a body half take one colour, the emblem\'s half alone draws; otherwise both do', () => {
+  const paint = { palette: null, grounded: false };
+  const cell = (top: Halves['top'], bottom: Halves['bottom'], emblem: Halves['emblem'], depth: (typeof DEPTHS)[number]) =>
+    spriteCell({ halves: { top, bottom, ...(emblem === undefined ? {} : { emblem }) }, paint }, depth);
+  // A dropped accent (no palette) is ink, the working body's colour: the body's half goes.
+  assert.deepEqual(cell('accent', 'ink', 'top', 'truecolor'), { char: '▀', style: { fg: SPRITE_INK } });
+  assert.deepEqual(cell('ink', 'accent', 'bottom', 'truecolor'), { char: '▄', style: { fg: SPRITE_INK } });
+  // Without the emblem's side named, one colour is one block, as before.
+  assert.deepEqual(cell('accent', 'ink', undefined, 'truecolor'), { char: '█', style: { fg: SPRITE_INK } });
+  // At 16 colours muted is ink (D329), so an emblem's muted over a working body splits apart too.
+  assert.equal(cell('muted', 'ink', 'top', 'ansi16').char, '▀');
+  assert.deepEqual(cell('muted', 'ink', 'top', 'truecolor'), { char: '▀', style: { fg: GREY, bg: SPRITE_INK } });
+});
+
+test('D330: across the shipped cast, no emblem half fuses with a body half at any depth or mood', () => {
+  let named = 0;
+  let wouldFuse = 0;
+  for (const theme of SHIPPED_THEMES) {
+    for (const type of BODIES.keys()) {
+      for (const [mood, second] of [['working', 0], ['waiting', 1], ['done', 0], ['error', 0]] as const) {
+        const header = headerOf(type, theme, mood, second);
+        const palette = paletteOf(theme as unknown as Record<string, unknown>);
+        for (const grounded of [false, true]) {
+          const paint = { palette, grounded };
+          for (const line of spriteLines(header)) {
+            for (const span of line.spans) {
+              if (!('halves' in span.mark) || span.mark.halves.emblem === undefined) continue;
+              named += 1;
+              for (const depth of DEPTHS) {
+                const drawn = spriteCell({ halves: span.mark.halves, paint }, depth);
+                // Control: the same cell with the emblem's side unnamed.
+                const { emblem: _side, ...plain } = span.mark.halves;
+                if (spriteCell({ halves: plain, paint }, depth).char === '█') wouldFuse += 1;
+                assert.notEqual(drawn.char, '█', `${theme.theme_id} ${type} ${mood} ${depth}`);
+                if (drawn.char === '▀' && drawn.style.bg !== undefined && drawn.style.bg !== palette?.ground) assert.notEqual(drawn.style.fg, drawn.style.bg);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.ok(named > 0, 'some cells pair an emblem half with a body half');
+  assert.ok(wouldFuse > 0, 'without the rule some would fuse, so this test can fail');
 });
 
 test('the sprite\'s fixed colours hold their floors on the terminal at every depth', () => {
@@ -120,9 +167,11 @@ test('the sprite\'s fixed colours hold their floors on the terminal at every dep
 
 test('with no colour a split cell draws whole, so the shape survives NO_COLOR; others draw as written', () => {
   const paint = { palette: null, grounded: false };
-  const marks = [mark('accent', 'ink', paint), mark('ink', null, paint), null];
+  const marks = [mark('accent', 'alert', paint), mark('ink', null, paint), null];
   assert.equal(render(['▀', '▀', 'x'], marks, 'none'), '█▀x');
-  assert.equal(render(['▀', '▀', 'x'], marks, 'truecolor').replace(/\u001b\[[0-9;]*m/g, ''), '▀▀x', 'at a depth the character is the painter\'s');
+  assert.equal(render(['▀', '▀', 'x'], marks, 'truecolor').replace(/\u001b\[[0-9;]*m/g, ''), '▀▀x', 'at a depth the character is the halves\' colours\'');
+  // A dropped accent over ink is one colour, so one block (halfBlock on colours, D330).
+  assert.equal(render(['▀'], [mark('accent', 'ink', paint)], 'truecolor').replace(/\u001b\[[0-9;]*m/g, ''), '█');
 });
 
 const look = (theme_id: string, rung: LookNode['rung'], source: LookNode['source']): LookNode => ({ theme_id, rung, source });

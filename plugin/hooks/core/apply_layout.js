@@ -83,16 +83,19 @@ function label(layout, key) {
 /** A theme's emblem rows and legend, when both are there in the shapes the validator admits (§8.7), else an
  *  empty emblem. The renderer keeps only legend roles an emblem may paint, so a stray entry loses pixels. */
 const NO_EMBLEM = Object.freeze({ rows: Object.freeze([]), legend: Object.freeze({}) });
+/** A Doc value that is a string, else null: identity fields are data, never asserted (run #50). */
+function stringOr(value) {
+    return typeof value === 'string' ? value : null;
+}
 function emblemOf(theme) {
-    const sprite = theme.sprite;
-    const rows = sprite?.['emblem'];
-    const legend = sprite?.['legend'];
+    const rows = theme.sprite?.emblem;
+    const legend = theme.sprite?.legend;
     if (!Array.isArray(rows) || !rows.every((row) => typeof row === 'string'))
         return NO_EMBLEM;
     if (legend === null || typeof legend !== 'object' || Array.isArray(legend))
         return NO_EMBLEM;
     const roles = Object.entries(legend).filter((entry) => typeof entry[1] === 'string');
-    return { rows: rows, legend: Object.fromEntries(roles) };
+    return { rows, legend: Object.fromEntries(roles) };
 }
 function header(entry, identity, status, profile, plain, ordinal, ctx) {
     const { signal } = status;
@@ -116,7 +119,7 @@ function header(entry, identity, status, profile, plain, ordinal, ctx) {
         version: identity.version,
         // A view with no model reads null, never undefined, whatever wrote it (run #52, A10).
         model: typeof identity.model === 'string' ? shortModel(identity.model) : null,
-        task: identity['task_summary'] ?? null,
+        task: stringOr(identity['task_summary']),
         status: {
             signal,
             glyph: state.glyph,
@@ -130,7 +133,7 @@ function header(entry, identity, status, profile, plain, ordinal, ctx) {
             age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s) : null,
         },
         sprite: { level: entry.sprite ?? 'small', mood: status.mood, second: ctx.second ?? 0 },
-        body: identity['agent_type'] ?? null,
+        body: stringOr(identity['agent_type']),
         emblem: emblemOf(profile),
         look: { theme_id: profile.theme_id, rung: ctx.bound?.rung ?? null, source: ctx.bound?.source ?? null },
     };

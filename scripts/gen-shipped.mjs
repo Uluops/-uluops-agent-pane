@@ -21,6 +21,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'src', 'shipped.ts');
 const BODY_ROW = /^[.b]{12}$/;
 
+// A value as JSON that is safe inside a block comment: a star-slash in it would end the comment early (run #50).
+const comment = (value) => JSON.stringify(value).replaceAll('*/', '*\\/');
+
 /** The module's text from a package root, using that root's `dist/themes.js`. Throws naming what is wrong. */
 export async function shippedSource(root = ROOT) {
   const profiles = JSON.parse(readFileSync(join(root, 'profiles.json'), 'utf8'));
@@ -54,7 +57,7 @@ export interface Profile {
   readonly profile?: string;
 }
 
-/** Harness agent name to archetype and profile, from ${json(profiles.source?.repo)} ${json(profiles.source?.commit)} (D28, D328). */
+/** Harness agent name to archetype and profile, from ${comment(profiles.source?.repo)} ${comment(profiles.source?.commit)} (D28, D328). */
 export const PROFILES: ReadonlyMap<string, Profile> = new Map<string, Profile>([
 ${profileRows}
 ]);

@@ -84,9 +84,9 @@ export declare const TERMINAL = "#1e1e1e";
 export declare const GREY: Colour;
 /** A sprite's roles on the terminal's background, where a pane has no ground to draw on (U20a-2). A half-block
  *  cell whose halves differ needs both as colours, so ink can't be left to the terminal as a word's is: it is
- *  the state table's light ink. `alert` is the sprite's own (an error body), held to 3:1 on the terminal by a
- *  test. At 16 colours a muted body is `bright_black`, unlike a muted word (D262): a done body may dim to
- *  nothing under a terminal theme, and the state cell beside it still says done. */
+ *  the state table's light ink. That assumes a dark terminal, as {@link TERMINAL} does (D329): on a light one
+ *  the outline loses contrast, a stated limit. `alert` is the sprite's own (an error body), held to 3:1 on the
+ *  terminal by a test. At 16 colours a muted body draws as this ink (D329, after D264). */
 export declare const SPRITE_INK: Colour;
 export declare const SPRITE_ALERT: Colour;
 /** A ground whose luminance is over this is light, and is drawn in the terminal's own colours on a dark
@@ -149,6 +149,9 @@ export type Mark = StateMark | {
 export interface Halves {
     readonly top: Role | null;
     readonly bottom: Role | null;
+    /** The half the emblem paints when the other is the body's: where the two would draw one colour, the emblem's
+     *  half alone is drawn, so its edge stays apart from the outline (D330). */
+    readonly emblem?: 'top' | 'bottom';
 }
 /** A sprite cell as the painter marks it, before `compose` gives it its pane's paint. */
 export interface SpriteSpanMark {
@@ -222,6 +225,27 @@ export declare function sgr(style: Style, depth: Depth): string;
  * @returns The style. A tone or role outside the table draws plain and never throws: a mark is data.
  */
 export declare function styleOf(mark: CellMark, depth: Depth): Style;
+/** A sprite cell's character (§8.7): the one statement of the half-block rule. One half set draws `▀` or `▄`, both
+ *  alike `█`, two that differ `▀`, the lower half then drawn behind it. The painter applies it to roles and the
+ *  terminal writers to the colours those roles take at a depth, where an emblem half and a body half that take
+ *  one colour keep the emblem's alone (D330). `sprite()`'s own `char` is the shape alone, as the studio's engine draws it (SP15). */
+export declare function halfBlock<T>(top: T | null, bottom: T | null, same?: (a: T, b: T) => boolean): ' ' | '▀' | '▄' | '█';
+/** How a settled sprite cell draws at a depth: its character and its style. */
+export interface SpriteDraw {
+    readonly char: ' ' | '▀' | '▄' | '█';
+    readonly style: Style;
+}
+/**
+ * A sprite cell at a depth (§8.7, U20a-2). A grounded pane draws each role from its palette and an empty half on
+ * its ground; elsewhere the roles take {@link SPRITE_INK}, {@link GREY} (ink at 16 colours, D329), the accent
+ * where it is kept (else ink, D243), and {@link SPRITE_ALERT}, and an empty half shows the terminal. Where an
+ * emblem half and a body half would take one colour, the body's half is left empty, so the emblem's edge stays
+ * apart from the outline (D330). With no colour, a cell whose halves are both set is whole, since `▀` over a background can't show
+ * its lower half.
+ */
+export declare function spriteCell({ halves, paint }: SpriteMark, depth: Depth): SpriteDraw;
+/** The character a cell draws at a depth: a settled sprite cell's from {@link spriteCell}, any other as written. */
+export declare function cellChar(char: string, mark: CellMark | null, depth: Depth): string;
 /** One row of cells and the mark of each, as `compose` leaves it, to one line of terminal output. Every
  *  line ends in the default style, so clearing to its end can't paint a ground across the screen. */
 export declare function render(chars: readonly string[], marks: readonly (CellMark | null)[], depth: Depth): string;

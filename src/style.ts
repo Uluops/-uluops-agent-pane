@@ -189,9 +189,9 @@ export const TERMINAL = '#1e1e1e';
 export const GREY: Colour = { truecolor: '#8a8a8a', ansi256: 245, ansi16: 'bright_black' };
 /** A sprite's roles on the terminal's background, where a pane has no ground to draw on (U20a-2). A half-block
  *  cell whose halves differ needs both as colours, so ink can't be left to the terminal as a word's is: it is
- *  the state table's light ink. `alert` is the sprite's own (an error body), held to 3:1 on the terminal by a
- *  test. At 16 colours a muted body is `bright_black`, unlike a muted word (D262): a done body may dim to
- *  nothing under a terminal theme, and the state cell beside it still says done. */
+ *  the state table's light ink. That assumes a dark terminal, as {@link TERMINAL} does (D329): on a light one
+ *  the outline loses contrast, a stated limit. `alert` is the sprite's own (an error body), held to 3:1 on the
+ *  terminal by a test. At 16 colours a muted body draws as this ink (D329, after D264). */
 export const SPRITE_INK: Colour = { truecolor: '#e6e6e6', ansi256: 254, ansi16: 'white' };
 export const SPRITE_ALERT: Colour = { truecolor: '#ff5f57', ansi256: 203, ansi16: 'bright_red' };
 /** A ground whose luminance is over this is light, and is drawn in the terminal's own colours on a dark
@@ -275,6 +275,9 @@ export type Mark = StateMark | { readonly role: SpanRole; readonly paint?: never
 export interface Halves {
   readonly top: Role | null;
   readonly bottom: Role | null;
+  /** The half the emblem paints when the other is the body's: where the two would draw one colour, the emblem's
+   *  half alone is drawn, so its edge stays apart from the outline (D330). */
+  readonly emblem?: 'top' | 'bottom';
 }
 
 /** A sprite cell as the painter marks it, before `compose` gives it its pane's paint. */
@@ -396,7 +399,8 @@ export function sgr(style: Style, depth: Depth): string {
 export function styleOf(mark: CellMark, depth: Depth): Style {
   if ('state' in mark) return Object.hasOwn(STATE_STYLE, mark.state) ? STATE_STYLE[mark.state] : {};
   if (depth === 'none') return {};
-  if ('halves' in mark) return spriteStyle(mark, depth);
+  // A sprite mark `compose` never settled has no paint: plain, as an unsettled role mark is (run #50).
+  if ('halves' in mark) return mark.paint === undefined ? {} : spriteCell(mark, depth).style;
   // Weight, or the unpainted grey: the dashboard has no palette to draw a colour from (DB-48, DB-104). At 16
   // colours there is no grey, so muted is the terminal's own ink there, as an unpainted pane's is (D262).
   if ('emphasis' in mark) return mark.emphasis === 'bold' ? { bold: true } : mark.emphasis === 'muted' && depth !== 'ansi16' ? { fg: GREY } : {};
@@ -418,34 +422,71 @@ export function styleOf(mark: CellMark, depth: Depth): Style {
   return fg === undefined ? {} : { fg };
 }
 
-/**
- * A sprite cell's colours (§8.7, U20a-2). The painter picked its character from its halves: one half set draws
- * `▀` or `▄` in that half's colour, both in one role `█`, two roles `▀` with the bottom's as the background.
- * A grounded pane draws each role from its palette (muted as ink at 16 colours, D264) and an empty half on its
- * ground; elsewhere the roles take {@link SPRITE_INK}, {@link GREY}, the accent where it is kept (else ink), and
- * {@link SPRITE_ALERT}, and an empty half shows the terminal.
- */
-function spriteStyle({ halves, paint }: SpriteMark, depth: Exclude<Depth, 'none'>): Style {
-  const { palette, grounded } = paint;
-  const colour = (role: Role): Colour => {
-    if (palette !== null && grounded) {
-      return role === 'ink' ? palette.ink : role === 'muted' ? (depth === 'ansi16' ? palette.ink : palette.muted) : role === 'accent' ? palette.accent : palette.alert;
-    }
-    if (role === 'muted') return GREY;
-    if (role === 'alert') return SPRITE_ALERT;
-    return role === 'accent' && palette !== null && palette.kept[depth] ? palette.accent : SPRITE_INK;
-  };
-  const front = halves.top ?? halves.bottom;
-  if (front === null) return grounded && palette !== null ? { bg: palette.ground } : {};
-  const split = halves.top !== null && halves.bottom !== null && halves.top !== halves.bottom;
-  const back = split ? colour(halves.bottom as Role) : grounded && palette !== null ? palette.ground : undefined;
-  return back === undefined ? { fg: colour(front) } : { fg: colour(front), bg: back };
+/** A sprite cell's character (§8.7): the one statement of the half-block rule. One half set draws `▀` or `▄`, both
+ *  alike `█`, two that differ `▀`, the lower half then drawn behind it. The painter applies it to roles and the
+ *  terminal writers to the colours those roles take at a depth, where an emblem half and a body half that take
+ *  one colour keep the emblem's alone (D330). `sprite()`'s own `char` is the shape alone, as the studio's engine draws it (SP15). */
+export function halfBlock<T>(top: T | null, bottom: T | null, same: (a: T, b: T) => boolean = Object.is): ' ' | '▀' | '▄' | '█' {
+  if (top === null) return bottom === null ? ' ' : '▄';
+  return bottom === null || !same(top, bottom) ? '▀' : '█';
 }
 
-/** The character a sprite cell draws with no colour: a cell whose halves are both set is whole, since `▀` over
- *  a background can't show its lower half at `none`. Any other cell draws as written. */
-function plainChar(char: string, mark: CellMark | null): string {
-  return mark !== null && 'halves' in mark && mark.halves.top !== null && mark.halves.bottom !== null ? '█' : char;
+/** How a settled sprite cell draws at a depth: its character and its style. */
+export interface SpriteDraw {
+  readonly char: ' ' | '▀' | '▄' | '█';
+  readonly style: Style;
+}
+
+/** A sprite role's colour at a depth. */
+function spriteColour(role: Role, { palette, grounded }: PanePaint, depth: Exclude<Depth, 'none'>): Colour {
+  if (palette !== null && grounded) {
+    // D264: at 16 colours a theme's muted is its ink on its ground.
+    if (role === 'muted') return depth === 'ansi16' ? palette.ink : palette.muted;
+    return palette[role];
+  }
+  switch (role) {
+    // D329: no grey at 16 colours (D262), so a muted body is the sprite's ink there, as a muted word is the terminal's.
+    case 'muted':
+      return depth === 'ansi16' ? SPRITE_INK : GREY;
+    case 'alert':
+      return SPRITE_ALERT;
+    case 'ink':
+      return SPRITE_INK;
+    case 'accent':
+      // D243: an accent dropped at this depth draws as ink, as a dropped accent's text does.
+      return palette !== null && palette.kept[depth] ? palette.accent : SPRITE_INK;
+    default:
+      return role satisfies never;
+  }
+}
+
+/**
+ * A sprite cell at a depth (§8.7, U20a-2). A grounded pane draws each role from its palette and an empty half on
+ * its ground; elsewhere the roles take {@link SPRITE_INK}, {@link GREY} (ink at 16 colours, D329), the accent
+ * where it is kept (else ink, D243), and {@link SPRITE_ALERT}, and an empty half shows the terminal. Where an
+ * emblem half and a body half would take one colour, the body's half is left empty, so the emblem's edge stays
+ * apart from the outline (D330). With no colour, a cell whose halves are both set is whole, since `▀` over a background can't show
+ * its lower half.
+ */
+export function spriteCell({ halves, paint }: SpriteMark, depth: Depth): SpriteDraw {
+  if (depth === 'none') return { char: halves.top !== null && halves.bottom !== null ? '█' : halfBlock(halves.top, halves.bottom), style: {} };
+  let top = halves.top === null ? null : spriteColour(halves.top, paint, depth);
+  let bottom = halves.bottom === null ? null : spriteColour(halves.bottom, paint, depth);
+  if (halves.emblem !== undefined && top !== null && bottom !== null && top === bottom) {
+    if (halves.emblem === 'top') bottom = null;
+    else top = null;
+  }
+  const char = halfBlock(top, bottom);
+  const ground = paint.grounded && paint.palette !== null ? paint.palette.ground : undefined;
+  const front = top ?? bottom;
+  if (front === null) return { char, style: ground === undefined ? {} : { bg: ground } };
+  const back = char === '▀' && bottom !== null ? bottom : ground;
+  return { char, style: back === undefined ? { fg: front } : { fg: front, bg: back } };
+}
+
+/** The character a cell draws at a depth: a settled sprite cell's from {@link spriteCell}, any other as written. */
+export function cellChar(char: string, mark: CellMark | null, depth: Depth): string {
+  return mark !== null && 'halves' in mark && mark.paint !== undefined ? spriteCell(mark, depth).char : char;
 }
 
 /** One row of cells and the mark of each, as `compose` leaves it, to one line of terminal output. Every
@@ -465,7 +506,7 @@ export function render(chars: readonly string[], marks: readonly (CellMark | nul
       out += open === '' ? want : RESET + want;
       open = want;
     }
-    out += depth === 'none' ? plainChar(chars[at] as string, mark) : (chars[at] as string);
+    out += cellChar(chars[at] as string, mark, depth);
   }
   return open === '' ? out : out + RESET;
 }

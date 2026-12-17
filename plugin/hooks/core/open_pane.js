@@ -16,6 +16,7 @@ import { cells, duration, DURATION_CELLS, fit, wrap } from './cells.js';
 import { BODIES } from './shipped.js';
 import { sprite } from './sprite.js';
 import { activityParts, BAR_FLOOR, bar, bodyLines, cacheRead, caption, countersFull, doing, findingsLines, GAP, headLines, fitLine, INDENT, join, leadText, ledgerLines, legendPart, marked, meterLines, modelPart, sourced, stated, STATE_RESERVE, tallyText, TITLE_FLOOR, verdictText, whole, who, } from './regions.js';
+import { halfBlock } from './style.js';
 import { COUNT_WORDS } from './words.js';
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export const H_TIER = 'focus';
@@ -80,18 +81,23 @@ function stateCell(header, room = STATE_RESERVE) {
 }
 /** The sprite's six rows of twelve cells (§8.7, D328): the body of the agent's archetype (`default`'s when it has
  *  none, or none the package ships), the bound theme's emblem over it, the body's role by mood. Each cell's
- *  character is chosen from its halves: one set draws `▀` or `▄`, both in one role `█`, two roles `▀` with the
- *  lower half's colour behind it (`styleOf`), so an emblem's edge keeps both colours. */
+ *  character is its halves' {@link halfBlock}, so an emblem's edge keeps both colours; the terminal writers
+ *  re-read it at their depth (`cellChar`). */
 export function spriteLines(header) {
     const body = (header.body !== null ? BODIES.get(header.body) : undefined) ?? BODIES.get('default') ?? [];
     const drawn = sprite(body, header.emblem, header.sprite.mood, header.sprite.second);
-    return drawn.cells.map((row) => {
+    // The body alone, to tell an emblem half from a body half: the bodies keep the emblem's window empty (studio A18),
+    // so a half set in the sprite and empty in the body is the emblem's.
+    const bare = sprite(body, null, header.sprite.mood, header.sprite.second);
+    return drawn.cells.map((row, y) => {
         let text = '';
         const spans = [];
         row.forEach(({ top, bottom }, x) => {
-            text += top === null ? (bottom === null ? ' ' : '▄') : bottom === null || bottom !== top ? '▀' : '█';
+            text += halfBlock(top, bottom);
+            const under = bare.cells[y]?.[x];
+            const emblem = top !== null && bottom !== null && under !== undefined ? (under.top === null && under.bottom !== null ? 'top' : under.bottom === null && under.top !== null ? 'bottom' : undefined) : undefined;
             if (top !== null || bottom !== null)
-                spans.push({ at: x, cells: 1, mark: { halves: { top, bottom } } });
+                spans.push({ at: x, cells: 1, mark: { halves: emblem === undefined ? { top, bottom } : { top, bottom, emblem } } });
         });
         return { text, spans };
     });

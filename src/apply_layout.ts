@@ -308,14 +308,18 @@ function label(layout: Layout, key: Labelled): string {
  *  empty emblem. The renderer keeps only legend roles an emblem may paint, so a stray entry loses pixels. */
 const NO_EMBLEM: Emblem = Object.freeze({ rows: Object.freeze([]), legend: Object.freeze({}) });
 
+/** A Doc value that is a string, else null: identity fields are data, never asserted (run #50). */
+function stringOr(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
 function emblemOf(theme: Theme): Emblem {
-  const sprite = theme.sprite as Record<string, unknown> | undefined;
-  const rows = sprite?.['emblem'];
-  const legend = sprite?.['legend'];
-  if (!Array.isArray(rows) || !rows.every((row) => typeof row === 'string')) return NO_EMBLEM;
+  const rows: unknown = theme.sprite?.emblem;
+  const legend: unknown = theme.sprite?.legend;
+  if (!Array.isArray(rows) || !rows.every((row): row is string => typeof row === 'string')) return NO_EMBLEM;
   if (legend === null || typeof legend !== 'object' || Array.isArray(legend)) return NO_EMBLEM;
   const roles = Object.entries(legend).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
-  return { rows: rows as string[], legend: Object.fromEntries(roles) };
+  return { rows, legend: Object.fromEntries(roles) };
 }
 
 function header(
@@ -348,7 +352,7 @@ function header(
     version: identity.version,
     // A view with no model reads null, never undefined, whatever wrote it (run #52, A10).
     model: typeof identity.model === 'string' ? shortModel(identity.model) : null,
-    task: (identity['task_summary'] as string | undefined) ?? null,
+    task: stringOr(identity['task_summary']),
     status: {
       signal,
       glyph: state.glyph,
@@ -362,7 +366,7 @@ function header(
       age: signal === 'blocked' ? age(status.block_s) : signal === 'long_tool' || signal === 'stalled' ? age(status.quiet_s) : null,
     },
     sprite: { level: entry.sprite ?? 'small', mood: status.mood, second: ctx.second ?? 0 },
-    body: (identity['agent_type'] as string | undefined) ?? null,
+    body: stringOr(identity['agent_type']),
     emblem: emblemOf(profile),
     look: { theme_id: profile.theme_id, rung: ctx.bound?.rung ?? null, source: ctx.bound?.source ?? null },
   };

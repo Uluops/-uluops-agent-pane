@@ -25,7 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   <source> —` (D293): `resolve` gained `binding`, which says the rung and source. Calls of mine, for review: the
   sprite replaces the glyph at cards, `standard` and the open pane (the glyph stays at rows and tiles; `standard`
   sets its text header beside the sprite from the card's floor, Alex 2026-12-16, and below it keeps the text header); a muted body at 16 colours on the terminal is `bright_black`,
-  unlike a muted word (D262); `sprite.ts` is unchanged, so the studio's conformance check (SP15) still holds.
+  unlike a muted word (D262; reversed by D329, below); `sprite.ts`'s code is unchanged, only its header comment, so the studio's
+  conformance check (SP15) still holds.
 - **Shipped themes, archetypes and `profiles.json` (U20a-1; spec D325 to D328, Alex 2026-12-15).** The sprite
   studio's P1e hand-off is package data, taken verbatim by `scripts/take-handoff.mjs` and held to its manifest
   (`sha256:85785ac4…a86a9`) by `test/shipped.test.ts`: `themes/` (57 themes, now in the tarball and loaded by
@@ -264,6 +265,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   mutant's intent. 8 `tty.ts` anchors whose code was rewritten earlier still match nothing.
 
 ### Fixed
+
+- **U20a review fixes (runs #50, #51; spec D329, D330, Alex 2026-12-16).** A sprite's colours off the open pane's
+  ground: `SPRITE_INK` stays, its dark-terminal assumption stated beside `TERMINAL` (D329); a muted (done) body at 16
+  colours draws as ink, as D264 draws a theme's muted, on both front ends (D329). A dropped accent still draws as ink,
+  and where an emblem half and a body half would take one colour in one cell, the emblem's half alone is drawn
+  (`Halves.emblem`, set by `spriteLines` from the bare body; D330): before, 174 cells across 12 themes at 16 colours
+  fused an emblem's edge into the outline. A cut-out of the dropped accent was ruled first and withdrawn: the bodies
+  keep the emblem's window empty, so the emblem vanished whole. `halfBlock` is now the one statement of the
+  character rule, applied to roles by the painter and to colours by both terminal writers (`cellChar`), so R3 draws
+  the character R1 does. An unsettled sprite mark styles plain instead of throwing. `take-handoff` refuses an entry
+  the studio has not published or whose gates did not pass (SG-1), stages before it swaps, and names what a re-take
+  owes (the manifest hash pinned in `test/shipped.test.ts`, D326, an `@uluops/sprites` bump; FI-1, X-1).
+  `gen-shipped` escapes a comment terminator in `profiles.source`. `Theme.sprite` declares `emblem` and `legend`;
+  identity fields are read by type, not asserted; `withProfile` fills a null `agent_type` or `profile`. One theme
+  binding per agent per frame. Tests: sprite rows held exactly per tier, the look rule held at frame level.
 
 - **The in-session pane's catch-up and Adapter A, after review run #47** (tracker `-uluops-agent-pane`, run
   #47: post-implementation with agentic-security-analyst at R3's first review point, spec §11.1).

@@ -304,8 +304,9 @@ export function withProfile(identity) {
     const row = typeof name === 'string' ? PROFILES.get(name) : undefined;
     if (row === undefined)
         return identity;
-    const type = Object.hasOwn(identity, 'agent_type') ? {} : { agent_type: row.agent_type };
-    const profile = Object.hasOwn(identity, 'profile') || row.profile === undefined ? {} : { profile: row.profile };
+    // Absent or null is not supplied (run #50): a start record may carry `agent_type: null` before a type is known.
+    const type = identity['agent_type'] != null ? {} : { agent_type: row.agent_type };
+    const profile = identity['profile'] != null || row.profile === undefined ? {} : { profile: row.profile };
     return { ...identity, ...type, ...profile };
 }
 function tokenFacts(agent, data, t) {
