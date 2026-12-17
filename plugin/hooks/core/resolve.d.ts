@@ -13,6 +13,7 @@ export interface Theme {
         readonly glyph?: string;
         readonly emblem?: unknown;
         readonly legend?: unknown;
+        readonly icon?: unknown;
     };
     /** `working` and `done` only, by schema. Keyed loosely so a hand-built theme is still a test of `applyLayout`. */
     readonly status_words?: Readonly<Record<string, string>>;

@@ -14,6 +14,22 @@ export interface Sprite {
     readonly rows: readonly string[];
     readonly cells: readonly (readonly SpriteCell[])[];
 }
+/** The icon's authored size, in pixels each way (§8.7, D332). */
+export declare const ICON_SIZE = 24;
+/** A theme's icon: rows through the theme's legend, the emblem's (D333). */
+export type Icon = Emblem;
+/**
+ * The icon's 12×12 (D332), equal to the studio engine's `occ(rows, 12)`: each 2×2 block takes its most
+ * frequent role, empty counting as a role of its own, a tie going to a role over empty and, between roles, to
+ * the later in the engine's order (muted over ink over accent).
+ */
+export declare function iconSmall(icon: Icon): (Role | null)[][];
+/**
+ * The icon as half-block cells: at 12, the derived 12×12 in the sprite's own 12 cells by 6 rows (D331, D332);
+ * at 24, as authored, 24 cells by 12 rows (the open pane where it fits). A malformed icon loses pixels, never
+ * throws, as the emblem does.
+ */
+export declare function iconSprite(icon: Icon, size?: 12 | 24): Sprite;
 /** The body's role for a mood at a second. An unknown mood draws `ink`, the working body. */
 export declare function bodyRole(mood: string, second: number): Role;
 /**

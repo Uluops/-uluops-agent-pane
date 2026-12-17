@@ -14,7 +14,7 @@
 import { count, DEFAULT_LABELS, specWord, } from './apply_layout.js';
 import { cells, duration, DURATION_CELLS, fit, wrap } from './cells.js';
 import { BODIES } from './shipped.js';
-import { sprite } from './sprite.js';
+import { ICON_SIZE, iconSprite, sprite } from './sprite.js';
 import { activityParts, BAR_FLOOR, bar, bodyLines, cacheRead, caption, countersFull, doing, findingsLines, GAP, headLines, fitLine, INDENT, join, leadText, ledgerLines, legendPart, marked, meterLines, modelPart, sourced, stated, STATE_RESERVE, tallyText, TITLE_FLOOR, verdictText, whole, who, } from './regions.js';
 import { halfBlock } from './style.js';
 import { COUNT_WORDS } from './words.js';
@@ -27,6 +27,9 @@ export const SPRITE_COLS = 12;
 export const SPRITE_ROWS = 6;
 /** Where the header's column starts: the space and two cells. Row 1's spans are shifted by it. */
 export const COLUMN_AT = SPRITE_COLS + GAP.length;
+/** The icon as authored (D331): 24 cells by 12 rows, drawn only in the open pane, and the column after it. */
+export const ICON_COLS = ICON_SIZE;
+export const ICON_COLUMN_AT = ICON_COLS + GAP.length;
 /** The regions drawn beside the sprite, by tier (recorder spec §6.7, D224). */
 export const BESIDE = {
     focus: ['token_meter', 'counters'],
@@ -45,6 +48,10 @@ export { STATE_RESERVE };
 /** H's least header width (recorder spec §6.3), derived from row 1's protected parts at their widest: the
  *  title's floor, a two-digit ordinal, the elapsed time's reserve and the state cell's, and the gaps. */
 export const H_FLOOR = TITLE_MIN + cells(ORDINAL_AT_FLOOR) + GAP.length + DURATION_CELLS + GAP.length + STATE_RESERVE;
+/** From this inside width the open pane draws a theme's icon at 24×24, its header's column beside it still at
+ *  `H_FLOOR` (D331, amended 2026-12-16: derived from the open head, where 45 was the card's measure); narrower,
+ *  the 12×12. A grid pane never draws the 24×24, so panes don't swap sizes as the grid resizes. */
+export const ICON_BESIDE = ICON_COLUMN_AT + H_FLOOR;
 /** The meter's widest count, `count()`'s form just under 999.95M, with the estimate's `~`. */
 const WIDEST_COUNT = `~${count(999_949_999)}`;
 const WIDEST_SEGMENTS = ['uncached_input', 'cache_creation', 'output', 'thinking'].map((component) => ({
@@ -80,10 +87,25 @@ function stateCell(header, room = STATE_RESERVE) {
     return cells(aged) <= room ? aged : shown;
 }
 /** The sprite's six rows of twelve cells (§8.7, D328): the body of the agent's archetype (`default`'s when it has
- *  none, or none the package ships), the bound theme's emblem over it, the body's role by mood. Each cell's
- *  character is its halves' {@link halfBlock}, so an emblem's edge keeps both colours; the terminal writers
- *  re-read it at their depth (`cellChar`). */
-export function spriteLines(header) {
+ *  none, or none the package ships), the bound theme's emblem over it, the body's role by mood. A theme with an
+ *  icon draws the icon instead, at 12×12 derived (D332), or at `ICON_SIZE` as authored, 24 cells by 12 rows,
+ *  where the open pane has room (D331); the icon keeps its roles in every mood. Each cell's character is its
+ *  halves' {@link halfBlock}, so an emblem's edge keeps both colours; the terminal writers re-read it at their
+ *  depth (`cellChar`). */
+export function spriteLines(header, size = SPRITE_COLS) {
+    if (header.icon !== null) {
+        // One layer, so no half is an emblem's: two halves of one colour are the art's, not a fused edge (D330).
+        return iconSprite(header.icon, size).cells.map((row) => {
+            let text = '';
+            const spans = [];
+            row.forEach(({ top, bottom }, x) => {
+                text += halfBlock(top, bottom);
+                if (top !== null || bottom !== null)
+                    spans.push({ at: x, cells: 1, mark: { halves: { top, bottom } } });
+            });
+            return { text, spans };
+        });
+    }
     const body = (header.body !== null ? BODIES.get(header.body) : undefined) ?? BODIES.get('default') ?? [];
     const drawn = sprite(body, header.emblem, header.sprite.mood, header.sprite.second);
     // The body alone, to tell an emblem half from a body half: the bodies keep the emblem's window empty (studio A18),
@@ -102,19 +124,21 @@ export function spriteLines(header) {
         return { text, spans };
     });
 }
-/** A column beside the sprite: each row prefixed by its row of the sprite (D192's space, six rows tall), the
- *  column starting at `COLUMN_AT` on every row so the sprite never moves. A styled row's spans move with it. */
-function besideSprite(column, header) {
-    const art = spriteLines(header);
+/** A column beside the sprite: each row prefixed by its row of the sprite (D192's space, six rows tall; the
+ *  24×24 icon's twelve), the column starting two cells after the art on every row so the sprite never moves.
+ *  A styled row's spans move with it. */
+function besideSprite(column, header, size = SPRITE_COLS) {
+    const art = spriteLines(header, size);
+    const at = size + GAP.length;
     const lines = [];
-    for (let row = 0; row < Math.max(SPRITE_ROWS, column.length); row += 1) {
-        const head = art[row] ?? { text: ' '.repeat(SPRITE_COLS), spans: [] };
+    for (let row = 0; row < Math.max(art.length, column.length); row += 1) {
+        const head = art[row] ?? { text: ' '.repeat(size), spans: [] };
         const line = column[row];
         // An empty row draws the sprite's row alone, with no padding after it (run #31).
         if (line === undefined || (typeof line === 'string' ? line : line.text) === '')
-            lines.push(row < SPRITE_ROWS ? head : marked('', 'accent'));
+            lines.push(row < art.length ? head : marked('', 'accent'));
         else
-            lines.push(join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(head.text))), line], ''));
+            lines.push(join([head, ' '.repeat(Math.max(0, at - cells(head.text))), line], ''));
     }
     return lines;
 }
@@ -213,7 +237,9 @@ function countsRow(tree, look, counters, ledger, width) {
  * and nothing beside.
  */
 export function openHead(tree, header, surface, look) {
-    const width = surface.width - COLUMN_AT;
+    // The 24×24 icon on the open pane alone, where its column still holds `H_FLOOR` (D331).
+    const size = surface.open === true && header.icon !== null && surface.width >= ICON_BESIDE ? ICON_COLS : SPRITE_COLS;
+    const width = surface.width - (size === ICON_COLS ? ICON_COLUMN_AT : COLUMN_AT);
     if (width < H_FLOOR)
         return { lines: headLines(header, surface.width, elapsed(surface)), beside: new Set(), barBeside: false, filesCounted: false };
     const regions = new Set(BESIDE[tree.tier] ?? []);
@@ -248,7 +274,7 @@ export function openHead(tree, header, surface, look) {
                 : meterHead(meter, width),
         ];
     const column = [identity(header, width, surface), ...lead, ...task, ...activity, ...metered];
-    const lines = besideSprite(column, header);
+    const lines = besideSprite(column, header, size);
     return { lines, beside: new Set([...regions].filter((r) => tree.regions.some((n) => n.region === r))), barBeside, filesCounted: counts?.files === true };
 }
 /** The report rule (§6.6): `— REPORT — 9.1 kB · transcript · d0b24a59 —`. The id is never dropped: the

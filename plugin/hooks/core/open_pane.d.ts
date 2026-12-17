@@ -10,6 +10,9 @@ export declare const SPRITE_COLS = 12;
 export declare const SPRITE_ROWS = 6;
 /** Where the header's column starts: the space and two cells. Row 1's spans are shifted by it. */
 export declare const COLUMN_AT: number;
+/** The icon as authored (D331): 24 cells by 12 rows, drawn only in the open pane, and the column after it. */
+export declare const ICON_COLS = 24;
+export declare const ICON_COLUMN_AT: number;
 /** The regions drawn beside the sprite, by tier (recorder spec §6.7, D224). */
 export declare const BESIDE: Readonly<Record<string, readonly RegionNode['region'][]>>;
 /** The state cell's reserve, defined beside `headLines`, which reads it too (run #36). */
@@ -17,6 +20,10 @@ export { STATE_RESERVE };
 /** H's least header width (recorder spec §6.3), derived from row 1's protected parts at their widest: the
  *  title's floor, a two-digit ordinal, the elapsed time's reserve and the state cell's, and the gaps. */
 export declare const H_FLOOR: number;
+/** From this inside width the open pane draws a theme's icon at 24×24, its header's column beside it still at
+ *  `H_FLOOR` (D331, amended 2026-12-16: derived from the open head, where 45 was the card's measure); narrower,
+ *  the 12×12. A grid pane never draws the 24×24, so panes don't swap sizes as the grid resizes. */
+export declare const ICON_BESIDE: number;
 /** From this header width the meter's row also carries a 30-cell bar and the legend, one line (§6.3).
  *  Derived from the formatters: the head and every legend part at their widest, so a live legend that
  *  grows never moves the bar; one that outgrows it drops whole parts from its end. */
@@ -24,10 +31,12 @@ export declare const BAR_BESIDE: number;
 /** The elapsed time of a life, or `—` for none (§6.4). */
 export declare function elapsed(surface: Surface): string;
 /** The sprite's six rows of twelve cells (§8.7, D328): the body of the agent's archetype (`default`'s when it has
- *  none, or none the package ships), the bound theme's emblem over it, the body's role by mood. Each cell's
- *  character is its halves' {@link halfBlock}, so an emblem's edge keeps both colours; the terminal writers
- *  re-read it at their depth (`cellChar`). */
-export declare function spriteLines(header: HeaderNode): StyledLine[];
+ *  none, or none the package ships), the bound theme's emblem over it, the body's role by mood. A theme with an
+ *  icon draws the icon instead, at 12×12 derived (D332), or at `ICON_SIZE` as authored, 24 cells by 12 rows,
+ *  where the open pane has room (D331); the icon keeps its roles in every mood. Each cell's character is its
+ *  halves' {@link halfBlock}, so an emblem's edge keeps both colours; the terminal writers re-read it at their
+ *  depth (`cellChar`). */
+export declare function spriteLines(header: HeaderNode, size?: 12 | 24): StyledLine[];
 /** The header's column and the space beside it, or `null` where the tier has no H. */
 export interface OpenHead {
     readonly lines: readonly Part[];

@@ -87,15 +87,25 @@ const NO_EMBLEM = Object.freeze({ rows: Object.freeze([]), legend: Object.freeze
 function stringOr(value) {
     return typeof value === 'string' ? value : null;
 }
-function emblemOf(theme) {
-    const rows = theme.sprite?.emblem;
+/** A bitmap key of the theme's sprite (`emblem` or `icon`) with the legend, or null where either is missing or
+ *  not in the shape the validator admits. */
+function bitmapOf(theme, key) {
+    const rows = theme.sprite?.[key];
     const legend = theme.sprite?.legend;
     if (!Array.isArray(rows) || !rows.every((row) => typeof row === 'string'))
-        return NO_EMBLEM;
+        return null;
     if (legend === null || typeof legend !== 'object' || Array.isArray(legend))
-        return NO_EMBLEM;
+        return null;
     const roles = Object.entries(legend).filter((entry) => typeof entry[1] === 'string');
     return { rows, legend: Object.fromEntries(roles) };
+}
+function emblemOf(theme) {
+    return bitmapOf(theme, 'emblem') ?? NO_EMBLEM;
+}
+/** The theme's icon, or null: an empty `icon` is none, so the archetype draws rather than a blank. */
+function iconOf(theme) {
+    const icon = bitmapOf(theme, 'icon');
+    return icon === null || icon.rows.length === 0 ? null : icon;
 }
 function header(entry, identity, status, profile, plain, ordinal, ctx) {
     const { signal } = status;
@@ -135,6 +145,7 @@ function header(entry, identity, status, profile, plain, ordinal, ctx) {
         sprite: { level: entry.sprite ?? 'small', mood: status.mood, second: ctx.second ?? 0 },
         body: stringOr(identity['agent_type']),
         emblem: emblemOf(profile),
+        icon: iconOf(profile),
         look: { theme_id: profile.theme_id, rung: ctx.bound?.rung ?? null, source: ctx.bound?.source ?? null },
     };
 }
