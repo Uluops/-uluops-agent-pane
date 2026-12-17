@@ -9,7 +9,7 @@ export interface Theme {
   readonly agent?: { readonly name?: string; readonly profile?: string };
   readonly display?: { readonly title?: string; readonly epigraph?: string };
   /** `emblem` and `legend` are read by `applyLayout`'s `emblemOf`, which checks their shapes: a theme is data. */
-  readonly sprite?: { readonly glyph?: string; readonly emblem?: unknown; readonly legend?: unknown };
+  readonly sprite?: { readonly glyph?: string; readonly emblem?: unknown; readonly legend?: unknown; readonly icon?: unknown };
   /** `working` and `done` only, by schema. Keyed loosely so a hand-built theme is still a test of `applyLayout`. */
   readonly status_words?: Readonly<Record<string, string>>;
   readonly [key: string]: unknown;

@@ -35,6 +35,9 @@ export interface Surface {
   readonly rows?: number;
   /** A report's body, read and sanitized by the shell for the open pane only (spec §7.1). */
   readonly report?: ReportView;
+  /** The open pane, as `frame` places it (`placement.scroll`), not a grid `focus` member: only it draws a
+   *  theme's icon at 24×24 (§8.7, D331). Absent, a grid pane. */
+  readonly open?: boolean;
   /** The band's span, which `frame` passes to the open pane only (recorder spec §4). Absent, no band. */
   readonly span?: StripSpan;
   /** The frame's one spend scale (recorder spec §5.3, D190). Absent, the band scales to its own top. */

@@ -151,7 +151,9 @@ test("validate passes the four worked themes and rejects every one of the protot
     ['done spells ERROR', (t) => void ((t['status_words'] as Record<string, unknown>)['done'] = 'error here'), 'status word'],
     ['mood_rules come back', (t) => void (t['mood_rules'] = [{ when: { signal: 'error' }, mood: 'calm' }] as unknown as Record<string, unknown>), 'schema'],
     ['face comes back', (t) => void ((t['display'] as Record<string, unknown>)['face'] = { stack: ['Helvetica'] }), 'schema'],
-    ['icon comes back', (t) => void ((t['sprite'] as Record<string, unknown>)['icon'] = ['.'.repeat(24)]), 'schema'],
+    // The icon is in theme 0.3 since U20b (D331-D333): 24 rows of 24 over the legend.
+    ['an icon of 23 rows', (t) => void ((t['sprite'] as Record<string, unknown>)['icon'] = Array.from({ length: 23 }, () => '.'.repeat(24))), 'schema'],
+    ['icon off the legend', (t) => void ((t['sprite'] as Record<string, unknown>)['icon'] = [...Array.from({ length: 23 }, () => '.'.repeat(24)), `${'.'.repeat(23)}z`]), 'legend'],
     ['moments come back', (t) => void ((t['sprite'] as Record<string, unknown>)['moments'] = [{ on: { event: 'report_ready' } }]), 'schema'],
   ];
   for (const [name, plant, rule] of plants) {
@@ -166,6 +168,10 @@ test("validate passes the four worked themes and rejects every one of the protot
   (harmless['display'] as Record<string, unknown>)['epigraph'] = 'Metadata: what the record says';
   writeFileSync(join(home, 'x.theme.json'), JSON.stringify(harmless));
   assert.equal(runIn(home, 'validate', join(home, 'x.theme.json')).status, 0, 'a caption with the word data passes');
+  const iconed = base();
+  (iconed['sprite'] as Record<string, unknown>)['icon'] = Array.from({ length: 24 }, () => 'aim.'.repeat(6));
+  writeFileSync(join(home, 'x.theme.json'), JSON.stringify(iconed));
+  assert.equal(runIn(home, 'validate', join(home, 'x.theme.json')).status, 0, 'a 24x24 icon over the legend passes');
 });
 
 test('validate names a field the fence drops under loads, and exits 0 (D233, recorder spec §6.5)', () => {

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://uluops.ai/schemas/agent-pane/theme/0.3.json",
   "title": "AgentPaneTheme",
-  "description": "Identity for an agent pane, and nothing else. Data only: no code, no URLs, no executable content. The pane grid (region order, meter, ledger, findings and report presentation, visibility) belongs to the layout layer (agent-pane-layout/0.1) and is the same for every pane in a view; a theme cannot change it. A theme supplies: what it binds to (a definition name or a profile key, D160), a title and epigraph, a palette used across the pane as identity, never to carry state (D38), a sprite (archetype body + emblem), and status words. Legibility floor: every theme must pass the contrast check at truecolor, 256 and 16 colours, which the validator checks; that it reads as a single static frame (the emblem is one 6x6 frame) and with no sprite (glyph only; the glyph is required) holds by construction. This schema is the shape; the package's validator (its `./validate` export, `validateTheme`) adds what a schema can't say: emblem cells in the legend and a transparent one, a glyph of one cell that is a letter or an ASCII mark other than ~, never a digit (D162 narrowed by D231), data-only text, the spec-owned words, the word fence, and the contrast floor (spec \u00a78.8, D157, D158). The word fence (recorder spec \u00a76.5) keeps numbers and the pane's marks out of every drawn text field, and the words the pane draws as facts out of the title, labels and status words; a field it refuses is dropped and draws as the pane's own, and the theme still loads. State is painted in a spec-owned cell, so no ground can hide it (spec \u00a78.8). Validating against this schema alone is not enough: a file that passes it can still be skipped at load. Every maxLength here counts code points, not terminal cells: it bounds storage, and the pane cuts drawn text by cells (D302).",
+  "description": "Identity for an agent pane, and nothing else. Data only: no code, no URLs, no executable content. The pane grid (region order, meter, ledger, findings and report presentation, visibility) belongs to the layout layer (agent-pane-layout/0.1) and is the same for every pane in a view; a theme cannot change it. A theme supplies: what it binds to (a definition name or a profile key, D160), a title and epigraph, a palette used across the pane as identity, never to carry state (D38), a sprite (archetype body + emblem, or the theme's own 24x24 icon), and status words. Legibility floor: every theme must pass the contrast check at truecolor, 256 and 16 colours, which the validator checks; that it reads as a single static frame (the emblem is one 6x6 frame) and with no sprite (glyph only; the glyph is required) holds by construction. This schema is the shape; the package's validator (its `./validate` export, `validateTheme`) adds what a schema can't say: emblem and icon cells in the legend and a transparent one, a glyph of one cell that is a letter or an ASCII mark other than ~, never a digit (D162 narrowed by D231), data-only text, the spec-owned words, the word fence, and the contrast floor (spec \u00a78.8, D157, D158). The word fence (recorder spec \u00a76.5) keeps numbers and the pane's marks out of every drawn text field, and the words the pane draws as facts out of the title, labels and status words; a field it refuses is dropped and draws as the pane's own, and the theme still loads. State is painted in a spec-owned cell, so no ground can hide it (spec \u00a78.8). Validating against this schema alone is not enough: a file that passes it can still be skipped at load. Every maxLength here counts code points, not terminal cells: it bounds storage, and the pane cuts drawn text by cells (D302).",
   "type": "object",
   "required": [
     "spec",
@@ -175,6 +175,9 @@
         },
         "emblem": {
           "$ref": "#/$defs/emblem"
+        },
+        "icon": {
+          "$ref": "#/$defs/icon"
         }
       },
       "additionalProperties": false
@@ -258,6 +261,17 @@
         "maxLength": 6
       },
       "description": "6x6 rows through sprite.legend, placed at (3,3) of the 12x12 body."
+    },
+    "icon": {
+      "type": "array",
+      "minItems": 24,
+      "maxItems": 24,
+      "items": {
+        "type": "string",
+        "minLength": 24,
+        "maxLength": 24
+      },
+      "description": "24x24 rows through sprite.legend, the emblem's (D333), drawn in place of body and emblem: 12x12 in the sprite's space, derived by the studio's majority grid (D332), and 24x24 in the open pane where it fits (D331). Optional: a theme without one draws its archetype. The studio folds accent2 to accent and ground to transparent before a theme carries it, so its legend is the emblem's . a i m."
     }
   }
 }

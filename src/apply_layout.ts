@@ -13,7 +13,7 @@ import type { Tier } from './arrange.js';
 import type { Signal, StopCause } from './derive.js';
 import type { FindingsState, PaneView, RecorderView } from './project.js';
 import type { Binding, Theme } from './resolve.js';
-import type { Emblem } from './sprite.js';
+import type { Emblem, Icon } from './sprite.js';
 import { COUNT_WORDS, DEFAULT_LABELS as LABELS, SEVERITY_MARKS, STATE_MARKS, STATE_WORDS, STOPPED_WORDS, TAPE, type Source } from './words.js';
 
 type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report' | 'recorder';
@@ -88,6 +88,9 @@ export interface HeaderNode {
   /** The bound theme's emblem with its legend (§8.7); empty rows where it has none, as an archetype has, so the
    *  header's shape never depends on the theme (D18). */
   readonly emblem: Emblem;
+  /** The bound theme's `sprite.icon` through its legend (§8.7, U20b), drawn in place of body and emblem; null
+   *  where the theme has none, so the archetype draws (D331). */
+  readonly icon: Icon | null;
   readonly look: LookNode;
 }
 
@@ -313,13 +316,25 @@ function stringOr(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-function emblemOf(theme: Theme): Emblem {
-  const rows: unknown = theme.sprite?.emblem;
+/** A bitmap key of the theme's sprite (`emblem` or `icon`) with the legend, or null where either is missing or
+ *  not in the shape the validator admits. */
+function bitmapOf(theme: Theme, key: 'emblem' | 'icon'): Emblem | null {
+  const rows: unknown = theme.sprite?.[key];
   const legend: unknown = theme.sprite?.legend;
-  if (!Array.isArray(rows) || !rows.every((row): row is string => typeof row === 'string')) return NO_EMBLEM;
-  if (legend === null || typeof legend !== 'object' || Array.isArray(legend)) return NO_EMBLEM;
+  if (!Array.isArray(rows) || !rows.every((row): row is string => typeof row === 'string')) return null;
+  if (legend === null || typeof legend !== 'object' || Array.isArray(legend)) return null;
   const roles = Object.entries(legend).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
   return { rows, legend: Object.fromEntries(roles) };
+}
+
+function emblemOf(theme: Theme): Emblem {
+  return bitmapOf(theme, 'emblem') ?? NO_EMBLEM;
+}
+
+/** The theme's icon, or null: an empty `icon` is none, so the archetype draws rather than a blank. */
+function iconOf(theme: Theme): Icon | null {
+  const icon = bitmapOf(theme, 'icon');
+  return icon === null || icon.rows.length === 0 ? null : icon;
 }
 
 function header(
@@ -368,6 +383,7 @@ function header(
     sprite: { level: entry.sprite ?? 'small', mood: status.mood, second: ctx.second ?? 0 },
     body: stringOr(identity['agent_type']),
     emblem: emblemOf(profile),
+    icon: iconOf(profile),
     look: { theme_id: profile.theme_id, rung: ctx.bound?.rung ?? null, source: ctx.bound?.source ?? null },
   };
 }
