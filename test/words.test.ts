@@ -98,8 +98,9 @@ const NOT_DRAWN: Readonly<Record<string, string>> = {
   '/palette/alert/truecolor': 'a hex colour, drawn as colour, never as text',
   '/palette/muted/truecolor': 'a hex colour, drawn as colour, never as text',
   '/sprite/glyph': 'its own rule, D231: one letter or ASCII mark, never a digit',
-  '/sprite/legend/<key>': 'an emblem character, drawn as a coloured cell until U20, never as text',
-  '/sprite/emblem/*': 'emblem rows, drawn as coloured cells until U20, never as text',
+  '/sprite/legend/<key>': 'an emblem or icon character, read as a role and drawn as a half-block cell (U20a-2, U20b), never as text',
+  '/sprite/emblem/*': 'emblem rows, drawn as half-block cells (U20a-2), never as text',
+  '/sprite/icon/*': 'icon rows, drawn as half-block cells (U20b, D331), never as text',
 };
 
 function unclassified(fields: readonly string[]): string[] {

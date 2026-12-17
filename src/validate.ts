@@ -2,7 +2,7 @@
 // it (D157, moved here from U19, which keeps `agent-pane validate` and the `./validate` export). The schema
 // part is the closed shape of `schemas/theme-0.3.schema.json`, written out by hand because the package
 // carries no runtime dependency: a test holds it to ajv over planted themes, and the differential holds
-// it to the reviewed `validate_0_3.py`. The rest is what a schema can't say: legend coverage, one visible
+// it to the reviewed `validate_0_3.py`. The rest is what a schema can't say: legend coverage (emblem and icon), one visible
 // letter or ASCII mark for the glyph, data-only strings, honest words, the word fence, and the contrast
 // floor at three depths.
 // It reads values and returns problems. Nothing here prints: `at` and `detail` can carry a file's own
@@ -102,12 +102,19 @@ const legend: Check = (value, at, out) => {
   }
 };
 
-const emblem: Check = (value, at, out) => {
-  if (!Array.isArray(value)) return schema(out, at, 'must be an array');
-  if (value.length !== 6) schema(out, at, 'must have 6 rows');
-  // An index loop, not forEach, which skips a hole: JSON makes none, but a hand-built value can.
-  for (let index = 0; index < value.length; index += 1) text(6, 6)(value[index], `${at}/${index}`, out);
-};
+/** A square bitmap of `size` rows of `size` characters: the emblem's 6, the icon's 24 (§8.7, U20b). */
+const bitmap =
+  (size: number): Check =>
+  (value, at, out) => {
+    if (!Array.isArray(value)) return schema(out, at, 'must be an array');
+    if (value.length !== size) schema(out, at, `must have ${size} rows`);
+    // An index loop, not forEach, which skips a hole: JSON makes none, but a hand-built value can.
+    for (let index = 0; index < value.length; index += 1) text(size, size)(value[index], `${at}/${index}`, out);
+  };
+
+const emblem = bitmap(6);
+/** Optional: a theme without one draws its archetype (D331). Its legend is the emblem's (D333). */
+const icon = bitmap(24);
 
 const label = text(1, 20);
 
@@ -138,7 +145,7 @@ const THEME = closed(
       [],
     ),
     palette: closed({ ground: colour, ink: colour, accent: colour, alert: colour, muted: colour }, ['ground', 'ink', 'accent', 'alert', 'muted']),
-    sprite: closed({ glyph: text(1, 1), legend, emblem }, ['glyph', 'legend', 'emblem']),
+    sprite: closed({ glyph: text(1, 1), legend, emblem, icon }, ['glyph', 'legend', 'emblem']),
     // Either word alone draws; the other keeps the pane's own (run #10).
     status_words: closed({ working: text(1, 24), done: text(1, 24) }, []),
   },
@@ -325,10 +332,15 @@ export function validateTheme(value: unknown): Problem[] {
   const sprite = isDoc(value['sprite']) ? value['sprite'] : {};
   const keys = isDoc(sprite['legend']) ? sprite['legend'] : {};
   if (!Object.values(keys).includes('transparent')) out.push({ rule: 'legend', at: '/sprite/legend', detail: 'needs a transparent character' });
-  if (Array.isArray(sprite['emblem'])) {
-    for (const [index, row] of (sprite['emblem'] as unknown[]).entries()) {
+  for (const key of ['emblem', 'icon']) {
+    const rows: unknown = sprite[key];
+    if (!Array.isArray(rows)) continue;
+    for (const [index, row] of rows.entries()) {
       if (typeof row !== 'string') continue;
-      for (const char of row) if (!Object.hasOwn(keys, char)) out.push({ rule: 'legend', at: `/sprite/emblem/${index}`, detail: 'uses a character not in the legend' });
+      // One problem per row, at its first stray cell, by column: a row of strays is one fix, not 24 lines
+      // (run #52). The character itself is not echoed, so the detail carries none of the file's text.
+      const stray = Array.from(row).findIndex((char) => !Object.hasOwn(keys, char));
+      if (stray >= 0) out.push({ rule: 'legend', at: `/sprite/${key}/${index}`, detail: `uses a character not in the legend (column ${stray + 1})` });
     }
   }
   const glyph = sprite['glyph'];

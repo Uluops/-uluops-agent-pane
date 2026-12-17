@@ -8,11 +8,13 @@ import { applyLayout, type HeaderNode, type Layout, type LookNode } from '../src
 import { ARCHETYPES } from '../src/archetypes.js';
 import { composeCanvas, type PaintedPane } from '../src/compose.js';
 import { cells } from '../src/cells.js';
-import { CARD_FLOOR, COLUMN_AT, lookRule, spriteLines, standardHead } from '../src/open_pane.js';
+import { CARD_FLOOR, COLUMN_AT, H_FLOOR, ICON_BESIDE, ICON_COLUMN_AT, lookRule, spriteLines, standardHead } from '../src/open_pane.js';
+import { lookOf } from '../src/frame.js';
+import { paintPane } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';
 import { binding, type Candidate, type Theme } from '../src/resolve.js';
 import { BODIES, SHIPPED_THEMES } from '../src/shipped.js';
-import { sprite } from '../src/sprite.js';
+import { iconSprite, sprite } from '../src/sprite.js';
 import { contrast, DEPTHS, FLOOR, GREY, hexAt, paletteOf, render, SPRITE_ALERT, SPRITE_INK, spriteCell, styleOf, TERMINAL, type Halves, type PanePaint, type SpriteMark } from '../src/style.js';
 
 const root = new URL('../../', import.meta.url);
@@ -231,4 +233,84 @@ test('standard draws the sprite beside its text header from the card\'s floor, a
   const under = standardHead(header, CARD_FLOOR - 1).map((l) => l.text);
   assert.ok(under[0]?.startsWith(`${socrates.sprite?.glyph} Socrates`), `below the floor: ${under[0]}`);
   assert.ok(!under.some((l) => /[▀▄█]/.test(l)), 'and no sprite');
+});
+
+// ── U20b: a theme's icon (§8.7 `icon`; D331-D333) ──
+
+/** A 24×24 over the canonical legend with blocks of every role, so its 12×12 and 24×24 both differ from any body. */
+const ICON = Array.from({ length: 24 }, (_, y) => Array.from({ length: 24 }, (__, x) => (y < 2 || x < 2 ? '.' : ['a', 'i', 'm', '.'][((x >> 2) + (y >> 2)) % 4] as string)).join(''));
+const iconed = { ...socrates, sprite: { ...socrates.sprite, icon: ICON } } as Theme;
+const iconOf = { rows: ICON, legend: { '.': 'transparent', a: 'accent', i: 'ink', m: 'muted' } };
+const tree = (theme: Theme, tier: string) => applyLayout(layout, sample, theme, { tier, ordinal: 2 });
+const painted = (theme: Theme, tier: string, width: number, open = false) =>
+  paintPane(tree(theme, tier), { width, rows: 40, ...(open ? { open: true } : {}) }, lookOf(theme)).lines.map((l) => l.text);
+
+test('D331: a theme with an icon draws its 12×12 where the archetype stood, whatever the type and mood; one without draws its archetype', () => {
+  const small = iconSprite(iconOf).rows;
+  for (const type of [...BODIES.keys(), null]) {
+    for (const mood of ['working', 'done', 'error', 'waiting']) {
+      for (const second of [0, 1]) assert.deepEqual(text(headerOf(type, iconed, mood, second)), small, `${type} ${mood} ${second}`);
+    }
+  }
+  assert.notDeepEqual(text(headerOf('analyst', socrates)), small);
+  assert.deepEqual(text(headerOf('analyst', socrates)), sprite(BODIES.get('analyst') as string[], headerOf('analyst').emblem, 'working').rows, 'no icon: body and emblem');
+  // A malformed icon is none, and never throws: the archetype draws (run #52). The validator refuses all of these
+  // at load; a theme built by hand reaches applyLayout without it.
+  for (const icon of ['x', [5], [['a']], { 0: 'a' }, null]) {
+    const odd = { ...socrates, sprite: { ...socrates.sprite, icon } } as Theme;
+    assert.deepEqual(text(headerOf('analyst', odd)), text(headerOf('analyst', socrates)), JSON.stringify(icon));
+  }
+  for (const sprite of [{ ...socrates.sprite, icon: ICON, legend: undefined }, { ...socrates.sprite, icon: ICON, legend: ['a'] }, { ...socrates.sprite, icon: ICON, legend: null }]) {
+    const odd = { ...socrates, sprite } as Theme;
+    const { icon: _icon, ...without } = sprite;
+    assert.deepEqual(text(headerOf('analyst', odd)), text(headerOf('analyst', { ...socrates, sprite: without } as Theme)), 'no legend: no icon');
+  }
+  // A row far past 24 draws as its first 24 (the cost bounded, run #52).
+  const long = { ...socrates, sprite: { ...socrates.sprite, icon: ICON.map((row) => row + 'a'.repeat(100_000)) } } as Theme;
+  assert.deepEqual(text(headerOf('analyst', long)), small);
+  // An empty icon is none, so the archetype draws rather than a blank space.
+  const blank = { ...socrates, sprite: { ...socrates.sprite, icon: [] } } as Theme;
+  assert.deepEqual(text(headerOf('analyst', blank)), text(headerOf('analyst', socrates)));
+});
+
+test('D331: an icon cell carries its halves and no emblem side: two halves of one colour are the art (D330 is the archetype\'s)', () => {
+  const { cells: drawn } = iconSprite(iconOf);
+  spriteLines(headerOf('analyst', iconed)).forEach((line, y) => {
+    Array.from(line.text).forEach((_, x) => {
+      const { top, bottom } = drawn[y]?.[x] as { top: Halves['top']; bottom: Halves['bottom'] };
+      const span = line.spans.find((s) => s.at === x);
+      if (top === null && bottom === null) assert.equal(span, undefined);
+      else assert.deepEqual(span?.mark, { halves: { top, bottom } }, `${x},${y}`);
+    });
+  });
+});
+
+test('D331: card, standard and a grid focus draw the icon at 12×12 with no layout change', () => {
+  const small = iconSprite(iconOf).rows;
+  for (const [tier, width] of [['card', 34], ['standard', 60], ['focus', 120]] as const) {
+    const lines = painted(iconed, tier, width);
+    assert.deepEqual(lines.slice(0, 6).map((l) => l.slice(0, 12)), small, `${tier}: the icon in the sprite's space`);
+    assert.deepEqual(lines.slice(0, 6).map((l) => l.slice(12, COLUMN_AT)), painted(socrates, tier, width).slice(0, 6).map((l) => l.slice(12, COLUMN_AT)), `${tier}: the gap as the archetype's`);
+    assert.deepEqual(lines.map((l) => l.slice(COLUMN_AT)), painted(socrates, tier, width).map((l) => l.slice(COLUMN_AT)), `${tier}: the column unchanged`);
+  }
+});
+
+test('D331: the open pane draws the 24×24 from ICON_BESIDE, the column beside it at H_FLOOR, and the 12×12 under it', () => {
+  assert.equal(ICON_BESIDE, 24 + 2 + H_FLOOR, 'derived from the open head (amended 2026-12-16)');
+  assert.equal(ICON_BESIDE, 64, 'the width D331 states: a change to H_FLOOR moves it, and must say so');
+  const big = iconSprite(iconOf, 24).rows;
+  for (const width of [ICON_BESIDE, 100, 160]) {
+    const lines = painted(iconed, 'focus', width, true);
+    assert.deepEqual(lines.slice(0, 12).map((l) => l.slice(0, 24).padEnd(24)), big, `${width}: the icon as authored`);
+    assert.ok(lines[0]?.slice(ICON_COLUMN_AT).startsWith('Soc'), `${width}: the title at ${ICON_COLUMN_AT}: ${lines[0]}`);
+    assert.ok(lines[0]?.endsWith('● QUESTIONING'), `${width}: the state cell whole, at the right: ${lines[0]}`);
+    assert.ok(lines.every((l) => cells(l) <= width), `${width}: nothing past the width`);
+  }
+  const under = painted(iconed, 'focus', ICON_BESIDE - 1, true);
+  assert.deepEqual(under.slice(0, 6).map((l) => l.slice(0, 12)), iconSprite(iconOf).rows, 'one under: the 12×12');
+  assert.ok(under[0]?.slice(COLUMN_AT).startsWith('Soc'));
+  // A grid focus as wide never draws the 24×24, so panes don't swap sizes as the grid resizes.
+  assert.deepEqual(painted(iconed, 'focus', 160).slice(0, 6).map((l) => l.slice(0, 12)), iconSprite(iconOf).rows);
+  // No icon: the archetype at any width, open or not.
+  assert.deepEqual(painted(socrates, 'focus', 160, true).slice(0, 6).map((l) => l.slice(0, 12)), text(tree(socrates, 'focus').regions[0] as HeaderNode));
 });

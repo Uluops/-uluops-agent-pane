@@ -32,7 +32,7 @@ design for every agent. The package ships themes for 57 UluOps agents and famili
 `~/.uluops/panes/` restyles any agent, yours included; an agent no theme binds draws grey borders
 ([Themes](#themes)).
 
-Not yet: your own themes in the in-session pane, the 24 × 24 icon, and `--host-surface`. Not published to npm: it will go out restricted and
+Not yet: your own themes in the in-session pane, and `--host-surface`. Not published to npm: it will go out restricted and
 unlicensed until it is polished (`LICENSE`: all rights reserved). Claude Code on macOS and Linux only.
 
 ## Install
@@ -344,7 +344,9 @@ Each region names its glyphs on its own header line. All of them:
 - **The open pane's header.** At its left is the agent's sprite, 12 cells by 6 rows: the body of its
   kind (analyst, validator, explorer and so on, or a circle for an agent the package doesn't know)
   with its theme's emblem over it, the body dimmed when done, red on error, and blinking while it
-  waits on you. Beside it, the first row holds the title, `#2` when agents share a name,
+  waits on you. A theme with an icon draws the icon there instead, at 24 cells by 12 rows when the
+  pane is 64 columns or wider inside, and reduced to 12 by 6 narrower; the icon keeps its colours
+  whatever the state, which the state cell says. Beside it, the first row holds the title, `#2` when agents share a name,
   the name Claude Code reports, the version and the model the agent ran on (`2.5.2 · opus-5.5`, from its
   first response; an id with no short form is drawn whole; an agent that switches model mid-run shows the
   newer one, unmarked), and at its right how long the agent has
@@ -731,9 +733,39 @@ A theme gives one agent its own title, epigraph, status words for `working` and 
 and a one-cell glyph. It can't move or hide a fact, or change a state: `BLOCKED`, `STALLED` and
 `ERROR` are the pane's, not the theme's. Its emblem (6 × 6 over its `legend`) is drawn in the window
 of the agent's body in the sprite, at cards, `standard` and the open pane; the glyph stands in for the
-sprite in rows and grid tiles. Of its colours, the open pane draws its ground, ink and muted, and its
-accent colours a selected border, the title, the glyph where it is drawn, and the emblem's accent cells. A colour gives `truecolor` and `ansi16`;
-`ansi256` can be left out, and is then derived from the hex.
+sprite in rows and grid tiles.
+
+Of its colours, the open pane draws its ground, ink and muted, and its accent colours a selected
+border, the title, the glyph where it is drawn, and the accent cells of the emblem or icon. A colour
+gives `truecolor` and `ansi16`; `ansi256` can be left out, and is then derived from the hex.
+
+**The icon.** A theme may also carry an `icon`, drawn in place of the body and emblem. It is 24 rows
+of 24 characters through the same `legend` as the emblem, which maps one character to each role:
+
+```json
+"legend": { ".": "transparent", "a": "accent", "i": "ink", "m": "muted" },
+"icon": [
+  "........................",
+  "........aaaaaaaa........",
+  "......aaiiiiiiiiaa......",
+  "… 24 rows of 24 …"
+]
+```
+
+Those four are the only roles: there is no second accent, and `alert` belongs to the error state. The
+sprite studio draws icons with more, and folds them before a theme carries one (a second accent
+becomes accent, a ground becomes transparent). Where it is drawn:
+
+| Where | Icon |
+|---|---|
+| rows, grid tiles | the glyph, as without one |
+| cards, `standard`, a grid's focus panes | reduced to 12 × 12 (6 rows of half-blocks): each 2 × 2 block takes its most common colour, a tie going to a colour over empty, then muted over ink over accent |
+| the open pane, 64 columns or wider inside | whole, 24 × 24 (12 rows) |
+| the open pane, narrower | the 12 × 12 |
+
+The icon keeps its colours whatever the agent's state, which the state cell says. Where the accent is
+dropped on the terminal (below), it draws as ink, so an icon's accent and ink cells draw alike there;
+`agent-pane validate` says so for a theme whose icon paints both. No shipped theme carries an icon yet.
 
 Put a `*.theme.json` directly in `~/.uluops/panes/` and bind it to the name Claude Code reports for
 the agent, the one the pane shows as its title:

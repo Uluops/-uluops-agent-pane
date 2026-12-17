@@ -159,7 +159,7 @@ bodies = new Map()) {
             const body = bodies.get(placement.id);
             const space = placement.tier === rowTier && columns !== undefined ? { ...inner(placement), columns } : inner(placement);
             const banded = span === null ? {} : { span, ...(scale === undefined ? {} : { scale }) };
-            const lived = placement.tier !== H_TIER ? {} : { ordinal, ...(life === null ? {} : { life }) };
+            const lived = placement.tier !== H_TIER ? {} : { ordinal, ...(life === null ? {} : { life }), ...(placement.scroll !== undefined ? { open: true } : {}) };
             const { lines, bottom, key } = paintPane(tree, { ...space, ...banded, ...lived, ...(body === undefined ? {} : { report: body }) }, lookOf(theme));
             if (key !== undefined)
                 keyed.push(key);

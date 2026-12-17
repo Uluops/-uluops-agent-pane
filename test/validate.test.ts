@@ -71,6 +71,12 @@ function corpus(): Doc[] {
     out.push(at(theme, ['agent'], {}), at(theme, ['agent'], { profile: 'x' }), at(theme, ['spec'], 'agent-pane-theme/0.2'));
     out.push(at(theme, ['sprite', 'legend'], { '.': 'transparent' }), at(theme, ['sprite', 'legend'], { '.': 'transparent', ab: 'ink' }));
     out.push(at(theme, ['sprite', 'emblem'], ['......', '......', '......', '......', '......']));
+    // The icon (U20b): optional, 24 rows of 24, every boundary of both counts.
+    const icon = Array.from({ length: 24 }, () => '.'.repeat(24));
+    out.push(at(theme, ['sprite', 'icon'], icon), at(theme, ['sprite', 'icon'], icon.slice(1)), at(theme, ['sprite', 'icon'], [...icon, '.'.repeat(24)]));
+    out.push(at(theme, ['sprite', 'icon'], []), at(theme, ['sprite', 'icon'], icon.map((_, i) => (i === 3 ? 'ab' : '.'.repeat(24)))));
+    for (const value of lengths(1)) out.push(at(at(theme, ['sprite', 'icon'], icon), ['sprite', 'icon', 5], value.padEnd(24, value || '.')));
+    for (const odd of ODD) out.push(at(theme, ['sprite', 'icon'], odd), at(at(theme, ['sprite', 'icon'], icon), ['sprite', 'icon', 0], odd));
     out.push(at(theme, ['status_words'], { working: 'x' }));
   }
   return out;
@@ -90,6 +96,15 @@ test('the schema half agrees with ajv on the shipped schema, case by case', () =
   }
   // Both sides of the corpus are reached, or agreement would prove nothing.
   assert.ok(cases.length > 2000 && refused > 1000 && cases.length - refused > 100, `${cases.length} cases, ${refused} refused`);
+});
+
+test('a theme with a 24×24 icon over its legend passes every rule (U20b, D333)', () => {
+  const legend = (SOCRATES['sprite'] as Doc)['legend'] as Doc;
+  const chars = Object.keys(legend).join('');
+  const icon = Array.from({ length: 24 }, (_, y) => Array.from({ length: 24 }, (__, x) => chars[(x + y) % chars.length]).join(''));
+  const iconed = at(SOCRATES, ['sprite', 'icon'], icon);
+  assert.deepEqual(validateTheme(iconed), []);
+  assert.equal(ajv(iconed), true, JSON.stringify(ajv.errors));
 });
 
 test('a value that is not a theme is refused, never thrown on', () => {
@@ -121,7 +136,9 @@ test("each of the prototype's planted themes is caught by the rule it breaks", (
     ['working spells a long call (D136)', at(SOCRATES, ['status_words', 'working'], 'in tool'), 'status word'],
     ['mood_rules come back', at(SOCRATES, ['mood_rules'], [{ when: { signal: 'error' }, mood: 'calm' }]), 'schema'],
     ['face comes back', at(SOCRATES, ['display', 'face'], { stack: ['Helvetica'] }), 'schema'],
-    ['icon comes back', at(SOCRATES, ['sprite', 'icon'], ['.'.repeat(24)]), 'schema'],
+    ['an icon of one row', at(SOCRATES, ['sprite', 'icon'], ['.'.repeat(24)]), 'schema'],
+    ['an icon row of 23', at(SOCRATES, ['sprite', 'icon'], Array.from({ length: 24 }, (_, i) => '.'.repeat(i === 7 ? 23 : 24))), 'schema'],
+    ['icon off the legend', at(SOCRATES, ['sprite', 'icon'], Array.from({ length: 24 }, (_, i) => (i === 9 ? `${'.'.repeat(23)}z` : '.'.repeat(24)))), 'legend'],
     ['moments come back', at(SOCRATES, ['sprite', 'moments'], [{ on: { event: 'report_ready' } }]), 'schema'],
     ['aside comes back (D107)', at(SOCRATES, ['display', 'aside'], 'x'), 'schema'],
     ['a blocked word comes back (D107)', at(SOCRATES, ['status_words', 'blocked'], 'waiting'), 'schema'],

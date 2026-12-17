@@ -2,7 +2,7 @@ import type { Tier } from './arrange.js';
 import type { Signal, StopCause } from './derive.js';
 import type { FindingsState, PaneView, RecorderView } from './project.js';
 import type { Binding, Theme } from './resolve.js';
-import type { Emblem } from './sprite.js';
+import type { Emblem, Icon } from './sprite.js';
 import { type Source } from './words.js';
 type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report' | 'recorder';
 /** The band takes no caption: its lane words name it (recorder spec §4). */
@@ -74,6 +74,9 @@ export interface HeaderNode {
     /** The bound theme's emblem with its legend (§8.7); empty rows where it has none, as an archetype has, so the
      *  header's shape never depends on the theme (D18). */
     readonly emblem: Emblem;
+    /** The bound theme's `sprite.icon` through its legend (§8.7, U20b), drawn in place of body and emblem; null
+     *  where the theme has none, so the archetype draws (D331). */
+    readonly icon: Icon | null;
     readonly look: LookNode;
 }
 export interface TokenNode {
