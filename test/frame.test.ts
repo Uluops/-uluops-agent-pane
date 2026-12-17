@@ -208,3 +208,28 @@ test('f8: the frame\'s top moves only with new spend, the placed panes, a rise, 
   assert.ok(frames.some((f) => f.top === '1.5k'), `a's spike at display level 1, 3,000 over 2 s: ${frames.map((f) => f.top).join(' ')}`);
   assert.equal(frames.at(-1)?.top, '4.0k', 'd\'s burst over the 2 s bucket, not 8,000 over its 1.1 s sliver');
 });
+
+// D293 at frame level (run #50): the look rule is the open pane's last line, inside its border, counted in the
+// scroll extent (`painted`), so scrolling to the end shows it as the last visible row and not before.
+test('D293: scrolled to its end, the open pane\'s last visible row is the look rule; at the top it is below the page', () => {
+  const selected = [...facts.instances.keys()][0] as string;
+  for (const rows of [10, 14, 24]) {
+    const at = (scroll: number) => {
+      const f = frame(facts, HEALTH, end, { cols: 100, rows }, { selected, scroll }, STATUS, LOOKS);
+      const open = f.plan.placements.find((p) => p.id === selected);
+      assert.ok(open !== undefined && open.scroll !== undefined, `${rows}: the open pane is placed`);
+      // Inside the border: the frame's rows are one under the view line.
+      const inside = f.rows.slice(open.y + 2, open.y + open.h).map((row) => row.slice(open.x + 1, open.x + open.w - 1));
+      return { inside, lines: f.painted.get(selected) as number, page: open.h - 2 };
+    };
+    const top = at(0);
+    assert.ok(top.lines > top.page, `${rows}: the pane scrolls`);
+    assert.ok(!top.inside.some((row) => row.includes('— LOOK —')), `${rows}: not on the first page`);
+    const last = top.lines - top.page;
+    const atEnd = at(last);
+    assert.match(atEnd.inside.at(-1) ?? '', /^— LOOK — default · no theme matched — *$/, `${rows}: ${atEnd.inside.join('\n')}`);
+    assert.ok(!at(last - 1).inside.some((row) => row.includes('— LOOK —')), `${rows}: one line short of the end, not shown`);
+    // Past the end changes nothing: the extent ends at the rule (D143).
+    assert.deepEqual(at(last + 100).inside, atEnd.inside, `${rows}: clamped at the rule`);
+  }
+});

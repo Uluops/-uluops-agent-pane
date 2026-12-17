@@ -19,7 +19,7 @@ import { headLines, join, marked, who, whole } from '../src/regions.js';
 import type { Theme } from '../src/resolve.js';
 import { GREY, paletteOf, styleOf, type CellMark, type Palette, type StyledLine } from '../src/style.js';
 import { ARCHETYPES } from '../src/tty.js';
-import { all, events, find, HEALTH, letters, roles, STATUS, T0 } from './roles.js';
+import { all, events, find, HEALTH, letters, roles, spriteRow, STATUS, T0 } from './roles.js';
 
 const root = new URL('../../', import.meta.url);
 const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;
@@ -28,6 +28,9 @@ const socrates = json<Theme>('socrates.theme.json');
 const sample = json<PaneView>('sample.view.json');
 const view: PaneView = { ...sample, status: { ...sample.status, error_kind: null, stop: null } };
 const LIFE = { start: 0, end: 641_000, live: true, held: true };
+
+/** The header a tier draws under Socrates, as `lines` lays it out. */
+const headOf = (tier: string, v: PaneView = view, ordinal: number | null = 3): HeaderNode => applyLayout(layout, v, socrates, { tier, ordinal }).regions[0] as HeaderNode;
 
 /** A pane's styled lines, under Socrates, at a tier and width. */
 function lines(tier: string, width: number, v: PaneView = view, more: Partial<Surface> = {}, ordinal: number | null = 3): StyledLine[] {
@@ -38,7 +41,8 @@ function lines(tier: string, width: number, v: PaneView = view, more: Partial<Su
 test('e9: the H header: the sprite, the title and #N accent; the name and version muted; the clock and task none', () => {
   const ls = lines('focus', 118);
   const [top] = ls;
-  assert.match(letters(top as StyledLine).slice(0, COLUMN_AT), /^[.p]{12}\.\.$/, 'the sprite\'s cells in the space, no glyph (U20a-2)');
+  assert.equal(letters(top as StyledLine).slice(0, COLUMN_AT), `${spriteRow(headOf('focus')).letters}..`, 'the sprite\'s cells in the space, no glyph (U20a-2)');
+  assert.equal((top as StyledLine).text.slice(0, 12), spriteRow(headOf('focus')).text, 'the sprite\'s own row');
   assert.equal(roles(top, 'Socrates', COLUMN_AT), all('a', 'Socrates'));
   assert.equal(roles(top, '#3'), 'aa');
   assert.equal(roles(top, ' #3'), '.aa', 'the space before #N takes nothing');
@@ -87,7 +91,10 @@ test('e9: headLines, at standard (beside the sprite) and at focus under H_FLOOR 
     const top = ls[0];
     assert.equal(roles(top, 'Socrates'), all('a', 'Socrates'), tier);
     if (tier === 'focus') assert.equal(letters(top as StyledLine)[0], 'a', `${tier}: the glyph`);
-    else assert.match(letters(top as StyledLine).slice(0, COLUMN_AT), /^[.p]{12}\.\.$/, `${tier}: the sprite, no glyph (Alex 2026-12-16)`);
+    else {
+      assert.equal(letters(top as StyledLine).slice(0, COLUMN_AT), `${spriteRow(headOf(tier)).letters}..`, `${tier}: the sprite, no glyph (Alex 2026-12-16)`);
+      assert.equal((top as StyledLine).text.slice(0, 12), spriteRow(headOf(tier)).text, `${tier}: the sprite's own row`);
+    }
     assert.equal(roles(top, '#3'), 'aa', tier);
     assert.equal(roles(top, '1.3.5'), 'mmmmm', tier);
     assert.equal(roles(top, ' 1.3.5'), '.mmmmm', `${tier}: the version's space takes nothing`);

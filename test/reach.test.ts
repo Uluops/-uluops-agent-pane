@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applyLayout, type Layout, type ReportNode, type TokenNode } from '../src/apply_layout.js';
+import { applyLayout, type HeaderNode, type Layout, type ReportNode, type TokenNode } from '../src/apply_layout.js';
 import { cells } from '../src/cells.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';
@@ -20,7 +20,7 @@ import type { PaneView } from '../src/project.js';
 import type { Theme } from '../src/resolve.js';
 import { paletteOf, styleOf, type CellMark, type Palette, type StyledLine } from '../src/style.js';
 import { ARCHETYPES } from '../src/tty.js';
-import { all, events, find, HEALTH, letters, roles, STATUS, T0 } from './roles.js';
+import { all, events, find, HEALTH, letters, roles, spriteRow, STATUS, T0 } from './roles.js';
 
 const root = new URL('../../', import.meta.url);
 const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;
@@ -154,7 +154,9 @@ test('e9: the card (P-d2c): the sprite, the title and `#N`, `cache`, the finding
   for (const width of [CARD_FLOOR, 60]) {
     const card = lines('card', width, live);
     const [head] = card;
-    assert.match(letters(head as StyledLine).slice(0, 12), /^[.p]{12}$/, `the sprite's cells at ${width} (U20a-2)`);
+    const sprite = spriteRow(applyLayout(layout, live, socrates, { tier: 'card', ordinal: 3 }).regions[0] as HeaderNode);
+    assert.equal(letters(head as StyledLine).slice(0, 12), sprite.letters, `the sprite's cells at ${width} (U20a-2)`);
+    assert.equal((head as StyledLine).text.slice(0, 12), sprite.text, `the sprite's own row at ${width}`);
     assert.equal(roles(head, 'Socrates #3'), `${all('a', 'Socrates')}.aa`, 'the title and its `#N` (`who`, as on the open pane)');
     assert.equal(roles(find(card, 'Examine'), 'Examine the auth'), all('.', 'Examine the auth'), 'the task is ink (D244)');
     assert.equal(roles(find(card, 'cache'), '51.0k  cache 93%'), `.......${all('m', 'cache')}....`, '`cache` is a unit word; the total and share ink');
