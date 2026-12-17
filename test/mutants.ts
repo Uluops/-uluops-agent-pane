@@ -871,24 +871,14 @@ export function foldAll(`,
     from: `error_t: type === 'agent_error' ? high(life.error_t, t) : life.error_t,`,
     to: `error_t: moved ? high(life.error_t, t) : life.error_t,`,
   },
-  {
-    file: FOLD,
-    name: `a wake erases the identity`,
-    from: `identity: { ...agent.identity, ...rest,`,
-    to: `identity: { ...rest,`,
-  },
+  { file: FOLD, name: `a wake erases the identity`, from: "const identity: Doc = { ...agent.identity, ...rest,", to: "const identity: Doc = { ...rest," },
   {
     file: FOLD,
     name: `a placeholder name sticks`,
     from: `...(name === 'unknown' && known ? {} : { name })`,
     to: `...((name === 'unknown' && known) || agent.identity['name'] === 'unknown' ? {} : { name })`,
   },
-  {
-    file: FOLD,
-    name: `first label wins`,
-    from: `identity: { ...agent.identity, ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task },`,
-    to: `identity: { ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task, ...agent.identity },`,
-  },
+  { file: FOLD, name: `first label wins`, from: "const identity: Doc = { ...agent.identity, ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task };", to: "const identity: Doc = { ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task, ...agent.identity };" },
   {
     file: FOLD,
     name: `unknown erases a name`,
@@ -1879,13 +1869,7 @@ export function project(`,
     to: `  void (arguments[0] as { task_summary?: unknown }).task_summary;
   for (const source of SOURCES) {`,
   },
-  {
-    file: RESOLVE,
-    name: `profile beats exact name`,
-    from: `    if (byName !== undefined) return byName.theme;
-`,
-    to: ``,
-  },
+  { file: RESOLVE, name: `profile beats exact name`, from: "    if (byName !== undefined) return { theme: byName.theme, rung: 'name', source };\n", to: "" },
   {
     file: RESOLVE,
     name: `shipped beats user`,
@@ -1931,25 +1915,9 @@ export function project(`,
     from: `Boolean(profile) && theme.agent?.profile === profile`,
     to: `theme.agent?.profile === profile`,
   },
-  {
-    file: RESOLVE,
-    name: `a profile is never read`,
-    from: `    if (byProfile !== undefined) return byProfile.theme;
-`,
-    to: ``,
-  },
-  {
-    file: RESOLVE,
-    name: `the archetype is never read`,
-    from: `archetypes.get(agentType) ?? (archetypes.get('default') as Theme)`,
-    to: `archetypes.get('default') as Theme`,
-  },
-  {
-    file: RESOLVE,
-    name: `no default stands behind the archetype`,
-    from: `archetypes.get(agentType) ?? (archetypes.get('default') as Theme)`,
-    to: `archetypes.get(agentType) as Theme`,
-  },
+  { file: RESOLVE, name: `a profile is never read`, from: "    if (byProfile !== undefined) return { theme: byProfile.theme, rung: 'profile', source };\n", to: "" },
+  { file: RESOLVE, name: `the archetype is never read`, from: "const typed = agentType === 'default' ? undefined : archetypes.get(agentType);", to: "const typed = undefined as Theme | undefined;" },
+  { file: RESOLVE, name: `no default stands behind the archetype`, from: "return { theme: archetypes.get('default') as Theme, rung: null, source: null };", to: "return { theme: undefined as unknown as Theme, rung: null, source: null };" },
   {
     file: ARRANGE,
     name: `ordinals not numbered`,
@@ -2265,12 +2233,7 @@ function count(value: number): string {
     from: `const tier = layout.tiers.find(({ id }) => id === ctx.tier) as LayoutTier;`,
     to: `const tier = layout.tiers.at(-1) as LayoutTier;`,
   },
-  {
-    file: LAYOUT,
-    name: `layout: drops the sprite level`,
-    from: `sprite: { level: entry.sprite ?? 'small', mood: status.mood },`,
-    to: `sprite: { level: 'small', mood: status.mood },`,
-  },
+  { file: LAYOUT, name: `layout: drops the sprite level`, from: "sprite: { level: entry.sprite ?? 'small',", to: "sprite: { level: 'small',", equivalent: "`sprite.level` is carried on the header but no painter reads it since the `full` level went (D87); the icon's size is the pane's own (D331)." },
   {
     file: LAYOUT,
     name: `title ignores the harness name`,
@@ -2952,12 +2915,7 @@ function count(value: number): string {
     from: `const space = placement.tier === rowTier && columns !== undefined ? { ...inner(placement), columns } : inner(placement);`,
     to: `const space = placement.tier === rowTier && columns !== undefined ? { width: placement.w, columns } : { width: placement.w };`,
   },
-  {
-    file: FRAME,
-    name: `the ordinal is dropped`,
-    from: `{ tier, ordinal: numbers.get(id) ?? null }`,
-    to: `{ tier, ordinal: null }`,
-  },
+  { file: FRAME, name: `the ordinal is dropped`, from: "{ tier, ordinal: numbers.get(id) ?? null,", to: "{ tier, ordinal: null," },
   {
     // Re-anchored by DA-3: the counts moved out of `frame()` into `derive.ts`'s `agentCounts` (DB-28).
     file: DERIVE,
@@ -3022,18 +2980,8 @@ function count(value: number): string {
     from: `into.set(id, (into.get(id) ?? 0) + n);`,
     to: `into.set(id, n);`,
   },
-  {
-    file: TTY,
-    name: `no hooks waits for an agent (the pre-D151 rule)`,
-    from: `...(hookState === 'none' || hookState === 'dead' ? [NO_HOOKS] : []),`,
-    to: `...(this.pipeline.facts.instances.size > 0 && (hookState === 'none' || hookState === 'dead') ? [NO_HOOKS] : []),`,
-  },
-  {
-    file: TTY,
-    name: `no hooks never said`,
-    from: `...(hookState === 'none' || hookState === 'dead' ? [NO_HOOKS] : []),`,
-    to: ``,
-  },
+  { file: TTY, name: `no hooks waits for an agent (the pre-D151 rule)`, from: "      ...this.surround.noHooks(),\n", to: "      ...(this.pipeline.facts.instances.size > 0 ? this.surround.noHooks() : []),\n" },
+  { file: TTY, name: `no hooks never said`, from: "      ...this.surround.noHooks(),\n", to: "" },
   {
     file: TTY,
     name: `the label passes unclean`,
@@ -3081,12 +3029,7 @@ function count(value: number): string {
     from: `const press = Object.hasOwn(SINGLE, char) ? SINGLE[char] : undefined;`,
     to: `const press = 'quit';`,
   },
-  {
-    file: TTY,
-    name: `a resize waits for the tick`,
-    from: `  const onResize = guarded(draw);`,
-    to: `  const onResize = guarded(() => undefined);`,
-  },
+  { file: TTY, name: `a resize waits for the tick`, from: "    lastRows = undefined;\n    draw();\n  });", to: "    lastRows = undefined;\n  });" },
   {
     file: TTY,
     name: `replay draws every poll`,
@@ -3328,12 +3271,7 @@ function count(value: number): string {
 `,
     to: ``,
   },
-  {
-    file: PAINT,
-    name: `the full header is the line header`,
-    from: `lines.push(...(open !== null ? open.lines : region.mode === 'full' ? headLines(region, width) : [headerLine(region, width)]));`,
-    to: `lines.push(...(open !== null ? open.lines : [headerLine(region, width)]));`,
-  },
+  { file: PAINT, name: `the full header is the line header`, from: "region.mode === 'full' ? (tree.tier === STANDARD_TIER", to: "false ? (tree.tier === STANDARD_TIER" },
   {
     file: REGIONS,
     name: `the action age is cut`,
@@ -4092,7 +4030,7 @@ function count(value: number): string {
 `, to: `` },
   { file: COMPOSE, name: `P-d1b: markAt takes the first span, not the state (e8)`, from: `    if ('state' in span.mark) return span.mark;
 `, to: `` },
-  { file: STYLE, name: `P-d1b: every themed pane grounded in styleOf (e2)`, from: `if (palette !== null && grounded) {`, to: `if (palette !== null) {` },
+  { file: STYLE, name: `P-d1b: every themed pane grounded in styleOf (e2)`, from: "if (palette !== null && grounded) {\n    // D264: at 16 colours a theme's muted is its ink on its ground, since", to: "if (palette !== null) {\n    // D264: at 16 colours a theme's muted is its ink on its ground, since" },
   { file: STYLE, name: `P-d1b: grounded ink drawn plain (e2)`, from: `const fg = mark.role === 'ink' ? palette.ink :`, to: `const fg = mark.role === 'ink' ? undefined :` },
   { file: STYLE, name: `P-d1b: the drop removed when drawn (e5, D243)`, from: `const accent = palette !== null && palette.kept[depth] ? palette.accent : undefined;`, to: `const accent = palette !== null ? palette.accent : undefined;` },
   { file: STYLE, name: `P-d1b: muted drawn plain on the terminal`, from: `const fg = mark.role === 'muted' ? grey :`, to: `const fg = mark.role === 'muted' ? undefined :` },
@@ -4121,7 +4059,7 @@ function count(value: number): string {
   { file: REGIONS, name: `P-d2a: the error kind marked as muted (e9, D258)`, from: `return failed ? plain(header.lead) :`, to: `return failed ? marked(header.lead, 'muted') :` },
   { file: REGIONS, name: `P-d2a: headLines' harness name drawn in ink (e9)`, from: `[marked(header.name, 'muted')]`, to: `[join([header.name])]` },
   { file: REGIONS, name: `P-d2a: the task marked as muted (e9, D244)`, from: `[styled(header.task)]`, to: `[marked(header.task, 'muted')]` },
-  { file: OPEN_PANE, name: `P-d2a, P-d2c: the corner glyph drawn in ink, the open pane's and the card's (e9)`, from: `const head = marked(mark, 'accent');`, to: `const head = join([mark]);` },
+  { file: REGIONS, name: `P-d2a, P-d2c: the corner glyph drawn in ink, the open pane's and the card's (e9)`, from: "const name = marked(glyph === null ? title : `${glyph} ${title}`, 'accent');", to: "const name = join([glyph === null ? title : `${glyph} ${title}`]);" },
   { file: OPEN_PANE, name: `P-d2a: row 1's title drawn in ink (e9)`, from: `fitLine(marked(header.title, 'accent'), Math.max(floor, room))`, to: `fitLine(join([header.title]), Math.max(floor, room))` },
   { file: OPEN_PANE, name: `P-d2a: row 1's harness name in the accent (e9)`, from: `fitLine(marked(header.name, 'muted'), spare)`, to: `fitLine(marked(header.name, 'accent'), spare)` },
   { file: OPEN_PANE, name: `P-d2a: row 1's version in the accent (e9)`, from: `const version = after(GAP, header.version, 'muted');`, to: `const version = after(GAP, header.version, 'accent');` },
@@ -4379,12 +4317,7 @@ function count(value: number): string {
     from: `const page = open === undefined ? 1 : Math.max(1, open.h - 2);`,
     to: `const page = open === undefined ? 1 : open.h;`,
   },
-  {
-    file: TTY,
-    name: `a stale scroll is not clamped`,
-    from: `const scroll = Math.min(this.ui.scroll ?? 0, Math.max(0, lines - page));`,
-    to: `const scroll = this.ui.scroll ?? 0;`,
-  },
+  { file: PRESS, name: `a stale scroll is not clamped`, from: "const scroll = Math.min(ui.scroll ?? 0, Math.max(0, lines - page));", to: "const scroll = ui.scroll ?? 0;" },
   {
     file: TTY,
     name: `a key before a quit is lost`,
@@ -4392,13 +4325,7 @@ function count(value: number): string {
       moved = true;`,
     to: `      moved = true;`,
   },
-  {
-    file: TTY,
-    name: `keys do not redraw`,
-    from: `    if (moved) draw();
-`,
-    to: ``,
-  },
+  { file: TTY, name: `keys do not redraw`, from: "    if (moved) drawSoon();\n", to: "" },
   {
     file: FRAME,
     name: `the cursor never falls back`,
@@ -4431,12 +4358,7 @@ function count(value: number): string {
     from: `cells(text) + 2 <= width`,
     to: `cells(text) <= width`,
   },
-  {
-    file: TTY,
-    name: `a chunk's keys each start from the frame`,
-    from: `drawn.includes(this.ui.cursor) ? this.ui.cursor : last.cursor;`,
-    to: `drawn.includes(this.ui.cursor) ? last.cursor : last.cursor;`,
-  },
+  { file: PRESS, name: `a chunk's keys each start from the frame`, from: "drawn.includes(ui.cursor) ? ui.cursor : last.cursor;", to: "drawn.includes(ui.cursor) ? last.cursor : last.cursor;" },
   {
     file: FINDINGS,
     name: `false zero from a keyless block`,
@@ -5352,25 +5274,14 @@ function count(value: number): string {
     from: `...(hookState === 'drift' ? [HOOK_DRIFT] : []),`,
     to: ``,
   },
-  {
-    file: TTY,
-    name: `a dead hook reads as live`,
-    from: `hookState === 'none' || hookState === 'dead' ? [NO_HOOKS]`,
-    to: `hookState === 'none' ? [NO_HOOKS]`,
-  },
+  { file: TTY, name: `a dead hook reads as live`, from: "return this.hookState === 'none' || this.hookState === 'dead';", to: "return this.hookState === 'none';" },
   {
     file: TTY,
     name: `waits never show`,
     from: `const hooks = hookState === 'ok' || hookState === 'drift' || hookState === 'outdated';`,
     to: `const hooks = false;`,
   },
-  {
-    file: TTY,
-    name: `the install is never looked at`,
-    from: `    if (this.hooks !== undefined) this.hookState = this.hooks.state();
-`,
-    to: ``,
-  },
+  { file: TTY, name: `the install is never looked at`, from: "    this.hookState = this.hooks.state();\n", to: "" },
   {
     file: PIPELINE,
     name: `the spool is never read`,
@@ -7894,7 +7805,7 @@ function count(value: number): string {
   // P-c2a1: the open pane's header as q8d H (recorder spec §6.3-§6.5; d1-d7's controls, and the rows H builds).
   { file: OPEN_PANE, name: `the harness name drawn when it equals the title (d1)`, from: `const named = header.name !== header.title;`, to: `const named = true;` },
   { file: OPEN_PANE, name: `H_FLOOR set to 30 (d1)`, from: `export const H_FLOOR = TITLE_MIN + cells(ORDINAL_AT_FLOOR) + GAP.length + DURATION_CELLS + GAP.length + STATE_RESERVE;`, to: `export const H_FLOOR = 30;` },
-  { file: OPEN_PANE, name: `spans left unshifted beside the sprite (d1)`, from: `else lines.push(join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], ''));`, to: `else lines.push({ text: join([head, ' '.repeat(Math.max(0, COLUMN_AT - cells(mark))), line], '').text, spans: typeof line === 'string' ? [] : line.spans });` },
+  { file: OPEN_PANE, name: `spans left unshifted beside the sprite (d1)`, from: "else lines.push(join([head, ' '.repeat(Math.max(0, at - cells(head.text))), line], ''));", to: "else lines.push({ text: join([head, ' '.repeat(Math.max(0, at - cells(head.text))), line], '').text, spans: typeof line === 'string' ? [] : line.spans });" },
   { file: OPEN_PANE, name: `row 1's cuts decided on the current elapsed width (d2)`, from: `const left = width - GAP.length - DURATION_CELLS - GAP.length - STATE_RESERVE;`, to: `const left = width - GAP.length - cells(elapsed(surface)) - GAP.length - STATE_RESERVE;` },
   { file: OPEN_PANE, name: `the state cell cut before the title (d7)`, from: `const status = stateCell(header);`, to: `const status = fit(stateCell(header), 5);` },
   {
@@ -7924,7 +7835,7 @@ function count(value: number): string {
   { file: OPEN_PANE, name: `a done pane keeps its action row (d1)`, from: `...(live ? [doing(counters, width)] : []),`, to: `doing(counters, width),` },
   { file: OPEN_PANE, name: `a tally too wide is cut, not blank (D128)`, from: `cells(tallyText(counters.tally).text) <= width ? tallyText(counters.tally) : '',`, to: `tallyText(counters.tally),` },
   { file: OPEN_PANE, name: `a default caption is cut like a theme's`, from: `text !== null && text !== label && at > TITLE_MIN ? at : 0`, to: `text !== null && at > TITLE_MIN ? at : 0` },
-  { file: OPEN_PANE, name: `the glyph leaves its corner (D192)`, from: `const mark = row === 0 && glyph !== null ? glyph : '';`, to: `const mark = '';` },
+  // Retired 2026-12-17: `the glyph leaves its corner (D192)`. The corner glyph beside the sprite is gone: since U20a-2 the sprite stands where it was (D328), and the glyph draws only in rows, tiles and the text header, held by `P-d2a, P-d2c` (now on `regions.ts`).
   { file: OPEN_PANE, name: `counters removed from BESIDE at focus (d5)`, from: `focus: ['token_meter', 'counters'],`, to: `focus: ['token_meter'],` },
   { file: OPEN_PANE, name: `the widest ordinal not reserved`, from: `surface.ordinal === undefined || surface.ordinal === 0 ? 0 : surface.ordinal + 1`, to: `0` },
   { file: WAVE, name: `the open pane ends a stall at its last event (d3)`, from: `const silent = grid && signals.active.includes('stalled') && open === null;`, to: `const silent = signals.active.includes('stalled') && open === null;` },
@@ -8627,7 +8538,7 @@ function count(value: number): string {
   { file: PANE_R3, name: `R3-4: an over-cap agent's tokens are not short`, from: `skipped: new Map(over.map(([id]) => [id, 1]))`, to: `skipped: new Map()` },
   { file: PANE_R3, name: `R3-4: the view line offers the terminal's keys`, from: `notices: heldNotices(held), keys: false };`, to: `notices: heldNotices(held) };` },
   { file: PANE_R3, name: `R3-4: no archetype binds an unthemed agent`, from: `archetypes: ARCHETYPES };`, to: `archetypes: new Map() };` },
-  { file: PANE_R3, name: `R3-4: a wide character's right half is drawn as a cell`, from: `      if (char === '') continue;\n`, to: ``, equivalent: `a right half ('') always carries its left half's mark: compose's settle marks every cell of a pane by position, and a span covers cells by width (src/compose.ts), so the half joins its own run and adds an empty string. Kept so a later compose that marks halves apart is caught by 'a wide character takes its two cells in one run, and no run is empty'.` },
+  { file: PANE_R3, name: `R3-4: a wide character's right half is drawn as a cell`, from: "      if (chars[x] === '') continue;\n", to: "" },
   { file: PANE_R3, name: `R3-4: neighbouring cells never split by style`, from: `      if (key !== null && hereKey !== key) {`, to: `      if (false) {` },
   { file: PANE_R3, name: `R3-4: a run is not cleaned at the last step`, from: `  const shown = clean(text, Number.MAX_SAFE_INTEGER);`, to: `  const shown = text;`, equivalent: `every cell reaching runsOf passed clean in compose (src/compose.ts, "Every character on screen passes clean here"), so a second clean changes nothing; kept as the last-step guard §7.4 asks for, should a later path bypass compose.` },
   { file: PANE_R3, name: `R3-4 D321: a page move is a row`, from: `  if (size >= page) return`, to: `  if (false) return` },
@@ -8700,8 +8611,8 @@ function count(value: number): string {
   { file: PANE_R3, name: `run #48 F2: no data root says nothing`, from: `    'no-data': 'spool-r3 not written: run agent-pane once',\n`, to: `` },
   // U20a-1: the shipped data (spec D326 to D328).
   { file: FOLD, name: `U20a-1 D328: the start record is not joined to profiles.json`, from: `  return { ...agent, identity: withProfile(identity) };`, to: `  return { ...agent, identity };` },
-  { file: FOLD, name: `U20a-1 D328: the join overwrites the start record's own fields`, from: `  const type = Object.hasOwn(identity, 'agent_type') ? {} : { agent_type: row.agent_type };`, to: `  const type = { agent_type: row.agent_type };` },
-  { file: FOLD, name: `U20a-1 D328: the join drops the profile`, from: `  const profile = Object.hasOwn(identity, 'profile') || row.profile === undefined ? {} : { profile: row.profile };`, to: `  const profile = {};` },
+  { file: FOLD, name: `U20a-1 D328: the join overwrites the start record's own fields`, from: "const type = identity['agent_type'] != null ? {} : { agent_type: row.agent_type };", to: "const type = { agent_type: row.agent_type };" },
+  { file: FOLD, name: `U20a-1 D328: the join drops the profile`, from: "const profile = identity['profile'] != null || row.profile === undefined ? {} : { profile: row.profile };", to: "const profile = {};" },
   { file: FOLD, name: `U20a-1 D328: the join reads through the prototype`, from: `  const row = typeof name === 'string' ? PROFILES.get(name) : undefined;`, to: `  const row = typeof name === 'string' ? (Object.fromEntries(PROFILES) as Record<string, (typeof PROFILES extends ReadonlyMap<string, infer P> ? P : never) | undefined>)[name] : undefined;` },
   { file: PANE_R3, name: `U20a-1 D327: the in-session pane draws no shipped theme`, from: `themes: SHIPPED_CANDIDATES, archetypes: ARCHETYPES };`, to: `themes: [], archetypes: ARCHETYPES };` },
   { file: ARCHETYPES_TS, name: `U20a-1 D326: only the default archetype binds`, from: `  [...BODIES.keys()].map(`, to: `  [...BODIES.keys()].filter((type) => type === 'default').map(` },
@@ -8713,15 +8624,15 @@ function count(value: number): string {
   // U20a-2: sprites drawn and the look rule (spec §8.7, D293, D328).
   { file: OPEN_PANE, name: `U20a-2 D328: every agent draws the default body`, from: `const body = (header.body !== null ? BODIES.get(header.body) : undefined) ?? BODIES.get('default') ?? [];`, to: `const body = BODIES.get('default') ?? [];` },
   { file: OPEN_PANE, name: `U20a-2 D328: the theme's emblem is not drawn`, from: `const drawn = sprite(body, header.emblem, header.sprite.mood, header.sprite.second);`, to: `const drawn = sprite(body, null, header.sprite.mood, header.sprite.second);` },
-  { file: OPEN_PANE, name: `U20a-2: a two-role cell draws whole`, from: `bottom === null || bottom !== top ? '▀' : '█'`, to: `bottom === null ? '▀' : '█'` },
-  { file: OPEN_PANE, name: `U20a-2: waiting does not alternate`, from: `header.sprite.mood, header.sprite.second);`, to: `header.sprite.mood, 0);` },
+  { file: STYLE_TS, name: `U20a-2: a two-role cell draws whole`, from: "return bottom === null || !same(top, bottom) ? '\u2580' : '\u2588';", to: "return bottom === null ? '\u2580' : '\u2588';" },
+  { file: OPEN_PANE, name: `U20a-2: waiting does not alternate`, from: "const drawn = sprite(body, header.emblem, header.sprite.mood, header.sprite.second);", to: "const drawn = sprite(body, header.emblem, header.sprite.mood, 0);" },
   { file: OPEN_PANE, name: `U20a-2 D293: the source is never dropped`, from: `[[id, \`by \${look.rung}\`, ...(look.source === null ? [] : [SOURCE_WORDS[look.source]])], [id, \`by \${look.rung}\`], [id]]`, to: `[[id, \`by \${look.rung}\`, ...(look.source === null ? [] : [SOURCE_WORDS[look.source]])], [id]]` },
   { file: OPEN_PANE, name: `U20a-2 D293: the id is cut to the width`, from: `?? id, 'muted');`, to: `?? id.slice(0, width), 'muted');` },
   { file: PAINT, name: `U20a-2 D293: the open pane has no look rule`, from: `lines.push(...underBand(tree, surface, look, open), lookRule(header.look, width));`, to: `lines.push(...underBand(tree, surface, look, open));` },
   { file: RESOLVE, name: `U20a-2 D293: a typed archetype reads as no match`, from: `if (typed !== undefined) return { theme: typed, rung: 'archetype', source: 'shipped' };`, to: `if (typed !== undefined) return { theme: typed, rung: null, source: null };` },
-  { file: STYLE_TS, name: `U20a-2: a split cell's lower half is not drawn behind it`, from: `const back = split ? colour(halves.bottom as Role) : grounded`, to: `const back = split ? undefined : grounded` },
-  { file: STYLE_TS, name: `U20a-2: a sprite on the terminal takes the dropped accent`, from: `return role === 'accent' && palette !== null && palette.kept[depth] ? palette.accent : SPRITE_INK;`, to: `return role === 'accent' && palette !== null ? palette.accent : SPRITE_INK;` },
-  { file: STYLE_TS, name: `U20a-2: NO_COLOR draws a split cell as written`, from: `    out += depth === 'none' ? plainChar(chars[at] as string, mark) : (chars[at] as string);`, to: `    out += chars[at] as string;` },
+  { file: STYLE_TS, name: `U20a-2: a split cell's lower half is not drawn behind it`, from: "const back = char === '\u2580' && bottom !== null ? bottom : ground;", to: "const back = ground;" },
+  { file: STYLE_TS, name: `U20a-2: a sprite on the terminal takes the dropped accent`, from: "return palette !== null && palette.kept[depth] ? palette.accent : SPRITE_INK;", to: "return palette !== null ? palette.accent : SPRITE_INK;" },
+  { file: STYLE_TS, name: `U20a-2: NO_COLOR draws a split cell as written`, from: "{ char: halves.top !== null && halves.bottom !== null ? '\u2588' : halfBlock(halves.top, halves.bottom), style: {} }", to: "{ char: halfBlock(halves.top, halves.bottom), style: {} }" },
   { file: COMPOSE, name: `U20a-2: a sprite cell is settled as ink`, from: `        if (!('paint' in mark) || mark.paint === undefined) marks[x] = spriteOf(mark.halves);\n        continue;\n`, to: `` },
   { file: OPEN_PANE, name: `U20a-2: standard draws no sprite`, from: `  if (width < CARD_FLOOR) return headLines(header, width);\n  const room`, to: `  return headLines(header, width);\n  const room` },
   { file: PAINT, name: `U20a-2: standard draws the text header`, from: `(tree.tier === STANDARD_TIER ? standardHead(region, width) : headLines(region, width))`, to: `headLines(region, width)` },
