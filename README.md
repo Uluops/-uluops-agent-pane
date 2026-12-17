@@ -369,8 +369,10 @@ Each region names its glyphs on its own header line. All of them:
   caption, the ledger's rows, the report rule (`— REPORT — 9.1 kB · transcript · d0b24a59 —`), the
   report under a label that names where it was found, and the theme's closing line.
 - **Last, the look rule:** which theme drew the pane and how it was chosen,
-  `— LOOK — socrates · by profile · shipped —`, or `— LOOK — default · no theme matched —`. When your
-  theme didn't apply, this says what did.
+  `— LOOK — socrates · by profile · shipped —`, or `— LOOK — default · no theme matched —`. The rung
+  is `by name`, `by profile` or `by archetype` (an archetype's plain look, `archetype/analyst`); the
+  source is `your file` (`~/.uluops/panes/`), `injected` or `shipped`. On a narrow pane the source goes
+  first, then the rung; the theme's id stays. When your theme didn't apply, this says what did.
 - **Every verdict says where it was found.** `(handback)` is the message the agent handed back,
   `(final text)` its last text, `(transcript tail)` the end of its transcript, and `(source
   unknown)` a record that names none. The report under the rule is labelled with the same word and
@@ -727,10 +729,10 @@ What these rules do not cover:
 
 A theme gives one agent its own title, epigraph, status words for `working` and `done`, captions,
 and a one-cell glyph. It can't move or hide a fact, or change a state: `BLOCKED`, `STALLED` and
-`ERROR` are the pane's, not the theme's. Its emblem (6 × 6 over its `legend`) is drawn on the agent's
-body in the sprite at cards and the open pane; of its colours, the open pane
-draws its ground, ink and muted, and its accent colours a selected border and the agent's glyph and
-title. A colour gives `truecolor` and `ansi16`;
+`ERROR` are the pane's, not the theme's. Its emblem (6 × 6 over its `legend`) is drawn in the window
+of the agent's body in the sprite, at cards, `standard` and the open pane; the glyph stands in for the
+sprite in rows and grid tiles. Of its colours, the open pane draws its ground, ink and muted, and its
+accent colours a selected border, the title, the glyph where it is drawn, and the emblem's accent cells. A colour gives `truecolor` and `ansi16`;
 `ansi256` can be left out, and is then derived from the hex.
 
 Put a `*.theme.json` directly in `~/.uluops/panes/` and bind it to the name Claude Code reports for
@@ -807,7 +809,14 @@ the title), the rest of the theme loads, and the view line says so as informatio
 ```
 socrates.theme.json: loads
   fence: /voice/labels/findings "reported" is a pane word
+  binds by profile: socrates (2 agents in the shipped profiles)
 ```
+
+The last line says how the theme would bind, as information. Its forms: `binds by name: scout (not in
+the shipped profiles: your own agent, or a misspelled one)`, `binds by name: docs-validator (in the
+shipped profiles, archetype validator)`, `binds by profile: socrates (2 agents in the shipped
+profiles)`, `binds by profile: mine (no agent in the shipped profiles carries it)`, and `binds to
+nothing` for a theme with neither key.
 
 **What the palette leaves undrawn.** Only the open pane stands on a theme's ground, so `ground`, `ink`
 and `muted` draw there and nowhere else; every other pane, and every row, stands on the terminal's,
@@ -819,10 +828,17 @@ contrast floor already holds it to, so it is drawn there at every depth. A theme
 accent, where kept, still marks the cursor and everything else the accent marks. Neither is a problem: the theme loads and `validate` exits 0.
 
 ```
-confucius.theme.json: loads
-  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)
-  ground: light (luminance 0.79, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used
+kuhn.theme.json: loads
+  accent: dropped on the terminal at truecolor, ansi256 (2.85:1, 2.97:1; needs 3.0:1 on #1e1e1e)
+  ground: light (luminance 0.87, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used
+  binds by profile: kuhn (2 agents in the shipped profiles)
 ```
+
+A sprite off the open pane's ground needs both colours of a half-block cell named, so its outline is a
+fixed light ink, again assuming a dark terminal; on a light one the outline is faint. A dropped accent
+draws as that ink, and where an emblem cell and the body would then share one colour in one cell, the
+emblem's half alone is drawn, so its edge stays apart from the outline. At 16 colours a finished
+agent's body draws in ink, not grey.
 
 `#1e1e1e` is darker than most terminal themes' backgrounds, so an accent just over 3.0:1 can read
 under it on yours; and the 16-colour ratio uses xterm's default sixteen, which terminal themes remap,
@@ -882,6 +898,22 @@ npm ci
 npm run verify   # typecheck, build, tests, then a real pack-install-run of the tarball
 npm run test:mutants   # the hand mutants, on a temp copy: run when a stage changes
 ```
+
+### Shipped data
+
+The themes, archetype bodies and profiles are generated or taken, never edited here:
+
+```bash
+node scripts/take-handoff.mjs <folder>   # a sprite studio hand-off into themes/, archetypes/, handoff-manifest.json
+npm run gen:profiles -- <checkout>       # profiles.json from an uluops-agent-workflows checkout's ADL corpus; prints who joined or left
+npm run gen:shipped                      # src/shipped.ts from profiles.json, archetypes/ and themes/
+```
+
+`take-handoff` refuses a hand-off whose files don't match its manifest, or that lists an entry the
+studio has not published or whose gates did not pass, and writes nothing then. After a take, the new
+manifest's hash goes in `test/shipped.test.ts`, which pins the one this package acknowledged.
+`build:plugin` refuses while `src/shipped.ts` is stale against its sources, and `test/shipped.test.ts`
+fails then too: run `npm run gen:shipped`.
 
 The design spec lives in `uluops-specifications/specs/cross-repo/drafts/agent-panes/`, a private
 repository for now; build units are its §11. The `D` numbers in `CHANGELOG.pre-release.md` and in
