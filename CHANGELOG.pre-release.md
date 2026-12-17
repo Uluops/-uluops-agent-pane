@@ -27,7 +27,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the open pane's threshold at 45 inside, measured from the card (12 + 2 + `STATE_RESERVE`); the open head's column
   needs `H_FLOOR` (38), so the 24 × 24 fits beside it from 24 + 2 + 38 = 64, derived as `ICON_BESIDE`; and D331's
   "`MOOD` label" names no label the pane has, so the state cell is the mood. No shipped theme carries an icon yet:
-  the P1e hand-off's 57 have none, and its manifest stays pinned (D326).
+  the P1e hand-off's 57 have none, and its manifest stays pinned (D326). **Review run #52 folded (Alex 2026-12-17):**
+  `validate` says when an icon's accent and ink cells draw alike because the accent is dropped on the terminal
+  (D243 reaches inside the icon; a stated limit, spec D334); a legend problem is reported once per row, by column;
+  the emblem and the icon share one legend lookup, and a row is bounded before it is read, so a theme built by hand
+  with an overlong row costs no more than a valid one; the README gains an icon section (the legend, an example,
+  where each size draws). Rejected with the run: drawing a dropped accent in an icon as a grey (it would merge with
+  muted at 16 colours, D329, and add the second stand-in colour D243 rejected); a tie rule favouring the rarer
+  role in the pane alone (D332 holds the pane to the studio's reduction; the studio gates the art instead, D335).
 
 - **Sprites drawn, and the look rule (U20a-2; spec §8.7, D139, D192, D293, D328).** Cards, `standard` panes and the open pane draw
   the agent's sprite in D192's 12 × 6 space, where the glyph stood: its archetype's body (from `profiles.json`, D328;

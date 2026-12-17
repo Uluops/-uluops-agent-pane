@@ -271,7 +271,7 @@
         "minLength": 24,
         "maxLength": 24
       },
-      "description": "24x24 rows through sprite.legend, the emblem's (D333), drawn in place of body and emblem: 12x12 in the sprite's space, derived by the studio's majority grid (D332), and 24x24 in the open pane where it fits (D331). Optional: a theme without one draws its archetype. The studio folds accent2 to accent and ground to transparent before a theme carries it, so its legend is the emblem's . a i m."
+      "description": "Optional: 24 rows of 24 characters through sprite.legend, the same legend as the emblem, so its only roles are ink, accent, muted and transparent. Drawn in place of the archetype body and emblem: reduced to 12x12 at cards, standard and grid panes (each 2x2 block takes its most common role, a tie going to a role over empty, then muted over ink over accent), and whole in the open pane from 64 columns inside (spec D331, D332). A theme without one draws its archetype. The sprite studio folds its second accent to accent and its ground to transparent before a theme carries an icon (D333)."
     }
   }
 }
