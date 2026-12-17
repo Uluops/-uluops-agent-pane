@@ -2233,7 +2233,7 @@ function count(value: number): string {
     from: `const tier = layout.tiers.find(({ id }) => id === ctx.tier) as LayoutTier;`,
     to: `const tier = layout.tiers.at(-1) as LayoutTier;`,
   },
-  { file: LAYOUT, name: `layout: drops the sprite level`, from: "sprite: { level: entry.sprite ?? 'small',", to: "sprite: { level: 'small',", equivalent: "`sprite.level` is carried on the header but no painter reads it since the `full` level went (D87); the icon's size is the pane's own (D331)." },
+  { file: LAYOUT, name: `layout: drops the sprite level`, from: "sprite: { level: entry.sprite ?? 'small',", to: "sprite: { level: 'small'," },
   {
     file: LAYOUT,
     name: `title ignores the harness name`,
@@ -8647,7 +8647,6 @@ function count(value: number): string {
     name: `U20b: a row is read whole before it is cut`,
     from: `return Array.from(line.slice(0, size * 2)).slice(0, size);`,
     to: `return Array.from(line).slice(0, size);`,
-    equivalent: `Cost only: the first 24 code points are the same either way; the bound is for hand-built themes (run #52).`,
   },
   { file: CHECK, name: `U20b: validate never says an icon's accent and ink draw alike`, from: `if (paintsBoth(theme, 'accent', 'ink')) lines.push(`, to: `if (false) lines.push(` },
   { file: OPEN_PANE, name: `U20b D331: the icon is never drawn`, from: `  if (header.icon !== null) {\n    // One layer`, to: `  if (header.icon !== null && SPRITE_COLS < 0) {\n    // One layer` },
