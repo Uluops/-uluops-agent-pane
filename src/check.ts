@@ -89,9 +89,20 @@ function listedName(folder: string, raw: string, path: string): string {
  * author here, at every depth, where `preview` shows only the terminal's one.
  *
  * @param theme A loaded theme.
- * @returns An `accent:` line when the accent is dropped on the terminal at any depth (D243), and a
+ * @returns An `accent:` line when the accent is dropped on the terminal at any depth (D243), with an `icon:` line
+ *   when the theme's icon paints both accent and ink, which then draw alike; and a
  *   `ground:` line when the theme is light (D238, D261). Empty for a theme with neither.
  */
+/** Whether a theme's icon paints both roles, read through its legend. No icon, or a malformed one, paints neither. */
+function paintsBoth(theme: Theme, one: string, other: string): boolean {
+  const rows: unknown = theme.sprite?.icon;
+  const legend: unknown = theme.sprite?.legend;
+  if (!Array.isArray(rows) || legend === null || typeof legend !== 'object') return false;
+  const roles = new Set<unknown>();
+  for (const row of rows) if (typeof row === 'string') for (const char of row) if (Object.hasOwn(legend, char)) roles.add((legend as Record<string, unknown>)[char]);
+  return roles.has(one) && roles.has(other);
+}
+
 export function paletteLines(theme: Theme): string[] {
   const palette = paletteOf(theme);
   if (palette === null) return [];
@@ -101,6 +112,9 @@ export function paletteLines(theme: Theme): string[] {
     // The sixteen are read as xterm's defaults, which terminal themes remap, so the line names its basis.
     const ratios = dropped.map((depth) => `${palette.onTerminal[depth].toFixed(2)}:1${depth === 'ansi16' ? " on xterm's defaults" : ''}`);
     lines.push(`  accent: dropped on the terminal at ${dropped.join(', ')} (${ratios.join(', ')}; needs ${FLOOR.accent.toFixed(1)}:1 on ${TERMINAL})`);
+    // A dropped accent draws as the sprite's ink, so an icon that paints both loses that edge inside the art
+    // (D243 reaches the icon; a stated limit, D331): the author learns it here, as the studio's preview shows it.
+    if (paintsBoth(theme, 'accent', 'ink')) lines.push(`  icon: its accent and ink cells draw alike at ${dropped.join(', ')}, where the accent is dropped`);
   }
   if (palette.light) {
     lines.push(`  ground: light (luminance ${luminance(palette.ground.truecolor).toFixed(2)}, over ${LIGHT}), so the pane is drawn in the terminal's own colours; ground, ink and muted not used`);

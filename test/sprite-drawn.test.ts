@@ -254,6 +254,20 @@ test('D331: a theme with an icon draws its 12×12 where the archetype stood, wha
   }
   assert.notDeepEqual(text(headerOf('analyst', socrates)), small);
   assert.deepEqual(text(headerOf('analyst', socrates)), sprite(BODIES.get('analyst') as string[], headerOf('analyst').emblem, 'working').rows, 'no icon: body and emblem');
+  // A malformed icon is none, and never throws: the archetype draws (run #52). The validator refuses all of these
+  // at load; a theme built by hand reaches applyLayout without it.
+  for (const icon of ['x', [5], [['a']], { 0: 'a' }, null]) {
+    const odd = { ...socrates, sprite: { ...socrates.sprite, icon } } as Theme;
+    assert.deepEqual(text(headerOf('analyst', odd)), text(headerOf('analyst', socrates)), JSON.stringify(icon));
+  }
+  for (const sprite of [{ ...socrates.sprite, icon: ICON, legend: undefined }, { ...socrates.sprite, icon: ICON, legend: ['a'] }, { ...socrates.sprite, icon: ICON, legend: null }]) {
+    const odd = { ...socrates, sprite } as Theme;
+    const { icon: _icon, ...without } = sprite;
+    assert.deepEqual(text(headerOf('analyst', odd)), text(headerOf('analyst', { ...socrates, sprite: without } as Theme)), 'no legend: no icon');
+  }
+  // A row far past 24 draws as its first 24 (the cost bounded, run #52).
+  const long = { ...socrates, sprite: { ...socrates.sprite, icon: ICON.map((row) => row + 'a'.repeat(100_000)) } } as Theme;
+  assert.deepEqual(text(headerOf('analyst', long)), small);
   // An empty icon is none, so the archetype draws rather than a blank space.
   const blank = { ...socrates, sprite: { ...socrates.sprite, icon: [] } } as Theme;
   assert.deepEqual(text(headerOf('analyst', blank)), text(headerOf('analyst', socrates)));
@@ -283,12 +297,13 @@ test('D331: card, standard and a grid focus draw the icon at 12×12 with no layo
 
 test('D331: the open pane draws the 24×24 from ICON_BESIDE, the column beside it at H_FLOOR, and the 12×12 under it', () => {
   assert.equal(ICON_BESIDE, 24 + 2 + H_FLOOR, 'derived from the open head (amended 2026-12-16)');
+  assert.equal(ICON_BESIDE, 64, 'the width D331 states: a change to H_FLOOR moves it, and must say so');
   const big = iconSprite(iconOf, 24).rows;
   for (const width of [ICON_BESIDE, 100, 160]) {
     const lines = painted(iconed, 'focus', width, true);
     assert.deepEqual(lines.slice(0, 12).map((l) => l.slice(0, 24).padEnd(24)), big, `${width}: the icon as authored`);
     assert.ok(lines[0]?.slice(ICON_COLUMN_AT).startsWith('Soc'), `${width}: the title at ${ICON_COLUMN_AT}: ${lines[0]}`);
-    assert.ok(lines[0]?.endsWith('● QUESTIONING') || lines[0]?.includes('QUESTIONING'), `${width}: the state cell whole`);
+    assert.ok(lines[0]?.endsWith('● QUESTIONING'), `${width}: the state cell whole, at the right: ${lines[0]}`);
     assert.ok(lines.every((l) => cells(l) <= width), `${width}: nothing past the width`);
   }
   const under = painted(iconed, 'focus', ICON_BESIDE - 1, true);

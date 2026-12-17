@@ -30,6 +30,27 @@ const EMBLEM_SIZE = 6;
  *  shows in every mood (§8.6, D161). */
 const ROLES: ReadonlySet<string> = new Set(['accent', 'ink', 'muted']);
 
+/** A role an emblem or icon cell may paint (§8.6, D161). */
+export type ArtRole = Exclude<Role, 'alert'>;
+
+/** Whether a legend's value is a role an emblem or icon may paint: never `alert`, never `transparent`. */
+function isArtRole(role: string | undefined): role is ArtRole {
+  return role !== undefined && ROLES.has(role);
+}
+
+/** The role a legend gives a character, or null: an own key only (a `__proto__` or `constructor` character
+ *  finds nothing), and only a role an emblem or icon may paint. One rule for the emblem and the icon (D333). */
+function roleAt(legend: Readonly<Record<string, string>>, char: string): ArtRole | null {
+  const role = Object.hasOwn(legend, char) ? legend[char] : undefined;
+  return isArtRole(role) ? role : null;
+}
+
+/** A row's characters up to `size`, read without materialising the rest: a row of `size` code points is at
+ *  most `2 × size` UTF-16 units, so a hand-built row of any length costs no more than a valid one. */
+function charsOf(line: string, size: number): string[] {
+  return Array.from(line.slice(0, size * 2)).slice(0, size);
+}
+
 export interface Emblem {
   readonly rows: readonly string[];
   /** Each emblem character to a role, or `transparent`. */
@@ -52,6 +73,9 @@ const HALF = { '00': ' ', '10': '▀', '01': '▄', '11': '█' } as const;
 /** The icon's authored size, in pixels each way (§8.7, D332). */
 export const ICON_SIZE = 24;
 
+/** The two sizes an icon draws at, in cells across: the sprite's own 12, or the icon as authored, 24 (D331). */
+export type SpriteSize = typeof SIZE | typeof ICON_SIZE;
+
 /** A theme's icon: rows through the theme's legend, the emblem's (D333). */
 export type Icon = Emblem;
 
@@ -60,32 +84,35 @@ export type Icon = Emblem;
  * `x` 5), where a tie between two roles goes to the later. `b` folds to `a` and `x` is no emblem role, so the
  * pane meets three of the five. Empty is 0 and loses a tie to any role.
  */
-const RANK: Readonly<Record<Role, number>> = { accent: 1, ink: 3, muted: 4, alert: 5 };
+const RANK: Readonly<Record<ArtRole, number>> = { accent: 1, ink: 3, muted: 4 };
 
 /** Cells from a role grid of even height, two rows to a cell. */
 function cellsOf(grid: readonly (readonly (Role | null)[])[]): Sprite {
   const cells: SpriteCell[][] = [];
   for (let y = 0; y < grid.length; y += 2) {
-    const top = grid[y] as readonly (Role | null)[];
-    const bottom = grid[y + 1] ?? [];
-    cells.push(top.map((t, x) => ({ char: HALF[`${t === null ? 0 : 1}${(bottom[x] ?? null) === null ? 0 : 1}` as keyof typeof HALF], top: t, bottom: bottom[x] ?? null })));
+    const top = grid[y] ?? [];
+    const under = grid[y + 1] ?? [];
+    cells.push(
+      top.map((t, x) => {
+        const bottom = under[x] ?? null;
+        return { char: HALF[`${t === null ? 0 : 1}${bottom === null ? 0 : 1}` as keyof typeof HALF], top: t, bottom };
+      }),
+    );
   }
   return { rows: cells.map((row) => row.map((cell) => cell.char).join('')), cells };
 }
 
 /** An emblem-shaped bitmap's roles in a `size` square: characters outside it, missing from the legend,
  *  `transparent` or naming a role an emblem may not paint are empty. */
-function rolesOf(art: Emblem, size: number): (Role | null)[][] {
-  const grid: (Role | null)[][] = Array.from({ length: size }, () => Array.from({ length: size }, () => null));
-  art.rows.slice(0, size).forEach((line, y) => {
-    Array.from(line)
-      .slice(0, size)
-      .forEach((char, x) => {
-        const paint = Object.hasOwn(art.legend, char) ? art.legend[char] : undefined;
-        if (paint !== undefined && ROLES.has(paint)) (grid[y] as (Role | null)[])[x] = paint as Role;
-      });
+function rolesOf(art: Emblem, size: number): (ArtRole | null)[][] {
+  return Array.from({ length: size }, (_, y) => {
+    const line = art.rows[y];
+    const chars = typeof line === 'string' ? charsOf(line, size) : [];
+    return Array.from({ length: size }, (__, x) => {
+      const char = chars[x];
+      return char === undefined ? null : roleAt(art.legend, char);
+    });
   });
-  return grid;
 }
 
 /**
@@ -93,17 +120,17 @@ function rolesOf(art: Emblem, size: number): (Role | null)[][] {
  * frequent role, empty counting as a role of its own, a tie going to a role over empty and, between roles, to
  * the later in the engine's order (muted over ink over accent).
  */
-export function iconSmall(icon: Icon): (Role | null)[][] {
+export function iconSmall(icon: Icon): (ArtRole | null)[][] {
   const big = rolesOf(icon, ICON_SIZE);
   const step = ICON_SIZE / SIZE;
   return Array.from({ length: SIZE }, (_, y) =>
     Array.from({ length: SIZE }, (__, x) => {
-      const count = new Map<Role | null, number>();
+      const count = new Map<ArtRole | null, number>();
       for (let dy = 0; dy < step; dy += 1) for (let dx = 0; dx < step; dx += 1) {
         const role = big[y * step + dy]?.[x * step + dx] ?? null;
         count.set(role, (count.get(role) ?? 0) + 1);
       }
-      let best: Role | null = null;
+      let best: ArtRole | null = null;
       let most = -1;
       for (const [role, n] of count) {
         const rank = role === null ? 0 : RANK[role];
@@ -123,8 +150,15 @@ export function iconSmall(icon: Icon): (Role | null)[][] {
  * at 24, as authored, 24 cells by 12 rows (the open pane where it fits). A malformed icon loses pixels, never
  * throws, as the emblem does.
  */
-export function iconSprite(icon: Icon, size: 12 | 24 = SIZE): Sprite {
-  return cellsOf(size === ICON_SIZE ? rolesOf(icon, ICON_SIZE) : iconSmall(icon));
+export function iconSprite(icon: Icon, size: SpriteSize = SIZE): Sprite {
+  switch (size) {
+    case ICON_SIZE:
+      return cellsOf(rolesOf(icon, ICON_SIZE));
+    case SIZE:
+      return cellsOf(iconSmall(icon));
+    default:
+      return size satisfies never;
+  }
 }
 
 /** The body's role for a mood at a second. An unknown mood draws `ink`, the working body. */
@@ -152,8 +186,8 @@ export function sprite(body: readonly string[], emblem: Emblem | null, mood: str
     Array.from(line)
       .slice(0, EMBLEM_SIZE)
       .forEach((char, x) => {
-        const paint = Object.hasOwn(emblem?.legend ?? {}, char) ? emblem?.legend[char] : undefined;
-        if (paint !== undefined && ROLES.has(paint)) (grid[y + EMBLEM_AT] as (Role | null)[])[x + EMBLEM_AT] = paint as Role;
+        const paint = roleAt(emblem?.legend ?? {}, char);
+        if (paint !== null) (grid[y + EMBLEM_AT] as (Role | null)[])[x + EMBLEM_AT] = paint;
       });
   });
   return cellsOf(grid);

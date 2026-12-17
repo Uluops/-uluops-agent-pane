@@ -273,3 +273,16 @@ test('a dropped accent and a light ground are named under loads, with the basis 
   assert.deepEqual(paletteLines(JSON.parse(fixture('socrates')) as Theme), []);
   assert.deepEqual(paletteLines({ theme_id: 'archetype', sprite: { glyph: 'o' } }), []);
 });
+
+test('U20b: an icon painting accent and ink is told its edge is lost where the accent drops (D243, D331)', () => {
+  const rams = JSON.parse(fixture('rams')) as Theme;
+  const sprite = rams.sprite as Record<string, unknown>;
+  const icon = (row: string) => ({ ...rams, sprite: { ...sprite, icon: Array.from({ length: 24 }, () => row) } }) as Theme;
+  const accent = "  accent: dropped on the terminal at ansi16 (2.85:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)";
+  assert.deepEqual(paletteLines(icon('ai'.repeat(12))).slice(0, 2), [accent, '  icon: its accent and ink cells draw alike at ansi16, where the accent is dropped']);
+  // One of the two roles alone, or no drop, says nothing about the icon.
+  assert.ok(!paletteLines(icon('a.'.repeat(12))).some((l) => l.startsWith('  icon:')), 'accent alone');
+  assert.ok(!paletteLines(icon('im'.repeat(12))).some((l) => l.startsWith('  icon:')), 'no accent');
+  const socrates = JSON.parse(fixture('socrates')) as Theme;
+  assert.deepEqual(paletteLines({ ...socrates, sprite: { ...(socrates.sprite as Record<string, unknown>), icon: Array.from({ length: 24 }, () => 'ai'.repeat(12)) } } as Theme), [], 'the accent kept');
+});

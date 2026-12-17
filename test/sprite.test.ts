@@ -142,8 +142,15 @@ test('D332: each 2×2 block takes its most frequent role; a tie goes to a role, 
 });
 
 test('D332: the 12×12 equals the engine\'s occ over random icons, through a legend that renames the characters', () => {
+  // mulberry32: 32-bit integer arithmetic throughout, so the stream does not lose precision and cycle early, as a
+  // float LCG past 2^53 did (run #52, ~10k draws).
   let seed = 7;
-  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const next = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
   const chars = ['.', 'a', 'i', 'm'];
   const renamed = { '.': '.', a: 'q', i: 'w', m: 'e' } as const;
   for (let n = 0; n < 300; n += 1) {

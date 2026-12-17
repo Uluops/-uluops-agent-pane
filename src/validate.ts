@@ -333,10 +333,14 @@ export function validateTheme(value: unknown): Problem[] {
   const keys = isDoc(sprite['legend']) ? sprite['legend'] : {};
   if (!Object.values(keys).includes('transparent')) out.push({ rule: 'legend', at: '/sprite/legend', detail: 'needs a transparent character' });
   for (const key of ['emblem', 'icon']) {
-    if (!Array.isArray(sprite[key])) continue;
-    for (const [index, row] of (sprite[key] as unknown[]).entries()) {
+    const rows: unknown = sprite[key];
+    if (!Array.isArray(rows)) continue;
+    for (const [index, row] of rows.entries()) {
       if (typeof row !== 'string') continue;
-      for (const char of row) if (!Object.hasOwn(keys, char)) out.push({ rule: 'legend', at: `/sprite/${key}/${index}`, detail: 'uses a character not in the legend' });
+      // One problem per row, at its first stray cell, by column: a row of strays is one fix, not 24 lines
+      // (run #52). The character itself is not echoed, so the detail carries none of the file's text.
+      const stray = Array.from(row).findIndex((char) => !Object.hasOwn(keys, char));
+      if (stray >= 0) out.push({ rule: 'legend', at: `/sprite/${key}/${index}`, detail: `uses a character not in the legend (column ${stray + 1})` });
     }
   }
   const glyph = sprite['glyph'];

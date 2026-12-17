@@ -27,7 +27,7 @@ import {
 } from './apply_layout.js';
 import { cells, duration, DURATION_CELLS, fit, wrap } from './cells.js';
 import { BODIES } from './shipped.js';
-import { ICON_SIZE, iconSprite, sprite } from './sprite.js';
+import { ICON_SIZE, iconSprite, sprite, type SpriteCell, type SpriteSize } from './sprite.js';
 import {
   activityParts,
   BAR_FLOOR,
@@ -76,7 +76,7 @@ export const SPRITE_ROWS = 6;
 /** Where the header's column starts: the space and two cells. Row 1's spans are shifted by it. */
 export const COLUMN_AT = SPRITE_COLS + GAP.length;
 /** The icon as authored (D331): 24 cells by 12 rows, drawn only in the open pane, and the column after it. */
-export const ICON_COLS = ICON_SIZE;
+const ICON_COLS = ICON_SIZE;
 export const ICON_COLUMN_AT = ICON_COLS + GAP.length;
 
 /** The regions drawn beside the sprite, by tier (recorder spec §6.7, D224). */
@@ -151,41 +151,43 @@ function stateCell(header: HeaderNode, room = STATE_RESERVE): string {
  *  where the open pane has room (D331); the icon keeps its roles in every mood. Each cell's character is its
  *  halves' {@link halfBlock}, so an emblem's edge keeps both colours; the terminal writers re-read it at their
  *  depth (`cellChar`). */
-export function spriteLines(header: HeaderNode, size: 12 | 24 = SPRITE_COLS): StyledLine[] {
+export function spriteLines(header: HeaderNode, size: SpriteSize = SPRITE_COLS): StyledLine[] {
   if (header.icon !== null) {
     // One layer, so no half is an emblem's: two halves of one colour are the art's, not a fused edge (D330).
-    return iconSprite(header.icon, size).cells.map((row) => {
-      let text = '';
-      const spans: Span[] = [];
-      row.forEach(({ top, bottom }, x) => {
-        text += halfBlock(top, bottom);
-        if (top !== null || bottom !== null) spans.push({ at: x, cells: 1, mark: { halves: { top, bottom } } });
-      });
-      return { text, spans };
-    });
+    return iconSprite(header.icon, size).cells.map((row) => paintedRow(row));
   }
   const body = (header.body !== null ? BODIES.get(header.body) : undefined) ?? BODIES.get('default') ?? [];
   const drawn = sprite(body, header.emblem, header.sprite.mood, header.sprite.second);
   // The body alone, to tell an emblem half from a body half: the bodies keep the emblem's window empty (studio A18),
   // so a half set in the sprite and empty in the body is the emblem's.
   const bare = sprite(body, null, header.sprite.mood, header.sprite.second);
-  return drawn.cells.map((row, y) => {
-    let text = '';
-    const spans: Span[] = [];
-    row.forEach(({ top, bottom }, x) => {
-      text += halfBlock(top, bottom);
+  return drawn.cells.map((row, y) =>
+    paintedRow(row, (x, top, bottom) => {
       const under = bare.cells[y]?.[x];
-      const emblem = top !== null && bottom !== null && under !== undefined ? (under.top === null && under.bottom !== null ? 'top' : under.bottom === null && under.top !== null ? 'bottom' : undefined) : undefined;
-      if (top !== null || bottom !== null) spans.push({ at: x, cells: 1, mark: { halves: emblem === undefined ? { top, bottom } : { top, bottom, emblem } } });
-    });
-    return { text, spans };
+      if (top === null || bottom === null || under === undefined) return undefined;
+      return under.top === null && under.bottom !== null ? 'top' : under.bottom === null && under.top !== null ? 'bottom' : undefined;
+    }),
+  );
+}
+
+/** One row of sprite cells as a styled line: each cell's {@link halfBlock}, and a `halves` mark on every set cell,
+ *  with the emblem's side where `emblemHalf` names one (D330). */
+function paintedRow(row: readonly SpriteCell[], emblemHalf?: (x: number, top: SpriteCell['top'], bottom: SpriteCell['bottom']) => 'top' | 'bottom' | undefined): StyledLine {
+  let text = '';
+  const spans: Span[] = [];
+  row.forEach(({ top, bottom }, x) => {
+    text += halfBlock(top, bottom);
+    if (top === null && bottom === null) return;
+    const emblem = emblemHalf?.(x, top, bottom);
+    spans.push({ at: x, cells: 1, mark: { halves: emblem === undefined ? { top, bottom } : { top, bottom, emblem } } });
   });
+  return { text, spans };
 }
 
 /** A column beside the sprite: each row prefixed by its row of the sprite (D192's space, six rows tall; the
  *  24×24 icon's twelve), the column starting two cells after the art on every row so the sprite never moves.
  *  A styled row's spans move with it. */
-function besideSprite(column: readonly Part[], header: HeaderNode, size: 12 | 24 = SPRITE_COLS): StyledLine[] {
+function besideSprite(column: readonly Part[], header: HeaderNode, size: SpriteSize = SPRITE_COLS): StyledLine[] {
   const art = spriteLines(header, size);
   const at = size + GAP.length;
   const lines: StyledLine[] = [];
@@ -303,8 +305,9 @@ export interface OpenHead {
  */
 export function openHead(tree: PaneTree, header: HeaderNode, surface: Surface, look: Look): OpenHead {
   // The 24×24 icon on the open pane alone, where its column still holds `H_FLOOR` (D331).
-  const size = surface.open === true && header.icon !== null && surface.width >= ICON_BESIDE ? ICON_COLS : SPRITE_COLS;
-  const width = surface.width - (size === ICON_COLS ? ICON_COLUMN_AT : COLUMN_AT);
+  const size: SpriteSize = surface.open === true && header.icon !== null && surface.width >= ICON_BESIDE ? ICON_COLS : SPRITE_COLS;
+  // The column starts two cells after the art, as `besideSprite` places it.
+  const width = surface.width - (size + GAP.length);
   if (width < H_FLOOR) return { lines: headLines(header, surface.width, elapsed(surface)), beside: new Set(), barBeside: false, filesCounted: false };
   const regions = new Set(BESIDE[tree.tier] ?? []);
   const find = <T extends RegionNode>(kind: T['region']) => (regions.has(kind) ? (tree.regions.find((r) => r.region === kind) as T | undefined) : undefined);
