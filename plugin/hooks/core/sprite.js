@@ -24,6 +24,21 @@ const EMBLEM_SIZE = 6;
 /** The roles an emblem cell may paint. Not `alert`: that hue is the body's error mood only, and an emblem
  *  shows in every mood (§8.6, D161). */
 const ROLES = new Set(['accent', 'ink', 'muted']);
+/** Whether a legend's value is a role an emblem or icon may paint: never `alert`, never `transparent`. */
+function isArtRole(role) {
+    return role !== undefined && ROLES.has(role);
+}
+/** The role a legend gives a character, or null: an own key only (a `__proto__` or `constructor` character
+ *  finds nothing), and only a role an emblem or icon may paint. One rule for the emblem and the icon (D333). */
+function roleAt(legend, char) {
+    const role = Object.hasOwn(legend, char) ? legend[char] : undefined;
+    return isArtRole(role) ? role : null;
+}
+/** A row's characters up to `size`, read without materialising the rest: a row of `size` code points is at
+ *  most `2 × size` UTF-16 units, so a hand-built row of any length costs no more than a valid one. */
+function charsOf(line, size) {
+    return Array.from(line.slice(0, size * 2)).slice(0, size);
+}
 const HALF = { '00': ' ', '10': '▀', '01': '▄', '11': '█' };
 /** The icon's authored size, in pixels each way (§8.7, D332). */
 export const ICON_SIZE = 24;
@@ -32,31 +47,31 @@ export const ICON_SIZE = 24;
  * `x` 5), where a tie between two roles goes to the later. `b` folds to `a` and `x` is no emblem role, so the
  * pane meets three of the five. Empty is 0 and loses a tie to any role.
  */
-const RANK = { accent: 1, ink: 3, muted: 4, alert: 5 };
+const RANK = { accent: 1, ink: 3, muted: 4 };
 /** Cells from a role grid of even height, two rows to a cell. */
 function cellsOf(grid) {
     const cells = [];
     for (let y = 0; y < grid.length; y += 2) {
-        const top = grid[y];
-        const bottom = grid[y + 1] ?? [];
-        cells.push(top.map((t, x) => ({ char: HALF[`${t === null ? 0 : 1}${(bottom[x] ?? null) === null ? 0 : 1}`], top: t, bottom: bottom[x] ?? null })));
+        const top = grid[y] ?? [];
+        const under = grid[y + 1] ?? [];
+        cells.push(top.map((t, x) => {
+            const bottom = under[x] ?? null;
+            return { char: HALF[`${t === null ? 0 : 1}${bottom === null ? 0 : 1}`], top: t, bottom };
+        }));
     }
     return { rows: cells.map((row) => row.map((cell) => cell.char).join('')), cells };
 }
 /** An emblem-shaped bitmap's roles in a `size` square: characters outside it, missing from the legend,
  *  `transparent` or naming a role an emblem may not paint are empty. */
 function rolesOf(art, size) {
-    const grid = Array.from({ length: size }, () => Array.from({ length: size }, () => null));
-    art.rows.slice(0, size).forEach((line, y) => {
-        Array.from(line)
-            .slice(0, size)
-            .forEach((char, x) => {
-            const paint = Object.hasOwn(art.legend, char) ? art.legend[char] : undefined;
-            if (paint !== undefined && ROLES.has(paint))
-                grid[y][x] = paint;
+    return Array.from({ length: size }, (_, y) => {
+        const line = art.rows[y];
+        const chars = typeof line === 'string' ? charsOf(line, size) : [];
+        return Array.from({ length: size }, (__, x) => {
+            const char = chars[x];
+            return char === undefined ? null : roleAt(art.legend, char);
         });
     });
-    return grid;
 }
 /**
  * The icon's 12×12 (D332), equal to the studio engine's `occ(rows, 12)`: each 2×2 block takes its most
@@ -92,7 +107,14 @@ export function iconSmall(icon) {
  * throws, as the emblem does.
  */
 export function iconSprite(icon, size = SIZE) {
-    return cellsOf(size === ICON_SIZE ? rolesOf(icon, ICON_SIZE) : iconSmall(icon));
+    switch (size) {
+        case ICON_SIZE:
+            return cellsOf(rolesOf(icon, ICON_SIZE));
+        case SIZE:
+            return cellsOf(iconSmall(icon));
+        default:
+            return size;
+    }
 }
 /** The body's role for a mood at a second. An unknown mood draws `ink`, the working body. */
 export function bodyRole(mood, second) {
@@ -119,8 +141,8 @@ export function sprite(body, emblem, mood, second = 0) {
         Array.from(line)
             .slice(0, EMBLEM_SIZE)
             .forEach((char, x) => {
-            const paint = Object.hasOwn(emblem?.legend ?? {}, char) ? emblem?.legend[char] : undefined;
-            if (paint !== undefined && ROLES.has(paint))
+            const paint = roleAt(emblem?.legend ?? {}, char);
+            if (paint !== null)
                 grid[y + EMBLEM_AT][x + EMBLEM_AT] = paint;
         });
     });

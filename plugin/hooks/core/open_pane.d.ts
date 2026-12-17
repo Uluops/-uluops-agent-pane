@@ -1,4 +1,5 @@
 import { type HeaderNode, type LookNode, type PaneTree, type RegionNode, type ReportNode } from './apply_layout.js';
+import { type SpriteSize } from './sprite.js';
 import { STATE_RESERVE, type Look, type Part, type ReportView, type Surface } from './regions.js';
 import { type StyledLine } from './style.js';
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
@@ -10,8 +11,6 @@ export declare const SPRITE_COLS = 12;
 export declare const SPRITE_ROWS = 6;
 /** Where the header's column starts: the space and two cells. Row 1's spans are shifted by it. */
 export declare const COLUMN_AT: number;
-/** The icon as authored (D331): 24 cells by 12 rows, drawn only in the open pane, and the column after it. */
-export declare const ICON_COLS = 24;
 export declare const ICON_COLUMN_AT: number;
 /** The regions drawn beside the sprite, by tier (recorder spec §6.7, D224). */
 export declare const BESIDE: Readonly<Record<string, readonly RegionNode['region'][]>>;
@@ -36,7 +35,7 @@ export declare function elapsed(surface: Surface): string;
  *  where the open pane has room (D331); the icon keeps its roles in every mood. Each cell's character is its
  *  halves' {@link halfBlock}, so an emblem's edge keeps both colours; the terminal writers re-read it at their
  *  depth (`cellChar`). */
-export declare function spriteLines(header: HeaderNode, size?: 12 | 24): StyledLine[];
+export declare function spriteLines(header: HeaderNode, size?: SpriteSize): StyledLine[];
 /** The header's column and the space beside it, or `null` where the tier has no H. */
 export interface OpenHead {
     readonly lines: readonly Part[];

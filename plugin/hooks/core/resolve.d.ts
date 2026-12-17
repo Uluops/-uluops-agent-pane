@@ -8,7 +8,8 @@ export interface Theme {
         readonly title?: string;
         readonly epigraph?: string;
     };
-    /** `emblem` and `legend` are read by `applyLayout`'s `emblemOf`, which checks their shapes: a theme is data. */
+    /** `emblem`, `icon` and `legend` are read by `applyLayout`'s `emblemOf` and `iconOf`, which check their shapes:
+     *  a theme is data. */
     readonly sprite?: {
         readonly glyph?: string;
         readonly emblem?: unknown;

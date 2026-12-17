@@ -28,7 +28,7 @@ export const SPRITE_ROWS = 6;
 /** Where the header's column starts: the space and two cells. Row 1's spans are shifted by it. */
 export const COLUMN_AT = SPRITE_COLS + GAP.length;
 /** The icon as authored (D331): 24 cells by 12 rows, drawn only in the open pane, and the column after it. */
-export const ICON_COLS = ICON_SIZE;
+const ICON_COLS = ICON_SIZE;
 export const ICON_COLUMN_AT = ICON_COLS + GAP.length;
 /** The regions drawn beside the sprite, by tier (recorder spec §6.7, D224). */
 export const BESIDE = {
@@ -95,34 +95,33 @@ function stateCell(header, room = STATE_RESERVE) {
 export function spriteLines(header, size = SPRITE_COLS) {
     if (header.icon !== null) {
         // One layer, so no half is an emblem's: two halves of one colour are the art's, not a fused edge (D330).
-        return iconSprite(header.icon, size).cells.map((row) => {
-            let text = '';
-            const spans = [];
-            row.forEach(({ top, bottom }, x) => {
-                text += halfBlock(top, bottom);
-                if (top !== null || bottom !== null)
-                    spans.push({ at: x, cells: 1, mark: { halves: { top, bottom } } });
-            });
-            return { text, spans };
-        });
+        return iconSprite(header.icon, size).cells.map((row) => paintedRow(row));
     }
     const body = (header.body !== null ? BODIES.get(header.body) : undefined) ?? BODIES.get('default') ?? [];
     const drawn = sprite(body, header.emblem, header.sprite.mood, header.sprite.second);
     // The body alone, to tell an emblem half from a body half: the bodies keep the emblem's window empty (studio A18),
     // so a half set in the sprite and empty in the body is the emblem's.
     const bare = sprite(body, null, header.sprite.mood, header.sprite.second);
-    return drawn.cells.map((row, y) => {
-        let text = '';
-        const spans = [];
-        row.forEach(({ top, bottom }, x) => {
-            text += halfBlock(top, bottom);
-            const under = bare.cells[y]?.[x];
-            const emblem = top !== null && bottom !== null && under !== undefined ? (under.top === null && under.bottom !== null ? 'top' : under.bottom === null && under.top !== null ? 'bottom' : undefined) : undefined;
-            if (top !== null || bottom !== null)
-                spans.push({ at: x, cells: 1, mark: { halves: emblem === undefined ? { top, bottom } : { top, bottom, emblem } } });
-        });
-        return { text, spans };
+    return drawn.cells.map((row, y) => paintedRow(row, (x, top, bottom) => {
+        const under = bare.cells[y]?.[x];
+        if (top === null || bottom === null || under === undefined)
+            return undefined;
+        return under.top === null && under.bottom !== null ? 'top' : under.bottom === null && under.top !== null ? 'bottom' : undefined;
+    }));
+}
+/** One row of sprite cells as a styled line: each cell's {@link halfBlock}, and a `halves` mark on every set cell,
+ *  with the emblem's side where `emblemHalf` names one (D330). */
+function paintedRow(row, emblemHalf) {
+    let text = '';
+    const spans = [];
+    row.forEach(({ top, bottom }, x) => {
+        text += halfBlock(top, bottom);
+        if (top === null && bottom === null)
+            return;
+        const emblem = emblemHalf?.(x, top, bottom);
+        spans.push({ at: x, cells: 1, mark: { halves: emblem === undefined ? { top, bottom } : { top, bottom, emblem } } });
     });
+    return { text, spans };
 }
 /** A column beside the sprite: each row prefixed by its row of the sprite (D192's space, six rows tall; the
  *  24×24 icon's twelve), the column starting two cells after the art on every row so the sprite never moves.
@@ -239,7 +238,8 @@ function countsRow(tree, look, counters, ledger, width) {
 export function openHead(tree, header, surface, look) {
     // The 24×24 icon on the open pane alone, where its column still holds `H_FLOOR` (D331).
     const size = surface.open === true && header.icon !== null && surface.width >= ICON_BESIDE ? ICON_COLS : SPRITE_COLS;
-    const width = surface.width - (size === ICON_COLS ? ICON_COLUMN_AT : COLUMN_AT);
+    // The column starts two cells after the art, as `besideSprite` places it.
+    const width = surface.width - (size + GAP.length);
     if (width < H_FLOOR)
         return { lines: headLines(header, surface.width, elapsed(surface)), beside: new Set(), barBeside: false, filesCounted: false };
     const regions = new Set(BESIDE[tree.tier] ?? []);
