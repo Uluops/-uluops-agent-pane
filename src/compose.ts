@@ -7,7 +7,8 @@
 // it is written; then one pass over each pane's rectangle settles every cell that is not the state's into
 // that pane's role and paint (recorder spec §7.3), so every rule about a pane's cells lives in one loop.
 import type { Placement, Viewport } from './arrange.js';
-import { cells, fit } from './cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
+import { fit } from './cells.js';
 import { clean } from './sanitize.js';
 import type { CellMark, CellRole, Halves, HeaderMark, HeaderSpan, Mark, PaneMark, PanePaint, Span, SpriteMark } from './style.js';
 

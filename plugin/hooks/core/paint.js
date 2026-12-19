@@ -1,4 +1,4 @@
-import { cells } from './cells.js';
+import { cells } from './agent-pane-theme/width.js';
 import { CARD_TIER, cardHead, H_TIER, lookRule, openHead, reportPart, STANDARD_TIER, standardHead, underBand } from './open_pane.js';
 import { ACTION_FLOOR, caption, countersFull, doing, findingsLines, fitLine, GAP, headLines, join, ledgerLines, marked, meterLines, plain, recorderLines, state, stated, tallyText, TITLE_FLOOR, who, } from './regions.js';
 /** Under these a row drops the fact, so the title keeps room: all of them cost about 41 cells, and at 60

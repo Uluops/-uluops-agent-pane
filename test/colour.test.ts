@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyLayout, type HeaderNode, type Layout } from '../src/apply_layout.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { composeCanvas, compose, type PaintedPane } from '../src/compose.js';
 import type { Signal } from '../src/derive.js';
 import { lookOf } from '../src/frame.js';

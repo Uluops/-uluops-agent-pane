@@ -20,7 +20,7 @@ import { ARCHETYPES } from './archetypes.js';
 import { SHIPPED_THEMES } from './shipped.js';
 import { askEvents, type Asks } from './asks.js';
 import { heldView, type HeldBody } from './body.js';
-import { cells } from './cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
 import { atEnd, derive, finished } from './derive.js';
@@ -32,7 +32,7 @@ import type { PaneEvent } from './normalize.js';
 import type { ViewHealth } from './project.js';
 import { clean } from './sanitize.js';
 import { cellChar, styleOf, type CellMark } from './style.js';
-import { BODY_HEADS } from './words.js';
+import { BODY_HEADS } from '@uluops/agent-pane-theme/words';
 import type { ViewNotice } from './view_line.js';
 
 /** What stands in for a state glyph in agent text (D320): the mark `clean` already draws for a character it

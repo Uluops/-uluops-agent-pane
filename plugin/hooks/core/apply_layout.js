@@ -1,4 +1,4 @@
-import { COUNT_WORDS, DEFAULT_LABELS as LABELS, SEVERITY_MARKS, STATE_MARKS, STATE_WORDS, STOPPED_WORDS, TAPE } from './words.js';
+import { COUNT_WORDS, DEFAULT_LABELS as LABELS, SEVERITY_MARKS, STATE_MARKS, STATE_WORDS, STOPPED_WORDS, TAPE } from './agent-pane-theme/words.js';
 /** Severity comes off a report, so it can be anything: a Map, so `__proto__` is just unrated. */
 const SEVERITY = new Map(Object.entries(SEVERITY_MARKS).filter(([word]) => word !== 'unrated'));
 const UNRATED = SEVERITY_MARKS.unrated;

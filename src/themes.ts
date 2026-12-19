@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import type { Candidate, Theme } from './resolve.js';
 import { closeQuietly, safeOpen } from './safe_open.js';
 import { clean, cleanAll } from './sanitize.js';
-import { validateTheme, type FenceKind, type Problem, type Rule } from './validate.js';
+import { validateTheme, type FenceKind, type Problem, type Rule } from '@uluops/agent-pane-theme';
 import type { ViewNotice } from './view_line.js';
 
 /** §8.4.2: at most this many files load from one folder, and each is at most this many bytes. */
@@ -206,7 +206,7 @@ export function loadThemes(folder: string, { source, uid }: LoadOptions): Loaded
     }
     const { theme } = checked;
     themes.push({ source, theme });
-    // Every fence problem names its kind (`validate.ts`).
+    // Every fence problem names its kind (`@uluops/agent-pane-theme`'s validator).
     for (const { at, kind } of checked.dropped) dropped.push({ file, at, kind: kind as FenceKind });
     // The validator holds exactly one key, a string (D160).
     const [key, bound] = theme.agent?.name !== undefined ? (['name', theme.agent.name] as const) : (['profile', theme.agent?.profile ?? ''] as const);

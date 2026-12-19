@@ -1,7 +1,7 @@
 import { type Doc } from './gate.js';
 import { type PaneEvent } from './normalize.js';
 import { type Severity } from './severity.js';
-import { type Source } from './words.js';
+import type { Source } from './agent-pane-theme/words.js';
 export type { Severity } from './severity.js';
 declare const TOKEN_KEYS: readonly ["input", "cached_input", "cache_creation", "cache_read", "output", "thinking"];
 type TokenKey = (typeof TOKEN_KEYS)[number];

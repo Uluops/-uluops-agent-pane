@@ -59,7 +59,6 @@ const TAIL = 'src/tail.ts';
 const BINDING = 'src/binding.ts';
 const SESSIONS = 'src/sessions.ts';
 const ANCESTRY = 'src/ancestry.ts';
-const VALIDATE = 'src/validate.ts';
 const WORDS = 'src/words.ts';
 const THEMES = 'src/themes.ts';
 const INIT = 'src/init.ts';
@@ -3642,47 +3641,6 @@ function count(value: number): string {
   },
   {
     file: CELLS,
-    name: `wide counts as one`,
-    from: `return isWide(code) ? 2 : 1;`,
-    to: `return 1;`,
-  },
-  {
-    file: CELLS,
-    name: `a combining mark takes a cell`,
-    from: `  if (ZERO.test(char)) return hasHidden(char) ? 1 : 0;
-`,
-    to: ``,
-  },
-  {
-    file: CELLS,
-    name: `an enclosing mark takes a cell`,
-    from: `/^[\\p{Mn}\\p{Me}]$/u`,
-    to: `/^[\\p{Mn}]$/u`,
-  },
-  {
-    file: CELLS,
-    name: `the search misses the low half`,
-    from: `    if (code < first) high = middle - 1;
-`,
-    to: `    if (code < first) return false;
-`,
-  },
-  {
-    file: CELLS,
-    name: `the search misses the high half`,
-    from: `    else if (code > last) low = middle + 1;
-`,
-    to: `    else if (code > last) return false;
-`,
-  },
-  {
-    file: CELLS,
-    name: `the search stops one short`,
-    from: `let high = WIDE.length - 1;`,
-    to: `let high = WIDE.length - 2;`,
-  },
-  {
-    file: CELLS,
     name: `fit overruns by the mark`,
     from: `export function fit(text: string, limit: number): string {
   if (cells(text) <= limit) return text;
@@ -3741,53 +3699,6 @@ function count(value: number): string {
     name: `fitTail keeps the head`,
     from: `for (const char of Array.from(text).reverse()) {`,
     to: `for (const char of Array.from(text)) {`,
-  },
-  {
-    file: SANITIZE,
-    name: `clean misses Default_Ignorable`,
-    from: `  [0x034f, 0x034f],
-`,
-    to: ``,
-  },
-  {
-    file: SANITIZE,
-    name: `clean misses Cf`,
-    from: `  [0x06dd, 0x06dd],
-  [0x070f, 0x070f],
-`,
-    to: ``,
-  },
-  {
-    file: SANITIZE,
-    name: `clean misses Cs`,
-    from: `  [0xd800, 0xdfff],
-`,
-    to: ``,
-  },
-  {
-    file: SANITIZE,
-    name: `clean misses the tag block`,
-    from: `[0xe0000, 0xe0fff]`,
-    to: `[0xe0000, 0xe00ff]`,
-  },
-  {
-    file: SANITIZE,
-    name: `clean misses invisibles`,
-    from: `[0x200b, 0x200f]`,
-    to: `[0x200e, 0x200f]`,
-  },
-  {
-    file: SANITIZE,
-    name: `clean misses C1`,
-    from: `[0x007f, 0x009f]`,
-    to: `[0x007f, 0x007f]`,
-  },
-  {
-    file: SANITIZE,
-    name: `clean misses C0`,
-    from: `  [0x0000, 0x001f],
-`,
-    to: ``,
   },
   {
     file: SANITIZE,
@@ -4044,7 +3955,6 @@ function count(value: number): string {
   // Review run #29's fixes.
   { file: STYLE, name: `P-d1b: styleOf throws on an unsettled role (run #29)`, from: `  if (!('paint' in mark)) return {};
 `, to: `` },
-  { file: STYLE, name: `P-d1b: a non-string truecolor derived at the draw (run #29)`, from: ` || typeof written.truecolor !== 'string') return colourOf(written);`, to: `) return colourOf(written);` },
   { file: STYLE, name: `P-d1b: render reuses the last escape for every cell (run #29)`, from: `const want = mark === last ? lastWant :`, to: `const want = at > 0 ? lastWant :` },
   // P-d2a (recorder spec §7.2, §7.6): the identity, e9's identity half, e10 and D264.
   { file: REGIONS, name: `P-d2a: the join leaves spans unshifted (e9)`, from: `for (const span of line.spans) spans.push({ ...span, at: span.at + at });`, to: `for (const span of line.spans) spans.push(span);` },
@@ -4756,8 +4666,8 @@ function count(value: number): string {
   {
     file: SANITIZE,
     name: `combining marks stack uncapped (D125)`,
-    from: `.replace(UNSAFE, '�').replace(STACKED, '$1');`,
-    to: `.replace(UNSAFE, '�');`,
+    from: `replaceHidden(cut).replace(STACKED, '$1');`,
+    to: `replaceHidden(cut);`,
   },
   {
     file: SANITIZE,
@@ -4768,8 +4678,8 @@ function count(value: number): string {
   {
     file: SANITIZE,
     name: `marks are counted before hidden characters go`,
-    from: `cut.replace(UNSAFE, '�').replace(STACKED, '$1')`,
-    to: `cut.replace(STACKED, '$1').replace(UNSAFE, '�')`,
+    from: `replaceHidden(cut).replace(STACKED, '$1')`,
+    to: `replaceHidden(cut.replace(STACKED, '$1'))`,
   },
   {
     file: SANITIZE,
@@ -4919,8 +4829,8 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `D295: package.json is not walked`,
-    from: `[node, pkg, join(pkg, 'package.json'), dist]`,
-    to: `[node, pkg, dist]`,
+    from: `[...folders, join(pkg, 'package.json'), join(theme, 'package.json')]`,
+    to: `[...folders, join(theme, 'package.json')]`,
   },
   {
     file: INSTALL,
@@ -4943,8 +4853,8 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `D295: node is named as the package`,
-    from: `path === node ? 'node' : 'package'`,
-    to: `'package'`,
+    from: `[[node, 'node'], `,
+    to: `[[node, 'package'], `,
   },
   {
     file: INSTALL,
@@ -5160,8 +5070,22 @@ function count(value: number): string {
     to: `return a.pin === b.pin`,
   },
   // D150: the guard `[ -f script ] &&` is gone; the inline check is the guard. These three are the check's.
-  { file: INSTALL, name: `the check is skipped: the import runs unconditionally`, from: `if(h.digest("hex")===x){`, to: `if(true){` },
-  { file: INSTALL, name: `package.json is left out of the pin`, from: `  add('package.json', join(packageDir, 'package.json'));
+  { file: INSTALL, name: `the check is skipped: the import runs unconditionally`, from: `g("node_modules/@uluops/agent-pane-theme/");if(h.digest("hex")===x){`, to: `g("node_modules/@uluops/agent-pane-theme/");if(true){` },
+  { file: INSTALL, name: `package.json is left out of the pin`, from: `    add(\`\${root}package.json\`, join(packageDir, root, 'package.json'));
+`, to: `` },
+  // D338: the theme package the hook also runs is in the pin, the check, the owner walk and the watch's key.
+  { file: INSTALL, name: `D338: the theme package is left out of the pin`, from: `return pinOver(packageDir, ['', \`\${THEME_DIR}/\`], guard);`, to: `return pinOver(packageDir, [''], guard);` },
+  // D338 (amended 2026-12-18): a /2 entry is checked by its own pin, and reads outdated only while that passes.
+  { file: INSTALL, name: `D338: a /2 entry is checked against the /3 pin`, from: `(entry.v2 === true ? pinOfV2(packageDir) : pinOf(packageDir))`, to: `pinOf(packageDir)` },
+  { file: INSTALL, name: `D338: a /2 entry whose check passes reads ok`, from: `return entry.v2 === true ? 'outdated' : 'ok';`, to: `return 'ok';` },
+  { file: INSTALL, name: `D338: every /2 entry reads outdated, as D338 was first written`, from: `if ((entry.v2 === true ? pinOfV2(packageDir) : pinOf(packageDir)) !== entry.signature.pin) return 'refused';`, to: `if (entry.v2 === true) return 'outdated';
+    if (pinOf(packageDir) !== entry.signature.pin) return 'refused';` },
+  { file: INSTALL, name: `D338: a /2 pin is compared with a /3 one at re-pin`, from: `e.legacy !== true && e.v2 !== true && e.node !== ''`, to: `e.legacy !== true && e.node !== ''` },
+  { file: INSTALL, name: `D338: a /2 install's watch key needs the theme package`, from: `packageKey(packageDir, first.v2 !== true)`, to: `packageKey(packageDir)` },
+  { file: INSTALL, name: `D338: the inline check skips the theme package`, from: `g("");g("node_modules/@uluops/agent-pane-theme/");`, to: `g("");` },
+  { file: INSTALL, name: `D338: the folders on the theme package's path are not walked`, from: `const folders = [pkg, join(pkg, 'node_modules'), join(pkg, 'node_modules', '@uluops'), theme];`, to: `const folders = [pkg];` },
+  { file: INSTALL, name: `D338: the theme package's dist is not walked for owners`, from: `for (const dist of [join(pkg, 'dist'), join(theme, 'dist')])`, to: `for (const dist of [join(pkg, 'dist')])` },
+  { file: INSTALL, name: `D338: the watch's key leaves out the theme package's dist`, from: `    walk(join(theme, 'dist'));
 `, to: `` },
   { file: INSTALL, name: `a re-pin is allowed at the same version`, from: `e.signature.ver === now.ver && e.signature.pin !== now.pin`, to: `e.signature.ver !== now.ver && e.signature.pin !== now.pin` },
   {
@@ -5477,86 +5401,27 @@ function count(value: number): string {
   { file: INSTALL, name: `parseCommand trusts a pin argument that is not the pin recorded`, from: `  if (pinned !== pin) return undefined; // The pin argument is the pin recorded.`, to: `` },
   { file: INSTALL, name: `parseCommand accepts only a pin argument that is not the pin recorded`, from: `if (pinned !== pin)`, to: `if (pinned === pin)` },
   { file: FRAME, name: `frame drops the main prompt`, from: `mainBlocked: status.mainBlocked ?? null,`, to: `mainBlocked: null,` },
-  // U18: the validator (D157), the loader (§8.4.2) and the version label (D74).
-  { file: VALIDATE, name: `lengths count UTF-16 units`, from: `const length = (text: string): number => Array.from(text).length;`, to: `const length = (text: string): number => text.length;` },
-  { file: VALIDATE, name: `an unknown key passes`, from: `if (check === undefined) schema(out, \`\${at}/\${key}\`, 'is not a key this schema has');`, to: `if (check === undefined) {}` },
-  { file: VALIDATE, name: `a required key may be missing`, from: `for (const key of required) if (!Object.hasOwn(value, key)) schema(out, at, \`needs \${key}\`);`, to: `` },
-  { file: VALIDATE, name: `a string may run long`, from: `if (n > max) schema(out, at, \`must be at most \${max} characters\`);`, to: `` },
-  { file: VALIDATE, name: `a string may run short`, from: `if (n < min) schema(out, at, \`must be at least \${min} characters\`);`, to: `` },
-  { file: VALIDATE, name: `a pattern is never tested`, from: `if (pattern !== undefined && !pattern.test(value))`, to: `if (false)` },
-  { file: VALIDATE, name: `an integer may be fractional`, from: `|| !Number.isInteger(value)) return schema(out, at, 'must be an integer');`, to: `) return schema(out, at, 'must be an integer');` },
-  { file: VALIDATE, name: `an integer may leave its range`, from: `if (value < min || value > max) schema(out, at, \`must be \${min} to \${max}\`);`, to: `` },
-  { file: VALIDATE, name: `an enum takes anything`, from: `if (!values.includes(value)) schema(out, at, 'is not one of the allowed values');`, to: `` },
-  { file: VALIDATE, name: `an agent may bind to nothing`, from: `if (has !== 1) schema(out, at,`, to: `if (has === 2) schema(out, at,` },
-  { file: VALIDATE, name: `a legend of one character passes`, from: `if (entries.length < 2)`, to: `if (entries.length < 1)` },
-  { file: VALIDATE, name: `a legend key may be long`, from: `if (length(key) !== 1) schema(`, to: `if (false) schema(` },
-  { file: VALIDATE, name: `an emblem takes any number of rows`, from: `if (value.length !== size) schema(out, at, \`must have \${size} rows\`);`, to: `` },
-  { file: VALIDATE, name: `a hole in the emblem is skipped`, from: `for (let index = 0; index < value.length; index += 1) text(size, size)(value[index], \`\${at}/\${index}\`, out);`, to: `value.forEach((row, index) => text(size, size)(row, \`\${at}/\${index}\`, out));` },
-  { file: VALIDATE, name: `no transparent character is needed`, from: `if (!Object.values(keys).includes('transparent')) out.push(`, to: `if (false) out.push(` },
-  { file: VALIDATE, name: `an emblem may use any character`, from: `findIndex((char) => !Object.hasOwn(keys, char));`, to: `findIndex(() => false);` },
-  { file: VALIDATE, name: `a glyph may take two cells`, from: `if (cells(glyph) !== 1 || !GLYPH.test(glyph))`, to: `if (!GLYPH.test(glyph))` },
-  { file: VALIDATE, name: `a glyph may be invisible`, from: `if (cells(glyph) !== 1 || !GLYPH.test(glyph))`, to: `if (cells(glyph) !== 1)` },
+  // U18: the loader (§8.4.2) and the version label (D74). The validator's (D157) moved with it to @uluops/agent-pane-theme (D336).
   { file: FRAME, name: `a theme's captions never reach paint`, from: `report: body }) }, lookOf(theme));`, to: `report: body }) }, PLAIN_LOOK);` },
   { file: FRAME, name: `a theme's closing line is dropped`, from: `closing: typeof closing === 'string' ? closing : null };`, to: `closing: null };` },
   { file: FRAME, name: `a caption need not be a string`, from: `if (typeof text === 'string') words[region] = text;`, to: `words[region] = text as string;` },
-  { file: VALIDATE, name: `a theme_id has no length cap`, from: `theme_id: text(0, 64,`, to: `theme_id: text(0, Infinity,` },
-  { file: VALIDATE, name: `a theme_version has no length cap`, from: `theme_version: text(0, 32,`, to: `theme_version: text(0, Infinity,` },
-  { file: VALIDATE, name: `a glyph may carry a mark`, from: String.raw`const GLYPH = /^[\p{L}!-/:-}]$/u;`, to: String.raw`const GLYPH = /^[\p{L}!-/:-}][\p{Mn}\p{Me}]?$/u;` },
-  { file: VALIDATE, name: `~ is a glyph (D162)`, from: String.raw`const GLYPH = /^[\p{L}!-/:-}]$/u;`, to: String.raw`const GLYPH = /^[\p{L}!-/:-~]$/u;` },
-  { file: VALIDATE, name: `any mark is a glyph (D162)`, from: String.raw`const GLYPH = /^[\p{L}!-/:-}]$/u;`, to: String.raw`const GLYPH = /^[\p{L}\p{P}\p{S}]$/u;` },
-  { file: VALIDATE, name: `any number is a glyph (D162)`, from: String.raw`const GLYPH = /^[\p{L}!-/:-}]$/u;`, to: String.raw`const GLYPH = /^[\p{L}\p{N}!-/:-}]$/u;` },
-  { file: VALIDATE, name: `an empty title passes`, from: `title: text(1, 32)`, to: `title: text(0, 32)` },
-  { file: VALIDATE, name: `an empty epigraph passes`, from: `epigraph: text(1, 60)`, to: `epigraph: text(0, 60)` },
-  { file: VALIDATE, name: `a glyph may be two characters long`, from: `glyph: text(1, 1),`, to: `glyph: text(1, 2),` },
-  { file: VALIDATE, name: `both status words are required`, from: `status_words: closed({ working: text(1, 24), done: text(1, 24) }, []),`, to: `status_words: closed({ working: text(1, 24), done: text(1, 24) }, ['working', 'done']),` },
-  { file: VALIDATE, name: `ansi256 is required again (D166)`, from: `  ['truecolor', 'ansi16'],`, to: `  ['truecolor', 'ansi256', 'ansi16'],` },
-  { file: VALIDATE, name: `ansi16 may be left out (D166)`, from: `  ['truecolor', 'ansi16'],`, to: `  ['truecolor'],` },
-  { file: VALIDATE, name: `the floor reads only what is written (D166)`, from: `ratio: contrast(hexAt(colourOf(palette[role] as WrittenColour), depth), hexAt(ground, depth)),`, to: `ratio: contrast(hexAt(palette[role] as Colour, depth), hexAt(ground, depth)),` },
-  { file: VALIDATE, name: `a derived ratio is not named (D166)`, from: `const how = derived ?`, to: `const how = false ?` },
-  { file: STYLE, name: `a written ansi256 is ignored (D166)`, from: `ansi256: written.ansi256 ?? nearest256(written.truecolor)`, to: `ansi256: nearest256(written.truecolor)` },
-  { file: STYLE, name: `the remappable sixteen are candidates (D166)`, from: `for (let n = 16; n < 256; n += 1) {`, to: `for (let n = 0; n < 256; n += 1) {` },
-  { file: STYLE, name: `nearest is measured in linear RGB (D166)`, from: `return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];`, to: `return [r, g, b];` },
-  { file: STYLE, name: `nearest ignores hue (D166)`, from: `return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];`, to: `return [116 * f(y) - 16, 0, 0];` },
   { file: SPRITE, name: `an emblem cell paints alert (D161)`, from: `const ROLES: ReadonlySet<string> = new Set(['accent', 'ink', 'muted']);`, to: `const ROLES: ReadonlySet<string> = new Set(['accent', 'alert', 'ink', 'muted']);` },
-  { file: VALIDATE, name: `an emblem cell may be alert`, from: `const ROLES = ['ink', 'accent', 'muted', 'transparent'] as const;`, to: `const ROLES = ['ink', 'accent', 'alert', 'muted', 'transparent'] as const;` },
-  { file: VALIDATE, name: `a theme may name both`, from: `if (has !== 1) schema(out, at,`, to: `if (has === 0) schema(out, at,` },
-  { file: VALIDATE, name: `status words are never read`, from: `if (typeof word === 'string' && SPEC_STATE.test(word))`, to: `if (false)` },
-  { file: VALIDATE, name: `the D136 and D137 words are a theme's`, from: `const SPEC_STATE = phrase(SPEC_WORDS);`, to: `const SPEC_STATE = phrase(SPEC_WORDS.slice(0, 5));` },
-  { file: VALIDATE, name: `keys are never checked as data`, from: `      yield [\`\${at}/<key>\`, key];
-`, to: `` },
-  { file: VALIDATE, name: `data-only is never checked`, from: `if (notData(found)) out.push(`, to: `if (false) out.push(` },
-  { file: VALIDATE, name: `hidden characters are data (D229)`, from: `NOT_DATA.test(text) || hasHidden(text);`, to: `NOT_DATA.test(text);` },
-  { file: SANITIZE, name: `hasHidden never finds one`, from: `  return UNSAFE.test(text);
-}`, to: `  return false;
-}` },
-  { file: SANITIZE, name: `hasHidden keeps the last match position`, from: `  UNSAFE.lastIndex = 0;
-  return UNSAFE.test(text);`, to: `  return UNSAFE.test(text);` },
   { file: THEMES, name: `a theme loads uncleaned (D229)`, from: `return { theme: cleanAll(without(value, dropped.map(({ at }) => at))) as Theme, dropped };`, to: `return { theme: without(value, dropped.map(({ at }) => at)) as Theme, dropped };` },
-  { file: VALIDATE, name: `the floor is never enforced`, from: `if (ratio < FLOOR[role]) out.push(`, to: `if (false) out.push(` },
-  { file: STYLE, name: `the floor is checked at truecolor only`, from: `export const DEPTHS = ['truecolor', 'ansi256', 'ansi16'] as const;`, to: `export const DEPTHS = ['truecolor'] as const;` },
-  { file: STYLE, name: `the grey ramp is off by one`, from: `const grey = 8 + 10 * (n - 232);`, to: `const grey = 8 + 10 * (n - 231);` },
-  { file: STYLE, name: `the sixteen read as 256`, from: `: (XTERM16[ANSI16.indexOf(c.ansi16)] as string);`, to: `: xterm256(ANSI16.indexOf(c.ansi16) + 1);` },
   // P-d1a (recorder spec §7.4): the palette as drawing reads it, the report lines, and preview's open pane.
-  { file: STYLE, name: `P-d1a: a NaN ground reads as dark`, from: `light: !(luminance(ground.truecolor) <= LIGHT)`, to: `light: luminance(ground.truecolor) > LIGHT` },
-  { file: STYLE, name: `P-d1a: light read as false (e4)`, from: `light: !(luminance(ground.truecolor) <= LIGHT)`, to: `light: false` },
-  { file: STYLE, name: `P-d1a: the light line at 0.5`, from: `export const LIGHT = 0.4;`, to: `export const LIGHT = 0.5;` },
-  { file: STYLE, name: `P-d1a: the accent measured on its own ground, not the terminal`, from: `contrast(hexAt(accent, depth), TERMINAL)`, to: `contrast(hexAt(accent, depth), hexAt(ground, depth))` },
-  { file: STYLE, name: `P-d1a: the drop removed (e5)`, from: `[depth, onTerminal[depth] >= FLOOR.accent]`, to: `[depth, true]` },
-  { file: STYLE, name: `P-d1a: a NaN ratio reads as kept`, from: `[depth, onTerminal[depth] >= FLOOR.accent]`, to: `[depth, !(onTerminal[depth] < FLOOR.accent)]` },
-  { file: STYLE, name: `P-d1a: a second 3.0 in paletteOf (e7)`, from: `onTerminal[depth] >= FLOOR.accent]`, to: `onTerminal[depth] >= 3.0]` },
-  { file: STYLE, name: `P-d1a: the reference terminal lighter`, from: `export const TERMINAL = '#1e1e1e';`, to: `export const TERMINAL = '#000000';` },
   { file: STYLE, name: `P-d1a: the shape guard reads the palette only`, from: `if (!isObject(written) || !ROLES.every((role) => isObject(written[role]))) return null;`, to: `if (!isObject(written)) return null;` },
   { file: STYLE, name: `P-d1a: an array is a palette`, from: `const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);`, to: `const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;` },
   { file: STYLE, name: `P-d1a: ansi256 not derived for a palette`, from: `lazyColour(written[role] as WrittenColour)`, to: `(written[role] as Colour)` },
   { file: STYLE, name: `P-d1b: a lazy ansi256 derives the wrong index (e12)`, from: `derived ??= nearest256(written.truecolor);`, to: `derived ??= 16;` },
-  { file: STYLE, name: `P-d1b: a written ansi256 is derived anyway when lazy`, from: `if (written.ansi256 !== undefined || typeof written.truecolor`, to: `if (typeof written.truecolor` },
+  { file: STYLE, name: `P-d1b: a written ansi256 is derived anyway when lazy`, from: `if (written.ansi256 !== undefined) return colourOf(written);`, to: `if (false) return colourOf(written);` },
   { file: CHECK, name: `P-d1a: the accent line printed for a kept accent (e7)`, from: `if (dropped.length > 0) {`, to: `if (true) {` },
   { file: CHECK, name: `P-d1a: the 16-colour basis unnamed`, from: `\${depth === 'ansi16' ? " on xterm's defaults" : ''}`, to: `` },
   { file: CHECK, name: `P-d1a: the ground line never printed (e4)`, from: `  if (palette.light) {`, to: `  if (false) {` },
+  // `toneProblems`, moved here from `validate.ts` (D336): the ink floor, and a NaN ratio is a problem (D341).
+  { file: CHECK, name: `toneProblems: the accent floor for the ink one`, from: `if (!(ratio >= FLOOR.ink)) out.push(`, to: `if (!(ratio >= FLOOR.accent)) out.push(` },
+  { file: CHECK, name: `toneProblems: a NaN ratio passes`, from: `if (!(ratio >= FLOOR.ink)) out.push(`, to: `if (ratio < FLOOR.ink) out.push(` },
   { file: CHECK, name: `P-d1a: the palette lines never reach validate`, from: `    lines.push(...paletteLines(checked.theme));
 `, to: `` },
   { file: PREVIEW, name: `P-d1a: preview with no selection (e7, D257)`, from: `{ selected: 'p_done' }`, to: `{}` },
-  { file: VALIDATE, name: `P-d1a: ./validate drops the moved maths (run #28)`, from: `export { contrast, DEPTHS, FLOOR, hexAt, xterm256 };`, to: `export { xterm256 };` },
   { file: THEMES, name: `a symlink reads as unreadable`, from: `    if (opened.refusal === 'symlink') return { rule: 'symlink' };
 `, to: `` },
   { file: THEMES, name: `anyone's file loads`, from: `if (uid !== undefined && stat.uid !== uid)`, to: `if (false)` },
@@ -7890,29 +7755,7 @@ function count(value: number): string {
   { file: RECORDER, name: `the end label at the axis's last cell, not the span's (d10)`, from: `const nowAt = last === '' ? n + 1 : Math.max(0, m - cells(last));`, to: `const nowAt = last === '' ? n + 1 : live ? Math.max(0, m - 3) : n - cells(last);` },
   { file: NORMALIZE, name: `normalize without the collapse (d13(c), D230)`, from: `const collapse = (text: string) => text.replace(/\\s+/gu, ' ');`, to: `const collapse = (text: string) => text;` },
   { file: NORMALIZE, name: `the task collapsed after it is cleaned (d13(c))`, from: `clean(collapse(summary), 200)`, to: `collapse(clean(summary, 200))` },
-  { file: CELLS, name: `paint measuring before compose cleans (d13(b))`, from: `return hasHidden(char) ? 1 : 0;`, to: `return 0;` },
   { file: OPEN_PANE, name: `the meter's bar under the band while it is beside (d1)`, from: `(open.barBeside ? [] : meterLines(meter, cap(meter), width).slice(1))`, to: `meterLines(meter, cap(meter), width).slice(1)` },
-  { file: VALIDATE, name: `the fence reads no number (d8)`, from: `  if (digit !== undefined) return { kind: 'number', entry: digit };
-`, to: `` },
-  { file: VALIDATE, name: `the fence reads no mark (d8)`, from: `  if (mark !== undefined) return { kind: 'pane mark', entry: mark };
-`, to: `` },
-  { file: VALIDATE, name: `the fence reads no word (d8)`, from: `const word = scope === 'slot' ? PANE_WORD.exec(value)?.[1] : undefined;`, to: `const word = undefined as string | undefined;` },
-  { file: VALIDATE, name: `prose fields are checked for words (d8 slot scope)`, from: `scope === 'slot' ? PANE_WORD`, to: `true ? PANE_WORD` },
-  { file: VALIDATE, name: `a phrase needs a single space (d8)`, from: `.join('[\\\\s-]+'));`, to: `.join(' '));` },
-  { file: VALIDATE, name: `a hyphen does not join a phrase (d8)`, from: `.join('[\\\\s-]+'));`, to: `.join('\\\\s+'));` },
-  { file: VALIDATE, name: `the word boundary is ASCII \b (d8 substring)`, from: `\`(?<![\\\\p{L}\\\\p{N}])(\${escaped.join('|')})(?![\\\\p{L}\\\\p{N}])\``, to: `\`\\\\b(\${escaped.join('|')})\\\\b\`` },
-  { file: VALIDATE, name: `the fence matches inside words (d8 substring)`, from: `\`(?<![\\\\p{L}\\\\p{N}])(\${escaped.join('|')})(?![\\\\p{L}\\\\p{N}])\``, to: `\`(\${escaped.join('|')})\`` },
-  { file: VALIDATE, name: `the fence is case-sensitive (d8)`, from: `'iu');`, to: `'u');` },
-  { file: VALIDATE, name: `the same value is refused (d8, CMP-1)`, from: `if (typeof found !== 'string' || found === unthemed(at, value)) continue;`, to: `if (typeof found !== 'string') continue;` },
-  { file: VALIDATE, name: `the title's same value is not the bound name (d8)`, from: `return isDoc(agent) && typeof agent['name'] === 'string' ? agent['name'] : undefined;`, to: `return undefined;` },
-  { file: VALIDATE, name: `a label's same value is not its caption (d8)`, from: `DEFAULT_LABELS[label as keyof typeof DEFAULT_LABELS] : undefined;`, to: `undefined : undefined;` },
-  { file: VALIDATE, name: `a status word's same value is not its signal (d8)`, from: `if (at === '/status_words/working') return 'working';
-`, to: `` },
-  { file: VALIDATE, name: `the fence reads NFKC (run #35)`, from: `const hit = fenced(found, scope);`, to: `const hit = fenced(found.normalize('NFKC'), scope);` },
-  { file: VALIDATE, name: `the fence names the raw match, not the entry (D233)`, from: `entry: word.toLowerCase().replace(/[\\s-]+/g, ' ') };`, to: `entry: word.toLowerCase() };` },
-  { file: VALIDATE, name: `the epigraph is not fenced (d8, d6)`, from: `  '/display/epigraph': 'prose',
-`, to: `` },
-  { file: VALIDATE, name: `an ASCII digit is a glyph (D231)`, from: `const GLYPH = /^[\\p{L}!-/:-}]$/u;`, to: `const GLYPH = /^[\\p{L}!-}]$/u;` },
   { file: THEMES, name: `a fence problem skips the theme (D233)`, from: `const broken = problems.find(({ rule }) => rule !== 'fence');`, to: `const [broken] = problems;` },
   { file: THEMES, name: `a dropped field still draws (d8 fallback)`, from: `cleanAll(without(value, dropped.map(({ at }) => at)))`, to: `cleanAll(value)` },
   { file: THEMES, name: `dropped fields are never noticed (d8)`, from: `    ...droppedNotices(loads.flatMap((l) => l.dropped)),
@@ -7927,11 +7770,6 @@ function count(value: number): string {
   { file: CHECK, name: `a dropped field's place prints raw`, from: `lines.push(\`  fence: \${clean(problem.at, NAME_CAP)}`, to: `lines.push(\`  fence: \${problem.at}`, equivalent: `a fence problem's pointer is always a key of \`FENCED\` (validate.ts), a constant of the package and never the file's own text, so cleaning it changes nothing; the matched entry, which is the file's, is in \`detail\` and stays cleaned` },
   { file: INIT, name: `init writes a digit glyph (D231)`, from: `glyph: /[a-z]/.exec(name)?.[0] ?? STARTER_GLYPH,`, to: `glyph: name.charAt(0),` },
   { file: INIT, name: `a letterless name's glyph is not the pane's own`, from: `export const STARTER_GLYPH = 'o';`, to: `export const STARTER_GLYPH = '*';` },
-  { file: WORDS, name: `a word added to words.ts unpinned (d8 snapshot control)`, from: `  tools: 'tools',
-} as const;`, to: `  tools: 'tools',
-  thrashing: 'thrashing',
-} as const;` },
-  { file: WORDS, name: `a mark added to words.ts unpinned (d8 snapshot control)`, from: `'+', '⚠'];`, to: `'+', '⚠', '!'];` },
   // P-c2b: the card (recorder spec §6.8, d5's card half, d12, D228; Alex 2026-11-23 on the error kind and the tally).
   { file: OPEN_PANE, name: `findings removed from BESIDE at card (d5)`, from: `card: ['token_meter', 'findings'],`, to: `card: ['token_meter'],` },
   { file: OPEN_PANE, name: `the card's verdict read from where a report node keeps it (d12 control)`, from: `const verdict = found === undefined ? null : sourced(found.verdict, found.source);`, to: `const verdict = found === undefined ? null : sourced((found as unknown as { readonly verdict_summary?: unknown }).verdict_summary, found.source);` },
@@ -8059,8 +7897,6 @@ function count(value: number): string {
 `, to: `` },
   { file: RECORDER, name: `P-f2: ⋯ writing ranked with the open call (h5, D206)`, from: `parts.push({ rank: 7, order: 0, glyph: WRITING`, to: `parts.push({ rank: 4, order: 1, glyph: WRITING` },
   { file: RECORDER, name: `P-f2: ⋯ writing first in the key (h5)`, from: `const LANES: readonly Rank[] = [5, 4, 6, 2, 1, 3, 7];`, to: `const LANES: readonly Rank[] = [7, 5, 4, 6, 2, 1, 3];` },
-  { file: WORDS, name: `P-f2: ⋯ not fenced (D227)`, from: `    BAND_MARKS.writing,
-`, to: `` },
   // Review run #35's follow-ups (code-auditor F1; the optimizer's and test-architect's).
   { file: FOLD, name: `P-f2: an API error answers nothing (run #35 F1)`, from: `callStart || type === 'file_touched' || type === 'agent_error' ? t : null`, to: `callStart || type === 'file_touched' ? t : null` },
   { file: RECORDER, name: `P-f2: ⋯ on the strips too (h5, bands only)`, from: `  if (node.mode === 'inline') return { lines: [cellsOf(tools)], top, key: parts };`, to: `  if (node.writing !== null && node.tokens) for (let i = at(node.writing); i < m; i += 1) if (spend[i] === ' ') spend[i] = WRITING;
@@ -8351,7 +8187,6 @@ function count(value: number): string {
   { file: VIEW, name: `run #73: a NaN scroll is used as given`, from: `let scroll = Math.min(whole(view.scroll), Math.max(0, body.length - room));`, to: `let scroll = Math.min(Math.max(0, view.scroll), Math.max(0, body.length - room));` },
   { file: VIEW, name: `run #73: an empty window drops its rules`, from: `    body.push(rule(W.waiting, cols, MUTED), plain(\`\${' '.repeat(INDENT)}\${W.nothingWaiting}\`), rule(W.rest, cols, MUTED));\n`, to: `` },
   { file: VIEW, name: `run #73: holders leave out the shut fold`, from: `    if (u.kind === 'fold' && !view.foldOpen) for (const r of [...u.rows, ...u.tucked]) holders.set(r.id, FOLD_STOP);\n`, to: `` },
-  { file: WORDS, name: `DB-125: the list's phrases are not fenced`, from: `      ...LIST_FENCED,\n`, to: `` },
   // DA-5 (dashboard §3, §5.1 Entering, §5.3, §5.4, §5.6): entering, the extra pipeline, failure, keys, the cursor, the view line.
   { file: ROWS, name: `DA-5: entering frees the slot`, from: `    this.extra = row.pipeline === undefined;\n`, to: `    if (row.pipeline !== undefined) this.release(row, now);\n    this.extra = true;\n` },
   { file: ROWS, name: `DA-5: leaving releases nothing`, from: `    if (held.length > DEEP_ROWS) this.release(held[held.length - 1] as Row, now);`, to: `` },
@@ -8656,7 +8491,4 @@ function count(value: number): string {
   { file: OPEN_PANE, name: `U20b D331: the 24×24 is cut to six rows`, from: `for (let row = 0; row < Math.max(art.length, column.length); row += 1) {`, to: `for (let row = 0; row < Math.max(SPRITE_ROWS, column.length); row += 1) {` },
   { file: LAYOUT, name: `U20b D331: an empty icon draws a blank`, from: `return icon === null || icon.rows.length === 0 ? null : icon;`, to: `return icon;` },
   { file: FRAME, name: `U20b D331: the open pane is not told it is open`, from: `...(placement.scroll !== undefined ? { open: true } : {})`, to: `` },
-  { file: VALIDATE, name: `U20b: the icon is not in the closed sprite`, from: `closed({ glyph: text(1, 1), legend, emblem, icon }, `, to: `closed({ glyph: text(1, 1), legend, emblem }, ` },
-  { file: VALIDATE, name: `U20b: the icon's cells are not checked against the legend`, from: `for (const key of ['emblem', 'icon']) {`, to: `for (const key of ['emblem']) {` },
-  { file: VALIDATE, name: `U20b: the icon may be any height`, from: `const icon = bitmap(24);`, to: `const icon: Check = (value, at, out) => (Array.isArray(value) ? undefined : schema(out, at, 'must be an array'));` },
 ];

@@ -25,7 +25,8 @@ import {
   type ReportNode,
   type TokenNode,
 } from './apply_layout.js';
-import { cells, duration, DURATION_CELLS, fit, wrap } from './cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
+import { duration, DURATION_CELLS, fit, wrap } from './cells.js';
 import { BODIES } from './shipped.js';
 import { ICON_SIZE, iconSprite, sprite, type SpriteCell, type SpriteSize } from './sprite.js';
 import {
@@ -63,7 +64,7 @@ import {
   type Surface,
 } from './regions.js';
 import { halfBlock, type Span, type SpanRole, type StyledLine } from './style.js';
-import { COUNT_WORDS } from './words.js';
+import { COUNT_WORDS } from '@uluops/agent-pane-theme/words';
 
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export const H_TIER = 'focus';

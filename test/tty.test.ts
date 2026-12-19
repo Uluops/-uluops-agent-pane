@@ -7,7 +7,7 @@ import { tempDir } from './tmp.js';
 import { bind, bindingNotices } from '../src/binding.js';
 import { resolveRoots } from '../src/sessions.js';
 import type { Action } from '../src/interact.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { compose, type PaintedPane } from '../src/compose.js';
 import { loadThemes, noticesOf } from '../src/themes.js';
 import { agentsRoot, spawnsPath, SpawnVersions } from '../src/versions.js';

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { applyLayout, shortModel, type HeaderNode, type Layout } from '../src/apply_layout.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import type { Signals } from '../src/derive.js';
 import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
 import { lookOf } from '../src/frame.js';

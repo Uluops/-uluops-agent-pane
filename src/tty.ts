@@ -22,7 +22,7 @@ import { UNREAD, viewOf } from './body.js';
 
 export { viewOf } from './body.js';
 import { locatorPath, readBody } from './report.js';
-import { BODY_HEADS, SOURCE_WORDS, type Source } from './words.js';
+import { BODY_HEADS, SOURCE_WORDS, type Source } from '@uluops/agent-pane-theme/words';
 import type { Candidate, Theme } from './resolve.js';
 import { statOf } from './safe_open.js';
 import { clean, cleanBody } from './sanitize.js';

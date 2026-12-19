@@ -506,7 +506,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `no hooks · <reason>`, `⚠ hooks refused: <reason>` | this copy is one `hooks install` refuses (writable by its group or others, owned by another user, inside a git work tree), so nothing is offered; `agent-pane hooks install` says it in full, with the fix. Before you apply that fix, make sure you are the one who changed it |
 | `no hooks` | the same as `hooks: off`, in a view that was given no hook state to offer from |
 | `hooks not installed: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
-| `hooks outdated: …` | the entry is in an older format and still runs |
+| `hooks outdated: …` | the entry is in an older format and still runs. An entry from before the theme package that no longer matches this install reads `version changed · h re-pins hooks` instead, since it runs nothing |
 | `n themes overridden` | see [Themes](#themes) |
 | `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
 | `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, and its version did not change, so the hooks do nothing and no re-pin is offered: find out what changed it (see [Upgrade](#upgrade)) |
@@ -643,8 +643,9 @@ entry runs:
 - It runs under `env -i`, with only `HOME`, so a project's `env` setting (a `NODE_OPTIONS` that
   loads a file) never reaches the hook, and its output goes to `/dev/null`.
 - The entry carries a short check of its own, in `settings.json`, that hashes the package's
-  `package.json` and every `.js` under `dist`, and runs `dist/cli.js` only when the hash is the one
-  install recorded. A write to the global install makes the hook do nothing, and the view says so.
+  `package.json` and every `.js` under `dist`, then the same files of the theme package it depends on,
+  read only from inside this package's own `node_modules`, and runs `dist/cli.js` only when the hash is
+  the one install recorded. A write to the global install makes the hook do nothing, and the view says so.
   A removed package does nothing too, and exits 0.
 - It records a digest of the `node` file that ran install, checked by the view, not at every prompt.
   On a node built with a shared library, as Homebrew's is, that file is a small launcher and the
@@ -794,11 +795,13 @@ and the agent's. The glyph is the name's first letter (`2fa-auditor` draws `f`),
 overwrites; if the write fails, it removes the file it made. A file that isn't JSON gets one more line
 from `validate`: empty, not UTF-8, or the parser's message.
 
-The validator is also importable, with types:
+The validator is its own package, `@uluops/agent-pane-theme`, which this one depends on and pins exactly;
+it holds the theme schema, the colour maths, the width count, the hidden-character table and the pane's
+reserved words, so the pane, the sprite studio and the registry run one copy. Import it from there:
 
 ```js
 import { readFileSync } from 'node:fs';
-import { validateTheme } from '@uluops/agent-pane/validate';
+import { validateTheme } from '@uluops/agent-pane-theme';
 
 const problems = validateTheme(JSON.parse(readFileSync('my-reviewer.json', 'utf8')));
 const loads = problems.every(({ rule }) => rule === 'fence'); // no problem but `fence` means it loads
@@ -808,9 +811,9 @@ for (const { rule, at, detail } of problems) console.log(rule, at, detail);
 Each problem has a `rule` (`schema`, `legend`, `glyph`, `data-only`, `status word`, `legibility` or
 `fence`), `at`, a JSON pointer into the file, and `detail`; a `fence` problem also has a `kind`
 (`pane word`, `number` or `pane mark`). Both `at` and `detail` can carry the file's own
-keys, so clean them before showing them to anyone else. The module also exports the contrast helpers
-`validate` prints its summary from (`contrast`, `floorOf`, `FLOOR`, `DEPTHS`, `hexAt`, `xterm256`) and
-`toneProblems`, the same floor checked on the package's own state colours.
+keys, so clean them before showing them to anyone else. The contrast helpers `validate` prints its summary
+from (`contrast`, `FLOOR`, `DEPTHS`, `hexAt`, `xterm256`) are that package's `/colour` subpath; its
+README lists every export.
 
 Themes load once, when `follow` starts. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
@@ -913,15 +916,15 @@ asked for. An agent whose only responses are Claude Code's own `<synthetic>` (AP
 | Schema | `$id` | Describes |
 |---|---|---|
 | `schemas/event-0.3.schema.json` | `https://uluops.ai/schemas/agent-pane/event/0.3.json` | the normalized event stream |
-| `schemas/theme-0.3.schema.json` | `https://uluops.ai/schemas/agent-pane/theme/0.3.json` | a theme (data only) |
 | `schemas/layout-0.2.schema.json` | `https://uluops.ai/schemas/agent-pane/layout/0.2.json` | a layout |
 
 The event schema states each field's sensitivity class in its description: `id`, `label` (cleaned
 and length-capped) or `path` (relative to the agent's working folder). Prompts, tool input and output,
 report bodies and Bash commands never appear in an event.
 
-All three are drafts. Themes freeze at the public release, not before. These files are the only
-copy: the design spec's prototypes read them, and an edit to a contract starts here.
+Both are drafts. These files are the only copy: the design spec's prototypes read them, and an edit to a
+contract starts here. The theme schema (`https://uluops.ai/schemas/agent-pane/theme/0.3.json`) is
+`@uluops/agent-pane-theme`'s, with the validator; themes freeze at the public release, not before.
 
 ## Develop
 
@@ -974,8 +977,11 @@ also writes the plugin's version into `plugin/.claude-plugin/plugin.json`, deriv
 update` compares versions, not commits, so a plugin change at an unchanged version reaches nobody who
 installed it.
 `build:plugin` derives what it copies by walking imports, and refuses, copying nothing, when the
-closure imports anything but its own files, holds an `import()`, or names a global the hooks runtime
-lacks (`Buffer`, `process`, `console`, `setTimeout`). A global read through `globalThis` is not caught.
+closure imports anything but its own files and `@uluops/agent-pane-theme`, holds an `import()`, or names a
+global the hooks runtime lacks (`Buffer`, `process`, `console`, `setTimeout`). A global read through
+`globalThis` is not caught. The theme package is copied too, from this checkout's `node_modules`, into
+`plugin/hooks/core/agent-pane-theme/`, and the copied modules name it by that relative path: the hooks
+module can't install a dependency, and the subfolder keeps its `width.js` apart from the pane's `cells.js`.
 `test/plugin-closure.test.ts` holds those refusals.
 
 The engine's API types are pinned in `engine-types/`, beside `plugin/` so installers do not receive them (the declarations Claude Code 2.1.316

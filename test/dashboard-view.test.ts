@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { composeList, textOf } from '../src/compose.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { DEEP_MS, LIVE_MS, Row, listRowOf, type Found, type Settled } from '../src/dashboard_rows.js';
 import {
   doorLine,
@@ -25,8 +25,10 @@ import {
 import type { Needs } from '../src/derive.js';
 import type { TurnFacts } from '../src/ingest.js';
 import { SESSIONS_SHOWN } from '../src/sessions.js';
-import { DEPTHS, GREY, RESET, screenRows, sgr, styleOf, type HeaderSpan } from '../src/style.js';
-import { LIST_MARKS, PAINT_MARKS } from '../src/words.js';
+import { DEPTHS } from '@uluops/agent-pane-theme/colour';
+import { GREY, RESET, screenRows, sgr, styleOf, type HeaderSpan } from '../src/style.js';
+import { LIST_MARKS } from '../src/words.js';
+import { PAINT_MARKS } from '@uluops/agent-pane-theme/words';
 import { back, NO_DOOR, row, sheet, sid, view } from './list-fixture.js';
 
 const frame = (v: ListView, cols = 120, height = 40): ListFrame => listFrame(v, cols, height);

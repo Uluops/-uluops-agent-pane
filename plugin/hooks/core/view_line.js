@@ -1,6 +1,7 @@
 // The one line that speaks for the view: what is watched, what is wrong, what is off screen (spec §7.5).
 // The session and the worst notice come first, so a narrow terminal keeps them, and counts give way.
-import { cells, fit, fitTail } from './cells.js';
+import { cells } from './agent-pane-theme/width.js';
+import { fit, fitTail } from './cells.js';
 /** Most severe first. A kind this list doesn't know ranks last: a notice added later must not stop the line. */
 export const NOTICE_RANK = ['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'dropped', 'overridden'];
 /** Information, not a fault: it takes the slot only when nothing is wrong, and carries no ⚠, so ⚠

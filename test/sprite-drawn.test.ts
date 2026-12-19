@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { applyLayout, type HeaderNode, type Layout, type LookNode } from '../src/apply_layout.js';
 import { ARCHETYPES } from '../src/archetypes.js';
 import { composeCanvas, type PaintedPane } from '../src/compose.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { CARD_FLOOR, COLUMN_AT, H_FLOOR, ICON_BESIDE, ICON_COLUMN_AT, lookRule, spriteLines, standardHead } from '../src/open_pane.js';
 import { lookOf } from '../src/frame.js';
 import { paintPane } from '../src/paint.js';
@@ -15,7 +15,8 @@ import type { PaneView } from '../src/project.js';
 import { binding, type Candidate, type Theme } from '../src/resolve.js';
 import { BODIES, SHIPPED_THEMES } from '../src/shipped.js';
 import { iconSprite, sprite } from '../src/sprite.js';
-import { contrast, DEPTHS, FLOOR, GREY, hexAt, paletteOf, render, SPRITE_ALERT, SPRITE_INK, spriteCell, styleOf, TERMINAL, type Halves, type PanePaint, type SpriteMark } from '../src/style.js';
+import { contrast, DEPTHS, FLOOR, hexAt, TERMINAL } from '@uluops/agent-pane-theme/colour';
+import { GREY, paletteOf, render, SPRITE_ALERT, SPRITE_INK, spriteCell, styleOf, type Halves, type PanePaint, type SpriteMark } from '../src/style.js';
 
 const root = new URL('../../', import.meta.url);
 const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(path, root), 'utf8')) as T;

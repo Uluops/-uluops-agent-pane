@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyLayout, type FindingsNode, type HeaderNode, type Layout } from '../src/apply_layout.js';
 import { arrange, type Tier } from '../src/arrange.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { lookOf } from '../src/frame.js';
 import { BESIDE, CARD_FLOOR, COLUMN_AT, SPRITE_ROWS, spriteLines, STATE_RESERVE } from '../src/open_pane.js';
 import { paintPane, type Surface } from '../src/paint.js';

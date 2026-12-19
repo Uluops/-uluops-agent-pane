@@ -3,6 +3,7 @@
 // running node at `<prefix>/bin/node`, the built package at `<prefix>/lib/node_modules/@uluops/agent-pane`
 // — and run the real binary from it, because the predicate is about real paths and nothing less tests it.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
@@ -34,9 +35,9 @@ import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { hookOffer } from '../src/install_run.js';
 import { hook, readAll, takePayload } from '../src/hook.js';
-import { CHECK, commandOf, ownerGuard, OwnerRefused, repinRefused, upgradeDue, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, provenance, readSettings, Refused, serialize, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
+import { CHECK, CHECK_V2, commandOf, ownerGuard, OwnerRefused, repinRefused, upgradeDue, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, pinOfV2, provenance, readSettings, Refused, serialize, THEME_DIR, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
 import { appendSpool, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 
 const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const AGENT = 'a16c5fbf1e4addb06';
@@ -311,6 +312,13 @@ test('retention leaves a folder holding something that is not ours', () => {
 
 // --- install --------------------------------------------------------------------------------------
 
+/** D338: the theme package where npm puts a dependency of an install, inside it, and where the pin reads it. */
+function withTheme(pkg: string): void {
+  const theme = join(pkg, THEME_DIR);
+  cpSync(join(BUILT, THEME_DIR, 'dist'), join(theme, 'dist'), { recursive: true });
+  copyFileSync(join(BUILT, THEME_DIR, 'package.json'), join(theme, 'package.json'));
+}
+
 /** A real global layout: `<prefix>/bin/node` and `<prefix>/lib/node_modules/@uluops/agent-pane`. */
 function globalInstall(root: string) {
   const prefix = join(root, 'prefix');
@@ -326,6 +334,7 @@ function globalInstall(root: string) {
   }
   cpSync(join(BUILT, 'dist'), join(pkg, 'dist'), { recursive: true });
   copyFileSync(join(BUILT, 'package.json'), join(pkg, 'package.json'));
+  withTheme(pkg);
   // D295 refuses a group- or other-writable package, so the fixture can't take its modes from the umask
   // or the build: strip those bits from what it made (run #44). `node` is a hard link to the real binary
   // and is never chmodded.
@@ -529,6 +538,19 @@ test('the entry checks the pin: a matching install writes its line; one byte in 
     writeFileSync(path, bytes);
   }
   assert.equal(watch.state(), 'ok');
+  // D338: one byte in any of the theme package's dist files, or its package.json, runs nothing either.
+  const themeDist = join(w.pkg, THEME_DIR, 'dist');
+  const themeFiles = [...readdirSync(themeDist).filter((n) => n.endsWith('.js')).map((n) => join(themeDist, n)), join(w.pkg, THEME_DIR, 'package.json')];
+  assert.ok(themeFiles.length >= 6, 'the real theme package');
+  for (const path of themeFiles) {
+    const bytes = readFileSync(path);
+    appendFileSync(path, '\n');
+    fire(w, command);
+    assert.equal(spoolLines(w.home).length, before, `${path}: a changed byte ran nothing`);
+    assert.equal(watch.state(), 'refused', path);
+    writeFileSync(path, bytes);
+  }
+  assert.equal(watch.state(), 'ok');
   // `type` decides how dist loads (H4a): flipped, the old digest read ok while the hook died.
   const manifest = join(w.pkg, 'package.json');
   const original = readFileSync(manifest, 'utf8');
@@ -554,6 +576,11 @@ test('the inline check hashes what pinOf hashes: odd names, empty and binary fil
   writeFileSync(join(pkg, 'dist', '\u00e9.js'), 'caf\u00e9');
   writeFileSync(join(pkg, 'dist', 'z.js'), Buffer.from([0, 255, 0, 10, 13, 0xe2, 0x80]));
   writeFileSync(join(pkg, 'dist', 'cli.js.map'), 'not js: not hashed');
+  // D338: the theme package's files are in the pin, framed under their own path.
+  mkdirSync(join(pkg, THEME_DIR, 'dist'), { recursive: true });
+  writeFileSync(join(pkg, THEME_DIR, 'package.json'), '{"type":"module","version":"0.1.0"}\n');
+  writeFileSync(join(pkg, THEME_DIR, 'dist', 'colour.js'), 'export const x = 1;\n');
+  writeFileSync(join(pkg, THEME_DIR, 'dist', 'colour.d.ts'), 'not js: not hashed');
   const run = (pin: string) => spawnSync(process.execPath, ['--input-type=module', '-e', CHECK, pkg, pin], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
   const pin = pinOf(pkg);
   const r = run(pin);
@@ -566,6 +593,36 @@ test('the inline check hashes what pinOf hashes: odd names, empty and binary fil
   assert.equal(pinOf(pkg), pin, 'a non-js file is outside the pin');
   run(pin);
   assert.equal(existsSync(marker), true, 'and outside the check: the same pin still matches');
+  rmSync(marker);
+  // D338: a byte in the theme package moves both; the check then runs nothing.
+  appendFileSync(join(pkg, THEME_DIR, 'dist', 'colour.js'), '\n');
+  assert.notEqual(pinOf(pkg), pin, 'the theme package is in the pin');
+  run(pin);
+  assert.equal(existsSync(marker), false, 'and in the check');
+  run(pinOf(pkg));
+  assert.equal(existsSync(marker), true, 'the check and pinOf agree over the theme package too');
+});
+
+test('D338: the theme package is read only inside the pane: absent there, a hoisted copy does not pass, and the watch says dead', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const command = ourCommand(w.settings);
+  const watch = new HookWatch(w.settings);
+  assert.equal(watch.state(), 'ok');
+  assert.equal(fire(w, command).status, 0);
+  const ran = spoolLines(w.home).length;
+  assert.equal(ran, 1, 'the control: installed whole, it runs');
+  const local = join(w.pkg, THEME_DIR);
+  // A copy where npm would hoist it, beside the pane in the global folder: never read.
+  const hoisted = join(dirname(w.pkg), 'agent-pane-theme');
+  cpSync(local, hoisted, { recursive: true });
+  rmSync(local, { recursive: true });
+  assert.equal(fire(w, command).status, 0);
+  assert.equal(spoolLines(w.home).length, ran, 'absent inside the package: the check runs nothing, whatever is hoisted');
+  assert.throws(() => pinOf(w.pkg), (e: NodeJS.ErrnoException) => e.code === 'ENOENT', 'a pin failure, not a skip');
+  assert.equal(watch.state(), 'dead');
+  const again = w.run(['hooks', 'install']);
+  assert.equal(again.status, 2, 'install refuses to pin a package without it');
 });
 
 test('the check is literal inside single quotes: no quote, dollar, backtick or newline (D150)', () => {
@@ -793,6 +850,14 @@ test('provenance: D295 refuses foreign_owner and shared_writable, naming node or
   assert.equal(outcome(faking({ [join(g.pkg, 'dist')]: { mode: 0o040777 } })), 'shared_writable/package', 'dist itself is walked');
   assert.equal(outcome(faking({ [g.pkg]: { uid: uid + 1 } })), 'foreign_owner/package', 'the package folder is walked');
   assert.equal(outcome(faking({ [join(g.pkg, 'dist', sibling)]: { uid: uid + 1 } })), 'foreign_owner/package', 'every dist/*.js, not only cli.js');
+  // D338: the theme package the hook also runs, and every folder on its path inside the package.
+  const theme = join(g.pkg, THEME_DIR);
+  const themeJs = readdirSync(join(theme, 'dist')).find((name) => name.endsWith('.js'))!;
+  for (const path of [join(g.pkg, 'node_modules'), join(g.pkg, 'node_modules', '@uluops'), theme, join(theme, 'dist')]) {
+    assert.equal(outcome(faking({ [path]: { mode: 0o040777 } })), 'shared_writable/package', path);
+  }
+  assert.equal(outcome(faking({ [join(theme, 'package.json')]: { uid: uid + 1 } })), 'foreign_owner/package', "the theme's package.json");
+  assert.equal(outcome(faking({ [join(theme, 'dist', themeJs)]: { uid: uid + 1 } })), 'foreign_owner/package', "the theme's dist/*.js");
   // A foreign owner anywhere outranks a writable bit earlier in the walk: chmod can't help with someone else's file.
   assert.equal(outcome(faking({ [node]: { mode: 0o100775 }, [g.cli]: { uid: uid + 1 } })), 'foreign_owner/package');
   // A file that is not `.js` in dist is not what the hook runs.
@@ -992,6 +1057,7 @@ test('the target is fenced too: a node or package inside any git work tree is re
   mkdirSync(local, { recursive: true });
   cpSync(join(BUILT, 'dist'), join(local, 'dist'), { recursive: true });
   copyFileSync(join(BUILT, 'package.json'), join(local, 'package.json'));
+  withTheme(local);
   const notGlobal = spawnSync(w.node, [join(local, 'dist', 'cli.js'), 'hooks', 'install'], { cwd: w.home, env: w.env, encoding: 'utf8' });
   assert.equal(notGlobal.status, 2);
   assert.match(notGlobal.stderr, /not the running node's own global install; install the package with that node's npm \(npm install -g\), then run that copy/);
@@ -1033,6 +1099,76 @@ test('the watch: none, ok, then drift on a changed package byte, a changed mode,
 });
 
 /** The `/1` format, as the first release wrote it (D154). Built by hand, not by `commandOf`, so it stays the old shape. */
+/** The `/2` pin computed here, not by `install.ts`: the pane's `package.json`, then `dist/*.js`, framed as D150 frames them. */
+function v2Pin(pkg: string): string {
+  const hash = createHash('sha256');
+  const add = (name: string) => {
+    const bytes = readFileSync(join(pkg, name));
+    hash.update(`${name}\0${bytes.length}\0`);
+    hash.update(bytes);
+  };
+  add('package.json');
+  for (const name of readdirSync(join(pkg, 'dist')).sort()) if (name.endsWith('.js')) add(`dist/${name}`);
+  return hash.digest('hex');
+}
+
+/** A `/2` entry as a pre-F2 install wrote it: the `/2` check, its mark, and a signature carrying `pin`. */
+function v2Command(t: { node: string; script: string; packageDir: string }, pin: string, ver?: string): string {
+  const sig = { ...signatureOf(t, undefined, pinOfV2), pin, ...(ver === undefined ? {} : { ver }) };
+  const now = commandOf(t, sig);
+  assert.ok(now.includes(CHECK) && now.includes(' # agent-pane-hook/3 '));
+  return now.replace(CHECK, () => CHECK_V2).replace(' # agent-pane-hook/3 ', ' # agent-pane-hook/2 ');
+}
+
+test('D338 (amended): a /2 entry whose own check still passes runs, and reads outdated, not ok and not drift', () => {
+  const w = world();
+  const t = { node: w.node, script: w.cli, packageDir: w.pkg };
+  assert.equal(pinOfV2(w.pkg), v2Pin(w.pkg), 'pinOfV2 is the /2 check\'s digest');
+  writeFileSync(w.settings, serialize(withOurs({}, v2Command(t, v2Pin(w.pkg)))));
+  assert.equal(new HookWatch(w.settings).state(), 'outdated');
+  assert.equal(fire(w, ourCommand(w.settings)).status, 0);
+  assert.equal(spoolLines(w.home).length, 1, 'the /2 check passes, so the hook runs');
+  // An older install that predates the theme package: still outdated, not dead.
+  rmSync(join(w.pkg, 'node_modules'), { recursive: true });
+  assert.equal(new HookWatch(w.settings).state(), 'outdated', 'no theme package is needed to run a /2 entry');
+});
+
+test('D338 (amended): a /2 entry whose own check no longer passes runs nothing, reads refused, and is offered the re-pin', () => {
+  const w = world();
+  const t = { node: w.node, script: w.cli, packageDir: w.pkg };
+  const old = v2Pin(w.pkg);
+  // The global install moved on since the /2 entry was written: its own digest no longer matches.
+  appendFileSync(join(w.pkg, 'dist', 'spool.js'), '\n// a newer build\n');
+  writeFileSync(w.settings, serialize(withOurs({}, v2Command(t, old, '0.0.0+b72fa08.0123456789ab'))));
+  const watch = new HookWatch(w.settings);
+  assert.equal(watch.state(), 'refused', 'not outdated: the hook runs nothing');
+  assert.equal(fire(w, ourCommand(w.settings)).status, 0);
+  assert.equal(spoolLines(w.home).length, 0, 'and it really runs nothing');
+  const settings = settingsOf(w.settings);
+  assert.equal(upgradeDue(settings, t, versionOf(w.pkg)), '0.0.0+b72fa08.0123456789ab', 'the re-pin is offered');
+  assert.equal(repinRefused(settings, signatureOf(t)), false, 'a /2 pin is never compared with a /3 one');
+  // At this very version too, where a /3 entry with another pin is refused: the /2 digest is another function.
+  const sameVer = withOurs({}, v2Command(t, old));
+  assert.equal(repinRefused(sameVer, signatureOf(t)), false, 'not even at the same version');
+  const again = w.run(['hooks', 'install']);
+  assert.equal(again.status, 0, again.stderr);
+  assert.ok(ourCommand(w.settings).includes(' # agent-pane-hook/3 '), 'install replaces it');
+  assert.equal(new HookWatch(w.settings).state(), 'ok');
+});
+
+test('D338 (amended): /2 and /3 entries side by side, or a /2 edited out of shape, read as drift', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const t = { node: w.node, script: w.cli, packageDir: w.pkg };
+  const three = settingsOf(w.settings);
+  const two = withOurs({}, v2Command(t, v2Pin(w.pkg))) as { hooks: Record<string, unknown> };
+  writeFileSync(w.settings, serialize({ hooks: { PermissionRequest: three.hooks['PermissionRequest'], SessionEnd: two.hooks['SessionEnd'] } }));
+  assert.equal(new HookWatch(w.settings).state(), 'drift', 'one format per install');
+  const edited = v2Command(t, v2Pin(w.pkg)).replace(/(-e '[^']*' "[^"]+" )[0-9a-f]{64}/, `$1${'0'.repeat(64)}`);
+  writeFileSync(w.settings, serialize(withOurs({}, edited)));
+  assert.equal(new HookWatch(w.settings).state(), 'drift', 'the pin argument is not the pin recorded');
+});
+
 function legacyCommand(t: { node: string; script: string; packageDir: string }): string {
   const digests = `pkg=${'a'.repeat(64)} node=${'b'.repeat(64)} uid=501 smode=755 nmode=755`;
   return `[ -f "${t.script}" ] && "${t.node}" "${t.script}" hook; exit 0 # agent-pane-hook/1 ${digests}`;
@@ -1049,7 +1185,7 @@ test('a /1 entry reads outdated, not drift; install replaces it, uninstall remov
   for (const event of ['PermissionRequest', 'SessionEnd']) {
     const ours = settingsOf(w.settings).hooks[event].filter(isOurs);
     assert.equal(ours.length, 1, event);
-    assert.ok(ours[0].hooks[0].command.includes(' # agent-pane-hook/2 '), event);
+    assert.ok(ours[0].hooks[0].command.includes(' # agent-pane-hook/3 '), event);
     assert.ok(!ours[0].hooks[0].command.includes('agent-pane-hook/1'), event);
   }
   assert.equal(watch.state(), 'ok');
@@ -1172,7 +1308,9 @@ test('a FIFO at the recorded node path, or the recorded script, is drift, and an
   const real = signatureOf(t);
   const settings = join(root, 'settings.json');
   writeFileSync(settings, serialize(withOurs({}, commandOf(t, real))));
-  assert.equal(stateWithin(settings).state, 'ok', 'the control: the same settings, nothing swapped, reads ok');
+  // The control hashes the whole node binary in a fresh process, which under a loaded machine (the mutant runner's
+  // parallel suites) can pass 3 s; its budget is its own. The FIFO cases keep 3 s: answering at once is their point.
+  assert.equal(stateWithin(settings, 30_000).state, 'ok', 'the control: the same settings, nothing swapped, reads ok');
   const saved = `${g.node}.real`;
   renameSync(g.node, saved);
   execFileSync('mkfifo', [g.node]);
@@ -1232,6 +1370,8 @@ test('packageKey refuses the root, the home folder and a dist of thousands: a wa
   const pkg = join(tmp('big'), 'pkg');
   mkdirSync(join(pkg, 'dist'), { recursive: true });
   writeFileSync(join(pkg, 'package.json'), '{"version":"1.0.0"}');
+  mkdirSync(join(pkg, THEME_DIR, 'dist'), { recursive: true });
+  writeFileSync(join(pkg, THEME_DIR, 'package.json'), '{"version":"0.1.0"}');
   for (let n = 0; n < PACKAGE_ENTRY_CAP; n += 1) writeFileSync(join(pkg, 'dist', `f${n}.js`), '');
   assert.equal(typeof packageKey(pkg), 'string', 'at the cap it still walks');
   assert.equal(typeof pinOf(pkg), 'string');
@@ -1345,6 +1485,7 @@ function brokenCli(without: string, home: string = tmp('broken-home')) {
   mkdirSync(join(root, 'dist'));
   cpSync(join(BUILT, 'dist'), join(root, 'dist'), { recursive: true });
   copyFileSync(join(BUILT, 'package.json'), join(root, 'package.json'));
+  withTheme(root);
   unlinkSync(join(root, 'dist', without));
   return (...args: string[]) => spawnSync(process.execPath, [join(root, 'dist', 'cli.js'), ...args], { encoding: 'utf8', input: '{}', env: { PATH: '/usr/bin:/bin', HOME: home } });
 }

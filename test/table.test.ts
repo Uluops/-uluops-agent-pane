@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { layoutBody, share, split } from '../src/table.js';
 
 // D176 (Alex 2026-11-13): a report's pipe tables laid out to the pane, from the three he showed.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import { foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
 import { frame, lookOf, type Looks, type Status } from '../src/frame.js';

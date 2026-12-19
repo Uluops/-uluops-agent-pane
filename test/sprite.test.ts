@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { bodyRole, iconSmall, iconSprite, sprite, type Emblem, type Icon } from '../src/sprite.js';
 
 const root = new URL('../../', import.meta.url);

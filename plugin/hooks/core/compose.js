@@ -1,4 +1,5 @@
-import { cells, fit } from './cells.js';
+import { cells } from './agent-pane-theme/width.js';
+import { fit } from './cells.js';
 import { clean } from './sanitize.js';
 /** What a pane has inside its border, for `paint`. A strip gives two cells to the cursor mark. */
 export function inner({ w, h }) {

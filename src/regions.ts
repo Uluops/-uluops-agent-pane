@@ -14,12 +14,13 @@ import {
   type ReportNode,
   type TokenNode,
 } from './apply_layout.js';
-import { cells, DURATION_CELLS, fit, fitTail } from './cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
+import { DURATION_CELLS, fit, fitTail } from './cells.js';
 import { stripCells, type KeyPart, type Scale, type StripSpan } from './recorder.js';
 import { clean } from './sanitize.js';
 import type { Span, SpanRole, StyledLine } from './style.js';
 import { layoutBody } from './table.js';
-import { COUNT_WORDS, SOURCE_UNKNOWN, SOURCE_WORDS } from './words.js';
+import { COUNT_WORDS, SOURCE_UNKNOWN, SOURCE_WORDS } from '@uluops/agent-pane-theme/words';
 
 export const GAP = '  ';
 export const TITLE_FLOOR = 8;

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyLayout, type Layout, type PaneTree, type RecorderNode } from '../src/apply_layout.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { composeCanvas, textOf, type PaintedPane } from '../src/compose.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import type { Bucket, FileOp, ToolClass } from '../src/fold.js';

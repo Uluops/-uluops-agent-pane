@@ -10,7 +10,7 @@
 // that take a role (recorder spec §7.2, §7.6); `compose` gives every other cell its pane's role (§7.3),
 // so `paint` imports types only.
 import type { CountersNode, FindingsNode, HeaderNode, PaneTree, RecorderNode, RegionNode, TokenNode } from './apply_layout.js';
-import { cells } from './cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { CARD_TIER, cardHead, H_TIER, lookRule, openHead, reportPart, STANDARD_TIER, standardHead, underBand } from './open_pane.js';
 import {
   ACTION_FLOOR,

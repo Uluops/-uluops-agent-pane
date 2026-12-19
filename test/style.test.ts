@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import type { Tone } from '../src/apply_layout.js';
 import { readFileSync } from 'node:fs';
 import { ARCHETYPES } from '../src/tty.js';
-import { ANSI16, colourOf, depthOf, GREY as GREY_COLOUR, FLOOR, LIGHT, paletteOf, render, RESET, screenRows, sgr, STATE_STYLE, styleOf, TERMINAL, type CellMark, type Colour, type Depth, type Mark } from '../src/style.js';
+import { ANSI16, colourOf, FLOOR, LIGHT, TERMINAL, type Colour } from '@uluops/agent-pane-theme/colour';
+import { depthOf, GREY as GREY_COLOUR, paletteOf, render, RESET, screenRows, sgr, STATE_STYLE, styleOf, type CellMark, type Depth, type Mark } from '../src/style.js';
 
 const TONES = Object.keys(STATE_STYLE) as Tone[];
 const DEPTHS: Exclude<Depth, 'none'>[] = ['truecolor', 'ansi256', 'ansi16'];
@@ -183,14 +184,16 @@ test('paletteOf returns null for a theme with no palette of five role objects, a
   assert.equal(paletteOf(withPalette({ ...DARK, accent: unwritten }))?.accent.ansi256, 179);
 });
 
-test("e7: paletteOf's floor and its light line are the shared constants, with no number of its own", () => {
+test("e7: paletteOf's floor and its light line are the theme package's rules, with no number of its own", () => {
   const source = readFileSync(new URL('../../src/style.ts', import.meta.url), 'utf8');
   const start = source.indexOf('export function paletteOf(');
   const body = source.slice(start, source.indexOf('\n}\n', start)).replace(/\/\/.*$/gm, '');
   assert.ok(start >= 0 && body.length > 200, 'the body was found');
-  assert.match(body, /FLOOR\.accent/);
-  assert.match(body, /\bLIGHT\b/);
-  assert.match(body, /\bTERMINAL\b/);
+  // D336: D243's drop and D238's light ground are the theme package's `accentOnTerminal` and `isLight`, so each
+  // rule exists once; `paletteOf` calls them and measures nothing itself.
+  assert.match(body, /\baccentOnTerminal\(accent\)/);
+  assert.match(body, /\bisLight\(ground\)/);
+  for (const own of ['FLOOR', 'LIGHT', 'TERMINAL', 'contrast', 'luminance']) assert.doesNotMatch(body, new RegExp(`\\b${own}\\b`), own);
   // A number literal here would be a second floor, a second line or a second terminal: changing the
   // constant would then move validate's floor and not the drop. `ansi256` is a name, not a literal.
   assert.deepEqual(body.match(/(?<![\w.$#])\d+(?:\.\d+)?(?![\w])/g) ?? [], []);

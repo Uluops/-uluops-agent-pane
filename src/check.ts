@@ -7,7 +7,9 @@
 import { lstatSync, readdirSync, statSync, type BigIntStats } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { clean } from './sanitize.js';
-import { DEPTHS, FLOOR, LIGHT, luminance, paletteOf, TERMINAL } from './style.js';
+import type { Problem } from '@uluops/agent-pane-theme';
+import { contrast, DEPTHS, FLOOR, hexAt, LIGHT, luminance, TERMINAL } from '@uluops/agent-pane-theme/colour';
+import { paletteOf, STATE_STYLE } from './style.js';
 import { checkFile, loadThemes, type Checked } from './themes.js';
 import type { Candidate, Theme } from './resolve.js';
 import { PROFILES } from './shipped.js';
@@ -212,4 +214,23 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
  *  `validate` gives, the folder's rules included: a valid file is not enough. */
 export function loadedTheme(report: CheckReport): Theme | undefined {
   return report.loads && report.checked !== undefined && 'theme' in report.checked ? report.checked.theme : undefined;
+}
+
+/**
+ * The package's own state colours against the contrast floor (§8.8): each tone's ink must clear `FLOOR.ink`
+ * on its ground at every depth. It reads no theme; a theme cannot change these colours. Moved here from
+ * `validate.ts` when the validator moved to `@uluops/agent-pane-theme` (D336): it reads the pane's
+ * `STATE_STYLE`, so it stays with the pane, and this module is neither a stage nor in the plugin's copy.
+ *
+ * @returns A `legibility` problem for each tone and depth under `FLOOR.ink`. Empty in a sound build.
+ */
+export function toneProblems(): Problem[] {
+  const out: Problem[] = [];
+  for (const [tone, { fg, bg }] of Object.entries(STATE_STYLE)) {
+    for (const depth of DEPTHS) {
+      const ratio = fg === undefined || bg === undefined ? 0 : contrast(hexAt(fg, depth), hexAt(bg, depth));
+      if (!(ratio >= FLOOR.ink)) out.push({ rule: 'legibility', at: `tone/${tone}`, detail: `${ratio.toFixed(2)}:1 at ${depth}, needs ${FLOOR.ink}:1` });
+    }
+  }
+  return out;
 }

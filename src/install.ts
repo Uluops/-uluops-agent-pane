@@ -35,14 +35,24 @@ import { hookFailures, panesRoot, type HookFailures } from './spool.js';
 export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
 const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
 /** The ownership signature: in the command, after `exit 0`, so the shell reads it as a comment. */
-const MARK = ' # agent-pane-hook/2 ';
-/** D154: the previous format. Still ours (install replaces it, uninstall removes it); the watch reads it as `outdated`. */
+const MARK = ' # agent-pane-hook/3 ';
+/** D154: the first format. Still ours (install replaces it, uninstall removes it); the watch reads it as `outdated`. */
 const LEGACY_MARK = ' # agent-pane-hook/1 ';
-const SIGNATURE = / # agent-pane-hook\/2 pin=([0-9a-f]{64}) node=([0-9a-f]{64}) uid=(\d+) smode=([0-7]+) nmode=([0-7]+) ver=([0-9A-Za-z.+-]{1,64})$/;
+/** D338 (amended 2026-12-18): the second format, whose check covered only the pane's own files. Still ours; the watch
+ *  verifies it by its own rule, `outdated` while that still passes, `refused` once it can't. */
+const MARK_V2 = ' # agent-pane-hook/2 ';
+const SIGNATURE_V2 = / # agent-pane-hook\/2 pin=([0-9a-f]{64}) node=([0-9a-f]{64}) uid=(\d+) smode=([0-7]+) nmode=([0-7]+) ver=([0-9A-Za-z.+-]{1,64})$/;
+const SIGNATURE = / # agent-pane-hook\/3 pin=([0-9a-f]{64}) node=([0-9a-f]{64}) uid=(\d+) smode=([0-7]+) nmode=([0-7]+) ver=([0-9A-Za-z.+-]{1,64})$/;
 /** `package.json`'s `version`, as the signature may carry it: nothing a shell comment could end on. */
 const VERSION = /^[0-9A-Za-z.+-]{1,64}$/;
 /** Inside double quotes these are literal. Anything else, `$`, a backtick, `"`, `\`, `!`, a newline, is refused. */
 const SAFE_PATH = /^[A-Za-z0-9 _./@+,:=~-]+$/;
+/**
+ * D338: the theme package the hook also runs, at the one path every check reads: inside the pane's own folder,
+ * resolved from the pane's location, never from `cwd`. A copy anywhere else (hoisted, global) is never read, so
+ * it can't satisfy the pin; absent here is a pin failure, not a skip.
+ */
+export const THEME_DIR = 'node_modules/@uluops/agent-pane-theme';
 
 export type ProvenanceRefusal =
   | 'node_unresolved' // the running node's real path can't be read
@@ -162,7 +172,7 @@ export const ownerGuard: SignGuard = (fd, member) => {
 
 /**
  * D295: every path the hook runs, `node` and the package's `package.json` and `dist/*.js` with the folders
- * that hold them, passes `ownerRefusal`. This is not §5.2's rejected "writable by a sandboxed agent": that
+ * that hold them, and the theme package's the same way (D338), passes `ownerRefusal`. This is not §5.2's rejected "writable by a sandboxed agent": that
  * writer is the same uid, which mode bits can't tell apart; another uid is exactly what they express. No
  * parent folder is walked: only root can give a file to another user, so whatever another user plants is
  * theirs and fails here. A package swapped in after install no longer matches D150's pin; a swapped `node`
@@ -171,13 +181,18 @@ export const ownerGuard: SignGuard = (fd, member) => {
  * past `PACKAGE_ENTRY_CAP` entries, so is `dist`.
  */
 function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly refusal: OwnerRefusal; readonly member: OwnerMember } | undefined {
-  const dist = join(pkg, 'dist');
-  const paths: [string, OwnerMember][] = [node, pkg, join(pkg, 'package.json'), dist].map((path) => [path, path === node ? 'node' : 'package']);
-  try {
-    const names = readdirSync(dist);
-    if (names.length <= PACKAGE_ENTRY_CAP) for (const name of names) if (name.endsWith('.js')) paths.push([join(dist, name), 'package']);
-  } catch {
-    // AUDIT-OK(no_empty_catch): signing reads `dist` again (`pinOf`) and refuses what it can't.
+  const theme = join(pkg, THEME_DIR);
+  // D338: the folders on the theme package's path too, so no other user can swap a folder for one of theirs.
+  const folders = [pkg, join(pkg, 'node_modules'), join(pkg, 'node_modules', '@uluops'), theme];
+  const paths: [string, OwnerMember][] = [[node, 'node'], ...[...folders, join(pkg, 'package.json'), join(theme, 'package.json')].map((path): [string, OwnerMember] => [path, 'package'])];
+  for (const dist of [join(pkg, 'dist'), join(theme, 'dist')]) {
+    paths.push([dist, 'package']);
+    try {
+      const names = readdirSync(dist);
+      if (names.length <= PACKAGE_ENTRY_CAP) for (const name of names) if (name.endsWith('.js')) paths.push([join(dist, name), 'package']);
+    } catch {
+      // AUDIT-OK(no_empty_catch): signing reads `dist` again (`pinOf`) and refuses what it can't.
+    }
   }
   const found: { readonly refusal: OwnerRefusal; readonly member: OwnerMember }[] = [];
   for (const [path, member] of paths) {
@@ -268,11 +283,21 @@ function statRegular(path: string): Stats {
 /**
  * D150: the pin the entry checks before it runs anything. sha256 over `package.json`, then every `.js`
  * directly under `dist` in sorted order, each framed as `name\0<byteLength>\0<bytes>` (`dist/` is flat:
- * 32 files). `package.json` is in it because its `type` decides how `dist` loads: a flip killed the hook
+ * 32 files), then the same for the theme package at {@link THEME_DIR}, its names prefixed with that path (D338).
+ * The hook runs that package's code too, so its pin answers for it. `package.json` is in it because its `type` decides how `dist` loads: a flip killed the hook
  * while the old digest read `ok` (falsification H4a). The inline `CHECK` below recomputes exactly this;
  * a test runs the real entry against it. Read through `safeOpen`, so a link or a FIFO is `Refused`.
  */
 export function pinOf(packageDir: string, guard?: SignGuard): string {
+  return pinOver(packageDir, ['', `${THEME_DIR}/`], guard);
+}
+
+/** D338 (amended): the `/2` pin, the pane's own `package.json` and `dist` only, which a `/2` entry's check computes. */
+export function pinOfV2(packageDir: string): string {
+  return pinOver(packageDir, ['']);
+}
+
+function pinOver(packageDir: string, roots: readonly string[], guard?: SignGuard): string {
   const hash = createHash('sha256');
   const add = (name: string, path: string): void => {
     const fd = openRegular(path);
@@ -285,10 +310,13 @@ export function pinOf(packageDir: string, guard?: SignGuard): string {
       closeQuietly(fd);
     }
   };
-  add('package.json', join(packageDir, 'package.json'));
-  const names = readdirSync(join(packageDir, 'dist')).sort();
-  if (names.length > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
-  for (const name of names) if (name.endsWith('.js')) add(`dist/${name}`, join(packageDir, 'dist', name));
+  const addDist = (root: string): void => {
+    add(`${root}package.json`, join(packageDir, root, 'package.json'));
+    const names = readdirSync(join(packageDir, root, 'dist')).sort();
+    if (names.length > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
+    for (const name of names) if (name.endsWith('.js')) add(`${root}dist/${name}`, join(packageDir, root, 'dist', name));
+  };
+  for (const root of roots) addDist(root);
   return hash.digest('hex');
 }
 
@@ -355,10 +383,10 @@ export interface Signature {
 const mode = (stat: Stats) => stat.mode & 0o7777;
 
 /** `guard` is `ownerGuard` from `hooks install` (D295, M1); the watch signs without one. */
-export function signatureOf(target: Target, guard?: SignGuard): Signature {
+export function signatureOf(target: Target, guard?: SignGuard, pin: (packageDir: string, guard?: SignGuard) => string = pinOf): Signature {
   const script = statRegular(target.script);
   return {
-    pin: pinOf(target.packageDir, guard),
+    pin: pin(target.packageDir, guard),
     node: fileDigest(target.node, guard && ((fd) => guard(fd, 'node'))),
     uid: script.uid,
     smode: mode(script),
@@ -378,14 +406,17 @@ const ENV = '/usr/bin/env -i HOME="$HOME"';
 /**
  * D150: the module the entry runs with `node --input-type=module -e`. It lives in `settings.json`, not in
  * `dist`, so a write to `npm root -g` can't change what checks it. `node -e` leaves the first argument at
- * `process.argv[1]`: the package folder, then the pin install computed. It hashes what `pinOf` hashes and
+ * `process.argv[1]`: the package folder, then the pin install computed. It hashes what `pinOf` hashes, the
+ * theme package at {@link THEME_DIR} included (D338; a test holds the literal path to the constant), and
  * imports `dist/cli.js` as `hook` only when the two are equal; any failure is silent, and leaves no
  * hook-failed marker, since nothing that writes one has loaded yet (ship run #26). The watch sees what
  * repeats (a changed pin reads `refused`, a moved `node` `drift`); a passing read error goes unseen. One line, and no
  * single quote, `$` or backtick, so it is literal inside the entry's single quotes (a test asserts it).
  * macOS's `shasum` is Perl, which a project's `PERL5OPT` could reach; node under `env -i` reads nothing.
  */
-export const CHECK = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l}from"node:fs";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)};f("package.json");for(const n of l(d+"/dist").sort())if(n.endsWith(".js"))f("dist/"+n);if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{}`;
+export const CHECK = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l}from"node:fs";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)},g=t=>{f(t+"package.json");for(const n of l(d+"/"+t+"dist").sort())if(n.endsWith(".js"))f(t+"dist/"+n)};g("");g("node_modules/@uluops/agent-pane-theme/");if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{}`;
+/** D338 (amended): the `/2` entry's check, kept verbatim so a `/2` entry still parses (`ENTRY_V2`). Never written. */
+export const CHECK_V2 = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l}from"node:fs";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)};f("package.json");for(const n of l(d+"/dist").sort())if(n.endsWith(".js"))f("dist/"+n);if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{}`;
 
 /** The spec's entry (§5.2): absolute paths, an empty environment, the pin checked, no output, then the signature. */
 export function commandOf(target: Target, sig: Signature): string {
@@ -397,26 +428,31 @@ export function commandOf(target: Target, sig: Signature): string {
 export interface Parsed {
   /** An entry in the `/1` format (D154): ours, and out of date. Its other fields are empty. */
   readonly legacy?: true;
+  /** An entry in the `/2` format (D338, amended): ours, parsed whole, its pin the `/2` pin (`pinOfV2`). */
+  readonly v2?: true;
   readonly node: string;
   readonly script: string;
   readonly signature: Signature;
 }
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const ENTRY = new RegExp(
-  `^${escaped(ENV)} "([^"]+)" --input-type=module -e '${escaped(CHECK)}' "([^"]+)" ([0-9a-f]{64}) >/dev/null 2>&1; exit 0 # `,
-);
+const entryOf = (check: string): RegExp =>
+  new RegExp(`^${escaped(ENV)} "([^"]+)" --input-type=module -e '${escaped(check)}' "([^"]+)" ([0-9a-f]{64}) >/dev/null 2>&1; exit 0 # `);
+const ENTRY = entryOf(CHECK);
+const ENTRY_V2 = entryOf(CHECK_V2);
 
 /** Reads one of our commands back. Undefined for anyone else's, or one of ours edited out of shape. */
 export function parseCommand(command: string): Parsed | undefined {
-  const entry = ENTRY.exec(command);
-  const sig = SIGNATURE.exec(command);
+  const v2 = command.includes(MARK_V2);
+  const entry = (v2 ? ENTRY_V2 : ENTRY).exec(command);
+  const sig = (v2 ? SIGNATURE_V2 : SIGNATURE).exec(command);
   if (entry === null || sig === null) return undefined;
   // Every group in both patterns is mandatory, so the defaults never apply: they type the tuples without a cast.
   const [, nodePath = '', root = '', pinned = ''] = entry;
   const [, pin = '', node = '', uid = '', smode = '', nmode = '', ver = ''] = sig;
   if (pinned !== pin) return undefined; // The pin argument is the pin recorded.
   return {
+    ...(v2 ? { v2: true as const } : {}),
     node: nodePath,
     script: join(root, 'dist', 'cli.js'),
     signature: { pin, node, uid: Number(uid), smode: parseInt(smode, 8), nmode: parseInt(nmode, 8), ver },
@@ -428,7 +464,7 @@ type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isOurEntry = (hook: unknown): boolean =>
-  isObject(hook) && typeof hook['command'] === 'string' && (hook['command'].includes(MARK) || hook['command'].includes(LEGACY_MARK));
+  isObject(hook) && typeof hook['command'] === 'string' && (hook['command'].includes(MARK) || hook['command'].includes(MARK_V2) || hook['command'].includes(LEGACY_MARK));
 
 /** A matcher group holds one of ours when any command in it carries the mark. */
 export function isOurs(group: unknown): boolean {
@@ -601,7 +637,7 @@ export type HookState =
   | 'ok'
   | 'dead'
   | 'drift' // `node`'s digest, owner or mode moved, or a file the watch reads is refused by `safeOpen`
-  | 'outdated' // an entry in the `/1` format (D154)
+  | 'outdated' // an entry in the `/1` format (D154), or a `/2` whose own check still passes (D338, amended)
   | 'refused'; // the package's pin no longer matches: under D150 the entry doesn't run (D151)
 
 function statKey(path: string): string | undefined {
@@ -657,12 +693,13 @@ export class HookWatch {
     const [first] = this.entries as [Parsed, ...Parsed[]];
     if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.
     if (this.entries.some((e) => e.node === '')) return 'drift'; // Ours, but not as install wrote it.
-    // Both events' entries must name the same target: an edit to one is drift on its own.
-    if (this.entries.some((e) => e.node !== first.node || e.script !== first.script || !sameSignature(e.signature, first.signature))) return 'drift';
+    // Both events' entries must name the same target, in one format: an edit to one is drift on its own.
+    if (this.entries.some((e) => e.v2 !== first.v2 || e.node !== first.node || e.script !== first.script || !sameSignature(e.signature, first.signature))) return 'drift';
     const packageDir = dirname(dirname(first.script));
     let keys: (string | undefined)[];
     try {
-      keys = [statKey(first.node), statKey(first.script), statKey(join(packageDir, 'package.json')), packageKey(packageDir)];
+      // A `/2` entry's install may predate the theme package: its key, like its pin, is the pane's own files.
+      keys = [statKey(first.node), statKey(first.script), statKey(join(packageDir, 'package.json')), packageKey(packageDir, first.v2 !== true)];
     } catch (error) {
       if (error instanceof Refused) return 'drift';
       throw error;
@@ -687,11 +724,12 @@ function sameSignature(a: Signature, b: Signature): boolean {
 }
 
 /**
- * Every `.js` stat under `dist`, so a changed file anywhere in it re-hashes. The walk is bounded: the
+ * Every `.js` stat under `dist`, and the theme package's `package.json` and `dist` (D338), so a changed file
+ * anywhere in them re-hashes. The walk is bounded: the
  * recorded script names where it starts, so `/` or the home folder, or a `dist` of thousands, is refused
  * (`Refused`, read as drift) rather than walked on every poll.
  */
-export function packageKey(packageDir: string): string | undefined {
+export function packageKey(packageDir: string, withTheme = true): string | undefined {
   if (packageDir === sep || packageDir === homedir()) throw new Refused('package_dir');
   try {
     const parts: string[] = [];
@@ -706,6 +744,13 @@ export function packageKey(packageDir: string): string | undefined {
       }
     };
     walk(join(packageDir, 'dist'));
+    // D338: the theme package's `package.json` and `dist`, so a change there re-hashes too.
+    if (withTheme) {
+      const theme = join(packageDir, THEME_DIR);
+      const json = lstatSync(join(theme, 'package.json'));
+      parts.push(`theme package.json:${json.ino}:${json.size}:${json.mtimeMs}:${json.ctimeMs}:${json.mode}`);
+      walk(join(theme, 'dist'));
+    }
     return parts.join(',');
   } catch (error) {
     if (error instanceof Refused) throw error;
@@ -715,10 +760,12 @@ export function packageKey(packageDir: string): string | undefined {
 
 function verify(entry: Parsed, packageDir: string): HookState {
   try {
-    // The pin first: a package that moved is not run at all (D150), whatever else changed.
-    if (pinOf(packageDir) !== entry.signature.pin) return 'refused';
-    const now = signatureOf({ node: entry.node, script: entry.script, packageDir });
-    return sameSignature(now, entry.signature) ? 'ok' : 'drift';
+    // The pin first: a package that moved is not run at all (D150), whatever else changed. A `/2` entry is checked
+    // by its own pin (D338, amended): while it matches, an older install still runs it, and it is `outdated`.
+    if ((entry.v2 === true ? pinOfV2(packageDir) : pinOf(packageDir)) !== entry.signature.pin) return 'refused';
+    const now = signatureOf({ node: entry.node, script: entry.script, packageDir }, undefined, entry.v2 === true ? pinOfV2 : pinOf);
+    if (!sameSignature(now, entry.signature)) return 'drift';
+    return entry.v2 === true ? 'outdated' : 'ok';
   } catch (error) {
     return error instanceof Refused ? 'drift' : 'dead';
   }
@@ -727,18 +774,19 @@ function verify(entry: Parsed, packageDir: string): HookState {
 /**
  * D150 re-pin: `hooks install` over an entry of ours whose pin is not the pin now, with the version the
  * same, is refused. Something changed the hook's code without a release; re-pinning would bless it. A
- * different version, or the same pin, is an install as usual. Entries in the `/1` format, or ones edited
+ * different version, or the same pin, is an install as usual. Entries in the `/1` or `/2` format, or ones edited
  * out of shape, carry no pin to compare.
  */
 export function repinRefused(settings: Json, now: Signature): boolean {
-  return oursIn(settings).some((e) => e.legacy !== true && e.node !== '' && e.signature.ver === now.ver && e.signature.pin !== now.pin);
+  // A `/2` pin is another digest (D338, amended): never compared with a `/3` one.
+  return oursIn(settings).some((e) => e.legacy !== true && e.v2 !== true && e.node !== '' && e.signature.ver === now.ver && e.signature.pin !== now.pin);
 }
 
 /**
  * D314 (2), the re-pin `h` offers after an upgrade: the version our entries carry, when every event has one,
  * all in the `/2` format, all naming this `target` (the same `node`, the same package), and that version is
  * not `ver`. Undefined otherwise, which leaves the entries as they are: another install's entries are a move,
- * not an upgrade, and `hooks install` does that; a `/1` entry or one edited out of shape is the watch's to
+ * not an upgrade, and `hooks install` does that; a `/1` or `/2` entry or one edited out of shape is the watch's to
  * report. An entry hand-edited but still in shape, with a consistent version, is re-pinned when `h` is pressed,
  * as `hooks install` by hand would (review run #45, L7). Stamps are digests, unordered, so "older" can only be
  * read as "not this one": a downgrade is offered too. The same version with another pin is not due: `repinRefused`
@@ -766,7 +814,7 @@ function oursIn(settings: Json): Parsed[] {
     if (ours.length === 0) continue;
     const commands = ours.flatMap((g) => ((g as Json)['hooks'] as unknown[]).filter(isObject).map((h) => h['command']));
     const only = commands.length === 1 && typeof commands[0] === 'string' ? commands[0] : undefined;
-    if (only !== undefined && only.includes(LEGACY_MARK) && !only.includes(MARK)) {
+    if (only !== undefined && only.includes(LEGACY_MARK) && !only.includes(MARK) && !only.includes(MARK_V2)) {
       found.push({ legacy: true, node: '', script: '', signature: { pin: '', node: '', uid: -1, smode: -1, nmode: -1, ver: '' } });
       continue;
     }

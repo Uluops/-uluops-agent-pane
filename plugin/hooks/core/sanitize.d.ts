@@ -1,9 +1,3 @@
-/** Every format character (Cf), surrogate (Cs) and Default_Ignorable_Code_Point, as of Unicode 16.0.
- *  Exported so `validate` refuses exactly what this replaces (recorder spec D229): a copied subset there
- *  let hidden combining marks through, which measure 0 cells and are drawn as a 1-cell `�`. */
-export declare const HIDDEN: readonly (readonly [number, number])[];
-/** Whether `text` holds a character `clean` would replace. */
-export declare function hasHidden(text: string): boolean;
 /** Cuts to `limit` code points, not UTF-16 units, so a cut can't split a pair. Hidden characters go
  *  first, so a mark that is also hidden (a variation selector) can't hold a stack together. */
 export declare function clean(text: string, limit?: number): string;

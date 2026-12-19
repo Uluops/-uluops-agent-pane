@@ -7,7 +7,7 @@
 import type { On } from 'claude-code'
 import { expect, test, type Engine } from 'claude-code/testing'
 
-import { cells } from '../hooks/core/cells.js'
+import { cells } from '../hooks/core/agent-pane-theme/width.js'
 import { frame } from '../hooks/core/frame.js'
 
 const pane = (bodyColumns: number, bodyRows = 20) =>

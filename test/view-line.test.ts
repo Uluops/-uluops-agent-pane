@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cells, fit, fitTail } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
+import { fit, fitTail } from '../src/cells.js';
 import { viewLine, type ViewState } from '../src/view_line.js';
 
 const view: ViewState = { session: 'abcdef012345', label: '', running: 3, finished: 40, hidden: 37, replaying: false, notices: [] };

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyLayout, type Layout } from '../src/apply_layout.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { compose, inner, type PaintedPane } from '../src/compose.js';
 import { paint } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';

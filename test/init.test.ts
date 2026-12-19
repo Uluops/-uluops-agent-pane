@@ -9,7 +9,7 @@ import { tempDir } from './tmp.js';
 import { INIT_NAME_MAX, initName, initTheme, STARTER_GLYPH, starterTheme } from '../src/init.js';
 import { ARCHETYPES } from '../src/tty.js';
 import { loadThemes } from '../src/themes.js';
-import { validateTheme } from '../src/validate.js';
+import { validateTheme } from '@uluops/agent-pane-theme';
 
 const uid = process.getuid?.() ?? 0;
 const home = () => realpathSync(tempDir('agent-pane-init-'));

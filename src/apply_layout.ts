@@ -14,7 +14,7 @@ import type { Signal, StopCause } from './derive.js';
 import type { FindingsState, PaneView, RecorderView } from './project.js';
 import type { Binding, Theme } from './resolve.js';
 import type { Emblem, Icon } from './sprite.js';
-import { COUNT_WORDS, DEFAULT_LABELS as LABELS, SEVERITY_MARKS, STATE_MARKS, STATE_WORDS, STOPPED_WORDS, TAPE, type Source } from './words.js';
+import { COUNT_WORDS, DEFAULT_LABELS as LABELS, SEVERITY_MARKS, STATE_MARKS, STATE_WORDS, STOPPED_WORDS, TAPE, type Source } from '@uluops/agent-pane-theme/words';
 
 type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report' | 'recorder';
 /** The band takes no caption: its lane words name it (recorder spec §4). */

@@ -440,7 +440,8 @@ test('the stages stay pure: no clock, no process, no I/O', () => {
     const built = readFileSync(new URL(`../src/${file}.js`, import.meta.url), 'utf8');
     assert.equal(/\b(Date\.now|new Date|performance|process\.|Math\.random|setTimeout)\b/.test(source), false, file);
     const imports = [...built.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
-    assert.deepEqual(imports.filter((name) => !['./gate.js', './sanitize.js'].includes(name ?? '')), [], file);
+    // D339: the theme package's hidden-character table is the one package import (D340).
+    assert.deepEqual(imports.filter((name) => !['./gate.js', './sanitize.js', '@uluops/agent-pane-theme/hidden'].includes(name ?? '')), [], file);
   }
   const gate = readFileSync(new URL('../src/gate.js', import.meta.url), 'utf8');
   assert.equal(/^import /m.test(gate), false, 'gate is the one module a stage shares with the shell');

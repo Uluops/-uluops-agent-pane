@@ -7,7 +7,7 @@ import { composeCanvas, inner, textOf } from './compose.js';
 import { agentCounts, atEnd, derive, standingEnd, stoppedAt } from './derive.js';
 import { paintPane, PLAIN_LOOK, rowColumns, rowHeading } from './paint.js';
 import { project } from './project.js';
-import { cells } from './cells.js';
+import { cells } from './agent-pane-theme/width.js';
 import { keyLine, peakRate, scalePart } from './recorder.js';
 import { binding } from './resolve.js';
 import { paletteOf } from './style.js';

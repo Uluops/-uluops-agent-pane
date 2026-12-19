@@ -1,7 +1,7 @@
 // `agent-pane preview <file>` (D170): one frame of a canned run, drawn with the theme as the person's own.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { starterTheme } from '../src/init.js';
 import { cannedRun, previewCols, previewDepth, PREVIEW_ROWS, previewRows } from '../src/preview.js';
 import type { Theme } from '../src/resolve.js';

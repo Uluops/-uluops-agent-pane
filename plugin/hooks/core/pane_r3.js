@@ -20,7 +20,7 @@ import { ARCHETYPES } from './archetypes.js';
 import { SHIPPED_THEMES } from './shipped.js';
 import { askEvents } from './asks.js';
 import { heldView } from './body.js';
-import { cells } from './cells.js';
+import { cells } from './agent-pane-theme/width.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
 import { atEnd, derive, finished } from './derive.js';
 import { foldAll, NO_FACTS } from './fold.js';
@@ -28,7 +28,7 @@ import { frame } from './frame.js';
 import { interact } from './interact.js';
 import { clean } from './sanitize.js';
 import { cellChar, styleOf } from './style.js';
-import { BODY_HEADS } from './words.js';
+import { BODY_HEADS } from './agent-pane-theme/words.js';
 /** What stands in for a state glyph in agent text (D320): the mark `clean` already draws for a character it
  *  replaced, so it reads as replaced, never as a state. */
 export const NEUTRAL = '�';

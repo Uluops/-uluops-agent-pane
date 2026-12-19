@@ -9,7 +9,7 @@ import type { AgentFacts, Facts } from './fold.js';
 import type { Ui } from './interact.js';
 import { paintPane, PLAIN_LOOK, rowColumns, rowHeading, type Look, type ReportView, type RowColumns } from './paint.js';
 import { project, type PaneView, type ViewHealth } from './project.js';
-import { cells } from './cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { keyLine, peakRate, scalePart, type KeyPart, type Scale, type StripSpan } from './recorder.js';
 import { binding, type Candidate, type Theme } from './resolve.js';
 import { paletteOf, type Palette } from './style.js';

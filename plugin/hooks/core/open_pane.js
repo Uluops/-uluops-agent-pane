@@ -12,12 +12,13 @@
 // The card (recorder spec §6.8, q9 D) shares the space: identity, state and task beside the sprite with
 // `BESIDE`'s `card` regions, then the tally and the outcome under it, and the strip `paint` pins below.
 import { count, DEFAULT_LABELS, specWord, } from './apply_layout.js';
-import { cells, duration, DURATION_CELLS, fit, wrap } from './cells.js';
+import { cells } from './agent-pane-theme/width.js';
+import { duration, DURATION_CELLS, fit, wrap } from './cells.js';
 import { BODIES } from './shipped.js';
 import { ICON_SIZE, iconSprite, sprite } from './sprite.js';
 import { activityParts, BAR_FLOOR, bar, bodyLines, cacheRead, caption, countersFull, doing, findingsLines, GAP, headLines, fitLine, INDENT, join, leadText, ledgerLines, legendPart, marked, meterLines, modelPart, sourced, stated, STATE_RESERVE, tallyText, TITLE_FLOOR, verdictText, whole, who, } from './regions.js';
 import { halfBlock } from './style.js';
-import { COUNT_WORDS } from './words.js';
+import { COUNT_WORDS } from './agent-pane-theme/words.js';
 /** The tier H draws at. The open pane is always `focus` (`arrange.ts:100-101`); grid `focus` members share it. */
 export const H_TIER = 'focus';
 /** The tier q9 D's card draws at (§6.8). */

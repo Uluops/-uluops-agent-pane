@@ -9,8 +9,11 @@ import { foldAll, NO_FACTS, type AgentFacts } from '../src/fold.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
 
 const root = new URL('../../', import.meta.url);
-const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'apply_layout', 'paint', 'regions', 'open_pane', 'compose', 'frame', 'default_layout', 'view_line', 'sanitize', 'cells', 'style', 'sprite', 'interact', 'tape', 'table', 'recorder', 'wave', 'severity', 'words', 'spread', 'dashboard_view', 'shipped'];
-const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js', './arrange.js', './project.js', './resolve.js', './apply_layout.js', './compose.js', './paint.js', './regions.js', './open_pane.js', './view_line.js', './style.js', './interact.js', './tape.js', './table.js', './recorder.js', './wave.js', './severity.js', './words.js', './sprite.js', './spread.js', './dashboard_view.js', './shipped.js']);
+const STAGES = ['normalize', 'fold', 'derive', 'resolve', 'project', 'arrange', 'apply_layout', 'paint', 'regions', 'open_pane', 'compose', 'frame', 'default_layout', 'view_line', 'sanitize', 'cells', 'style', 'sprite', 'interact', 'table', 'recorder', 'wave', 'severity', 'words', 'spread', 'dashboard_view', 'shipped'];
+const LOCAL = new Set(['./gate.js', './ingest.js', './normalize.js', './fold.js', './derive.js', './sanitize.js', './cells.js', './arrange.js', './project.js', './resolve.js', './apply_layout.js', './compose.js', './paint.js', './regions.js', './open_pane.js', './view_line.js', './style.js', './interact.js', './table.js', './recorder.js', './wave.js', './severity.js', './words.js', './sprite.js', './spread.js', './dashboard_view.js', './shipped.js']);
+// D339: the one package a stage may import, by subpath only. It is pure, has no runtime dependency, and is
+// copied into the plugin (D337), so a stage that imports it still runs anywhere the core runs.
+const THEME = /^@uluops\/agent-pane-theme\/(?:colour|width|hidden|words)$/;
 const CLOCKS = /\bDate\.|\bnew Date\b|\bperformance\.|\bprocess\.|\bMath\.random\b|\bconsole\.|\bsetTimeout\b|\bsetInterval\b|\brequire\(|\bfetch\(/;
 
 /** Comments may talk about clocks. Code may not. */
@@ -20,7 +23,7 @@ function impure(source: string): string[] {
   const body = code(source);
   const imports = [...body.matchAll(/from '([^']+)'/g)].map((m) => m[1] as string);
   return [
-    ...imports.filter((from) => !LOCAL.has(from)).map((from) => `imports ${from}`),
+    ...imports.filter((from) => !LOCAL.has(from) && !THEME.test(from)).map((from) => `imports ${from}`),
     ...(CLOCKS.test(body) ? ['reaches outside'] : []),
     ...(/^(?:export )?(?:let|var) /m.test(body) ? ['keeps module memory'] : []),
     // `derive` reads time, and `frame` takes it only to hand it to `derive` and to build each `focus` pane's
@@ -61,6 +64,11 @@ test('the purity check can fail', () => {
   assert.deepEqual(impure('const now = Date.now();'), ['reaches outside', 'takes the clock']);
   assert.deepEqual(impure('const x = Math.random();'), ['reaches outside']);
   assert.deepEqual(impure('let seen = 0;'), ['keeps module memory']);
+  // D339: the theme package by subpath passes; its validator root, a nested path and any other package do not.
+  assert.deepEqual(impure("import { cells } from '@uluops/agent-pane-theme/width';"), []);
+  assert.deepEqual(impure("import { validateTheme } from '@uluops/agent-pane-theme';"), ['imports @uluops/agent-pane-theme']);
+  assert.deepEqual(impure("import x from '@uluops/agent-pane-theme/dist/colour.js';"), ['imports @uluops/agent-pane-theme/dist/colour.js']);
+  assert.deepEqual(impure("import x from '@uluops/sprites/colour';"), ['imports @uluops/sprites/colour']);
   assert.deepEqual(impure('function viewLine(view, cols, now = 0) {}'), ['takes the clock']);
   // P-c2a1 (recorder spec §6.10): each form the old check missed.
   assert.deepEqual(impure('const end = ctx.now;'), ['takes the clock'], 'a clock read off an object');
