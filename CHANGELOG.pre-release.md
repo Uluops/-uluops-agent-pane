@@ -288,7 +288,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   re-export and `toneProblems`, and `1e6a8a5`'s D341 fixes, which the pane takes here). Every importer names the
   package's subpath (`/colour`, `/width`, `/hidden`, `/words`, or `.` for the validator) and nothing re-exports it:
   `tape.ts`, a module that only re-exported `TAPE`, is gone, and so are `body.ts`'s and `report.ts`'s re-exports of
-  `Source`. The pin is exact (`0.1.0-pre.5` from the local registry until `0.1.0` is promoted). **Removed:** the
+  `Source`. The pin is exact, `0.1.0` (validated as `0.1.0-pre.5` from the local registry; the published `0.1.0` differs only in its version and changelog). **Removed:** the
   `./validate` export and `schemas/theme-0.3.schema.json` from this package, with no re-export (it was never
   published, so no consumer breaks); `check:pack` now asserts the export is gone. `toneProblems` moved to `check.ts`
   (it reads the pane's own state colours, not a theme), measures against `FLOOR.ink` rather than a literal 4.5
