@@ -470,7 +470,10 @@ Each region names its glyphs on its own header line. All of them:
   can be a file the agent read, so a tail never counts. `reported` says the count is the agent's own
   claim, read from its report's last JSON block once it stops. That block counts the first list it
   carries, in the order `categories[].findings[].issues[]`, `issues[]`, `analysis.records[]`,
-  so issues come before records. `500+` is a report cut at 500. What the hook and `not counted`
+  so issues come before records. Each finding is listed by its `title`, else its `category`; an item with
+  neither is named by what it carries to identify it, its id, its kind and where it is, as the agent wrote
+  them (`F1, EPI-FAL/H, test/a.test.ts:133`), and is `untitled` only when it carries none of those.
+  `500+` is a report cut at 500. What the hook and `not counted`
   claims here say was measured on the Claude Code version named beside them, and a later one may differ.
 - **Opening a stopped agent** shows its report under the rule, with its Markdown tables laid out as
   columns that fit the pane, or as a record per row where columns would be too narrow to read. A

@@ -278,6 +278,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A finding with no title is named by its id, kind and place (spec D342, Alex 2026-12-18).** Some agents' blocks
+  are an index into the report's prose: dewey-analyst's records carry `record_id` and `classification`,
+  test-architect's issues `id`, `failure_code`, `file` and `line`, and none a `title` or `category`, so every row
+  drew `untitled` (8 of 406 reports with findings in the 800 newest subagent transcripts, 2026-12-18; 70 of 3,194
+  items; never part of a report). Such an item is now named by the agent's own fields, joined by `, `: an id
+  (`id`, `record_id`), a kind (`classification`, `class`, `failure_code`, `code`) and a place (`file:line`,
+  `file_path:line_number`, `loc`, `section`), each a non-empty string or a finite number, cleaned and capped as a
+  title is. `untitled` stays for an item with none. Not ` · `, which separates fields on the pane's own lines.
+
 - **The theme contract is its own package, `@uluops/agent-pane-theme`, and this one depends on it (F2; spec D336 to
   D341, plan `theme-package-plan-v0_2_1.md`).** The validator, the theme 0.3 schema, the colour maths, the cell-width
   count, the hidden-character table and the reserved vocabulary left the pane: `validate.ts`, the colour block of
