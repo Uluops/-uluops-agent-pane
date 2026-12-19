@@ -12,7 +12,7 @@ import { foldAll, NO_FACTS, withProfile } from '../src/fold.js';
 import type { PaneEvent } from '../src/normalize.js';
 import { resolve, type Candidate } from '../src/resolve.js';
 import { BODIES, PROFILES, SHIPPED_THEMES } from '../src/shipped.js';
-import { validateTheme } from '../src/validate.js';
+import { validateTheme } from '@uluops/agent-pane-theme';
 import { tempDir } from './tmp.js';
 
 const root = new URL('../../', import.meta.url);

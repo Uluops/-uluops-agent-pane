@@ -1,4 +1,3 @@
-export declare function cells(text: string): number;
 /** Cuts to `limit` cells from the left, marking the cut with `…`, which never overruns the limit. */
 export declare function fit(text: string, limit: number): string;
 /** The same from the right, for a name whose end is the part that tells it apart. */

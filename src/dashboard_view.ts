@@ -2,12 +2,14 @@
 // their spans out. Every value comes in settled: states, times and ages already taken at the dashboard's clock
 // (DA-4 "given precomputed ages and clock forms"), so this reads no clock. A time here only orders; an age is
 // drawn as given. Every string a row carries passes `clean` before it is measured.
-import { cells, fit, fitTail } from './cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
+import { fit, fitTail } from './cells.js';
 import type { FindingsState } from './project.js';
 import { clean } from './sanitize.js';
 import type { HeaderMark, HeaderSpan } from './style.js';
 import { INFO, LABEL_CELLS, LABEL_FLOOR, noticeRank, type ViewNotice } from './view_line.js';
-import { COUNT_WORDS, CUT, LIST_MARKS, LIST_WORDS as W } from './words.js';
+import { COUNT_WORDS, CUT, LIST_WORDS as W } from '@uluops/agent-pane-theme/words';
+import { LIST_MARKS } from './words.js';
 
 /** Rows the list shows before `+n older`: `sessions`' `SESSIONS_SHOWN` (`sessions.ts`), which a stage cannot import (DB-71). */
 export const LIST_SHOWN = 20;

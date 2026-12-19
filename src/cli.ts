@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `agent-pane` binary (spec §8.4.6). No argument parser dependency: spec §3's package graph keeps this binary to `.` and `./validate`.
+// The `agent-pane` binary (spec §8.4.6). No argument parser dependency: its one runtime dependency is the theme contract, `@uluops/agent-pane-theme` (D336).
 // Every command loads its modules when it runs, so `hook`, which the harness starts on every
 // permission prompt, loads the spool and nothing else.
 import { constants, openSync, readFileSync, writeSync } from 'node:fs';

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { COLUMN_AT } from '../src/open_pane.js';
 import { applyLayout, type Layout } from '../src/apply_layout.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import type { Signal } from '../src/derive.js';
 import { NAME_CAP, paint, paintStyled, rowColumns, rowHeading, type Look } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';

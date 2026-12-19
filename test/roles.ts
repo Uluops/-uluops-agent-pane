@@ -1,7 +1,7 @@
 // What the colour tests share (recorder spec §7.6, e9 and e10): each line's role letters, read by cell, and
 // a frame's events. A role is read from the spans a paint function put on its line, never from its text.
 import assert from 'node:assert/strict';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import type { HeaderNode } from '../src/apply_layout.js';
 import type { PaneEvent } from '../src/normalize.js';
 import { spriteLines } from '../src/open_pane.js';

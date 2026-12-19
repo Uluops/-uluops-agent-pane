@@ -27,7 +27,8 @@ test('the plugin\'s core copy is the current build: rerun `npm run build:plugin`
   const script = new URL('scripts/build-plugin.mjs', root).pathname;
   const run = spawnSync(process.execPath, [script, '--dist', new URL(dist).pathname, '--out', fresh], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  const names = (dir: string): string[] => readdirSync(dir).filter((name) => name.endsWith('.js') || name.endsWith('.d.ts')).sort();
+  // Recursive: the theme package's copy is a subfolder of the core (D337).
+  const names = (dir: string): string[] => readdirSync(dir, { recursive: true }).map(String).filter((name) => name.endsWith('.js') || name.endsWith('.d.ts')).sort();
   const committed = names(new URL(core).pathname);
   const built = names(fresh);
   assert.ok(built.length > 0);

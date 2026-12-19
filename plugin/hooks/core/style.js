@@ -1,84 +1,20 @@
-/** xterm's sixteen, in SGR order. Terminal themes remap these, so a contrast check on them is a floor. */
-export const ANSI16 = [
-    'black',
-    'red',
-    'green',
-    'yellow',
-    'blue',
-    'magenta',
-    'cyan',
-    'white',
-    'bright_black',
-    'bright_red',
-    'bright_green',
-    'bright_yellow',
-    'bright_blue',
-    'bright_magenta',
-    'bright_cyan',
-    'bright_white',
-];
-/** xterm's defaults for the sixteen, the values every check reads them as. Terminal themes remap them. */
-export const XTERM16 = ['#000000', '#cd0000', '#00cd00', '#cdcd00', '#0000ee', '#cd00cd', '#00cdcd', '#e5e5e5', '#7f7f7f', '#ff0000', '#00ff00', '#ffff00', '#5c5cff', '#ff00ff', '#00ffff', '#ffffff'];
-const LEVELS = [0, 95, 135, 175, 215, 255];
-const hex2 = (n) => n.toString(16).padStart(2, '0');
-/**
- * The colour an xterm-256 index draws: the sixteen, the 6×6×6 cube, then the grey ramp.
- *
- * @param n An index from 0 to 255.
- * @returns `#rrggbb`, by xterm's default palette.
- */
-export function xterm256(n) {
-    if (n < 16)
-        return XTERM16[n];
-    if (n >= 232) {
-        const grey = 8 + 10 * (n - 232);
-        return `#${hex2(grey)}${hex2(grey)}${hex2(grey)}`;
-    }
-    const at = n - 16;
-    return `#${hex2(LEVELS[Math.floor(at / 36)])}${hex2(LEVELS[Math.floor(at / 6) % 6])}${hex2(LEVELS[at % 6])}`;
-}
-/** CIELAB (D65) from `#rrggbb`. Distance here is perceptual: in plain RGB a muted green's nearest index
- *  is on the grey ramp (Confucius's accent, #2f6a4e, went to 239), in Lab it is a green (65). */
-function lab(hex) {
-    const linear = (at) => {
-        const c = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
-        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    };
-    const [r, g, b] = [linear(1), linear(3), linear(5)];
-    const x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
-    const y = 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
-    const z = (0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883;
-    const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
-    return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
-}
-/** D166: the index nearest a hex colour, from 16 up. The sixteen are left out because terminal themes
- *  remap them, so a derived value never lands where the terminal decides what it means. A tie keeps the
- *  lower index, so the answer is the same in every implementation. */
-export function nearest256(hex) {
-    const want = lab(hex);
-    let best = 16;
-    let least = Infinity;
-    for (let n = 16; n < 256; n += 1) {
-        const [l, a, b] = lab(xterm256(n));
-        const distance = (l - want[0]) ** 2 + (a - want[1]) ** 2 + (b - want[2]) ** 2;
-        if (distance < least)
-            [best, least] = [n, distance];
-    }
-    return best;
-}
-/** A written colour at all three depths: a written `ansi256` is the author's, and wins (D166). */
-export function colourOf(written) {
-    return { truecolor: written.truecolor, ansi256: written.ansi256 ?? nearest256(written.truecolor), ansi16: written.ansi16 };
-}
+// Colour (spec §7 R1, §8.8, D134). A style rides beside the text as cell spans, never inside it: every
+// character still passes `clean` in `compose`, so the only escape codes on screen are the ones `sgr`
+// writes here, from numbers. The state cell is coloured from the fixed table below whatever the theme
+// (D241), so state reads the same on every pane and no ground can hide it. A theme's palette is read here
+// by `paletteOf` (recorder spec §7.4), and every other cell of a pane carries a role and its pane's paint
+// from `compose` (P-d1b, §7.3): the open pane stands on its theme's ground, and every other pane on the
+// terminal's, its borders and labels grey and its accent kept only where it clears the floor there.
+import { accentOnTerminal, ANSI16, colourOf, isLight, nearest256 } from './agent-pane-theme/colour.js';
 /** {@link colourOf}, but a derived `ansi256` is found the first time it is read, and kept. `nearest256`
  *  costs about 40 µs, and a frame reads a palette per theme: 64 themes that leave out `ansi256` cost
  *  12.9 ms a frame derived up front, over e12's 16 ms with the rest of a 100-tile frame (recorder spec
  *  §7.7; `probe/census/frame_cost.mjs` in the specs folder, 2026-11-24). Most panes never read most of
  *  it: off the open pane only the accent's is read, for the drop. A local cache on one object, not
- *  module memory. A `truecolor` that is not a string, which no loader passes, is derived at once, so
- *  `nearest256`'s throw on it happens inside `paletteOf`, in the pane's `try`, and never at the draw. */
+ *  module memory. A `truecolor` that is not `#rrggbb` derives NaN, here or at the draw, never a throw
+ *  (D341), so it needs no case of its own. */
 function lazyColour(written) {
-    if (written.ansi256 !== undefined || typeof written.truecolor !== 'string')
+    if (written.ansi256 !== undefined)
         return colourOf(written);
     let derived;
     return {
@@ -90,56 +26,9 @@ function lazyColour(written) {
         },
     };
 }
-// The contrast maths (§8.8), moved here from `validate.ts` (recorder spec §7.4, D248): `frame` is a stage
-// and cannot import the validator, and §8.8's floor and D243's drop must read one formula and one constant.
-// `validate.ts` imports these back and re-exports `contrast`, `hexAt`, `FLOOR` and `DEPTHS` on `./validate`.
-/** The contrast floor (§8.8.1): the least ratio each palette role must reach against the ground, at
- *  every depth in {@link DEPTHS}. The sixteen are read as xterm's defaults (`XTERM16`): terminal themes
- *  remap them, so this is a floor. `accent` is also the floor an accent is kept by on the terminal (D243). */
-export const FLOOR = { ink: 4.5, accent: 3.0, alert: 3.0, muted: 3.0 };
-/** The colour depths the floor is checked at, and a palette is read at. */
-export const DEPTHS = ['truecolor', 'ansi256', 'ansi16'];
-/**
- * WCAG's relative luminance.
- *
- * @param hex A colour as `#rrggbb`.
- * @returns From 0 (black) to 1 (white); NaN when `hex` is not one.
- */
-export function luminance(hex) {
-    const channel = (at) => {
-        const c = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
-        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    };
-    return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
-}
-/**
- * WCAG's contrast ratio of two colours, lighter over darker.
- *
- * @param a A colour as `#rrggbb`.
- * @param b Another, in the same form. The order does not matter.
- * @returns The ratio, from 1 (the same luminance) to 21 (black on white).
- */
-export function contrast(a, b) {
-    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-    return (hi + 0.05) / (lo + 0.05);
-}
-/**
- * The colour a palette entry draws as at a depth.
- *
- * @param c A palette colour with all three depths written or derived.
- * @param depth The depth to read it at.
- * @returns `#rrggbb`: the truecolor value, the ansi256 index through xterm's palette, or the ansi16
- *   name through xterm's sixteen.
- */
-export function hexAt(c, depth) {
-    if (depth === 'truecolor')
-        return c.truecolor;
-    return depth === 'ansi256' ? xterm256(c.ansi256) : XTERM16[ANSI16.indexOf(c.ansi16)];
-}
-/** The terminal's background every accent is measured against (D242: the terminal is taken to be dark).
- *  It is darker than most terminal themes' grounds, so an accent kept near the floor can read under it
- *  there (recorder spec §7.4). A light-terminal setting, if one is added, replaces this. */
-export const TERMINAL = '#1e1e1e';
+// The colour maths (§8.8) lives in `@uluops/agent-pane-theme/colour` (D336): the validator, these painters,
+// the sprite studio's host gate and a registry check read one formula and one constant from there, and
+// D243's drop and D238's light ground are its `accentOnTerminal` and `isLight`, which `paletteOf` calls.
 /** What muted words and an unthemed or unselected border draw on the terminal's background, and what a
  *  dropped accent's cursor falls back to (recorder spec §7.3), at truecolor and 256. At 16 colours the
  *  grey is not drawn: the cell takes the terminal's own text colour. `bright_black` is kept here as the
@@ -149,14 +38,11 @@ export const TERMINAL = '#1e1e1e';
 export const GREY = { truecolor: '#8a8a8a', ansi256: 245, ansi16: 'bright_black' };
 /** A sprite's roles on the terminal's background, where a pane has no ground to draw on (U20a-2). A half-block
  *  cell whose halves differ needs both as colours, so ink can't be left to the terminal as a word's is: it is
- *  the state table's light ink. That assumes a dark terminal, as {@link TERMINAL} does (D329): on a light one
+ *  the state table's light ink. That assumes a dark terminal, as `TERMINAL` (`/colour`) does (D329): on a light one
  *  the outline loses contrast, a stated limit. `alert` is the sprite's own (an error body), held to 3:1 on the
  *  terminal by a test. At 16 colours a muted body draws as this ink (D329, after D264). */
 export const SPRITE_INK = { truecolor: '#e6e6e6', ansi256: 254, ansi16: 'white' };
 export const SPRITE_ALERT = { truecolor: '#ff5f57', ansi256: 203, ansi16: 'bright_red' };
-/** A ground whose luminance is over this is light, and is drawn in the terminal's own colours on a dark
- *  terminal (D238). */
-export const LIGHT = 0.4;
 /** The five roles of a theme's palette. */
 const ROLES = ['ground', 'ink', 'accent', 'alert', 'muted'];
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -174,10 +60,8 @@ export function paletteOf(theme) {
     if (!isObject(written) || !ROLES.every((role) => isObject(written[role])))
         return null;
     const [ground, ink, accent, alert, muted] = ROLES.map((role) => lazyColour(written[role]));
-    // Built from DEPTHS, so a depth added there is measured here too.
-    const onTerminal = Object.fromEntries(DEPTHS.map((depth) => [depth, contrast(hexAt(accent, depth), TERMINAL)]));
-    const kept = Object.fromEntries(DEPTHS.map((depth) => [depth, onTerminal[depth] >= FLOOR.accent]));
-    return { ground, ink, accent, alert, muted, light: !(luminance(ground.truecolor) <= LIGHT), onTerminal, kept };
+    const { ratio: onTerminal, kept } = accentOnTerminal(accent);
+    return { ground, ink, accent, alert, muted, light: isLight(ground), onTerminal, kept };
 }
 /** §8.8: ink on ground per tone. Each pair clears 4.5:1 at all three depths, which a test checks. */
 export const STATE_STYLE = {

@@ -278,6 +278,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The theme contract is its own package, `@uluops/agent-pane-theme`, and this one depends on it (F2; spec D336 to
+  D341, plan `theme-package-plan-v0_2_1.md`).** The validator, the theme 0.3 schema, the colour maths, the cell-width
+  count, the hidden-character table and the reserved vocabulary left the pane: `validate.ts`, the colour block of
+  `style.ts`, the width table of `cells.ts`, `HIDDEN`/`hasHidden` of `sanitize.ts` and all of `words.ts` but `SOURCES`
+  and `LIST_MARKS`, with the theme schema, the theme negative fixtures and their tests. Before deleting them, each moved
+  region was compared byte for byte with the package at `0708be5`; the only differences are the listed ones (the
+  module headers, `width` exported, `accentOnTerminal` and `isLight` lifted out of `paletteOf`, the validator's `:16`
+  re-export and `toneProblems`, and `1e6a8a5`'s D341 fixes, which the pane takes here). Every importer names the
+  package's subpath (`/colour`, `/width`, `/hidden`, `/words`, or `.` for the validator) and nothing re-exports it:
+  `tape.ts`, a module that only re-exported `TAPE`, is gone, and so are `body.ts`'s and `report.ts`'s re-exports of
+  `Source`. The pin is exact, `0.1.0` (validated as `0.1.0-pre.5` from the local registry; the published `0.1.0` differs only in its version and changelog). **Removed:** the
+  `./validate` export and `schemas/theme-0.3.schema.json` from this package, with no re-export (it was never
+  published, so no consumer breaks); `check:pack` now asserts the export is gone. `toneProblems` moved to `check.ts`
+  (it reads the pane's own state colours, not a theme), measures against `FLOOR.ink` rather than a literal 4.5
+  (tracker e23f64ba), and now counts a NaN ratio as a problem where it used to pass. **What it changes that you can
+  see (D341):** a colour that is not `#rrggbb` reads as NaN, never an exception, so a hand-built palette with a bad
+  `truecolor` no longer fails its pane: that colour is simply not drawn. **Stages (D339):** a stage may import the
+  theme package by subpath, and nothing else outside the stages; `stages.test.ts` and `normalize.test.ts` say so, with
+  controls for the validator root, a nested path and another package. **The plugin (D337):** `build:plugin` copies the
+  package, from this checkout's `node_modules`, into `plugin/hooks/core/agent-pane-theme/` and rewrites every
+  specifier for it in the copied files (static imports, `export … from`, `import()` types) to that relative path; the
+  package's files are held to the same refusals, and any other bare import, an unexported subpath or a path out of the
+  subfolder is refused. **The hook (D338):** the pin, the entry's inline check, the build stamp, the owner check and
+  the watch's key all cover the theme package at one path, inside this package's own `node_modules`; absent there is a
+  pin failure, and a hoisted or global copy never satisfies it. The entry's mark moves to `agent-pane-hook/3`. **Changed
+  from the ruling, with Alex 2026-12-18:** D338 read a `/2` entry as `outdated`, which means "still runs"; a `/2`
+  check covers only the pane's files, so after upgrading to this build it runs nothing. A `/2` entry is now verified by
+  its own rule: `outdated` while its own pin still matches, `refused`, with `h`'s re-pin offered, once it doesn't.
+  `check:pack`'s global install takes the project `.npmrc`'s `@uluops` registry, so it resolves what the checkout does.
+
 - **A session has two spools** (R3-5, D317). `spoolPaths` lists `spool.jsonl` and, since review run #48,
   `data/<session>.spool-r3.jsonl` (`spoolR3Path`); `Ingest` and
   `Pipeline` take a list of spool paths (one path still works); `Found.spool` is now `Found.spools`, and

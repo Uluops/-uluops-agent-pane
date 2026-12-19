@@ -1,7 +1,6 @@
 import type { PaneEvent } from './normalize.js';
-import { type Source } from './words.js';
+import { type Source } from './agent-pane-theme/words.js';
 import type { ReportView } from './regions.js';
-export type { Source } from './words.js';
 export interface Body {
     readonly source: Source;
     readonly text: string;

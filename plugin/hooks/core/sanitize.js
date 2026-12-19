@@ -1,46 +1,9 @@
 // The one string contract (spec §7.4): controls, escapes, bidi overrides and invisibles never pass.
 // `normalize` puts every event through here, so nothing past it needs to ask. `test/sanitize.test.ts`
 // is the suite: every sequence §7.4 names, run first through a stub that passes them, which must fail.
-/** Every format character (Cf), surrogate (Cs) and Default_Ignorable_Code_Point, as of Unicode 16.0.
- *  Exported so `validate` refuses exactly what this replaces (recorder spec D229): a copied subset there
- *  let hidden combining marks through, which measure 0 cells and are drawn as a 1-cell `�`. */
-export const HIDDEN = [
-    [0x0000, 0x001f],
-    [0x007f, 0x009f],
-    [0x00ad, 0x00ad],
-    [0x034f, 0x034f],
-    [0x0600, 0x0605],
-    [0x061c, 0x061c],
-    [0x06dd, 0x06dd],
-    [0x070f, 0x070f],
-    [0x0890, 0x0891],
-    [0x08e2, 0x08e2],
-    [0x115f, 0x1160],
-    [0x17b4, 0x17b5],
-    [0x180b, 0x180f],
-    [0x200b, 0x200f],
-    [0x2028, 0x202e],
-    [0x2060, 0x206f],
-    [0x3164, 0x3164],
-    [0xd800, 0xdfff],
-    [0xfe00, 0xfe0f],
-    [0xfeff, 0xfeff],
-    [0xffa0, 0xffa0],
-    [0xfff0, 0xfffb],
-    [0x110bd, 0x110bd],
-    [0x110cd, 0x110cd],
-    [0x13430, 0x1343f],
-    [0x1bca0, 0x1bca3],
-    [0x1d173, 0x1d17a],
-    [0xe0000, 0xe0fff],
-];
-const hex = (code) => `\\u{${code.toString(16)}}`;
-const UNSAFE = new RegExp(`[${HIDDEN.map(([a, b]) => `${hex(a)}-${hex(b)}`).join('')}]`, 'gu');
-/** Whether `text` holds a character `clean` would replace. */
-export function hasHidden(text) {
-    UNSAFE.lastIndex = 0;
-    return UNSAFE.test(text);
-}
+// The hidden-character table, `HIDDEN`, lives in `@uluops/agent-pane-theme/hidden` (D340), so the validator
+// refuses exactly what this replaces: `clean` calls its `replaceHidden`. The table's ranges are tested there.
+import { replaceHidden } from './agent-pane-theme/hidden.js';
 /** D125: a run of combining marks past four after its base. Not stripped, since scripts need them;
  *  four covers the stacks real scripts use, and is a judgment, not a measurement. */
 const STACKED = /([\p{Mn}\p{Me}]{4})[\p{Mn}\p{Me}]+/gu;
@@ -48,7 +11,7 @@ const STACKED = /([\p{Mn}\p{Me}]{4})[\p{Mn}\p{Me}]+/gu;
  *  first, so a mark that is also hidden (a variation selector) can't hold a stack together. */
 export function clean(text, limit = 512) {
     const cut = text.length > limit ? Array.from(text).slice(0, limit).join('') : text;
-    return cut.replace(UNSAFE, '�').replace(STACKED, '$1');
+    return replaceHidden(cut).replace(STACKED, '$1');
 }
 export function cleanAll(value) {
     if (typeof value === 'string')

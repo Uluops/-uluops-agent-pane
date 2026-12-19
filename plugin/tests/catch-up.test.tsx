@@ -9,7 +9,7 @@ import type { On } from 'claude-code'
 import { expect, test, type Engine } from 'claude-code/testing'
 
 import type { AgentLog, Roster, Transcripts } from '../types'
-import { cells } from '../hooks/core/cells.js'
+import { cells } from '../hooks/core/agent-pane-theme/width.js'
 import { foldAll, NO_FACTS } from '../hooks/core/fold.js'
 
 const SID = '5ce5fcb2-638e-4f47-8eee-b3a31d44f8ac'

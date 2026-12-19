@@ -4,7 +4,8 @@
 // columns would then be too narrow to read becomes a record per row. Anything that isn't plainly a
 // table, and anything inside a code fence, prints as written: no text is lost to a layout. Pure: the
 // body's lines, already cleaned (§7.4), and a width in; lines out.
-import { cells, wrap } from './cells.js';
+import { cells } from './agent-pane-theme/width.js';
+import { wrap } from './cells.js';
 const GAP = '  ';
 const INDENT = '  ';
 /** Below this a wrapped column reads as a word a line, so the rows become records instead. */

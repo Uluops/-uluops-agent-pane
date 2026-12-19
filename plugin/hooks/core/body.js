@@ -5,7 +5,8 @@
 import { blockOf, reportEvents } from './findings.js';
 import { blocksOf, isDoc, lineTime } from './gate.js';
 import { BODY_CAP, cleanBody, truncatedNote } from './sanitize.js';
-import { BODY_HEADS, SOURCE_WORDS, SOURCES } from './words.js';
+import { BODY_HEADS, SOURCE_WORDS } from './agent-pane-theme/words.js';
+import { SOURCES } from './words.js';
 const HANDBACK = 'SubagentHandback';
 /** The tail, when there is neither: the last entries that carry text, each cut. A tail isn't a
  *  report, and the view says so (§5.2.5). */

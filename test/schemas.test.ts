@@ -13,18 +13,17 @@ const json = (path: string) => JSON.parse(readFileSync(new URL(path, root), 'utf
 
 function validator(file: string) {
   // strict: false matches the drafts' reviewed validator (Python jsonschema has no strict mode);
-  // the keyword-level tightening belongs to U19's `./validate`.
+  // the keyword-level tightening of themes belongs to the theme package's validator (D336).
   return new Ajv2020({ strict: false, allErrors: true }).compile(json(`schemas/${file}`));
 }
 
-test('the package carries exactly the three live schemas, at their own $ids', () => {
+test('the package carries exactly the two live schemas, at their own $ids (the theme one is the theme package\'s, D336)', () => {
   const ids = Object.fromEntries(
     readdirSync(new URL('schemas/', root)).map((f) => [f, json(`schemas/${f}`)['$id']]),
   );
   assert.deepEqual(ids, {
     'event-0.3.schema.json': 'https://uluops.ai/schemas/agent-pane/event/0.3.json',
     'layout-0.2.schema.json': 'https://uluops.ai/schemas/agent-pane/layout/0.2.json',
-    'theme-0.3.schema.json': 'https://uluops.ai/schemas/agent-pane/theme/0.3.json',
   });
 });
 
@@ -38,14 +37,6 @@ test('event 0.3 takes the fleet fixture and refuses a planted key', () => {
   for (const event of events) assert.ok(validate(event), JSON.stringify(validate.errors));
   assert.equal(validate({ ...events[0], seq: 1 }), false, 'retired 0.2 seq must be refused');
   assert.equal(validate({ ...events[0], planted: true }), false);
-});
-
-test('theme 0.3 takes a shipped theme and refuses a URL and an unknown key', () => {
-  const validate = validator('theme-0.3.schema.json');
-  const theme = json('test/fixtures/socrates.theme.json');
-  assert.ok(validate(theme), JSON.stringify(validate.errors));
-  assert.equal(validate({ ...theme, planted: true }), false);
-  assert.equal(validate({ ...theme, theme_id: 'https://example.com/x' }), false);
 });
 
 test('layout 0.2 takes the default layout and refuses an unknown key', () => {

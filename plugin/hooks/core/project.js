@@ -6,7 +6,7 @@
 // `atEnd` runs first, so a session's end shows here as the stop it is.
 import { blockSpans, blockState, finished, stopCause, stoppedAt } from './derive.js';
 import { HANDBACK } from './normalize.js';
-import { TAPE } from './tape.js';
+import { TAPE } from './agent-pane-theme/words.js';
 const READ_OPS = ['read', 'search', 'glob'];
 const WRITE_OPS = ['edit', 'write'];
 const TAPE_CELLS = 16;

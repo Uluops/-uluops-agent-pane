@@ -6,10 +6,9 @@ import { blockOf, reportEvents } from './findings.js';
 import { blocksOf, isDoc, lineTime, type Doc } from './gate.js';
 import type { PaneEvent } from './normalize.js';
 import { BODY_CAP, cleanBody, truncatedNote } from './sanitize.js';
-import { BODY_HEADS, SOURCE_WORDS, SOURCES, type Source } from './words.js';
+import { BODY_HEADS, SOURCE_WORDS, type Source } from '@uluops/agent-pane-theme/words';
+import { SOURCES } from './words.js';
 import type { ReportView } from './regions.js';
-
-export type { Source } from './words.js';
 
 const HANDBACK = 'SubagentHandback';
 /** The tail, when there is neither: the last entries that carry text, each cut. A tail isn't a

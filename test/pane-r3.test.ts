@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { viewOf, type HeldBody } from '../src/body.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import { atEnd, derive, finished } from '../src/derive.js';

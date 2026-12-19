@@ -1,7 +1,7 @@
 // One spool line from a hook's payload (spec §5.3, U17): the allow-list both writers share. A settings hook
 // appends it to `spool.jsonl` (`spool.ts`); the in-session pane writes it to `spool-r3.jsonl` (main spec §11.1,
 // R3-5; D317, D318). Pure, with no Node in it, so `build:plugin` copies it and the two writers cannot disagree.
-import { cells } from './cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { SESSION_ID } from './ids.js';
 
 /** The two hooks (D63). Anything else a payload names is not ours to keep. */

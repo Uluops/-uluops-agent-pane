@@ -5,7 +5,8 @@ import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { cells, wrap } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
+import { wrap } from '../src/cells.js';
 import { locatorPath, measure, readBody } from '../src/report.js';
 import { BODY_CAP, cleanBody } from '../src/sanitize.js';
 

@@ -3,7 +3,7 @@ import type { Signal, StopCause } from './derive.js';
 import type { FindingsState, PaneView, RecorderView } from './project.js';
 import type { Binding, Theme } from './resolve.js';
 import type { Emblem, Icon } from './sprite.js';
-import { type Source } from './words.js';
+import { type Source } from './agent-pane-theme/words.js';
 type Region = 'header' | 'token_meter' | 'file_ledger' | 'findings' | 'counters' | 'report' | 'recorder';
 /** The band takes no caption: its lane words name it (recorder spec §4). */
 type Labelled = Exclude<Region, 'header' | 'recorder'>;

@@ -79,6 +79,10 @@ try {
   const { options: compilerOptions } = ts.convertCompilerOptionsFromJson(options, work);
   const tests = readdirSync(join(work, 'dist-test/test'))
     .filter((name) => name.endsWith('.test.js'))
+    // The anchor check reads `src/`, where every mutant has just removed its own anchor, so inside this run it fails
+    // for every mutant: each was counted killed whatever the real tests did, and no `equivalent` one could survive
+    // (found 2026-12-18 at F2). It is a static check of this list, run in `verify`; this runner checks anchors itself.
+    .filter((name) => name !== 'mutant-anchors.test.js')
     .map((name) => join('dist-test/test', name));
 
   function suite() {
@@ -88,11 +92,23 @@ try {
       timeout: RUN_MS,
       env: { ...process.env, TMPDIR: tmp },
     });
-    rmSync(tmp, { recursive: true, force: true }); // bounded per run, not just per pass
+    // Bounded per run, not just per pass. Retried: a CLI a test spawned can outlive a suite killed at RUN_MS and
+    // still be writing here (ENOTEMPTY seen 2026-12-18, once mutants reached `dist`).
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     mkdirSync(tmp);
     const passed = Number(/^(?:#|ℹ) pass (\d+)/m.exec(run.stdout)?.[1] ?? 0);
     const failing = run.stdout.split('\n').filter((line) => line.startsWith('✖')).slice(0, 10);
-    return { green: run.status === 0 && passed > 0, timedOut: run.status === null, passed, failing };
+    const tail = `status ${run.status} signal ${run.signal} error ${run.error?.code ?? '-'}; stderr: ${(run.stderr ?? '').slice(-400)}; stdout: ${(run.stdout ?? '').slice(-400)}`;
+    // `node --test` catches the kill and exits 1, so a timeout shows in `error`, not as a null status: read as a
+    // status alone, every suite killed at RUN_MS was tallied as a plain kill (found 2026-12-18 at F2).
+    return { green: run.status === 0 && passed > 0, timedOut: run.error?.code === 'ETIMEDOUT' || run.status === null, passed, failing, tail };
+  }
+
+  /** A control's suite, run once more when it is red: a timing test on a loaded machine is not a result, and a real
+   *  break fails twice (2026-12-18: three load-sensitive tests each sank a no-op control once). */
+  function controlSuite() {
+    const first = suite();
+    return first.green ? first : suite();
   }
 
   function place(file, text) {
@@ -102,9 +118,13 @@ try {
       compilerOptions: { ...compilerOptions, module: ts.ModuleKind.ESNext, sourceMap: false, declaration: false },
     });
     writeFileSync(join(work, 'dist-test', file.replace(/\.ts$/, '.js')), out.outputText);
+    // The CLI's tests run the built `dist/cli.js`, not `dist-test`: a `src/` mutant goes there too, or a module on
+    // the CLI path (`check.ts`) is never tested by them (found 2026-12-18 at F2, once the anchor check stopped
+    // killing everything). `dist` is flat (`rootDir: src`).
+    if (file.startsWith('src/')) writeFileSync(join(work, 'dist', file.slice(4).replace(/\.ts$/, '.js')), out.outputText);
   }
 
-  const baseline = suite();
+  const baseline = controlSuite();
   if (!baseline.green) {
     throw new Error(`the baseline is red: no result here would mean anything\n${baseline.failing.join('\n')}`);
   }
@@ -113,7 +133,8 @@ try {
 
   for (const [file, source] of sources) {
     place(file, source);
-    if (!suite().green) throw new Error(`no-op control died on ${file}: transpiling alone changed behaviour`);
+    const noop = controlSuite();
+    if (!noop.green) throw new Error(`no-op control died on ${file}: transpiling alone changed behaviour${noop.timedOut ? ' (timed out)' : ''}\n${noop.failing.join('\n')}\n${noop.tail}`);
     place(file, `${source}\nthrow new Error('must die');\n`);
     if (suite().green) throw new Error(`must-die control survived on ${file}: the suite isn't reading it`);
     place(file, source);

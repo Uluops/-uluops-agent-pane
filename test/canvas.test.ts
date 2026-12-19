@@ -371,13 +371,18 @@ test('a pane too narrow for its border text draws a plain edge, every cell settl
   }
 });
 
-test('a hand-built palette whose truecolor is not a string fails its own pane, not the draw', () => {
+test('a hand-built palette whose truecolor is not a string draws its pane, the bad colour left out, and nothing throws (D341)', () => {
+  // Until D341 `nearest256` threw on it, inside `paletteOf`, and the pane read `pane failed`. Bad colour input is
+  // NaN now, never an exception: the colour reads as no colour, at every depth, and the draw never throws.
   const bad = { ...(THEMES['socrates'] as Theme), theme_id: 'bad', agent: { profile: 'bad' } } as Theme;
   const palette = { ...(bad['palette'] as Record<string, object>), ink: { truecolor: 12345, ansi16: 'white' } };
   const theme = { ...bad, palette } as Theme;
   const f = frameOf([{ id: 'a', profile: 'bad' }, { id: 'b' }], [theme], { selected: 'a' });
-  assert.match(textOf(f.canvas).join('\n'), /pane failed/);
+  assert.doesNotMatch(textOf(f.canvas).join('\n'), /pane failed/);
   for (const depth of DEPTHS) assert.doesNotThrow(() => screenRows(f.canvas, depth), depth);
+  const ink = paletteOf(theme)?.ink;
+  assert.ok(ink !== undefined && Number.isNaN(ink.ansi256), 'its derived ansi256 is NaN');
+  for (const depth of ['truecolor', 'ansi256'] as const) assert.equal(sgr({ fg: ink }, depth), '', `no escape at ${depth}`);
 });
 
 test('D262: at 16 colours the grey is not drawn, so muted and grey borders are the terminal\'s own text colour', () => {

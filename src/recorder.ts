@@ -8,8 +8,9 @@
 // span's start, each `T / n` ms (§3.7). The strips have no
 // label column, so `n` is the width (§5.2): `line` is spend over tools, its axis for the pane's bottom
 // border (§5.5); `inline` is the tools lane alone. Strips carry no `~` (D211): the pane's own lines do.
-import { cells, duration, fit } from './cells.js';
-import { BAND_MARKS, COUNT_WORDS, SEVERITY_MARKS, TAPE } from './words.js';
+import { cells } from '@uluops/agent-pane-theme/width';
+import { duration, fit } from './cells.js';
+import { BAND_MARKS, COUNT_WORDS, SEVERITY_MARKS, TAPE } from '@uluops/agent-pane-theme/words';
 import type { RecorderNode, Severity } from './apply_layout.js';
 import type { Bucket, FileOp, ToolClass, Trace } from './fold.js';
 

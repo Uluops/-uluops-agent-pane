@@ -10,7 +10,8 @@ import { count, FILE_TOOLS, HANDBACK, NAMES_A_MODEL, type PaneEvent } from './no
 import { SEVERITIES, type Severity } from './severity.js';
 import { PROFILES } from './shipped.js';
 import { spread } from './spread.js';
-import { SOURCES, type Source } from './words.js';
+import { SOURCES } from './words.js';
+import type { Source } from '@uluops/agent-pane-theme/words';
 
 export type { Severity } from './severity.js';
 

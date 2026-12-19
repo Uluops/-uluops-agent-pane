@@ -8,7 +8,7 @@ import { blockSpans, blockState, finished, stopCause, stoppedAt, type BlockEnd, 
 import type { AgentFacts, FileFact, ReportFact, TokenFacts, Trace } from './fold.js';
 import type { Doc } from './gate.js';
 import { HANDBACK } from './normalize.js';
-import { TAPE } from './tape.js';
+import { TAPE } from '@uluops/agent-pane-theme/words';
 
 const READ_OPS: readonly string[] = ['read', 'search', 'glob'];
 const WRITE_OPS: readonly string[] = ['edit', 'write'];

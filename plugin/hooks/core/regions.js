@@ -3,11 +3,12 @@
 // its header and under-band from them without importing `paint`, which imports it. Nothing here imports
 // `paint.ts` back. The rules each function keeps are in its own comment, as they were in `paint.ts`.
 import { SPEC_STATES, } from './apply_layout.js';
-import { cells, DURATION_CELLS, fit, fitTail } from './cells.js';
+import { cells } from './agent-pane-theme/width.js';
+import { DURATION_CELLS, fit, fitTail } from './cells.js';
 import { stripCells } from './recorder.js';
 import { clean } from './sanitize.js';
 import { layoutBody } from './table.js';
-import { COUNT_WORDS, SOURCE_UNKNOWN, SOURCE_WORDS } from './words.js';
+import { COUNT_WORDS, SOURCE_UNKNOWN, SOURCE_WORDS } from './agent-pane-theme/words.js';
 export const GAP = '  ';
 export const TITLE_FLOOR = 8;
 /** Sharing a line, the action keeps this many cells or the tally waits: the action outranks it (D105),

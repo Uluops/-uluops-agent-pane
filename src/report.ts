@@ -5,11 +5,10 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { bodyOf, type BodyRead } from './body.js';
-import type { Source } from './words.js';
+import type { Source } from '@uluops/agent-pane-theme/words';
 import { Tail } from './tail.js';
 
 export type { Body, BodyRead } from './body.js';
-export type { Source } from './words.js';
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
 

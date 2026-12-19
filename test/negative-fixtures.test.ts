@@ -1,11 +1,10 @@
 // P1: the negative fixtures kept as files. Each differs from its base in one change (a renamed key shows
-// as two paths), and exactly the rules named for it must refuse it: one change can break more than one
-// rule, and the test pins the whole set. The base must pass, or a refusal proves nothing.
+// as two paths), and the schema must refuse it. The base must pass, or a refusal proves nothing. The theme
+// fixtures and their test moved to `@uluops/agent-pane-theme` with the validator (D336); the event one stays.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { validateTheme, type Rule } from '../src/validate.js';
 
 type Json = unknown;
 const root = new URL('../../', import.meta.url);
@@ -46,32 +45,13 @@ function oneChange(base: Json, doc: Json, paths: readonly string[], file = 'fixt
   assert.fail(`${file}: ${paths.length} changes`);
 }
 
-const THEMES: Record<string, { change: string[]; rules: Rule[] }> = {
-  'theme-url.theme.json': { change: ['/theme_id'], rules: ['data-only', 'schema'] },
-  'theme-control-in-value.theme.json': { change: ['/display/title'], rules: ['data-only'] },
-  'theme-control-in-key.theme.json': { change: ['/voice/labels/findings', '/voice/labels/find\u001bings'], rules: ['data-only', 'schema'] },
-  // `blocked` is a pane word too, so the fence also reports it; the status word rule skips the theme
-  // whatever the fence says (recorder spec §6.5).
-  'theme-status-word-blocked.theme.json': { change: ['/status_words/working'], rules: ['fence', 'status word'] },
-};
 /** Everything in the folder but its README needs an expectation, whatever its extension. */
 const listed = (names: readonly string[]): string[] => names.filter((f) => f !== 'README.md').sort();
 const EVENTS: Record<string, string[]> = { 'event-unknown-top-level-key.event.json': ['/planted'] };
 
 test('every negative fixture on disk has an expectation here', () => {
   const files = listed(readdirSync(new URL('test/fixtures/negative/', root)));
-  assert.deepEqual(files, [...Object.keys(THEMES), ...Object.keys(EVENTS)].sort());
-});
-
-test('each negative theme changes one thing from socrates, and the named rules refuse it', () => {
-  const base = read('test/fixtures/socrates.theme.json');
-  assert.deepEqual(validateTheme(base), [], 'the base theme loads');
-  for (const [file, { change, rules }] of Object.entries(THEMES)) {
-    const theme = negative(file);
-    oneChange(base, theme, differences(base, theme), file);
-    assert.deepEqual(differences(base, theme), change, `${file}: one change only`);
-    assert.deepEqual([...new Set(validateTheme(theme).map((p) => p.rule))].sort(), rules, file);
-  }
+  assert.deepEqual(files, Object.keys(EVENTS).sort());
 });
 
 test('the negative event changes one thing from the fleet fixture, and event 0.3 refuses it', () => {
@@ -87,26 +67,20 @@ test('the negative event changes one thing from the fleet fixture, and event 0.3
   }
 });
 
-test('the README table names, for each theme fixture, the same rules this test expects', () => {
+test('the README table names every fixture this test expects, and only those', () => {
   const rows = readFileSync(new URL('test/fixtures/negative/README.md', root), 'utf8')
     .split('\n')
     .map((line) => line.split('|').map((c) => c.trim()))
-    .filter((cells) => /^`[^`]+\.theme\.json`$/.test(cells[1] ?? ''));
-  assert.ok(rows.length > 0, 'the README table parsed');
-  assert.equal(rows.length, Object.keys(THEMES).length, 'one row per theme fixture');
-  for (const cells of rows) {
-    const file = (cells[1] as string).slice(1, -1);
-    const named = [...new Set([...(cells[cells.length - 2] as string).matchAll(/`([^`]+)`/g)].map((m) => m[1] as string))].sort();
-    assert.deepEqual(named, [...(THEMES[file]?.rules ?? [])].sort(), file);
-  }
+    .filter((cells) => /^`[^`]+\.json`$/.test(cells[1] ?? ''));
+  assert.deepEqual(rows.map((cells) => (cells[1] as string).slice(1, -1)).sort(), Object.keys(EVENTS).sort());
 });
 
 test('oneChange refuses what is not one change, and accepts a value-preserving key rename', () => {
   const refused = (base: Json, doc: Json) => assert.throws(() => oneChange(base, doc, differences(base, doc)), /changes|keep the value/);
   refused({ a: 1, b: 2 }, { a: 3, b: 4 });
   refused({ x: { k: 1 } }, { x: { j: 2 } });
-  const base = read('test/fixtures/socrates.theme.json');
-  const renamed = negative('theme-control-in-key.theme.json');
+  const base = { labels: { findings: 'FINDINGS', report: 'REPORT' } };
+  const renamed = { labels: { 'find\u001bings': 'FINDINGS', report: 'REPORT' } };
   const paths = differences(base, renamed);
   assert.equal(paths.length, 2, JSON.stringify(paths));
   oneChange(base, renamed, paths);

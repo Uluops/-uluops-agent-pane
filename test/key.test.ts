@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyLayout, type RecorderNode } from '../src/apply_layout.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import type { Bucket, ToolClass } from '../src/fold.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';

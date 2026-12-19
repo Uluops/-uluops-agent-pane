@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyLayout, STATE_GLYPHS, type Layout, type RecorderNode, type Severity } from '../src/apply_layout.js';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import type { Bucket, ToolClass, FileOp } from '../src/fold.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';
@@ -15,7 +15,7 @@ import type { PaneView, ViewHealth } from '../src/project.js';
 import { drawnLength, gridOf, peakRate, stripCells, type StripSpan } from '../src/recorder.js';
 import { DRAW_MS } from '../src/tty.js';
 import type { Theme } from '../src/resolve.js';
-import { TAPE } from '../src/tape.js';
+import { TAPE } from '@uluops/agent-pane-theme/words';
 
 const root = new URL('../../', import.meta.url);
 const json = <T>(path: string): T => JSON.parse(readFileSync(new URL(`test/fixtures/${path}`, root), 'utf8')) as T;

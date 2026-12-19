@@ -3,10 +3,11 @@
 // first, and must fail every case: a check that a stub passes proves nothing (D84).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cells } from '../src/cells.js';
+import { cells } from '@uluops/agent-pane-theme/width';
 import { compose } from '../src/compose.js';
 import { reportEvents } from '../src/findings.js';
-import { clean, cleanAll, cleanBody, hasHidden, HIDDEN } from '../src/sanitize.js';
+import { clean, cleanAll, cleanBody } from '../src/sanitize.js';
+import { HIDDEN } from '@uluops/agent-pane-theme/hidden';
 
 /** §7.4's list, and the rest of what reaches a terminal: OSC 8, OSC 52, title-set, CSI cursor and
  *  erase, SGR, 8-bit CSI and OSC, DCS, bidi overrides and isolates, invisibles, controls. */
@@ -113,16 +114,14 @@ test('HTML is text in a terminal: it passes as written, and nothing in it runs',
   }
 });
 
-test('hasHidden is true for every range clean replaces, at both ends, and false for visible text (D229)', () => {
+test('clean replaces every range of the shared hidden table, at both ends (D229, D340)', () => {
+  // The table and `hasHidden` are the theme package's, tested there; this holds the sanitizer to the same table.
+  assert.ok(HIDDEN.length > 0);
   for (const [from, to] of HIDDEN) {
     for (const code of [from, to]) {
       if (code >= 0xd800 && code <= 0xdfff) continue; // A lone surrogate is not a string a JSON file can carry whole.
-      assert.equal(hasHidden(`a${String.fromCodePoint(code)}b`), true, code.toString(16));
       assert.equal(clean(`a${String.fromCodePoint(code)}b`), 'a\ufffdb', code.toString(16));
     }
   }
-  for (const text of ['Socrates', 'TEXTS EXAMINED', 'e\u0301', 'Ünïcödé', '漢字', '']) assert.equal(hasHidden(text), false, text);
-  // Twice in a row: a global regex's lastIndex must not carry over between calls.
-  assert.equal(hasHidden('\u034f'), true);
-  assert.equal(hasHidden('\u034f'), true);
+  for (const text of ['Socrates', 'TEXTS EXAMINED', 'Ünïcödé', '漢字', '']) assert.equal(clean(text), text, text);
 });

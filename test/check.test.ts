@@ -5,7 +5,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSy
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { checkTheme, loadedTheme, paletteLines, type Folders } from '../src/check.js';
+import { colourOf, FLOOR } from '@uluops/agent-pane-theme/colour';
+import { checkTheme, loadedTheme, paletteLines, toneProblems, type Folders } from '../src/check.js';
+import { STATE_STYLE, type Style } from '../src/style.js';
 import type { Theme } from '../src/resolve.js';
 import { starterTheme } from '../src/init.js';
 
@@ -285,4 +287,48 @@ test('U20b: an icon painting accent and ink is told its edge is lost where the a
   assert.ok(!paletteLines(icon('im'.repeat(12))).some((l) => l.startsWith('  icon:')), 'no accent');
   const socrates = JSON.parse(fixture('socrates')) as Theme;
   assert.deepEqual(paletteLines({ ...socrates, sprite: { ...(socrates.sprite as Record<string, unknown>), icon: Array.from({ length: 24 }, () => 'ai'.repeat(12)) } } as Theme), [], 'the accent kept');
+});
+
+// `toneProblems`, moved here from `validate.ts` when the validator moved to `@uluops/agent-pane-theme` (D336): it
+// reads the pane's own state table, never a theme. Its sibling `xterm256`/`contrast` assertions went to the
+// package's `colour.test.ts`.
+
+/** Runs `toneProblems` with one tone of the state table replaced, then puts it back. */
+function withTone(tone: keyof typeof STATE_STYLE, style: Style): ReturnType<typeof toneProblems> {
+  const table = STATE_STYLE as Record<string, Style>;
+  const kept = table[tone] as Style;
+  table[tone] = style;
+  try {
+    return toneProblems();
+  } finally {
+    table[tone] = kept;
+  }
+}
+
+test('the state table clears the ink floor at every depth', () => {
+  assert.deepEqual(toneProblems(), []);
+  assert.equal(Object.keys(STATE_STYLE).length, 4);
+});
+
+test('the check can fail: a dim tone is a legibility problem at each depth it misses, named against FLOOR.ink', () => {
+  const grey = { truecolor: '#777777', ansi256: 243, ansi16: 'bright_black' } as const;
+  const dark = { truecolor: '#555555', ansi256: 240, ansi16: 'bright_black' } as const;
+  const problems = withTone('neutral', { fg: grey, bg: dark });
+  assert.deepEqual(problems.map((p) => [p.rule, p.at]), [['legibility', 'tone/neutral'], ['legibility', 'tone/neutral'], ['legibility', 'tone/neutral']]);
+  assert.match(problems[0]?.detail ?? '', new RegExp(`needs ${FLOOR.ink}:1$`));
+  assert.deepEqual(toneProblems(), [], 'the table is put back');
+});
+
+test('the floor is the ink floor, not the accent one: a tone at 3.4:1 to 3.6:1 is a problem at the two depths under 4.5:1', () => {
+  const fg = { truecolor: '#999999', ansi16: 'white' } as const;
+  const bg = { truecolor: '#444444', ansi16: 'black' } as const;
+  const problems = withTone('neutral', { fg: colourOf(fg), bg: colourOf(bg) });
+  assert.deepEqual(problems.map((p) => p.detail.replace(/^[\d.]+:1 /, '')), ['at truecolor, needs 4.5:1', 'at ansi256, needs 4.5:1']);
+});
+
+test('a tone whose colour is not #rrggbb is a problem, not a pass (D341: bad colour reads as NaN)', () => {
+  const bad = { truecolor: 'white', ansi256: 999, ansi16: 'white' } as const;
+  const problems = withTone('alert', { ...STATE_STYLE.alert, fg: bad });
+  assert.ok(problems.length > 0);
+  assert.ok(problems.every((p) => p.at === 'tone/alert' && /^NaN:1 at /.test(p.detail)), JSON.stringify(problems));
 });

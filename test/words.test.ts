@@ -1,6 +1,6 @@
-// The word fence (recorder spec §6.5, P-c2a3): `words.ts` pinned, the drawn fields found by walking the
-// schema, d8 one rule at a time with its control, the field fallback through load, notice, `validate` and
-// `preview`, and d6's refused-value half.
+// The word fence as the pane meets it (recorder spec §6.5, P-c2a3): the field fallback through load, notice,
+// `validate` and `preview`, and d6's refused-value half. The fence itself, its pinned vocabulary and the walk
+// of the schema's drawn fields moved to `@uluops/agent-pane-theme` with the validator (D336).
 import assert from 'node:assert/strict';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,13 +11,11 @@ import { checkTheme, loadedTheme } from '../src/check.js';
 import { lookOf } from '../src/frame.js';
 import { starterTheme } from '../src/init.js';
 import { paint } from '../src/paint.js';
-import { previewRows } from '../src/preview.js';
 import type { PaneView } from '../src/project.js';
 import type { Theme } from '../src/resolve.js';
 import { checkFile, droppedNotices, loadThemes, noticesOf } from '../src/themes.js';
-import { FENCED, validateTheme, type Problem } from '../src/validate.js';
+import { FENCED, validateTheme, type Problem } from '@uluops/agent-pane-theme';
 import { viewLine } from '../src/view_line.js';
-import { PANE_MARKS, PANE_WORDS } from '../src/words.js';
 
 type Doc = Record<string, unknown>;
 const root = new URL('../../', import.meta.url);
@@ -47,136 +45,6 @@ const openPane = (theme: Theme, cols: number): string[] => {
   return paint(applyLayout(LAYOUT, v, theme, { tier: 'focus' }), { width: cols - 2, span, life: span }, lookOf(theme));
 };
 const fence = (theme: Doc): Problem[] => validateTheme(theme).filter(({ rule }) => rule === 'fence');
-const brief = (theme: Doc): string[] => fence(theme).map(({ at: where, detail }) => `${where} ${detail}`);
-
-test('the fence vocabulary is pinned: a word or mark added to words.ts is a deliberate edit', () => {
-  // Changing either list changes which themes load whole: name the effect in the changelog.
-  assert.deepEqual(PANE_WORDS, [
-    'activity', 'asking', 'blocked', 'done', 'error', 'failed', 'failing', 'files', 'final text', 'findings', 'handback',
-    'in tool', 'interrupted', 'main thread', 'no report', 'no room for details', 'not counted', 'nothing waiting',
-    'nothing working', 'pending', 'read', 'read with no stop', 'ready', 'report', 'report unavailable', 'reported',
-    'session ended', 'since your prompt', 'source unknown', 'stalled', 'tokens', 'tools', 'transcript tail', 'turn over',
-    'waited', 'working', 'written', 'your turn',
-  ]);
-  // In UTF-16 order, as `sort()` leaves it.
-  assert.deepEqual(PANE_MARKS, ['#', '+', '~', '·', '—', '…', '›', '↓', '∘', '⋯', '⏸', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█', '■', '▪', '▬', '▲', '○', '◌', '●', '◷', '⚠', '✖', '✻']);
-  // Not in it, on purpose (§6.5): function words, the band's other lane names, the tools lane's letters, ( ).
-  for (const word of ['a', 'no', 'not', 'with', 'texts', 'spend', 'waits']) assert.ok(!PANE_WORDS.includes(word), word);
-  for (const mark of ['R', 'W', 'B', 'M', 'A', 'O', '(', ')']) assert.ok(!PANE_MARKS.includes(mark), mark);
-});
-
-/** Every string the theme schema can hold, as a pointer: properties, map keys and values, array items. */
-function stringFields(schema: Doc): string[] {
-  const defs = (schema['$defs'] ?? {}) as Record<string, Doc>;
-  const out: string[] = [];
-  const walk = (node: Doc, where: string): void => {
-    const ref = node['$ref'];
-    if (typeof ref === 'string') return walk(defs[ref.split('/').at(-1) as string] as Doc, where);
-    if (node['type'] === 'string') out.push(where);
-    for (const [key, child] of Object.entries((node['properties'] ?? {}) as Record<string, Doc>)) walk(child, `${where}/${key}`);
-    const names = node['propertyNames'] as Doc | undefined;
-    if (names !== undefined) walk(names, `${where}/<key>`);
-    const extra = node['additionalProperties'];
-    if (typeof extra === 'object' && extra !== null) walk(extra as Doc, `${where}/*`);
-    const items = node['items'];
-    if (typeof items === 'object' && items !== null) walk(items as Doc, `${where}/*`);
-    for (const branch of ['oneOf', 'anyOf', 'allOf']) for (const child of (node[branch] ?? []) as Doc[]) walk(child, where);
-  };
-  walk(schema, '');
-  return out;
-}
-
-/** The string fields no row draws, each with why (§6.5). Every other one must be in `FENCED`. */
-const NOT_DRAWN: Readonly<Record<string, string>> = {
-  '/theme_id': 'names the file for the binding; the view line names the file, never this',
-  '/theme_version': 'the theme author\'s version; never drawn',
-  '/agent/name': 'the binding\'s key: it chooses the theme, it is not drawn',
-  '/agent/profile': 'the binding\'s key: it chooses the theme, it is not drawn',
-  '/palette/ground/truecolor': 'a hex colour, drawn as colour, never as text',
-  '/palette/ink/truecolor': 'a hex colour, drawn as colour, never as text',
-  '/palette/accent/truecolor': 'a hex colour, drawn as colour, never as text',
-  '/palette/alert/truecolor': 'a hex colour, drawn as colour, never as text',
-  '/palette/muted/truecolor': 'a hex colour, drawn as colour, never as text',
-  '/sprite/glyph': 'its own rule, D231: one letter or ASCII mark, never a digit',
-  '/sprite/legend/<key>': 'an emblem or icon character, read as a role and drawn as a half-block cell (U20a-2, U20b), never as text',
-  '/sprite/emblem/*': 'emblem rows, drawn as half-block cells (U20a-2), never as text',
-  '/sprite/icon/*': 'icon rows, drawn as half-block cells (U20b, D331), never as text',
-};
-
-function unclassified(fields: readonly string[]): string[] {
-  return fields.filter((field) => !Object.hasOwn(FENCED, field) && !Object.hasOwn(NOT_DRAWN, field));
-}
-
-test('every string field the schema holds is fenced or named as not drawn, with a reason', () => {
-  const schema = read('schemas/theme-0.3.schema.json');
-  const fields = stringFields(schema);
-  assert.ok(fields.length >= 20, `the walk reached the schema: ${fields.length} fields`);
-  assert.deepEqual(unclassified(fields), []);
-  // Neither list names a field the schema no longer has.
-  assert.deepEqual([...Object.keys(FENCED), ...Object.keys(NOT_DRAWN)].filter((field) => !fields.includes(field)), []);
-  // Drawn today (§6.5), and how each is read.
-  assert.deepEqual(Object.entries(FENCED).sort(), [
-    ['/display/epigraph', 'prose'], ['/display/title', 'slot'], ['/status_words/done', 'slot'], ['/status_words/working', 'slot'],
-    ['/voice/closing', 'prose'], ['/voice/labels/counters', 'slot'], ['/voice/labels/file_ledger', 'slot'],
-    ['/voice/labels/findings', 'slot'], ['/voice/labels/report', 'slot'],
-  ]);
-  // Control: a drawn string field the schema gains, unclassified, fails the walk.
-  const grown = structuredClone(schema);
-  const display = (grown['properties'] as Record<string, Doc>)['display'] as Doc;
-  (display['properties'] as Record<string, Doc>)['subtitle'] = { type: 'string' };
-  assert.deepEqual(unclassified(stringFields(grown)), ['/display/subtitle']);
-});
-
-test('d8: the fence, one rule at a time, each with the part that trips it removed as its control', () => {
-  const cases: readonly (readonly [string, string, string, string])[] = [
-    // [pointer, refused value, what it says, the same value without what trips it]
-    ['/voice/labels/findings', 'TEXTS ３', '"３" is a number', 'TEXTS'],
-    ['/voice/labels/findings', 'TEXTS · SEEN', '"·" is a pane mark', 'TEXTS SEEN'],
-    ['/display/title', 'Socrates…', '"…" is a pane mark', 'Socrates'],
-    ['/voice/labels/findings', 'ALL REPORTED', '"reported" is a pane word', 'ALL'],
-    ['/voice/labels/findings', 'transcript  tail', '"transcript tail" is a pane word', 'transcript'],
-    ['/voice/labels/findings', 'FINAL-TEXT', '"final text" is a pane word', 'FINAL'],
-    ['/status_words/working', 'done', '"done" is a pane word', 'pondering'],
-    // The dashboard list's distinctive phrases (DB-125): a title drawn beside them must not spell one.
-    ['/display/title', 'Your Turn', '"your turn" is a pane word', 'Your'],
-    ['/display/title', 'Main thread', '"main thread" is a pane word', 'Main'],
-  ];
-  for (const [where, refused, says, plain] of cases) {
-    assert.deepEqual(brief(at(SOCRATES, where, refused)), [`${where} ${says}`], refused);
-    assert.deepEqual(validateTheme(at(SOCRATES, where, plain)), [], `${plain}: the control loads whole`);
-  }
-  // A number is checked before a mark and a mark before a word, and only the first is named per field.
-  assert.deepEqual(brief(at(SOCRATES, '/voice/labels/report', '2 · REPORTED')), ['/voice/labels/report "2" is a number']);
-});
-
-test('d8: substrings, prose fields and same values pass; prose is still fenced for numbers and marks', () => {
-  const pass: readonly (readonly [string, string])[] = [
-    // `ready` and `read` only inside words; `é` is a letter, so `éready` is one word (not `\b`'s ASCII).
-    ['/voice/labels/findings', 'ALREADY READABLE'],
-    ['/voice/labels/findings', 'éready'],
-    ['/voice/labels/findings', 'REPORTING'],
-    // The list's ordinary words stay out of the fence (DB-125).
-    ['/display/title', 'Last call'],
-    ['/display/title', 'Back office'],
-    // Words are not checked in the prose fields.
-    ['/display/epigraph', 'Read what was written.'],
-    ['/voice/closing', 'The report is ready.'],
-    // A value equal to what its slot draws without it (run #35 CMP-1).
-    ['/status_words/working', 'working'],
-    ['/status_words/done', 'done'],
-    ['/voice/labels/findings', 'FINDINGS'],
-    ['/voice/labels/report', 'REPORT'],
-  ];
-  for (const [where, value] of pass) assert.deepEqual(validateTheme(at(SOCRATES, where, value)), [], `${where} ${value}`);
-  // The title's unthemed value is the harness name the theme binds, digits and all.
-  const bound = at(at(SOCRATES, '/agent', { name: 'x2-auditor' }), '/display/title', 'x2-auditor');
-  assert.deepEqual(validateTheme(bound), []);
-  assert.deepEqual(brief(at(bound, '/display/title', 'x2 auditor')), ['/display/title "2" is a number'], 'only the bound name is the same value');
-  // Same value is exact: another case draws differently.
-  assert.deepEqual(brief(at(SOCRATES, '/voice/labels/findings', 'findings')), ['/voice/labels/findings "findings" is a pane word']);
-  assert.deepEqual(brief(at(SOCRATES, '/voice/closing', 'Asked 3 times.')), ['/voice/closing "3" is a number']);
-  assert.deepEqual(brief(at(SOCRATES, '/display/epigraph', 'Know thyself — then ask.')), ['/display/epigraph "—" is a pane mark']);
-});
 
 test('d8: a status word that spells a state is skipped whole, whatever the fence also says', () => {
   const dir = realpathSync(tempDir('agent-pane-words-'));
@@ -247,7 +115,7 @@ test('d6, refused value: an epigraph holding a digit draws as a theme with no ep
   assert.deepEqual(noticesOf([loadThemes(dir, { source: 'user', uid })]).map(({ text }) => text), ['theme field dropped: socrates.theme.json display.epigraph (number)']);
 });
 
-test('d13(a): each hidden character in each drawn field is refused as data-only, and the theme skipped (D229)', () => {
+test('d13(a): a theme with a hidden character in any drawn field is skipped, not loaded with the field dropped (D229)', () => {
   const dir = realpathSync(tempDir('agent-pane-words-'));
   const hidden = ['\u001b', '\u202e', '\u200b', '\u034f', '\ufe0f', '\u180b'];
   let cases = 0;
@@ -255,8 +123,6 @@ test('d13(a): each hidden character in each drawn field is refused as data-only,
     for (const char of hidden) {
       // A value the fence passes on its own, so the hidden character is the only thing wrong.
       const theme = at(SOCRATES, where, `Agon${char}e`);
-      const problems = validateTheme(theme);
-      assert.ok(problems.some(({ rule, at: place }) => rule === 'data-only' && place === where), `${where} U+${char.codePointAt(0)?.toString(16)}`);
       writeFileSync(join(dir, 'x.theme.json'), JSON.stringify(theme));
       const got = checkFile(join(dir, 'x.theme.json'), uid);
       assert.ok('rule' in got && got.rule === 'data-only', `${where}: skipped, not loaded with the field dropped`);
@@ -265,13 +131,6 @@ test('d13(a): each hidden character in each drawn field is refused as data-only,
   }
   assert.equal(cases, 54, 'nine drawn fields by six characters');
   // Control: the same value without the character loads whole.
-  assert.deepEqual(validateTheme(at(SOCRATES, '/voice/labels/findings', 'Agone')), []);
-});
-
-test('the status word rule reads words as the fence does: a letter in any script joins a word', () => {
-  // `\b` would have refused `éerror` as spelling `error`; Python's validator, whose `\b` is Unicode, never did.
-  for (const word of ['éerror', 'terror', 'errorless', 'blockedness']) assert.deepEqual(validateTheme(at(SOCRATES, '/status_words/done', word)), [], word);
-  for (const word of ['error', 'é error', 'Session-Ended', 'in\ttool']) {
-    assert.ok(validateTheme(at(SOCRATES, '/status_words/done', word)).some(({ rule }) => rule === 'status word'), word);
-  }
+  writeFileSync(join(dir, 'x.theme.json'), JSON.stringify(at(SOCRATES, '/voice/labels/findings', 'Agone')));
+  assert.ok('theme' in checkFile(join(dir, 'x.theme.json'), uid), 'the control loads');
 });

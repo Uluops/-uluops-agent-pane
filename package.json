@@ -20,10 +20,6 @@
     "access": "restricted"
   },
   "exports": {
-    "./validate": {
-      "types": "./dist/validate.d.ts",
-      "default": "./dist/validate.js"
-    },
     "./schemas/*": "./schemas/*",
     "./package.json": "./package.json"
   },
@@ -65,5 +61,8 @@
     "@types/node": "^22.0.0",
     "ajv": "8.20.0",
     "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "@uluops/agent-pane-theme": "0.1.0"
   }
 }
