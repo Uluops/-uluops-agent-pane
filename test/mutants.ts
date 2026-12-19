@@ -4350,6 +4350,14 @@ function count(value: number): string {
     from: `return Array.isArray(value) ? value.filter(isDoc) : [];`,
     to: `return Array.isArray(value) ? (value as Doc[]) : [];`,
   },
+  // D342: an untitled finding is named by its id, kind and place.
+  { file: FINDINGS, name: `D342: no label, untitled as before`, from: `named ?? labelOf(item) ?? 'untitled'`, to: `named ?? 'untitled'` },
+  { file: FINDINGS, name: `D342: the id left out`, from: `[first(item, ['id', 'record_id']), `, to: `[` },
+  { file: FINDINGS, name: `D342: a numeric id is no id`, from: `return typeof value === 'number' && Number.isFinite(value) ? String(value) : undefined;`, to: `return undefined;` },
+  { file: FINDINGS, name: `D342: a blank string names the item`, from: `return value.trim() === '' ? undefined : value;`, to: `return value;` },
+  { file: FINDINGS, name: `D342: the line dropped from the place`, from: `line === undefined ? file : \`\${file}:\${line}\``, to: `file` },
+  { file: FINDINGS, name: `D342: the failure code outranks the class`, from: `['classification', 'class', 'failure_code', 'code']`, to: `['failure_code', 'classification', 'class', 'code']` },
+  { file: FINDINGS, name: `D342: joined by the field separator`, from: `parts.join(', ')`, to: `parts.join(' · ')` },
   {
     file: FINDINGS,
     name: `any title prints`,

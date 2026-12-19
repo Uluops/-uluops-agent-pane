@@ -142,6 +142,30 @@ function severityOf(item: Doc): string | undefined {
   return code.slice(-2, -1) === '/' ? GRADE.get(code.slice(-2)) : undefined;
 }
 
+/** A field the agent wrote that can name an item: a non-empty string, or a finite number (`id: 1`). */
+function part(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() === '' ? undefined : value;
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : undefined;
+}
+
+/** The first key of `keys` whose field names something. */
+const first = (item: Doc, keys: readonly string[]): string | undefined => keys.map((key) => part(item[key])).find((x) => x !== undefined);
+
+/**
+ * D342: a finding with no title or category, named by what the agent wrote to identify it: its id, then its kind
+ * (`classification`, `class`, `failure_code`, `code`), then where it is (`file:line`, `loc`, `section`). Some
+ * agents' blocks are an index into the report's prose, and drew every row as `untitled` (8 of 406 reports with
+ * findings, census 2026-12-18). Joined by `, `, not ` · `, which separates fields elsewhere; nothing invented.
+ * Undefined when the item names nothing, which draws as `untitled`.
+ */
+function labelOf(item: Doc): string | undefined {
+  const file = first(item, ['file', 'file_path']);
+  const line = first(item, ['line', 'line_number']);
+  const where = file === undefined ? first(item, ['loc', 'section']) : line === undefined ? file : `${file}:${line}`;
+  const parts = [first(item, ['id', 'record_id']), first(item, ['classification', 'class', 'failure_code', 'code']), where].filter((x) => x !== undefined);
+  return parts.length === 0 ? undefined : parts.join(', ');
+}
+
 /** Report facts for one read: one `report_ready`, carrying what the block lists. */
 export function reportEvents(m: ReportRead, found: unknown): PaneEvent[] {
   // D289: a tail is not a report. It collects tool results, so its last fenced block can be a file the agent
@@ -151,7 +175,7 @@ export function reportEvents(m: ReportRead, found: unknown): PaneEvent[] {
   const shown = (items ?? []).slice(0, FINDINGS_CAP).map((item) => {
     // Only a string is a title: a number or an object would print as its repr.
     const named = [item['title'], item['category']].find((x): x is string => typeof x === 'string' && x !== '');
-    const row = { title: clean(named ?? 'untitled', TITLE_CAP) };
+    const row = { title: clean(named ?? labelOf(item) ?? 'untitled', TITLE_CAP) };
     const severity = severityOf(item);
     return severity === undefined ? row : { ...row, severity };
   });
