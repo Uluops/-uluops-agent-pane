@@ -90,7 +90,10 @@ try {
       cwd: work,
       encoding: 'utf8',
       timeout: RUN_MS,
-      env: { ...process.env, TMPDIR: tmp },
+      // Without CLAUDE_CODE_SESSION_ID, as from a terminal: test/binding.test.ts's canary checks the live session,
+      // not the code, and its `ps -A` has 2 s (src/ancestry.ts). Under a session's own Bash tool at load 5 it ran
+      // out and sank a no-op control twice (2026-12-20), and a pass's result should not depend on where it runs.
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'CLAUDE_CODE_SESSION_ID')), TMPDIR: tmp },
     });
     // Bounded per run, not just per pass. Retried: a CLI a test spawned can outlive a suite killed at RUN_MS and
     // still be writing here (ENOTEMPTY seen 2026-12-18, once mutants reached `dist`).
@@ -128,7 +131,12 @@ try {
   if (!baseline.green) {
     throw new Error(`the baseline is red: no result here would mean anything\n${baseline.failing.join('\n')}`);
   }
-  const files = [...new Set(MUTANTS.map((m) => m.file))];
+  const wanted = process.argv.slice(2);
+  const chosen = MUTANTS.filter((m) => wanted.length === 0 || wanted.some((text) => m.name.includes(text) || m.file === text));
+  if (chosen.length === 0) throw new Error('no mutant matches');
+  // The controls prove the suite reads each file a chosen mutant edits; a file no chosen mutant edits proves
+  // nothing here. Until 2026-12-20 every file was controlled on every run, so a one-mutant rerun cost ~40 min.
+  const files = [...new Set(chosen.map((m) => m.file))];
   const sources = new Map(files.map((file) => [file, readFileSync(join(work, file), 'utf8')]));
 
   for (const [file, source] of sources) {
@@ -140,12 +148,10 @@ try {
     place(file, source);
   }
 
-  const wanted = process.argv.slice(2);
-  const chosen = MUTANTS.filter((m) => wanted.length === 0 || wanted.some((text) => m.name.includes(text) || m.file === text));
-  if (chosen.length === 0) throw new Error('no mutant matches');
   const names = new Set();
   const tally = { killed: 0, equivalent: 0, timedOut: 0 };
   const bad = [];
+  const timeouts = [];
   for (const mutant of chosen) {
     const { name, file, from, to, equivalent } = mutant;
     const source = sources.get(file);
@@ -156,18 +162,29 @@ try {
       continue;
     }
     place(file, source.replace(from, () => to));
-    const result = suite();
+    // A timeout is not a result until it repeats: a real hang hangs twice, a loaded machine seldom does. Two
+    // shards run side by side on 2026-12-19 (load 9 to 11) timed out 562 of 2,126 mutants, each tallied a kill
+    // and none named, and turned 15 `equivalent` mutants STALE. A repeated one is named below, so a pass can
+    // tell its hangs from its load.
+    let result = suite();
+    if (result.timedOut) result = suite();
     place(file, source);
-    if (result.timedOut) tally.timedOut += 1;
+    if (result.timedOut) {
+      tally.timedOut += 1;
+      timeouts.push(`TIMEOUT   ${name} (${file})`);
+    }
     if (result.green && equivalent !== undefined) tally.equivalent += 1;
     else if (result.green) bad.push(`SURVIVED  ${name} (${file})`);
-    else if (equivalent !== undefined) bad.push(`STALE     ${name}: said to be equivalent, and it died`);
+    // The failing tests are named: a load-sensitive test going red reads as a STALE (2026-12-20, at load 11).
+    else if (equivalent !== undefined) bad.push(`STALE     ${name}: said to be equivalent, and it died${result.timedOut ? ' (timed out twice)' : ''}\n${result.failing.map((line) => `              ${line}`).join('\n')}`);
     else tally.killed += 1;
   }
   if (!suite().green) throw new Error('the copy is red after the run: a mutant was left applied');
   const scope = chosen.length === MUTANTS.length ? `${chosen.length} mutants` : `FILTERED ${chosen.length} of ${MUTANTS.length} mutants`;
   console.log(`${baseline.passed} tests · ${scope}: ${tally.killed} killed (${tally.timedOut} by timeout), ${tally.equivalent} equivalent, ${bad.length} bad`);
   for (const line of bad) console.log(`  ${line}`);
+  // Counted killed, not bad: a hang is a failing suite. Named so a reader can judge each one.
+  for (const line of timeouts) console.log(`  ${line}`);
   failed = bad.length > 0;
 } catch (error) {
   console.error(String(error instanceof Error ? error.message : error));

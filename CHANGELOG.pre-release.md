@@ -328,6 +328,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The full mutant pass on the fixed runner (tracker a5b5d89c), and what it found in the runner.** A first pass on
+  `e64dacc` ran as two shards side by side, at load 9 to 11 and over about 20 hours. 562 of 2,126 mutants were
+  "killed" by the 60 s timeout, none of them named, and 15 `equivalent` mutants came back STALE. Rerun serially,
+  12 of those 13 shard-0 STALE entries held, as did the R3-4 equivalent below and both DA-3 ones. Of the other
+  two, one died once more at load 11 without a timeout and then held on a third run; `hooks ranks second` and the
+  rest held. So the runner now runs a timed-out mutant once more and names the ones that time out again (a real
+  hang hangs twice). A STALE line names the tests that failed. A filtered run controls only the files its mutants
+  edit (a one-mutant rerun cost ~40 min of controls on all 55). The suites run without `CLAUDE_CODE_SESSION_ID`, as
+  from a terminal: `test/binding.test.ts`'s canary checks the live session, and its `ps -A` (2 s) ran out under a
+  session's Bash tool and sank a no-op control twice. Under load a flaky test can still turn a survivor into a
+  kill, so a loaded pass's survivors are a lower bound. Survivors: `a main call is never kept` and `a restarted main
+  transcript keeps its calls` (`src/ingest.ts`). Since DB-74 retired D152, a main call only dates main activity
+  (`mainActiveAt`). The resume test's call opened a new message, whose tick resumed the session on its own, and the
+  D149 restart test still asserted D152's closing rule, which could no longer fail. Both tests now hold the calls:
+  a later call line of a message begun before the end resumes it, and a restart empties the calls. Each was shown
+  failing with its mutant applied. `R3-4: a wide character's right half is drawn as a cell` is equivalent, with its
+  reason. `D338: the watch's key leaves out the theme package's dist` survived once in the loaded pass. It dies
+  serially and by hand, and why it survived is not explained.
 - **U20a review fixes (runs #50, #51; spec D329, D330, Alex 2026-12-16).** A sprite's colours off the open pane's
   ground: `SPRITE_INK` stays, its dark-terminal assumption stated beside `TERMINAL` (D329); a muted (done) body at 16
   colours draws as ink, as D264 draws a theme's muted, on both front ends (D329). A dropped accent still draws as ink,
