@@ -12,6 +12,7 @@ import { compose, type PaintedPane } from '../src/compose.js';
 import { loadThemes, noticesOf } from '../src/themes.js';
 import { agentsRoot, spawnsPath, SpawnVersions } from '../src/versions.js';
 import type { Facts } from '../src/fold.js';
+import { mainActiveAt } from '../src/derive.js';
 import type { HookFailures } from '../src/spool.js';
 import { Pipeline } from '../src/pipeline.js';
 import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, KEY_DRAW_MS, machineNotices, paintScreen, POLL_MS, run, Surround, terminalGone, viewOf, type FollowerSeed, type FollowOptions, type HookOffer, type Io, type View } from '../src/tty.js';
@@ -1280,6 +1281,10 @@ test('a resume where only the main thread works clears the session-ended notice;
   assert.ok(!after.includes('session ended'), `only the main thread acted, a minute after the end: ${after}`);
   const call = line(session(), [mainCall(70, 'resumed', 'w1')]);
   assert.ok(!call.includes('session ended'), `a main call after the end resumes it too: ${call}`);
+  // A later line of a message already seen is no new request, so no tick: only its call dates it. The case above
+  // starts a message, whose tick resumes it alone, so it held with the calls never kept (full mutant pass, 12-20).
+  const sameMessage = line(session(), [mainText(5, 'm'), mainCall(70, 'm', 'w1')]);
+  assert.ok(!sameMessage.includes('session ended'), `a call on a message begun before the end resumes it: ${sameMessage}`);
 });
 const mainPrompt = (s: number) => ({ event: 'PermissionRequest', t_recv: sec(s), payload: { session_id: SID, tool_name: 'Write' } });
 
@@ -1466,10 +1471,15 @@ test('a main transcript or spool that starts over forgets the main prompt it hel
   writeFileSync(mainFile(home), `${JSON.stringify({ type: 'user', uuid: 'm0', timestamp: at(0), message: { content: 'go' } })}\n`);
   f.step();
   assert.ok(!head(f, 8).includes('BLOCKED'), head(f, 8));
-  // The calls it held went too (D152): a stale one, stamped within 5 s of a later prompt, must not close it.
+  // A later prompt stands. (This said the stale call w9 must not close it, D152's rule; DB-74 retired that rule,
+  // so no call closes a prompt and that half could not fail. What the calls still date is below.)
   appendFileSync(spool, `${JSON.stringify(mainPrompt(8))}\n`);
   f.step();
   assert.ok(head(f, 9).includes('main ⏸ BLOCKED'), head(f, 9));
+  // The calls went with the file: w9's time no longer counts as main activity (mainActiveAt), which a session end
+  // or a turn's end is judged against (full mutant pass, 12-20).
+  assert.equal(f.pipeline.mainThread.calls.length, 0, 'the replaced transcript held no call');
+  assert.equal(mainActiveAt(f.pipeline.mainThread), null);
 });
 
 test('a broken main line with no tool in it stops no source: only tool lines are gated (D147)', () => {
