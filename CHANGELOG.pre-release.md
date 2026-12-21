@@ -345,7 +345,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a later call line of a message begun before the end resumes it, and a restart empties the calls. Each was shown
   failing with its mutant applied. `R3-4: a wide character's right half is drawn as a cell` is equivalent, with its
   reason. `D338: the watch's key leaves out the theme package's dist` survived once in the loaded pass. It dies
-  serially and by hand, and why it survived is not explained.
+  serially and by hand, and why it survived is not explained. **The full pass, serial, on `0f0ceec`** (2026-12-20,
+  ~13.5 h, load 1.5 rising to 6): 2,095 killed (12 by repeated timeout, each a mutant whose hang is the
+  failure: a FIFO open, write retries, a backtracking regex, one hash bucket), 30 equivalent, 0 STALE, and one
+  survivor, `U20b: a row is read whole before it is cut` (`src/sprite.ts`). That cut (run #52) bounds the cost of a
+  hand-built icon row and changes no output, and no test fed a long row. `test/sprite.test.ts` now times two icons
+  whose rows run to 2^25 characters, under 500 ms: read whole they took ~2.9 s, cut first under 5 ms.
 - **U20a review fixes (runs #50, #51; spec D329, D330, Alex 2026-12-16).** A sprite's colours off the open pane's
   ground: `SPRITE_INK` stays, its dark-terminal assumption stated beside `TERMINAL` (D329); a muted (done) body at 16
   colours draws as ink, as D264 draws a theme's muted, on both front ends (D329). A dropped accent still draws as ink,

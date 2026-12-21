@@ -14,6 +14,20 @@ const emblemOf = (file: string): Emblem => {
 };
 const EMBLEMS = [emblemOf('socrates.theme.json'), emblemOf('rams.theme.json')];
 const BLANK = Array.from({ length: 12 }, () => '.'.repeat(12));
+
+test('an icon row of any length costs what a valid one does: it is cut before it is read (run #52)', () => {
+  // The cut is a cost bound, invisible in the output, so the clock holds it. 2^25 characters a row: read whole,
+  // the two sizes took ~3 s (2026-12-20, ~0.7 s per call at 2^24); cut first, under 5 ms. Load only slows the
+  // whole read further. Found by the full mutant pass: no test fed a long row.
+  const row = 'a'.repeat(2 ** 25);
+  const long: Icon = { rows: Array.from({ length: 24 }, () => row), legend: { '.': 'transparent', a: 'accent' } };
+  const valid: Icon = { ...long, rows: Array.from({ length: 24 }, () => 'a'.repeat(24)) };
+  const start = performance.now();
+  const drawn = [iconSprite(long, 12), iconSprite(long, 24)];
+  const took = performance.now() - start;
+  assert.deepEqual(drawn, [iconSprite(valid, 12), iconSprite(valid, 24)], 'past its 24, a row draws as a valid one');
+  assert.ok(took < 500, `${Math.round(took)} ms for two icons`);
+});
 const FULL: Emblem = { rows: Array.from({ length: 6 }, () => 'aaaaaa'), legend: { '.': 'transparent', a: 'accent' } };
 
 test('a sprite is 12 cells by 6 rows for every body and emblem', () => {
