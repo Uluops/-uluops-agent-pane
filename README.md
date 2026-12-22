@@ -1069,7 +1069,8 @@ prompt is recorded twice, a few milliseconds apart.
 
 Scrolling an open pane with the wheel has lagged three times, from three different causes, each fixed in
 `src/tty.ts` or `src/cells.ts`. The symptom looks the same each time: the pane keeps moving after the wheel
-stops, or moves in chunks. Measure before changing anything, with the two scripts in `scripts/lag/`:
+stops, or moves in chunks. A fourth entry below is not lag but flicker, in the same place and from the same
+kind of wheel traffic. Measure before changing anything, with the two scripts in `scripts/lag/`:
 
 ```bash
 node scripts/lag/draw_cost.mjs "$PWD" 200 60          # CPU: the dashboard's step, a draw, a scroll step
@@ -1086,6 +1087,7 @@ every frame equal to the last, and equal frames are not written.
 | 2026-11-12 | output ran on for seconds after a burst of keys, getting worse the longer they came (iTerm2, 190×40) | a frame the terminal could not take whole was retried with a back-off whenever any of it was still held, so a terminal that drains steadily but slower than one frame per try fell further behind | `descriptorScreen` backs off only when a try wrote nothing, and keeps one frame waiting, the newest |
 | 2026-12-10 | the text near the edge moved at once and the rest followed in chunks | each draw re-wraps the open report, and `wrap` was quadratic in a line's length: a draw took longer than the gap between wheel reports, so reports piled up and each read carried several | `wrap` and `pieces` carry the line's width; `width` skips the regex below U+0300. `draw_cost.mjs` shows it: a scroll step went from 15.5 ms to 2.8 ms |
 | 2026-12-12 | the pane kept scrolling after the wheel stopped, from the dashboard into a session | every wheel report drew a whole frame (about 17 KB at 200×60). A trackpad reports every 2 to 8 ms, so 600 reports wrote 166 frames, 2.7 MB, in 1.3 s. iTerm2 reads that as fast as it comes and paints it later, so the "newest frame wins" rule never engaged and every stale frame was painted. `draw_cost.mjs` read about 2.5 ms a step, and `scroll_burst.py` with a fast reader settled in 35 ms, so neither the CPU nor the pty was behind | key and wheel frames are held to one per `KEY_DRAW_MS` (16 ms), with every key still applied at once and the newest state drawn when the wait ends; a frame equal to the last is not written. The same burst wrote 14 frames, 220 KB |
+| 2026-12-21 | rows below flickered blank at random places on each wheel turn (iTerm2 3.7.7 inside tmux 3.6a) | each row was written as `ESC[2K` and then its text, inside a synchronized update (DEC 2026). tmux's default `terminal-features` has no `sync`, so it dropped the mode and iTerm2 could paint between a row's erase and its text, which shows the row blank. This is the 2026-12-02 bug again where the wrapper does not reach it. Not lag: `draw_cost.mjs` and `scroll_burst.py` read normal | `paintScreen` erases nothing: every row is written to the full width of the screen over the last frame (`screenRows` drops trailing blanks, so it pads them), and the closing `ESC[J` is gone with the erase. No blank state exists, honoured or not. Held by the frames-with-sync-ignored tests in `test/tty.test.ts` |
 
 How to tell them apart: if `draw_cost.mjs` shows a scroll step near or over the gap between wheel reports
 (2 to 8 ms), the cost is CPU, as on 2026-12-10. If the CPU is cheap but `scroll_burst.py` writes about a frame

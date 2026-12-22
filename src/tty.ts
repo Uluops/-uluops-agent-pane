@@ -26,7 +26,8 @@ import { BODY_HEADS, SOURCE_WORDS, type Source } from '@uluops/agent-pane-theme/
 import type { Candidate, Theme } from './resolve.js';
 import { statOf } from './safe_open.js';
 import { clean, cleanBody } from './sanitize.js';
-import { screenRows, type Depth } from './style.js';
+import { cells } from '@uluops/agent-pane-theme/width';
+import { RESET, screenRows, type Depth } from './style.js';
 import type { ViewNotice } from './view_line.js';
 
 /** Live, a poll a quarter-second apart; replaying, at once while there is more to read. */
@@ -600,25 +601,47 @@ const MOUSE_OFF = '\u001b[?1006l\u001b[?1000l';
 /** Begin and end a synchronized update (DEC mode 2026): the terminal holds the frame and shows it whole. */
 const SYNC_ON = '\u001b[?2026h';
 const SYNC_OFF = '\u001b[?2026l';
+/** An SGR code, the only escape a row of the frame carries. */
+const SGR_CODES = /\u001b\[[0-9;:]*m/gu;
 
 /**
- * Draws a frame over the last: home, each row erased and then drawn, and everything from the last row
- * down erased before that row is drawn. Nothing is erased after a row is drawn. A row fills the screen's
- * width (the canvas is `rows x cols`), and after a character lands in the last column the cursor stays
- * on that column until the next one wraps it. An erase sent then (`ESC[K`, `ESC[J`) starts at the cursor
- * in xterm, iTerm2 and Ghostty, so it took the last cell of every row: each pane's right border and
- * corners, and the view line's clock's last digit (Alex 2026-11-30). Terminal.app puts the cursor past
- * the end there, which is why it did not show.
+ * Draws a frame over the last: home, then every row written in full, its cells over the old ones, with no
+ * erase anywhere. A row is padded with spaces to `cols` cells (`screenRows` drops a row's trailing blanks,
+ * so a row can be shorter than the screen), and a frame of fewer rows than `height` is padded with blank
+ * rows, so each old cell is overwritten by a new one and no blank state sits between two frames.
  *
- * The frame goes inside a synchronized update (`ESC[?2026h` to `ESC[?2026l`), which the terminal holds
- * and then shows whole. Without it a terminal can paint between a row's erase and its text: iTerm2 3.7.7
- * showed that blank on a random row, a different one each frame (Alex 2026-12-02). A terminal without
- * the mode ignores both sequences, and a frame cut short by the end of the view is let go by the
- * terminal's own timeout.
+ * Why no erase. Each row used to be `ESC[2K` and then its text, inside a synchronized update (DEC 2026).
+ * A terminal that doesn't hold the update can paint between the erase and the text, and shows the row
+ * blank: iTerm2 3.7.7 did so on a random row (Alex 2026-12-02), and did again on every wheel turn inside
+ * tmux 3.6a, whose default `terminal-features` has no `sync`, so tmux eats the mode and the outer terminal
+ * never sees it (Alex 2026-12-21). Writing over the old cells leaves nothing blank to paint, held or not.
+ *
+ * The last column. After a character lands in the last column the cursor stays on that column until the
+ * next one wraps it. An erase sent then (`ESC[K`, `ESC[J`) starts at the cursor in xterm, iTerm2 and
+ * Ghostty, so it took the last cell of every row: each pane's right border and corners, and the view
+ * line's clock's last digit (Alex 2026-11-30). Terminal.app puts the cursor past the end there, which is
+ * why it did not show. The final `ESC[J` went with the row erase: the last row is full width now, and
+ * the frame is `height` rows, so there is nothing below it to clear and no safe place to clear it.
+ *
+ * The frame is still inside a synchronized update (`ESC[?2026h` to `ESC[?2026l`) for a terminal that does
+ * honour it, so it shows whole; one that doesn't ignores both, and a frame cut short by the end of the view
+ * is let go by the terminal's own timeout.
+ *
+ * Width: a row's cells are counted as the pane draws them (`cells`, a wide character two), with its SGR
+ * left out. `compose` never puts a wide character across the last column (it draws a space there), so a
+ * row is never over `cols`; one that is (a caller's own) is left as it is.
  */
-export function paintScreen(rows: readonly string[]): string {
-  const above = rows.slice(0, -1).map((row) => `\u001b[2K${row}\r\n`).join('');
-  return `${SYNC_ON}\u001b[H${above}\u001b[J${rows.at(-1) ?? ''}${SYNC_OFF}`;
+export function paintScreen(rows: readonly string[], cols: number, height: number = rows.length): string {
+  const blank = ' '.repeat(Math.max(0, cols));
+  const filled = Array.from({ length: Math.max(rows.length, height) }, (_, n) => {
+    const row = rows[n];
+    if (row === undefined) return blank;
+    const short = cols - cells(row.replace(SGR_CODES, ''));
+    if (short <= 0) return row;
+    // A row that ends in a style is closed first, so the pad is the default ground, not the row's.
+    return `${row.endsWith(RESET) || !row.includes('\u001b') ? row : row + RESET}${' '.repeat(short)}`;
+  });
+  return `${SYNC_ON}\u001b[H${filled.join('\r\n')}${SYNC_OFF}`;
 }
 
 export interface Running {
@@ -659,7 +682,7 @@ export function run(io: Io, view: View): Running {
     keyDraw?.cancel();
     keyDraw = undefined;
     lastDraw = io.now();
-    const painted = paintScreen(view.draw({ cols: screen.columns, rows: screen.rows }, lastDraw));
+    const painted = paintScreen(view.draw({ cols: screen.columns, rows: screen.rows }, lastDraw), screen.columns, screen.rows);
     // The last frame handed over is either out or waiting whole in `descriptorScreen`, never dropped (only older
     // waiting frames are), so a frame equal to it would paint nothing new.
     if (painted === lastRows) return;

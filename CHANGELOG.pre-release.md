@@ -328,6 +328,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A frame erased nothing and flickered nowhere: rows flickered blank on a wheel turn inside tmux (Alex 2026-12-21,
+  iTerm2 3.7.7 in tmux 3.6a, the acceptance kit).** `paintScreen` wrote each row as `ESC[2K` and then its text and
+  relied on the synchronized update (DEC 2026) to hide the blank between. tmux's default `terminal-features` has no
+  `sync`, so the mode never reached iTerm2, which painted mid-frame: the 2026-12-02 bug, past its fix. Every row is
+  now written to the full screen width over the last frame, with no erase: `screenRows` drops a row's trailing blanks,
+  so `paintScreen(rows, cols, height)` pads each row to `cols` cells (its SGR left out of the count, a style left
+  open closed first) and a frame shorter than the screen to `height` blank rows. The closing `ESC[J` is gone with the
+  erase (it also could not be placed after a full last row without taking its last cell, the 2026-11-30 bug).
+  `paintScreen` takes `cols` now. The frame's content is unchanged; only what is written for it. A full frame is a
+  few KB larger where rows were short (the pad), and smaller by the erases. Tests replay frames with the sync
+  ignored and look for a blank row, with the old painter as the control; six mutants of the old shape are replaced by
+  nine of the new.
+
 - **The full mutant pass on the fixed runner (tracker a5b5d89c), and what it found in the runner.** A first pass on
   `e64dacc` ran as two shards side by side, at load 9 to 11 and over about 20 hours. 562 of 2,126 mutants were
   "killed" by the 60 s timeout, none of them named, and 15 `equivalent` mutants came back STALE. Rerun serially,

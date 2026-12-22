@@ -3063,12 +3063,6 @@ function count(value: number): string {
   },
   {
     file: TTY,
-    name: `rows aren't cleared before they are drawn`,
-    from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`,
-    to: `.map((row) => \`\${row}\\r\\n\`)`,
-  },
-  {
-    file: TTY,
     name: `the cursor stays visible`,
     from: `const ENTER = '\\u001b[?1049h\\u001b[?25l';`,
     to: `const ENTER = '\\u001b[?1049h';`,
@@ -7872,12 +7866,16 @@ function count(value: number): string {
 `, to: `` },
   { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];`, to: `  if (!Number.isSafeInteger(tokens) || tokens === 0) return [];` },
   { file: SPREAD, name: `P-f1: a spend that is not a whole number written`, from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];`, to: `  if (tokens <= 0) return [];` },
-  // The last column (Alex 2026-11-30): nothing is erased after a row is drawn.
-  { file: TTY, name: `each row erased after it is drawn, taking its last cell`, from: `.map((row) => \`\\u001b[2K\${row}\\r\\n\`)`, to: `.map((row) => \`\${row}\\u001b[K\\r\\n\`)` },
-  { file: TTY, name: `the rows below a frame aren't erased`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;` },
-  { file: TTY, name: `the screen erased after the last row, taking its last cell`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\${rows.at(-1) ?? ''}\\u001b[J\${SYNC_OFF}\`;` },
-  { file: TTY, name: `a frame drawn outside a synchronized update, a row blank between its erase and its text`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;` },
-  { file: TTY, name: `a synchronized update never ended, so the terminal shows nothing new`, from: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${above}\\u001b[J\${rows.at(-1) ?? ''}\`;` },
+  // The paint writes over the last frame and erases nothing (Alex 2026-11-30 last column; 2026-12-21 tmux without `sync`).
+  { file: TTY, name: `rows are erased before they are drawn, a blank row between the erase and the text`, from: `return \`\${SYNC_ON}\\u001b[H\${filled.join('\\r\\n')}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${filled.map((row) => \`\\u001b[2K\${row}\`).join('\\r\\n')}\${SYNC_OFF}\`;` },
+  { file: TTY, name: `each row erased after it is drawn, taking its last cell`, from: `return \`\${SYNC_ON}\\u001b[H\${filled.join('\\r\\n')}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${filled.map((row) => \`\${row}\\u001b[K\`).join('\\r\\n')}\${SYNC_OFF}\`;` },
+  { file: TTY, name: `the screen erased after the last row, taking its last cell`, from: `return \`\${SYNC_ON}\\u001b[H\${filled.join('\\r\\n')}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${filled.join('\\r\\n')}\\u001b[J\${SYNC_OFF}\`;` },
+  { file: TTY, name: `a frame drawn outside a synchronized update`, from: `return \`\${SYNC_ON}\\u001b[H\${filled.join('\\r\\n')}\${SYNC_OFF}\`;`, to: `return \`\\u001b[H\${filled.join('\\r\\n')}\`;` },
+  { file: TTY, name: `a synchronized update never ended, so the terminal shows nothing new`, from: `return \`\${SYNC_ON}\\u001b[H\${filled.join('\\r\\n')}\${SYNC_OFF}\`;`, to: `return \`\${SYNC_ON}\\u001b[H\${filled.join('\\r\\n')}\`;` },
+  { file: TTY, name: `a short row isn't padded, so the last frame shows past its end`, from: `    if (short <= 0) return row;`, to: `    return row;` },
+  { file: TTY, name: `a frame shorter than the screen isn't padded with blank rows`, from: `Math.max(rows.length, height)`, to: `rows.length` },
+  { file: TTY, name: `a row's pad counts its SGR codes as cells`, from: `cells(row.replace(SGR_CODES, ''))`, to: `cells(row)` },
+  { file: TTY, name: `a styled row's pad is drawn in its style`, from: `row.endsWith(RESET) || !row.includes('\\u001b') ? row : row + RESET`, to: `row` },
   // P-f2, the drawing (recorder spec §3.9, D277, D281; checks h5, h8).
   { file: PROJECT, name: `P-f2: the gate on born_t, so a hook alone has a band (h8)`, from: `if (life.line_t === null) return null;`, to: `if (life.born_t === null) return null;` },
   { file: FOLD, name: `P-f2: spend is not a transcript line (h8)`, from: `const line = type === 'agent_spawned' || type === 'token_delta' || type === 'tool_call'`, to: `const line = type === 'agent_spawned' || type === 'tool_call'` },

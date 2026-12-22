@@ -277,13 +277,13 @@ function slowTerminal(room: number) {
   return { out, state, put, text: () => Buffer.concat(out).toString('utf8'), drain: () => void (state.room = Number.POSITIVE_INFINITY) };
 }
 
-/** Whether written text ends on a whole frame: its last frame has every row, and its last row, drawn after
- *  the erase below, every cell. Frames end on their last row's text, not on an erase (the last column). */
+/** Whether written text ends on a whole frame: its last frame has every row, and its last row every cell.
+ *  Frames end on their last row's text, not on an erase (the last column). */
 function endsWhole(text: string, cols = 80, rows = 8): boolean {
   if (!text.endsWith('\u001b[?2026l')) return false; // A frame still held by the terminal isn't shown.
-  const frame = text.slice(text.lastIndexOf('\u001b[H'), -'\u001b[?2026l'.length);
-  const at = frame.lastIndexOf('\u001b[J');
-  return at !== -1 && frame.split('\r\n').length === rows && cells(frame.slice(at + 3).replace(/\u001b\[[0-9;]*m/gu, '')) === cols;
+  const frame = text.slice(text.lastIndexOf('\u001b[H') + 3, -'\u001b[?2026l'.length);
+  const lines = frame.split('\r\n');
+  return lines.length === rows && cells((lines.at(-1) as string).replace(/\u001b\[[0-9;]*m/gu, '')) === cols;
 }
 
 function slowView(room: number) {
@@ -493,9 +493,10 @@ test('a failure in a tick gives the terminal back and ends with 1, keeping what 
   assert.equal(screen.written.at(-1), '\u001b[?25h\u001b[?1049l');
 });
 
-test('a frame overwrites the last: home, each row erased then drawn, the rest erased before the last row, all in one synchronized update', () => {
-  assert.equal(paintScreen(['a', 'b']), '\u001b[?2026h\u001b[H\u001b[2Ka\r\n\u001b[Jb\u001b[?2026l');
-  assert.equal(paintScreen([]), '\u001b[?2026h\u001b[H\u001b[J\u001b[?2026l');
+test('a frame overwrites the last: home, each row drawn in full width with no erase, all in one synchronized update', () => {
+  assert.equal(paintScreen(['a', 'b'], 3), '\u001b[?2026h\u001b[Ha  \r\nb  \u001b[?2026l');
+  assert.equal(paintScreen([], 3), '\u001b[?2026h\u001b[H\u001b[?2026l');
+  assert.equal(paintScreen(['a'], 3, 2), '\u001b[?2026h\u001b[Ha  \r\n   \u001b[?2026l', 'a frame shorter than the screen is padded with blank rows');
 });
 
 /**
@@ -520,10 +521,14 @@ function screenOf(cols: number, rows: number, written: string, before?: readonly
     else if (token === '\r') [c, wrapping] = [0, false];
     else if (token === '\n') r = Math.min(rows - 1, r + 1);
     else {
-      if (wrapping) [r, c, wrapping] = [Math.min(rows - 1, r + 1), 0, false];
+      // A wide character takes two cells: the right one is '' (as `compose` keeps it), and one that
+      // wouldn't fit wraps first, as a terminal does.
+      const size = cells(token);
+      if (wrapping || (size === 2 && c === cols - 1)) [r, c, wrapping] = [Math.min(rows - 1, r + 1), 0, false];
       (grid[r] as string[])[c] = token;
-      if (c === cols - 1) wrapping = true;
-      else c += 1;
+      if (size === 2) (grid[r] as string[])[c + 1] = '';
+      c += size;
+      if (c >= cols) [c, wrapping] = [cols - 1, true];
     }
   }
   return grid.map((row) => row.join(''));
@@ -531,7 +536,7 @@ function screenOf(cols: number, rows: number, written: string, before?: readonly
 
 test('a full-width frame keeps its last column (Alex 2026-11-30: the clock and the right borders were cut)', () => {
   const rows = ['view line 08:43', '┌─ pane ──────┐', '│ DONE       │', '└─────────────┘'].map((row) => row.padEnd(15, '·').slice(0, 15));
-  assert.deepEqual(screenOf(15, 4, paintScreen(rows)), rows);
+  assert.deepEqual(screenOf(15, 4, paintScreen(rows, 15)), rows);
   // The control: the painter before the fix erased after each row, and the model shows the cut.
   const before = `\u001b[H${rows.map((row) => `${row}\u001b[K`).join('\r\n')}\u001b[J`;
   assert.deepEqual(screenOf(15, 4, before).map((row) => row.at(-1)), [' ', ' ', ' ', ' ']);
@@ -559,21 +564,65 @@ test('a redrawn frame never shows a row half-drawn (Alex 2026-12-02: rows flicke
   // The same frame drawn over itself: every state the terminal may show must be that frame. Unsynchronized,
   // each row is blank between its erase and its text, and iTerm2 3.7.7 showed that blank on a random row.
   const rows = ['view line 08:43', '┌─ pane ──────┐', '│ DONE       │', '└─────────────┘'].map((row) => row.padEnd(15, '·').slice(0, 15));
-  const states = presentable(15, 4, paintScreen(rows), rows);
+  const states = presentable(15, 4, paintScreen(rows, 15, 4), rows);
   assert.ok(states.length >= 2, 'the states before and after the frame are both presentable');
   for (const state of states) assert.deepEqual(state, rows);
+});
+
+/** The painter before 2026-12-21: each row erased, then drawn, and everything below the last row erased. */
+const erasingPaint = (rows: readonly string[]) => `\u001b[?2026h\u001b[H${rows.slice(0, -1).map((row) => `\u001b[2K${row}\r\n`).join('')}\u001b[J${rows.at(-1) ?? ''}\u001b[?2026l`;
+const unsynchronized = (written: string) => written.replaceAll('\u001b[?2026h', '').replaceAll('\u001b[?2026l', '');
+const blankRows = (state: readonly string[]) => state.flatMap((row, n) => (row.trim() === '' ? [n] : []));
+
+test('with synchronized output ignored (tmux without `sync`), no state between two frames has a blank row (Alex 2026-12-21)', () => {
+  const a = ['view line 08:43', '┌─ pane ──────┐', '│ one        │', '└─────────────┘'].map((row) => row.padEnd(15, '·').slice(0, 15));
+  const b = ['view line 08:44', '┌─ pane ──────┐', '│ two        │', '└─────────────┘'].map((row) => row.padEnd(15, '·').slice(0, 15));
+  const seen = (paint: (rows: readonly string[]) => string) => presentable(15, 4, unsynchronized(paint(b)), a).flatMap(blankRows);
+  assert.deepEqual(seen((rows) => paintScreen(rows, 15, 4)), [], 'no row is ever blank');
+  // The control: the erasing painter shows a blank row at every row, so the check can fail.
+  assert.ok(seen(erasingPaint).length >= 3, `the erasing painter blanks rows: ${seen(erasingPaint)}`);
+});
+
+test('a frame of shorter rows over a longer one leaves no residue of it, and none of its states shows a blank row', () => {
+  const a = ['x'.repeat(12), 'y'.repeat(12), 'z'.repeat(12), 'w'.repeat(12)];
+  // What `screenRows` gives: trailing blanks dropped, so rows of different lengths.
+  const b = ['ab', 'cdef', '', 'g'];
+  const painted = unsynchronized(paintScreen(b, 12, 4));
+  assert.deepEqual(screenOf(12, 4, painted, a), b.map((row) => row.padEnd(12)));
+  assert.deepEqual(presentable(12, 4, painted, a).flatMap(blankRows).filter((n) => n !== 2), [], 'only the row that is blank in the frame is ever blank');
+  // The control: without the pad the residue shows.
+  const unpadded = `\u001b[H${b.join('\r\n')}`;
+  assert.deepEqual(screenOf(12, 4, unpadded, a)[0], 'abxxxxxxxxxx');
+  // And a frame of fewer rows than the screen has: the rows below are drawn blank, not left.
+  assert.deepEqual(screenOf(12, 4, paintScreen(['ab'], 12, 4), a), ['ab'.padEnd(12), ' '.repeat(12), ' '.repeat(12), ' '.repeat(12)]);
+});
+
+test('the last column survives with no erase: a border, a wide character at the edge, and a styled last cell', () => {
+  const cols = 10;
+  const stale = Array.from({ length: 4 }, () => 'x'.repeat(cols));
+  const red = (text: string) => `\u001b[31m${text}\u001b[0m`;
+  const rows = ['┌────────┐', `${'ab'}${'c'.repeat(6)}世`, `${red('abcdefghi')}${red('Z')}`, `abc${red('  ')}`];
+  const shown = screenOf(cols, 4, paintScreen(rows, cols, 4), stale);
+  assert.equal(shown[0], '┌────────┐', 'the corners');
+  assert.equal(shown[1], `abcccccc世`, 'a wide character ending exactly at the edge');
+  assert.equal(shown[2], 'abcdefghiZ', 'a styled last cell');
+  assert.equal(shown[3], 'abc       ', 'a short row ending in styled blanks, padded');
+  // A row's pad is measured in cells: a wide character counts two, and the SGR counts none.
+  assert.equal(paintScreen([`世${red('a')}`], 6), `\u001b[?2026h\u001b[H世${red('a')}   \u001b[?2026l`);
+  // A style left open is closed before the pad, so the pad isn't drawn in it.
+  assert.equal(paintScreen(['\u001b[31mab'], 4), '\u001b[?2026h\u001b[H\u001b[31mab\u001b[0m  \u001b[?2026l');
 });
 
 test('a real frame reads back whole, last column included', () => {
   const rows = replayed(session(), { depth: 'none' }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3));
   assert.ok(rows.length === 10 && rows.every((row) => [...row].length === 80), 'one cell a code point, so the model can read it');
   assert.ok(rows.some((row) => row.at(-1) !== ' '), 'something is drawn in the last column');
-  assert.deepEqual(screenOf(80, 10, paintScreen(rows)), rows);
+  assert.deepEqual(screenOf(80, 10, paintScreen(rows, 80, 10)), rows);
 });
 
 test('a frame leaves nothing of the last behind it: a shorter row, and the rows below a shorter frame', () => {
   const stale = ['x'.repeat(10), 'x'.repeat(10), 'x'.repeat(10), 'x'.repeat(10)];
-  assert.deepEqual(screenOf(10, 4, paintScreen(['ab', 'cd']), stale), ['ab'.padEnd(10), 'cd'.padEnd(10), ' '.repeat(10), ' '.repeat(10)]);
+  assert.deepEqual(screenOf(10, 4, paintScreen(['ab', 'cd'], 10, 4), stale), ['ab'.padEnd(10), 'cd'.padEnd(10), ' '.repeat(10), ' '.repeat(10)]);
 });
 
 const frames = (written: readonly string[]) => written.filter((w) => w.startsWith('\u001b[?2026h\u001b[H'));
@@ -776,7 +825,7 @@ test('no escape reaches the screen but the painter’s, whatever an agent names 
   const meta = join(home, 'projects', '-w', SID, 'subagents', `agent-${AGENT}.meta.json`);
   writeFileSync(meta, JSON.stringify({ agentType: 'x\u001b[2J\u001b]0;pwn\u0007\u009b31my' }));
   for (const depth of ['truecolor', 'ansi256', 'ansi16', 'none'] as const) {
-    const out = paintScreen(replayed(home, { depth }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3)));
+    const out = paintScreen(replayed(home, { depth }).draw({ cols: 80, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 3)), 80, 10);
     assert.ok(!out.includes('\u009b') && !out.includes('\u0007'), depth);
     const strays = escapes(out).filter((code) => !SCREEN_CODES.has(code) && !SGR.test(code));
     assert.deepEqual(strays, [], depth);
@@ -2052,7 +2101,7 @@ test('no frame carries an escape or a hidden character, whichever string an agen
     for (const v of VARIANTS) {
       const frames = scene(new Poison(), v);
       assert.ok(frames.length > 0 && frames.every((rows) => rows.length > 0), name);
-      for (const rows of frames) assert.deepEqual(strays(paintScreen(rows)), [], `${name} ${v.depth}${v.plain ? ' plain' : ''}`);
+      for (const rows of frames) assert.deepEqual(strays(paintScreen(rows, AUDIT_SIZE.cols, AUDIT_SIZE.rows)), [], `${name} ${v.depth}${v.plain ? ' plain' : ''}`);
     }
   }
 });
@@ -2077,7 +2126,7 @@ test('a structural key poisoned alone breaks nothing and leaves nothing on a fra
   for (const key of ['type', 'uuid', 'timestamp', 'id', 'tool_use_id', 'session_id', 'agent_id', 'hook_event_name', 'event', 'source', 'name(selector)']) assert.ok(keys.has(key), `${key} is met by some scene`);
   for (const key of keys) {
     for (const [name, scene] of Object.entries(SCENES)) {
-      for (const rows of scene(new Poison(key), VARIANTS[0] as Variant)) assert.deepEqual(strays(paintScreen(rows)), [], `${name} with ${key} poisoned`);
+      for (const rows of scene(new Poison(key), VARIANTS[0] as Variant)) assert.deepEqual(strays(paintScreen(rows, AUDIT_SIZE.cols, AUDIT_SIZE.rows)), [], `${name} with ${key} poisoned`);
     }
   }
 });
@@ -2086,13 +2135,13 @@ test('compose clears what a pane and the view line carry, with every source bypa
   const pane: PaintedPane = { id: 'a', tier: 'tile', x: 0, y: 0, w: 70, h: 5, lines: [HOSTILE, `ok ${HOSTILE} ok`] };
   const rows = compose([pane], `view ${HOSTILE}`, { cols: 80, rows: 8 });
   assert.ok(rows.some((row) => row.includes('ok')), 'the frame drew the pane');
-  assert.deepEqual(strays(paintScreen(rows)), []);
+  assert.deepEqual(strays(paintScreen(rows, 80, 8)), []);
 });
 
 test('the audit can fail: it names everything a frame with a raw row carries (1bc93aaa)', () => {
   const rows = replayed(session(), { depth: 'none' }).draw({ cols: 80, rows: 10 }, WALL);
-  assert.deepEqual(strays(paintScreen(rows)), [], 'the clean frame has none');
-  const found = strays(paintScreen([...rows, `x${HOSTILE}`]));
+  assert.deepEqual(strays(paintScreen(rows, 80, 10)), [], 'the clean frame has none');
+  const found = strays(paintScreen([...rows, `x${HOSTILE}`], 80));
   // Codes the screen has no use for, then each hidden character the hostile string holds.
   const expected = ['"\\u001b[2J"', '"\\u001b]"', 'U+0007', 'U+0085', 'U+009b', 'U+0090', 'U+009c', 'U+202e', 'U+2066', 'U+200b', 'U+feff', 'U+2028'];
   for (const stray of expected) assert.ok(found.includes(stray), `${stray} in ${found.join(' ')}`);
@@ -2209,7 +2258,7 @@ test('a wheel burst acts on every report but draws at most one frame per KEY_DRA
   assert.ok(drawnFrames >= 2 && drawnFrames <= Math.ceil(80 / KEY_DRAW_MS) + 1, `frames held to the budget: ${drawnFrames}`);
   // The last frame drawn is the state after the last report (control: drop the held draw and the tail is lost).
   const last = screen.written.filter((w) => w.startsWith('\u001b[?2026h\u001b[H')).at(-1) as string;
-  assert.equal(last, paintScreen(f.draw({ cols: 80, rows: 12 }, io.now())));
+  assert.equal(last, paintScreen(f.draw({ cols: 80, rows: 12 }, io.now()), 80, 12));
   view.stop(0);
 });
 
