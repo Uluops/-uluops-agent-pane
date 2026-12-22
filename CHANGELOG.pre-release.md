@@ -278,6 +278,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Which fenced block is a report's JSON block** (spec §5.2.4; Alex 2026-12-22, uluops-scripts-remediation
+  decision 7, option (a) with the fall back; tracker `b5cd809a`). It is now the last fenced span that parses as a
+  JSON object: openers are tried from the last fence back, closers from the nearest on (`lastJsonBlock`,
+  `src/findings.ts`; the title hook's rule). Before, three backticks with a `json` tag or none opened a block, and
+  a sample tagged with another language, or an indented one, unpaired the fences, so a report that listed findings
+  drew `not counted` (73 of 2,613 reports in the census). A fence no longer needs a line of its own, the tag is
+  read in any case, and a block that is not an object is passed over. **Reversed on purpose:** a broken last block
+  decided, broken or not; it now falls back to an earlier block that parses, which can be an example and not the
+  report's result. The work stays bounded (run #48 F11): the last 32 fences (`FENCE_CAP`; the most in any real
+  report was 22), and no parse of a span that does not open with `{`. A report with more than 31 fences after its
+  block's opener is `not counted`. `lastFence` and `FENCE` are gone, with their five F11 mutants.
+
 - **A finding with no title is named by its id, kind and place (spec D342, Alex 2026-12-18).** Some agents' blocks
   are an index into the report's prose: dewey-analyst's records carry `record_id` and `classification`,
   test-architect's issues `id`, `failure_code`, `file` and `line`, and none a `title` or `category`, so every row

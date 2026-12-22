@@ -4377,22 +4377,70 @@ function count(value: number): string {
     from: `items.length > FINDINGS_CAP ?`,
     to: `items.length >= FINDINGS_CAP ?`,
   },
-  { file: FINDINGS, name: `the first block, not the last`, from: `      last = body.slice(start, close);`, to: `      last ??= body.slice(start, close);` },
   {
     file: FINDINGS,
     name: `a broken block throws`,
-    from: `  try {
-    return JSON.parse(last) as unknown;
-  } catch {
-    return undefined;
-  }`,
-    to: `  return JSON.parse(last) as unknown;`,
+    from: `      try {
+        return JSON.parse(body.slice(start, fences[j])) as Doc;
+      } catch {
+        // Not this closer: a fence inside a JSON string is stepped over.
+      }`,
+    to: `      return JSON.parse(body.slice(start, fences[j])) as Doc;`,
   },
   {
     file: FINDINGS,
-    name: `a fence needs no lines of its own`,
-    from: `const FENCE = /\`\`\`(?:json)?\\s*\\n([\\s\\S]*?)\\n\`\`\`/g;`,
-    to: `const FENCE = /\`\`\`(?:json)?\\s*([\\s\\S]*?)\`\`\`/g;`,
+    name: `no limit on the fences searched`,
+    from: `const fences = all.slice(-FENCE_CAP);`,
+    to: `const fences = all;`,
+  },
+  {
+    file: FINDINGS,
+    name: `one fence fewer is searched`,
+    from: `const fences = all.slice(-FENCE_CAP);`,
+    to: `const fences = all.slice(1 - FENCE_CAP);`,
+  },
+  {
+    file: FINDINGS,
+    name: `one fence more is searched`,
+    from: `const fences = all.slice(-FENCE_CAP);`,
+    to: `const fences = all.slice(-FENCE_CAP - 1);`,
+  },
+  {
+    file: FINDINGS,
+    name: `the first fences are searched, not the last`,
+    from: `const fences = all.slice(-FENCE_CAP);`,
+    to: `const fences = all.slice(0, FENCE_CAP);`,
+  },
+  {
+    file: FINDINGS,
+    name: `a span is parsed without its \`{\``,
+    from: `    if (!OBJECT_AHEAD.test(body)) continue;
+`,
+    to: ``,
+  },
+  {
+    file: FINDINGS,
+    name: `the \`{\` must follow with no whitespace`,
+    from: `const OBJECT_AHEAD = /\\s*\\{/y;`,
+    to: `const OBJECT_AHEAD = /\\{/y;`,
+  },
+  {
+    file: FINDINGS,
+    name: `the first object, not the last`,
+    from: `for (let i = fences.length - 1; i >= 0; i -= 1) {`,
+    to: `for (let i = 0; i < fences.length; i += 1) {`,
+  },
+  {
+    file: FINDINGS,
+    name: `only the next fence can close`,
+    from: `for (let j = i + 1; j < fences.length; j += 1) {`,
+    to: `for (let j = i + 1; j < Math.min(fences.length, i + 2); j += 1) {`,
+  },
+  {
+    file: FINDINGS,
+    name: `the json tag is read in lower case only`,
+    from: `body.slice(start, start + 4).toLowerCase() === 'json'`,
+    to: `body.slice(start, start + 4) === 'json'`,
   },
   {
     file: FINDINGS,
@@ -8436,11 +8484,6 @@ function count(value: number): string {
 ` },
   { file: SPOOL, name: `R3-5 D317: R3's spool is not among a session's`, from: `return hooks === undefined || r3 === undefined ? [] : [hooks, r3];`, to: `return hooks === undefined || r3 === undefined ? [] : [hooks];` },
   // Review run #48's fixes on R3-5.
-  { file: FINDINGS, name: `run #48 F11: the greedy whitespace run does not step back`, from: `for (let k = newlines.length - 1; k >= 0; k -= 1) {`, to: `for (let k = newlines.length - 1; k >= newlines.length - 1; k -= 1) {` },
-  { file: FINDINGS, name: `run #48 F11: a failed opener skips three characters`, from: `    if (!matched) from = open + 1;`, to: `    if (!matched) from = open + 3;` },
-  { file: FINDINGS, name: `run #48 F11: the json tag is not stepped over`, from: `    if (body.startsWith('json', after)) after += 4;\n`, to: `` },
-  { file: FINDINGS, name: `run #48 F11: a match resumes inside itself`, from: `      from = close + 4;`, to: `      from = open + 1;` },
-  { file: FINDINGS, name: `run #48 F11: the quadratic regex runs on the body`, from: `  const last = lastFence(body);`, to: `  const last = [...body.matchAll(FENCE)].at(-1)?.[1];` },
   { file: ASKS, name: `run #48 F9: an agent id is read through the prototype`, from: `  return Object.hasOwn(asks.agents, who) ? asks.agents[who] : undefined;`, to: `  return asks.agents[who];` },
   { file: ASKS, name: `run #48 P6: answered asks stay in the spool`, from: `for (const a of list) if (a.cleared === null) ask(who, a);`, to: `for (const a of list) ask(who, a);` },
   { file: ASKS, name: `run #48: the main thread's asks never end`, from: `  const list = who === null ? asks.main : listOf(asks, who);`, to: `  const list = who === null ? undefined : listOf(asks, who);` },

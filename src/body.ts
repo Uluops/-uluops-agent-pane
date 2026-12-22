@@ -151,7 +151,7 @@ export async function digestOf(text: string): Promise<{ readonly bytes: number; 
 }
 
 /** The `report_ready` a body makes, as the follower makes it (`pipeline.ts`'s `readReports`): measured whole,
- *  before it is cleaned or cut, its findings from its last block (`findings.ts`). */
+ *  before it is cleaned or cut, its findings from its JSON block (`findings.ts`). */
 export async function reportReady(session: string, agent: string, source: Source, text: string, t: number): Promise<PaneEvent[]> {
   const { bytes, sha256 } = await digestOf(text);
   const report = { t_ms: t, session_id: session, agent, report_id: `${agent}-${sha256.slice(0, 12)}`, bytes, sha256, locator: `${session}/${agent}`, source };

@@ -185,17 +185,19 @@ test('past 500 findings the list is cut, and the event says so (D79, D142)', () 
   assert.equal(validate({ ...event, data: { report_id: 'r', bytes: 1, sha256: '0'.repeat(64), store: 'transcript', locator: m.locator, findings: 'unavailable', items_cut: true } }), false);
 });
 
-test('blockOf: the last fenced block, tagged or not, parsed; none or broken is undefined', () => {
+test('blockOf: the last fenced span that is a JSON object; none is undefined', () => {
   assert.deepEqual(blockOf('a\n```json\n{"a":1}\n```\nb\n```\n{"b":2}\n```\n'), { b: 2 });
   assert.deepEqual(blockOf('```json\n{"x":[1,2]}\n```'), { x: [1, 2] });
   assert.equal(blockOf('no block here'), undefined);
   assert.equal(blockOf('```json\n{bad\n```'), undefined);
-  assert.equal(blockOf('```json {"inline":1}```'), undefined, 'a fence needs its own lines');
-  assert.deepEqual(blockOf('```json\n{"a":1}\n```\n```json\n{bad\n```'), undefined, 'the last block decides, broken or not');
+  // Two rules reversed on purpose (decided 2026-12-22, uluops-scripts-remediation decision 7, option (a) with the
+  // fall back): a fence needs no line of its own, and a broken last block falls back to an earlier object.
+  assert.deepEqual(blockOf('```json {"inline":1}```'), { inline: 1 }, 'the span between two fences, wherever they sit');
+  assert.deepEqual(blockOf('```json\n{"a":1}\n```\n```json\n{bad\n```'), { a: 1 }, 'a broken last block falls back');
 });
 
-test('a transcript tail yields no findings and no verdict, though its last fenced block parses (D289)', () => {
-  // The tail collects tool results, so its last fenced block can be a file the agent read: someone else's list.
+test('a transcript tail yields no findings and no verdict, though its JSON block parses (D289)', () => {
+  // The tail collects tool results, so its JSON block can be a file the agent read: someone else's list.
   const body = ['assistant: looked', 'tool_result:', '```json', JSON.stringify({ decision: 'PASS', summary: 'not mine', issues: [{ title: 'a' }, { title: 'b' }] }), '```'].join('\n');
   const [event] = reportEvents({ ...m, source: 'transcript_tail' }, blockOf(body));
   const data = event?.data as Record<string, unknown>;

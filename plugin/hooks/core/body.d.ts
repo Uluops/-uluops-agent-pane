@@ -52,5 +52,5 @@ export declare function digestOf(text: string): Promise<{
     readonly sha256: string;
 }>;
 /** The `report_ready` a body makes, as the follower makes it (`pipeline.ts`'s `readReports`): measured whole,
- *  before it is cleaned or cut, its findings from its last block (`findings.ts`). */
+ *  before it is cleaned or cut, its findings from its JSON block (`findings.ts`). */
 export declare function reportReady(session: string, agent: string, source: Source, text: string, t: number): Promise<PaneEvent[]>;

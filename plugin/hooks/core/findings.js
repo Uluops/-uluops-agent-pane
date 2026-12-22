@@ -17,65 +17,44 @@ const GRADE = new Map([
 export const FINDINGS_CAP = 500;
 const TITLE_CAP = 120;
 const VERDICT_CAP = 200;
-/** The fence's own regex, kept as the specification `lastFence` is held to (test/findings-fence.test.ts): the last
- *  fenced block, with or without a `json` tag. Never run on a body: each opener's lazy scan runs to the end of the
- *  text, so a body of unclosed openers is quadratic (security review run #48, F11: 256 KB took 1.56 s). */
-export const FENCE = /```(?:json)?\s*\n([\s\S]*?)\n```/g;
-const WHITESPACE = /\s/;
-/** The first index in sorted `at` that is at least `from`, or -1. */
-function firstAtLeast(at, from) {
-    let lo = 0;
-    let hi = at.length;
-    while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (at[mid] < from)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    return lo < at.length ? at[lo] : -1;
-}
+/** Fences searched for the JSON block, counted from the end of the report. The most any real report had was 22
+ *  (census 2026-12-22); the title hook (`uluops-scripts`, finding-titles) holds the same number. It bounds the
+ *  search: at most 496 parses, whatever the body holds. */
+export const FENCE_CAP = 32;
+/** After a fence and its tag, only `{` can open an object. Sticky, so a run of whitespace is read once. */
+const OBJECT_AHEAD = /\s*\{/y;
 /**
- * What the last match of `FENCE` captures, found in linear time (n log n at worst), or undefined. The regex's own
- * steps, each kept: an opener is three backticks, then `json` when it follows, then a run of whitespace that must
- * hold a newline; the greedy run tries its last newline first and steps back to earlier ones; the content runs
- * lazily to the first newline-and-three-backticks after it. A match resumes the search after its closer; a failed
- * opener resumes one character on. Where the regex rescans the text for every opener, this finds the closer in a
- * list of every closer's position, made once.
+ * The last fenced span of a body that parses as a JSON object, or undefined (decided 2026-12-22,
+ * uluops-scripts-remediation decision 7). Openers are tried from the last fence back and, for each, closers from
+ * the nearest on. Pairing fences is not enough: a sample tagged with another language, or an indented one, leaves
+ * the fences unpaired, and prose and code don't parse as an object where the JSON does. A broken last block
+ * therefore falls back to an earlier one that parses, which can be an example and not the report's result.
+ *
+ * The body is agent-written, so the work is bounded (security review run #48, F11): the last `FENCE_CAP` fences,
+ * and no parse of a span that doesn't open with `{`, which also means what parses is an object.
  */
-export function lastFence(body) {
-    const closers = [];
-    for (let at = body.indexOf('\n```'); at !== -1; at = body.indexOf('\n```', at + 1))
-        closers.push(at);
-    let last;
-    let from = 0;
-    for (let open = body.indexOf('```', from); open !== -1; open = body.indexOf('```', from)) {
-        let after = open + 3;
-        if (body.startsWith('json', after))
-            after += 4;
-        // The whitespace run and its newlines, last first: the greedy `\s*` gives back one character at a time.
-        let end = after;
-        const newlines = [];
-        while (end < body.length && WHITESPACE.test(body[end])) {
-            if (body[end] === '\n')
-                newlines.push(end);
-            end += 1;
+export function lastJsonBlock(body) {
+    const all = [];
+    for (let at = body.indexOf('```'); at !== -1; at = body.indexOf('```', at + 3))
+        all.push(at);
+    const fences = all.slice(-FENCE_CAP);
+    for (let i = fences.length - 1; i >= 0; i -= 1) {
+        let start = fences[i] + 3;
+        if (body.slice(start, start + 4).toLowerCase() === 'json')
+            start += 4;
+        OBJECT_AHEAD.lastIndex = start;
+        if (!OBJECT_AHEAD.test(body))
+            continue;
+        for (let j = i + 1; j < fences.length; j += 1) {
+            try {
+                return JSON.parse(body.slice(start, fences[j]));
+            }
+            catch {
+                // Not this closer: a fence inside a JSON string is stepped over.
+            }
         }
-        let matched = false;
-        for (let k = newlines.length - 1; k >= 0; k -= 1) {
-            const start = newlines[k] + 1;
-            const close = firstAtLeast(closers, start);
-            if (close === -1)
-                continue;
-            last = body.slice(start, close);
-            from = close + 4;
-            matched = true;
-            break;
-        }
-        if (!matched)
-            from = open + 1;
     }
-    return last;
+    return undefined;
 }
 /** The objects in a list. Anything else where a list should be is no list at all. */
 function members(value) {
@@ -107,17 +86,9 @@ export function findingsOf(block) {
     const roots = [block, ...(isDoc(block['result']) ? [block['result']] : [])];
     return roots.flatMap(shapes)[0] ?? null;
 }
-/** The body's last fenced block, parsed. Undefined when there is none or it doesn't parse. */
+/** The body's JSON block, or undefined when it has none. */
 export function blockOf(body) {
-    const last = lastFence(body);
-    if (last === undefined)
-        return undefined;
-    try {
-        return JSON.parse(last);
-    }
-    catch {
-        return undefined;
-    }
+    return lastJsonBlock(body);
 }
 /** Only a string is read: `String()` on an agent-written object can throw (`{"toString": 1}`). */
 function text(value) {
@@ -155,7 +126,7 @@ function labelOf(item) {
 }
 /** Report facts for one read: one `report_ready`, carrying what the block lists. */
 export function reportEvents(m, found) {
-    // D289: a tail is not a report. It collects tool results, so its last fenced block can be a file the agent
+    // D289: a tail is not a report. It collects tool results, so its JSON block can be a file the agent
     // read; counting it would mark someone else's list as the agent's claim. No block, so no findings, no verdict.
     const block = m.source === 'transcript_tail' ? undefined : found;
     const items = findingsOf(block);

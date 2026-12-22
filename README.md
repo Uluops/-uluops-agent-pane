@@ -466,9 +466,11 @@ Each region names its glyphs on its own header line. All of them:
   nothing could record it (a wait, with no hooks).
 - **Findings** read `pending` until the agent's report is read (`findings pending` on a card or a
   row). `not counted` means the report has no JSON block the pane knows, which is true of every
-  built-in agent's report, and of any report read from the transcript tail: a tail's last block
+  built-in agent's report, and of any report read from the transcript tail: a block in a tail
   can be a file the agent read, so a tail never counts. `reported` says the count is the agent's own
-  claim, read from its report's last JSON block once it stops. That block counts the first list it
+  claim, read from its report's JSON block once it stops: the last fenced span that parses as a JSON
+  object, among the report's last 32 fences. A final block that is broken is passed over for an earlier
+  one that parses, which can be an example the report quoted. That block counts the first list it
   carries, in the order `categories[].findings[].issues[]`, `issues[]`, `analysis.records[]`,
   so issues come before records. Each finding is listed by its `title`, else its `category`; an item with
   neither is named by what it carries to identify it, its id, its kind and where it is, as the agent wrote
