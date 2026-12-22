@@ -328,6 +328,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A test ran a fresh copy of `node`, and one run of it took 840 s (tracker 643ce33e).** Test only; nothing a
+  person installs changes. The D295 test for a group-writable `node` copied the real binary (a hard link can't be
+  chmodded without changing the real one) and ran the CLI with the copy. macOS assesses a new binary on its first
+  launch, and under load that outlasted the mutant runner's 60 s limit and turned its controls red. The test now calls
+  `installHooks`, which the command calls, with a small stand-in at `bin/node` that is never run; its mode bits are
+  real, not faked. It also gained a control: the same stand-in at 0755 installs. The exit status and stderr prefix it
+  used to check are held by the group-writable package test. Rejected: one copied node shared by the suite, which
+  still pays the assessment once per mutant. No other test runs a copied `node`; the rest only stat or hash it.
+
 - **A frame erased nothing and flickered nowhere: rows flickered blank on a wheel turn inside tmux (Alex 2026-12-21,
   iTerm2 3.7.7 in tmux 3.6a, the acceptance kit).** `paintScreen` wrote each row as `ESC[2K` and then its text and
   relied on the synchronized update (DEC 2026) to hide the blank between. tmux's default `terminal-features` has no

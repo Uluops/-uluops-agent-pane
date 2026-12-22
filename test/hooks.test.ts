@@ -33,7 +33,7 @@ import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { hookOffer } from '../src/install_run.js';
+import { hookOffer, installHooks } from '../src/install_run.js';
 import { hook, readAll, takePayload } from '../src/hook.js';
 import { CHECK, CHECK_V2, commandOf, ownerGuard, OwnerRefused, repinRefused, upgradeDue, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, pinOfV2, provenance, readSettings, Refused, serialize, THEME_DIR, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
 import { appendSpool, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
@@ -901,17 +901,23 @@ test('signing with ownerGuard refuses a file that fails D295 through the fd it h
 
 test('hooks install refuses a group-writable node with a chmod route covering its folder too (D295, run #78 A4)', () => {
   const w = world();
-  // The fixture's node is a hard link to the real binary: chmod it and the real node changes. Use a copy.
+  // The fixture's node is a hard link to the real binary: chmod it and the real node changes. Use a stand-in,
+  // and never run it: this test ran a fresh copy of node until 2026-12-22, and macOS assesses a new binary on
+  // its first launch, which took 840 s once under load (643ce33e). `installHooks` is what the command calls;
+  // the package test below holds the command's own half, the status and the stderr prefix.
   rmSync(w.node);
-  copyFileSync(realpathSync(process.execPath), w.node);
+  writeFileSync(w.node, '#!/bin/sh\n');
+  const install = () => installHooks({ execPath: w.node, packageDir: w.pkg, cwd: w.home, settings: w.settings });
   chmodSync(w.node, 0o775);
-  const r = w.run(['hooks', 'install']);
-  assert.equal(r.status, 2);
-  assert.equal(
-    r.stderr,
-    'agent-pane: not installed: node can be written by its group or by others (usual under umask 002); run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again\n',
-  );
+  assert.deepEqual(install(), {
+    ok: false,
+    text: 'not installed: node can be written by its group or by others (usual under umask 002); run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
+  });
   assert.equal(existsSync(w.settings), false);
+  // Control: the same stand-in without the group's write bit installs, so the bit is what refused it.
+  chmodSync(w.node, 0o755);
+  assert.equal(install().ok, true);
+  assert.equal(existsSync(w.settings), true);
 });
 
 test('hooks install refuses a group-writable package with the chmod route, writing nothing (D295)', () => {
