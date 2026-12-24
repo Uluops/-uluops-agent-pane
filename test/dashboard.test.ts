@@ -828,6 +828,8 @@ test('DA-5: the header shows machine-wide hook notices; a session’s own failur
   assert.match(lines.join('\n'), /⚠ hooks failed to record/, 'on its row');
   const drift = dash(w, { state: () => 'drift', failures });
   assert.match(drift.tick(1)[0] ?? '', /hooks changed since install/, 'a machine-wide notice is the header’s');
+  const unreadable = dash(w, { state: () => 'unreadable', failures });
+  assert.match(unreadable.tick(1)[0] ?? '', /⚠ hooks unknown: can't read Claude Code's settings\.json/, 'PC-7: and so is settings it cannot read');
 });
 
 test('PC-7: the header shows a theme that did not load, as follow does; what a loaded theme lost stays with follow', () => {
