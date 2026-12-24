@@ -144,11 +144,11 @@ test('a project folder linked out of the root is refused, and a linked transcrip
   assert.equal(refusal(bind({ roots, cwd: '/', session: A })), 'not_found');
 });
 
-test('only a guess or an empty cwd raises a notice, and the guess names what it bound (D114)', () => {
+test('only a guess or an empty cwd raises a notice; a guess is information, not a fault (D114, D345)', () => {
   const { roots, touch } = store();
   const path = touch(SLUG, A, 100);
   assert.deepEqual(bindingNotices(bind({ roots, cwd: PARENT })), [
-    { kind: 'bind', text: `bound by guess: ${SLUG}` },
+    { kind: 'guess', text: 'newest session here · --session picks another' },
   ]);
   assert.deepEqual(bindingNotices(bind({ roots, cwd: '/nowhere' })), [
     { kind: 'session', text: 'no session found under cwd' },
@@ -221,8 +221,8 @@ test('the engine id binds only when a claude process started the follower; other
     assert.equal(bound(result).source, 'guess');
     assert.equal(result.engineIgnored, true);
     const notices = bindingNotices(result);
-    assert.deepEqual(notices.map((n) => n.text), [`bound by guess: ${SLUG}`, ENGINE_IGNORED.text]);
-    assert.ok(notices.every((n) => n.kind === 'bind'));
+    assert.deepEqual(notices.map((n) => n.text), ['newest session here · --session picks another', ENGINE_IGNORED.text]);
+    assert.deepEqual(notices.map((n) => n.kind), ['guess', 'bind'], 'the ignored variable is still a fault');
   }
   // Ignored and nothing under cwd: the refusal stands, and still carries the flag the CLI names.
   const away = bind({ roots, cwd: '/Users/me/nowhere', engineSession: B, engineVouched: false });
@@ -247,4 +247,9 @@ test('a refused --session id says what an id is and where to find one', () => {
   assert.match(REFUSAL_TEXT.invalid_id, /`agent-pane sessions`/);
   assert.match(REFUSAL_TEXT.invalid_id, /\b8\b/);
   for (const [key, text] of Object.entries(REFUSAL_TEXT)) assert.ok(text.length > 0, key);
+});
+
+test('PC-5: a folder with no session says what to do, and asks for no id a new user can\'t have', () => {
+  assert.match(REFUSAL_TEXT.no_session, /start one here, or run agent-pane/);
+  assert.doesNotMatch(REFUSAL_TEXT.no_session, /<id>/);
 });

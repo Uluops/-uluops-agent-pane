@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { composeList, textOf } from '../src/compose.js';
 import { cells } from '@uluops/agent-pane-theme/width';
 import { DEEP_MS, LIVE_MS, Row, listRowOf, type Found, type Settled } from '../src/dashboard_rows.js';
-import {
+import { type EmptyList,
   doorLine,
   FOLD_STOP,
   GROUPS,
@@ -703,4 +703,19 @@ test('run #73: holders name the stop that holds each folded session, for DA-5 (D
   for (const r of rows.filter((x) => x.state === 'ended')) assert.equal(f.holders.get(r.id), FOLD_STOP);
   assert.equal(f.holders.size, 5);
   assert.equal(frame(view(rows, { headlessOpen: true, foldOpen: true })).holders.size, 0);
+});
+
+test('PC-5: an empty list says what to do next, each on its own line and whole at 80 columns', () => {
+  const HOUR = 3_600_000;
+  const said = (empty: EmptyList | undefined, since = '1h', cols = 80) => frame(view([], { since, ...(empty === undefined ? {} : { empty }) }), cols).lines.slice(4).filter((l) => l.trim() !== '').map((l) => l.trim());
+  assert.deepEqual(said({ older: false, windowMs: HOUR, offer: false }), ['no Claude Code sessions yet', 'start claude in another terminal and it shows here']);
+  assert.deepEqual(said({ older: true, windowMs: HOUR, offer: false }), ['no sessions in the last 1h', 'agent-pane --since 1d looks further back']);
+  // A window of a day or more already: naming 1d would send them back the way they came.
+  for (const [since, days] of [['24h', 1], ['3d', 3]] as const) {
+    assert.deepEqual(said({ older: true, windowMs: days * 24 * HOUR, offer: false }, since), [`no sessions in the last ${since}`, 'a longer --since looks further back']);
+  }
+  const offer = 'h turns on alerts for sessions waiting on you';
+  assert.equal(said({ older: false, windowMs: HOUR, offer: true }).at(-1), offer);
+  assert.equal(said({ older: true, windowMs: HOUR, offer: true }, '1h', 60).at(-1), offer, 'on a terminal too narrow for the header to offer it');
+  assert.deepEqual(said(undefined), ['no sessions in the last 1h']);
 });

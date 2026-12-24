@@ -882,3 +882,17 @@ test('D314: the header offers h with no hooks; h installs from the list, under i
   assert.equal(r.d.installRefused, 'settings.json is not valid JSON; nothing was changed');
   assert.match(r.tick(1)[0] ?? '', /hooks not installed: the reason prints when you quit/);
 });
+
+test('PC-5: the empty dashboard tells no sessions yet from none in the window, and offers h', () => {
+  const lines = (any: boolean | undefined, offer?: HookOffer) => {
+    const w = world();
+    const s = dash({ ...w, options: { ...w.options, discovery: Object.assign(Object.create(w.options.discovery) as typeof w.options.discovery, any === undefined ? {} : { any }) } }, { state: () => 'none' }, offer);
+    return s.tick(1).map((l) => l.replace(/\u001b\[[0-9;]*m/g, '').trim());
+  };
+  assert.ok(lines(false).includes('no Claude Code sessions yet'));
+  assert.ok(lines(true).includes('agent-pane --since 1d looks further back'));
+  assert.ok(lines(undefined).includes('no sessions in the last 1h'), 'a discovery that does not say is not taken as none');
+  const alerts = 'h turns on alerts for sessions waiting on you';
+  assert.ok(lines(false, { kind: 'ready', install: () => ({ ok: true }) }).includes(alerts));
+  assert.ok(!lines(false, { kind: 'global' }).includes(alerts));
+});

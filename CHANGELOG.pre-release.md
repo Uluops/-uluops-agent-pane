@@ -13,6 +13,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **What a new user is told (PC-5; Alex 2026-12-23).** A census of every first-run screen, in a clean home, found 15
+  that said nothing, named no way on, or warned of nothing wrong. Now:
+  - An empty dashboard tells "no Claude Code sessions yet" (`start claude in another terminal and it shows here`) from
+    none in the window (`agent-pane --since 1d looks further back`; from a day up, `a longer --since`), and offers `h`
+    in the list, where a narrow header drops it. "None yet" is claimed only when every folder was listed.
+  - `follow` on a session with no subagents says so; the screen was blank under its line. Not while catching up.
+  - `h` that worked says `hooks on · a session waiting on you shows ⏸` for 8 s; the offer used to vanish unexplained.
+  - No Claude Code settings folder reads `hooks not installed: run claude once, then press h again`, not an I/O error.
+  - `agent-pane sessions` with nothing to list says so on stderr, naming the filter that may have emptied it. stdout
+    stays empty, so a pipe sees no change.
+  - The hook notices, the `settings.json` refusal and `no session` each name the command or act that fixes them, and
+    `hooks install` says what is on now; the deny-rule caution it printed is the README's
+    [Hardening](README.md#hardening-optional).
+  - **Behaviour: a Node under 22 is refused** by name, exit 2, except for `--help`, `--version`, `hook` and `hooks
+    uninstall`. npm only warns; 18 and 20 ran untested and 16 stopped at `structuredClone is not defined`.
+  - **Behaviour: a guessed session is information, not a fault** (D345, amending D114): `newest session here ·
+    --session picks another`, a new notice kind `guess` with no `⚠`. A plain `follow` guesses every time, so its `⚠`
+    meant nothing and held the slot the hooks offer needed.
+
 - **A theme's icon (U20b; spec §8.7 `icon`, D325, D331 to D333, Alex 2026-12-16).** Theme 0.3 takes an optional
   `sprite.icon`, 24 rows of 24 over the emblem's `legend` (`. a i m`; the sprite studio folds its `accent2` and
   `ground` before a theme carries it, D333), in the schema and in the validator, which checks its cells against the

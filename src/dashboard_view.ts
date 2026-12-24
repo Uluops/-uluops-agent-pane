@@ -121,11 +121,35 @@ export interface ListRow {
   readonly door: DoorFacts | null;
 }
 
+/** What the dashboard knows when it has no row to list. */
+export interface EmptyList {
+  /** A session exists outside the window. */
+  readonly older: boolean;
+  /** The window, in ms. */
+  readonly windowMs: number;
+  /** `h` would install the hooks: the header drops its offer on a narrow terminal, the list doesn't. */
+  readonly offer: boolean;
+}
+
+const DAY_MS = 86_400_000;
+
+/** An empty list's lines: what is so, then what to do about it. */
+export function emptyLines(since: string, empty: EmptyList | undefined): string[] {
+  const none = `no sessions in the last ${clean(since)}`;
+  if (empty === undefined) return [none];
+  const said = empty.older
+    ? [none, empty.windowMs < DAY_MS ? 'agent-pane --since 1d looks further back' : 'a longer --since looks further back']
+    : ['no Claude Code sessions yet', 'start claude in another terminal and it shows here'];
+  return empty.offer ? [...said, 'h turns on alerts for sessions waiting on you'] : said;
+}
+
 /** What the list draws besides its rows. */
 export interface ListView {
   readonly rows: readonly ListRow[];
   /** The window as typed, `1h` (D308). */
   readonly since: string;
+  /** What an empty list says next (PC-5). Absent, only that nothing is in the window. */
+  readonly empty?: EmptyList;
   /** The machine-wide hook notices, with the view line's kinds (DB-34). */
   readonly notices: readonly ViewNotice[];
   /** Which notice the slot shows, as the view line's `turn`. */
@@ -699,7 +723,7 @@ export function listFrame(view: ListView, cols: number, height: number): ListFra
   } else if (view.rows.length === 0) {
     // The rules stay even with nothing listed, so the zones never move (DB-77).
     body.push(rule(W.waiting, cols, MUTED), plain(`${' '.repeat(INDENT)}${W.nothingWaiting}`), rule(W.rest, cols, MUTED));
-    body.push(plain(`${' '.repeat(INDENT)}no sessions in the last ${clean(view.since)}`));
+    body.push(...emptyLines(view.since, view.empty).map((line) => plain(`${' '.repeat(INDENT)}${line}`)));
   } else {
     const waiting = shown.filter((u) => WAITING.includes(stateOf(u)));
     const rest = shown.filter((u) => !WAITING.includes(stateOf(u)));

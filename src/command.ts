@@ -19,6 +19,27 @@ export const DASHBOARD_USAGE =
 /** No terminal, with arguments (DB-10): the dashboard's own text, so a pipe is pointed at the command that prints. */
 export const DASHBOARD_NO_TTY = 'the dashboard draws to a terminal; stdin and stdout must both be one (agent-pane sessions lists sessions to a pipe)';
 
+/** The oldest Node this runs on, by major version: `engines.node`'s floor, held to it by a test. */
+export const NODE_FLOOR = 22;
+
+/**
+ * What an older Node is told, or undefined (PC-5; Alex 2026-12-23). npm only warns at install; after that 18 and 20 ran
+ * untested, and 16 stopped at `structuredClone is not defined`. A version that can't be read is not refused.
+ */
+export function nodeRefusal(version: string): string | undefined {
+  const major = /^v?(\d+)\./.exec(version)?.[1];
+  return major === undefined || Number(major) >= NODE_FLOOR ? undefined : `needs Node ${NODE_FLOOR} or later; this is Node ${version}`;
+}
+
+/** What `sessions` says on stderr when it lists nothing (PC-5): it printed nothing at all. `--all` is no help here: it
+ *  lifts the 20-session cut, and a cut leaves some. */
+export function noSessionsText(filters: { readonly since: boolean; readonly folder: boolean }): string {
+  if (filters.since && filters.folder) return 'no sessions found; try a longer --since, or leave out --folder';
+  if (filters.since) return 'no sessions found; try a longer --since';
+  if (filters.folder) return 'no sessions found for that folder; leave out --folder to see every one';
+  return 'no sessions found; start claude, then run this again';
+}
+
 /** `--flag value` pairs, each at most once. Undefined for anything else, so a typo isn't ignored. */
 export function flags(args: readonly string[], known: readonly string[], bare: readonly string[]): Map<string, string> | undefined {
   const out = new Map<string, string>();

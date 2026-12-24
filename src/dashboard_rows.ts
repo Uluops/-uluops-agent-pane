@@ -210,6 +210,10 @@ export class Discovery {
   /** Sessions whose spool or `subagents/` could not be read in the last run: unknown, not gone (run #72). */
   unknown: ReadonlySet<string> = new Set();
 
+  /** The last run met a session, listed or not, or could not list a folder that may hold one (PC-5): only when this
+   *  is false may the list say there are none yet. */
+  any = true;
+
   constructor(
     private readonly projects: string,
     private readonly panes: string,
@@ -219,6 +223,7 @@ export class Discovery {
   run(now: number, windowMs: number): Found[] {
     const found: Found[] = [];
     const failed = new Set<string>();
+    let met = false;
     this.unknownNow = new Set();
     const slugs = listing(this.projects);
     if (slugs === undefined) failed.add('');
@@ -236,11 +241,13 @@ export class Discovery {
         const transcript = join(this.projects, slug, entry.name);
         const stat = statOf(transcript); // A live store: it can vanish.
         if (stat === undefined) continue;
+        met = true;
         const one = this.discover({ id, slug, transcript, mtimeMs: stat.mtimeMs }, now, windowMs);
         if (one !== undefined) found.push(one);
       }
     }
     this.failed = failed;
+    this.any = met || failed.size > 0;
     this.unknown = this.unknownNow;
     return found.sort((a, b) => b.recency - a.recency || a.id.localeCompare(b.id));
   }
@@ -465,7 +472,7 @@ export interface RowPipeline extends Readable {
 
 /** What the rows need from outside: building a pipeline, its health, the themes, and discovery. */
 export interface RowsOptions {
-  readonly discovery: Pick<Discovery, 'run' | 'dismiss' | 'failed' | 'unknown'>;
+  readonly discovery: Pick<Discovery, 'run' | 'dismiss' | 'failed' | 'unknown'> & Partial<Pick<Discovery, 'any'>>;
   readonly open: (found: Found) => RowPipeline;
   readonly health: (pipeline: RowPipeline) => ViewHealth;
   readonly titles: Titles;

@@ -191,7 +191,7 @@ async function hooksRun(args: readonly string[]): Promise<number> {
   // Both paths passed SAFE_PATH, so they print as they are.
   process.stdout.write(
     `${done.written ? 'hooks installed' : 'hooks already installed'}: ${install.EVENTS.join(', ')} -> ${done.script}\n` +
-      'a file tool under auto can still rewrite settings or the install; the README names the deny rule that stops it\n',
+      'a session waiting for your permission now shows ⏸ BLOCKED; under auto mode nothing asks\n',
   );
   return 0;
 }
@@ -373,7 +373,7 @@ async function dashboard(args: readonly string[]): Promise<number> {
 
 /** D178. Lines go to stdout, one a session, so a pipe gets only those; what the cut left out is said on stderr. */
 async function sessions(args: readonly string[]): Promise<number> {
-  const { flags, SINCE_REFUSED } = await import('./command.js');
+  const { flags, noSessionsText, SINCE_REFUSED } = await import('./command.js');
   const given = flags(args, ['--since', '--folder'], ['--all']);
   if (given === undefined) {
     process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once; a value can't start with --\n");
@@ -399,6 +399,7 @@ async function sessions(args: readonly string[]): Promise<number> {
     ...(sinceMs === undefined ? {} : { sinceMs }),
     ...(given.has('--all') ? {} : { limit: SESSIONS_SHOWN }),
   });
+  if (shown.length === 0) process.stderr.write(`agent-pane: ${noSessionsText({ since: since !== undefined, folder: folder !== undefined })}\n`);
   process.stdout.write(formatSessions(shown, nowMs));
   if (older > 0) process.stderr.write(`${older} older: --all\n`);
   return 0;
@@ -416,7 +417,15 @@ function main(args: readonly string[]): number | Promise<number> {
   }
   if (first === 'hook' && args.length === 1) return import('./hook.js').then(({ hook }) => hook(process.stdin));
   // No arguments, or flags: the dashboard, which prints usage off a terminal with none (§5.5, DB-10).
-  return import('./command.js').then(({ forDashboard }) => (forDashboard(args) ? dashboard(args) : command(args)));
+  return import('./command.js').then(({ asksHelp, forDashboard, nodeRefusal }) => {
+    // Help still prints, and hooks can still be taken out: neither needs what an older Node lacks.
+    const old = nodeRefusal(process.versions.node);
+    if (old !== undefined && !asksHelp(args) && !(first === 'hooks' && args[1] === 'uninstall')) {
+      process.stderr.write(`agent-pane: ${old}\n`);
+      return 2;
+    }
+    return forDashboard(args) ? dashboard(args) : command(args);
+  });
 }
 
 function command(args: readonly string[]): number | Promise<number> {

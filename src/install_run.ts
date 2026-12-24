@@ -1,6 +1,8 @@
 // `hooks install`'s checks and write, and what a view's `h` can do with them (spec §5.2, D314). Out of `cli.ts`
 // so tests can hold them (review run #45, M1): the CLI wires them to this process's paths, a test to a
 // fixture's. The texts moved here unchanged, so `hooks install` prints what it printed before.
+import { existsSync } from 'node:fs';
+import { dirname } from 'node:path';
 import * as install from './install.js';
 import type { OwnerMember, OwnerRefusal, ProvenanceRefusal } from './install.js';
 import type { HookOffer } from './tty.js';
@@ -49,11 +51,16 @@ export const REPIN_REFUSED =
   "the hook's code changed but its version and build stamp didn't, so this is not a new build; look at what changed it. To pin it anyway, run `agent-pane hooks uninstall` (it deletes every spool), then `agent-pane hooks install`";
 
 export const SETTINGS_REFUSED = {
-  unparseable: 'settings.json is not valid JSON; nothing was changed',
+  unparseable: "Claude Code's settings.json is not valid JSON; nothing was changed. Fix the file, then try again",
   not_object: 'settings.json is not a JSON object; nothing was changed',
   unreadable: 'settings.json cannot be read; nothing was changed',
   dangling_link: 'settings.json is a link to a missing file; nothing was changed',
 } as const;
+
+/** Claude Code has never run here, so there is no folder to write to (PC-5): the I/O text named neither the cause nor the fix. */
+export const NO_SETTINGS_FOLDER = 'hooks not installed: Claude Code has no settings folder yet; run claude once, then try again';
+/** The same for a view's line, where `h` is the way to try again. */
+export const NO_SETTINGS_FOLDER_LINE = 'hooks not installed: run claude once, then press h again';
 
 export const SETTINGS_CHANGED = 'settings.json changed while installing; run it again';
 
@@ -66,7 +73,7 @@ export interface Where {
 }
 
 /** What an install did: written or already there, with the script it points at; or why not, as `hooks install` prints it. */
-export type Installed = { readonly ok: true; readonly written: boolean; readonly script: string } | { readonly ok: false; readonly text: string };
+export type Installed = { readonly ok: true; readonly written: boolean; readonly script: string } | { readonly ok: false; readonly text: string; readonly line?: string };
 
 /**
  * `hooks install`'s checks and write, once, for the command and for the views' `h` (D314): the same
@@ -78,6 +85,8 @@ export type Installed = { readonly ok: true; readonly written: boolean; readonly
 export function installHooks(where: Where): Installed {
   const checked = install.provenance(where.execPath, where.packageDir, where.cwd);
   if (!checked.ok) return { ok: false, text: `not installed: ${notInstalled(checked)}` };
+  // Before signing, which is the slow part. A missing folder only: one that is there and can't be written stays an I/O error.
+  if (!existsSync(dirname(where.settings))) return { ok: false, text: NO_SETTINGS_FOLDER, line: NO_SETTINGS_FOLDER_LINE };
   // Signing hashes `node` (up to ~119 MB on a static node), so settings are read after it: an edit made meanwhile is read,
   // not overwritten. What is left is the gap writeSettings re-checks. The guard re-applies D295 to each
   // file through the fd it hashes, so a file swapped in after `provenance` can't be pinned (run #44, M1).

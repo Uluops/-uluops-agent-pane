@@ -363,3 +363,24 @@ test('DA-3: a session whose subagents folder cannot be listed is unknown this ru
   d.run(NOW, WINDOW);
   assert.deepEqual([...d.unknown], []);
 });
+
+test('PC-5: any is false only when every folder was read and none held a session; one outside the window counts', () => {
+  const s = store();
+  const none = s.discovery();
+  assert.equal(none.any, true, 'before a run nothing is known');
+  assert.deepEqual([none.run(NOW, WINDOW), none.any], [[], false]);
+  s.session(SID, NOW - 30 * 86_400_000);
+  assert.deepEqual([none.run(NOW, WINDOW), none.any], [[], true], 'older than the window, and still a session');
+  const absent = new Discovery(join(s.mainPath('x'), '..', '..', 'absent'), '/nowhere');
+  absent.run(NOW, WINDOW);
+  assert.equal(absent.any, false, 'no projects folder: Claude Code has never run');
+  // A folder that can't be listed may hold one: no claim.
+  const slug = join(s.mainPath(SID), '..');
+  chmodSync(slug, 0o000);
+  try {
+    const shut = s.discovery();
+    assert.deepEqual([shut.run(NOW, WINDOW), shut.failed.size, shut.any], [[], 1, true]);
+  } finally {
+    chmodSync(slug, 0o700);
+  }
+});

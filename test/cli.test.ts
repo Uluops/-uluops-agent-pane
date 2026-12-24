@@ -276,3 +276,17 @@ test('preview refuses a valid theme that its folder would not load, as validate 
   assert.equal(r.stdout, '');
   assert.match(r.stderr, /demo\.json: in your themes folder, but only \*\.theme\.json files load there; agent-pane validate says why/);
 });
+
+test('PC-5: an older Node is refused before a command runs; help, --version and hooks uninstall still work', () => {
+  const home = tempDir('agent-pane-old-');
+  const preload = join(home, 'old.mjs');
+  writeFileSync(preload, "Object.defineProperty(process.versions, 'node', { value: '18.20.8' });\n");
+  const old = (...args: string[]) => spawnSync(process.execPath, ['--import', preload, cli, ...args], { encoding: 'utf8', env: { HOME: home, PATH: '/usr/bin:/bin' } });
+  for (const args of [[], ['sessions'], ['follow'], ['hooks', 'install'], ['--plain']]) {
+    const r = old(...args);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'agent-pane: needs Node 22 or later; this is Node 18.20.8\n'], args.join(' '));
+  }
+  assert.match(old('--plain', '--help').stdout, /^Usage: agent-pane/);
+  assert.equal(old('--version').status, 0);
+  assert.match(old('hooks', 'uninstall').stdout, /^no agent-pane hooks were installed/);
+});

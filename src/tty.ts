@@ -45,7 +45,7 @@ const NO_HOOKS: ViewNotice = { kind: 'hooks', text: 'no hooks' };
 /** D112: the bytes a hook runs are not the ones install checked. A fault: it runs outside the sandbox. */
 const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed since install' };
 /** D150, D151: the package's pin no longer matches, so the entry doesn't run. A fault: `BLOCKED` is lost. */
-const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code changed since install' };
+const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code changed · agent-pane hooks install says more' };
 /** D151: a person answered a prompt and the spool holds none for it. A fault, like refused: a `BLOCKED` can be lost. */
 const HOOK_SILENT: ViewNotice = { kind: 'drift', text: "hooks silent: a prompt wasn't recorded" };
 /** A hook could not record a payload: this session's at any time, or one naming no session since this view
@@ -57,7 +57,12 @@ const hookFailed = (ago: string): ViewNotice => ({ kind: 'drift', text: `hooks f
 /** D314 (1): no hooks, and this copy can install them: `h` does what `agent-pane hooks install` does. */
 const HOOKS_OFFER: ViewNotice = { kind: 'hooks', text: 'hooks: off · h installs them' };
 /** D314 (1): no hooks, and this copy is not a global install (an `npx` copy), which `hooks install` refuses. */
-const HOOKS_NEED_GLOBAL: ViewNotice = { kind: 'hooks', text: 'no hooks · they need a global install' };
+const HOOKS_NEED_GLOBAL: ViewNotice = { kind: 'hooks', text: 'no hooks · needs npm install -g @uluops/agent-pane' };
+/** A copy `hooks install` refuses for another reason: the command names it, with what fixes it (PC-5). */
+const HOOKS_NEED_FIX: ViewNotice = { kind: 'hooks', text: 'no hooks · agent-pane hooks install says how to fix it' };
+/** `h` worked (PC-5). The offer used to vanish and nothing said why; this stands for `HOOKS_ON_MS`, then goes. */
+const HOOKS_ON: ViewNotice = { kind: 'hooks', text: 'hooks on · a session waiting on you shows ⏸' };
+export const HOOKS_ON_MS = 8000;
 /** D314 (1): `h` was pressed and the install refused or failed; its own words wait until the view has quit. */
 const HOOKS_NOT_INSTALLED: ViewNotice = { kind: 'hooks', text: 'hooks not installed: the reason prints when you quit' };
 /** D314, re-pin offered (review run #45): the hooks don't run, and the entries are this install's at another
@@ -105,7 +110,8 @@ function add(into: Map<string, number>, from: ReadonlyMap<string, number>): void
 export type HookOffer =
   | {
       readonly kind: 'ready';
-      readonly install: () => { readonly ok: true } | { readonly ok: false; readonly text: string };
+      /** `line`, when given, is the view line's own words for the refusal: short, with what to do. */
+      readonly install: () => { readonly ok: true } | { readonly ok: false; readonly text: string; readonly line?: string };
       /** The version our entries carry when they are this install's at another version: a re-pin `h` may offer. */
       readonly upgrade?: () => string | undefined;
     }
@@ -132,6 +138,10 @@ export class Surround {
   private hookState: HookState = 'none';
   /** What the last `h` was refused with, kept for the CLI to print once the terminal is back. */
   private refusedWith: string | null = null;
+  /** The view line's own words for that refusal, when it has some. */
+  private refusedLine: string | null = null;
+  /** The last `h` worked: `new` until a view first says so, then when it first did, in wall ms. */
+  private hooksOnSince: 'new' | number | null = null;
   /** The version our `refused` entries carry when they are this install's at another one: `h` re-pins them. */
   private upgradeFrom: string | undefined;
 
@@ -183,6 +193,24 @@ export class Surround {
     this.hookState = 'none';
     this.refresh();
     this.refusedWith = done.ok ? null : done.text;
+    this.refusedLine = done.ok ? null : (done.line ?? null);
+    this.hooksOnSince = done.ok && this.hooksNow === 'ok' ? 'new' : null;
+  }
+
+  /** `h` worked, said for a few seconds from the first draw after it, and only while the hooks still run. */
+  justOn(wallMs: number): ViewNotice[] {
+    if (this.hooksOnSince === null || this.hookState !== 'ok') return [];
+    if (this.hooksOnSince === 'new') this.hooksOnSince = wallMs;
+    // A clock stepped back would hold it up: outside the window either way, it goes.
+    const shown = wallMs - this.hooksOnSince;
+    if (shown >= 0 && shown < HOOKS_ON_MS) return [HOOKS_ON];
+    this.hooksOnSince = null;
+    return [];
+  }
+
+  /** `h` would install the hooks now: none of ours, and this copy can. */
+  get offered(): boolean {
+    return this.offerable && this.offer?.kind === 'ready';
   }
 
   /** No hooks of ours: none at all, or entries whose files are gone, the two states `no hooks` names. */
@@ -198,10 +226,10 @@ export class Surround {
   /** The words for no hooks: the offer, what it needs, or what the last `h` met. Empty with hooks of ours. */
   noHooks(): ViewNotice[] {
     if (!this.offerable) return [];
-    if (this.refusedWith !== null) return [HOOKS_NOT_INSTALLED];
+    if (this.refusedWith !== null) return [this.refusedLine === null ? HOOKS_NOT_INSTALLED : { kind: 'hooks', text: this.refusedLine }];
     if (this.offer?.kind === 'ready') return [HOOKS_OFFER];
     if (this.offer?.kind === 'global') return [HOOKS_NEED_GLOBAL];
-    if (this.offer?.kind === 'refused') return [{ kind: 'hooks', text: `no hooks · ${this.offer.reason}` }];
+    if (this.offer?.kind === 'refused') return [HOOKS_NEED_FIX];
     return [NO_HOOKS];
   }
 
@@ -273,6 +301,7 @@ export function machineNotices(surround: Surround, wallMs: number): ViewNotice[]
     ...(state === 'outdated' ? [HOOK_OUTDATED] : []),
     ...(failedAt === undefined ? [] : [hookFailed(age(Math.max(0, Math.floor((wallMs - failedAt) / 1000))) ?? '0s')]),
     ...surround.noHooks(),
+    ...surround.justOn(wallMs),
   ];
 }
 
@@ -423,6 +452,7 @@ export class Follower implements View {
       ...(hookState === 'ok' && this.pipeline.silent(now, this.surround.installedAt()) ? [HOOK_SILENT] : []),
       ...(failedAt === undefined ? [] : [hookFailed(age(Math.max(0, Math.floor((wallMs - failedAt) / 1000))) ?? '0s')]),
       ...this.surround.noHooks(),
+      ...this.surround.justOn(wallMs),
     ];
   }
 

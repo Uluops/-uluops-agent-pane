@@ -8,6 +8,7 @@ import { agentCounts, atEnd, derive, standingEnd, stoppedAt } from './derive.js'
 import { paintPane, PLAIN_LOOK, rowColumns, rowHeading } from './paint.js';
 import { project } from './project.js';
 import { cells } from './agent-pane-theme/width.js';
+import { fit } from './cells.js';
 import { keyLine, peakRate, scalePart } from './recorder.js';
 import { binding } from './resolve.js';
 import { paletteOf } from './style.js';
@@ -29,6 +30,15 @@ export function lookOf(theme) {
                 words[region] = text;
     }
     return { labels: words, closing: typeof closing === 'string' ? closing : null };
+}
+/** What a session with no subagents says, by whether it has ended; the short form where the long one would be cut. */
+export const NO_AGENTS = {
+    live: ['no subagents yet · each gets a pane here when the session starts one', 'no subagents yet'],
+    ended: ['no subagents: this session started none', 'no subagents'],
+};
+function noAgents(ended, room) {
+    const [long, short] = ended ? NO_AGENTS.ended : NO_AGENTS.live;
+    return cells(long) <= room ? long : fit(short, Math.max(0, room));
 }
 /** The strips' key parts merged by glyph, so each glyph appears once whichever panes drew it (D214); a
  *  part with no glyph merges by its text. The spend scale's value is the frame's. */
@@ -200,8 +210,14 @@ bodies = new Map()) {
     catch {
         hinted = false;
     }
-    const counts = status.replaying && status.known !== undefined && status.known !== null ? status.known : agentCounts(facts);
     const gone = standingEnd(facts, status.mainActive ?? null);
+    // No subagents, read to the end: say so, or the screen is blank under its line (PC-5).
+    if (facts.instances.size === 0 && !status.replaying) {
+        const text = noAgents(gone !== null, viewport.cols - 2);
+        if (viewport.rows > 1)
+            placed.push({ id: '', tier: 'empty', x: 0, y: viewport.rows > 3 ? 1 : 0, w: viewport.cols, h: 1, lines: [text] });
+    }
+    const counts = status.replaying && status.known !== undefined && status.known !== null ? status.known : agentCounts(facts);
     const notices = [...status.notices, ...(gone === null ? [] : [{ kind: 'ended', text: `session ended: ${gone.reason}` }])];
     const line = viewLine({
         session: status.session,

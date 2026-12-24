@@ -59,11 +59,18 @@ test('a pane that fails to draw says so, alone, and the others draw', () => {
   assert.equal(rows.length, 40);
 });
 
-test('no agents is a view line and an empty screen', () => {
+test('PC-5: a session with no subagents says so under its line; the screen used to be blank', () => {
   const { rows, plan } = draw({ cols: 80, rows: 24 }, {}, NO_FACTS);
   assert.equal(plan.placements.length, 0);
   assert.match(rows[0] ?? '', /0 running · 0 finished/);
-  assert.ok(rows.slice(1).every((row) => row === ''));
+  const said = (vp: { cols: number; rows: number }, more: Partial<Status> = {}, f: Facts = NO_FACTS) => draw(vp, more, f).rows.slice(1).filter((row) => row.trim() !== '').map((row) => row.trim());
+  assert.deepEqual(said({ cols: 80, rows: 24 }), ['no subagents yet · each gets a pane here when the session starts one']);
+  assert.deepEqual(said({ cols: 60, rows: 24 }), ['no subagents yet'], 'the short form where the long one would be cut');
+  assert.deepEqual(said({ cols: 80, rows: 2 }), ['no subagents yet · each gets a pane here when the session starts one'], 'two rows are enough');
+  assert.equal(draw({ cols: 80, rows: 1 }, {}, NO_FACTS).rows.length, 1);
+  assert.deepEqual(said({ cols: 80, rows: 24 }, {}, { ...NO_FACTS, ends: [{ t: end + 1, reason: 'exit' }] }), ['no subagents: this session started none'], 'an ended one starts no more');
+  assert.deepEqual(said({ cols: 80, rows: 24 }, { replaying: true }), [], 'not while catching up: they may be further on');
+  assert.ok(!draw().rows.some((row) => row.includes('no subagents')), 'nor with agents');
 });
 
 const renamed = (names: (id: string, n: number) => string): Facts => ({

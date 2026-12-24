@@ -1,8 +1,9 @@
 // DA-6 (dashboard spec §5.5, D308, DB-10, DB-16): what the command line asks for. `cli.ts` spawns are in
 // `test/cli.test.ts`; these hold the decisions themselves, where the mutant runner can reach them.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { asksHelp, bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, onTerminal, SINCE_REFUSED, sweepFailedText } from '../src/command.js';
+import { asksHelp, bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, NODE_FLOOR, nodeRefusal, noSessionsText, onTerminal, SINCE_REFUSED, sweepFailedText } from '../src/command.js';
 import type { Binding } from '../src/binding.js';
 import { found } from './rows-fixture.js';
 import { parseSince } from '../src/sessions.js';
@@ -107,4 +108,22 @@ test('DA-6: the dashboard is built with the call’s window, the sweep it is giv
 
 test('DA-6, review run #76: the line on quit names the folder, the code and what was not affected', () => {
   assert.equal(sweepFailedText('EACCES'), 'old hook records in ~/.uluops/panes/data could not be cleared (EACCES); what was shown was not affected');
+});
+
+test('PC-5: a Node under the floor is refused by name, and the floor is package.json\'s', () => {
+  assert.equal(nodeRefusal('18.20.8'), 'needs Node 22 or later; this is Node 18.20.8');
+  assert.equal(nodeRefusal('21.99.0'), 'needs Node 22 or later; this is Node 21.99.0');
+  for (const fine of ['22.0.0', '24.14.1', '100.0.0', 'v22.1.0', '']) assert.equal(nodeRefusal(fine), undefined, fine);
+  const { engines } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { engines: { node: string } };
+  assert.equal(engines.node, `>=${NODE_FLOOR}.0.0`);
+});
+
+test('PC-5: an empty listing names the filter that may have emptied it, and never --all', () => {
+  const said = [[false, false], [true, false], [false, true], [true, true]].map(([since, folder]) => noSessionsText({ since: since as boolean, folder: folder as boolean }));
+  assert.deepEqual(said, [
+    'no sessions found; start claude, then run this again',
+    'no sessions found; try a longer --since',
+    'no sessions found for that folder; leave out --folder to see every one',
+    'no sessions found; try a longer --since, or leave out --folder',
+  ]);
 });

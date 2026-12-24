@@ -33,7 +33,7 @@ import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { hookOffer, installHooks } from '../src/install_run.js';
+import { hookOffer, installHooks, NO_SETTINGS_FOLDER, NO_SETTINGS_FOLDER_LINE } from '../src/install_run.js';
 import { hook, readAll, takePayload } from '../src/hook.js';
 import { CHECK, CHECK_V2, commandOf, ownerGuard, OwnerRefused, repinRefused, upgradeDue, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, pinOfV2, provenance, readSettings, Refused, serialize, THEME_DIR, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
 import { appendSpool, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
@@ -753,7 +753,7 @@ test('no CLI run re-pins unasked: a new build leaves settings as they were, and 
   writeFileSync(join(w.pkg, 'dist', 'build-stamp.js'), "export const BUILD = 'b72fa08.0123456789ab';\n");
   const listed = w.run(['sessions']);
   assert.equal(listed.status, 0);
-  assert.equal(listed.stderr, '', 'a listing writes nothing and says nothing of hooks');
+  assert.equal(listed.stderr, 'agent-pane: no sessions found; start claude, then run this again\n', 'a listing says nothing of hooks');
   assert.equal(readFileSync(w.settings, 'utf8'), installed, 'settings untouched');
   assert.equal(new HookWatch(w.settings).state(), 'refused', 'the alarm stands until a person acts');
 });
@@ -1492,7 +1492,7 @@ test('hooks install into a missing config folder exits 2 with fixed text: no sta
     }
     assert.equal(r.status, 2, r.stderr);
     assert.equal(r.stdout, '');
-    assert.match(r.stderr, /^agent-pane: hooks not changed: a file this needs could not be read or written; check that the folder holding settings\.json exists and is yours to write\n$/);
+    assert.equal(r.stderr, 'agent-pane: hooks not installed: Claude Code has no settings folder yet; run claude once, then try again\n');
     assert.ok(!r.stderr.includes(w.root), 'no path');
     assert.ok(!/ENOENT|\n\s+at /.test(r.stderr), 'no errno, no stack');
   }
@@ -2054,4 +2054,25 @@ test('writeAtomic writes every byte when writes come short, and leaves no temp f
   mkdirSync(join(blocked, 'inside'), { recursive: true });
   assert.throws(() => writeAtomic(blocked, 'new', 0o600));
   assert.deepEqual(readdirSync(dir).sort(), ['blocked', 'settings.json']);
+});
+
+test('PC-5: a missing settings folder has its own words for the line; a folder that can\'t be written keeps the I/O text', () => {
+  const w = world();
+  const offer = hookOffer({ ...whereOf(w), settings: join(w.root, 'absent', 'settings.json') });
+  assert.equal(offer.kind, 'ready');
+  if (offer.kind !== 'ready') return;
+  assert.deepEqual(offer.install(), { ok: false, text: NO_SETTINGS_FOLDER, line: NO_SETTINGS_FOLDER_LINE });
+  assert.equal(existsSync(join(w.root, 'absent')), false, 'nothing is made for it');
+  if (process.getuid?.() === 0) return; // Root writes anywhere.
+  const shut = join(w.root, 'shut');
+  mkdirSync(shut, { mode: 0o500 });
+  const r = w.run(['hooks', 'install'], w.home, { CLAUDE_CONFIG_DIR: shut });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^agent-pane: hooks not changed: a file this needs could not be read or written/);
+});
+
+test('PC-5: hooks install says what is on now, not a warning', () => {
+  const r = world().run(['hooks', 'install']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.split('\n')[1], 'a session waiting for your permission now shows ⏸ BLOCKED; under auto mode nothing asks');
 });

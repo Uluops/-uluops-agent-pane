@@ -222,3 +222,13 @@ test('a main-thread prompt shows ahead of the notice, so a narrow line keeps it 
   assert.ok(!viewLine({ ...view, mainBlocked: null }, 120).includes('BLOCKED'));
   assert.ok(!viewLine(view, 120).includes('BLOCKED'), 'absent is none');
 });
+
+test('D345: a guess carries no ⚠, takes turns with the hooks offer, and gives way to a fault', () => {
+  const guess = { kind: 'guess', text: 'newest session here · --session picks another' };
+  const offer = { kind: 'hooks', text: 'hooks: off · h installs them' };
+  const at = (turn: number, notices = [guess, offer]) => viewLine({ ...view, notices, turn }, 100);
+  assert.ok(at(0).includes('hooks: off · h installs them (1/2)') && at(1).includes('newest session here · --session picks another (2/2)'), `${at(0)}\n${at(1)}`);
+  assert.ok(!at(0).includes('⚠') && !at(1).includes('⚠'));
+  const faulty = at(0, [guess, offer, { kind: 'drift', text: 'hooks changed since install' }]);
+  assert.ok(faulty.includes('⚠ hooks changed since install') && !faulty.includes('newest session'), faulty);
+});

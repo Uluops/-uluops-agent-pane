@@ -55,6 +55,11 @@ export interface Frame {
  *  shape is checked here only against a hand-built one: anything else reads as plain. `paint` uses them
  *  only where the tier carries voice, so `--plain` keeps the pane's own words (colour is not words, D251). */
 export declare function lookOf(theme: Theme): Look;
+/** What a session with no subagents says, by whether it has ended; the short form where the long one would be cut. */
+export declare const NO_AGENTS: {
+    readonly live: readonly ["no subagents yet · each gets a pane here when the session starts one", "no subagents yet"];
+    readonly ended: readonly ["no subagents: this session started none", "no subagents"];
+};
 /** The strips' key parts merged by glyph, so each glyph appears once whichever panes drew it (D214); a
  *  part with no glyph merges by its text. The spend scale's value is the frame's. */
 export declare function gridKey(keyed: readonly (readonly KeyPart[])[], scale: Scale | undefined): KeyPart[];

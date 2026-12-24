@@ -35,7 +35,7 @@ export interface BindInput {
 }
 /** Spec §7.5's notice shape, as `view_line` ranks it. */
 export interface Notice {
-    readonly kind: 'source' | 'bind' | 'skipped' | 'session' | 'file';
+    readonly kind: 'source' | 'bind' | 'guess' | 'skipped' | 'session' | 'file';
     readonly text: string;
 }
 /** Takes the first route given: `--session`, the engine's id when vouched for, the engine's path, then the `cwd` guess. Refuses, never throws. */

@@ -3,11 +3,11 @@
 import { cells } from './agent-pane-theme/width.js';
 import { fit, fitTail } from './cells.js';
 /** Most severe first. A kind this list doesn't know ranks last: a notice added later must not stop the line. */
-export const NOTICE_RANK = ['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'dropped', 'overridden'];
+export const NOTICE_RANK = ['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'guess', 'dropped', 'overridden'];
 /** Information, not a fault: it takes the slot only when nothing is wrong, and carries no ⚠, so ⚠
  *  always means look (D135). Pieces of information take turns with each other, `hooks` first (D169).
  *  A theme field the fence dropped is information too: the theme loaded (recorder spec §6.5). */
-export const INFO = ['hooks', 'dropped', 'overridden'];
+export const INFO = ['hooks', 'guess', 'dropped', 'overridden'];
 /** The keys that work, when there is room (spec §7.5); quitting alone when there isn't, since that is
  *  the one a person must find. */
 const KEYS = ['   ←→ pane  ⏎ open  esc back  q quit', '   q quit'];

@@ -37,7 +37,8 @@ unlicensed until it is polished (`LICENSE`: all rights reserved). Claude Code on
 
 ## Install
 
-Needs Node 22 or later and Claude Code (the hooks were measured on 2.1.316).
+Needs Node 22 or later and Claude Code (the hooks were measured on 2.1.316). An older Node is refused by
+name, except for `--help`, `--version` and `hooks uninstall`.
 
 The package is not on npm yet. Until it is, build it from the repository and install the tarball
 globally, so `agent-pane` is on your `PATH` and is a real global install (the hooks refuse anything
@@ -507,23 +508,25 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `version changed · h re-pins hooks` | the hooks don't run: the package is a different version from the one they were pinned to. After an upgrade you made, `h` re-pins them; otherwise find out what changed it (see [Upgrade](#upgrade)) |
 | `hooks not re-pinned: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks: off · h installs them` | no hook entry is installed, so `BLOCKED` can't show, and a session's end shows only when its transcript records one (see [Hooks](#hooks)). `h` runs `agent-pane hooks install`, with its checks, and the line goes. It shows with or without a subagent: the hooks speak for the main thread too |
-| `no hooks · they need a global install` | the same, from a copy that can't install them (`npx`, a linked checkout): install the package with `npm install -g` |
-| `no hooks · <reason>`, `⚠ hooks refused: <reason>` | this copy is one `hooks install` refuses (writable by its group or others, owned by another user, inside a git work tree), so nothing is offered; `agent-pane hooks install` says it in full, with the fix. Before you apply that fix, make sure you are the one who changed it |
+| `hooks on · a session waiting on you shows ⏸` | `h` worked; it stands for 8 s |
+| `no hooks · needs npm install -g @uluops/agent-pane` | the same, from a copy that can't install them (`npx`, a linked checkout) |
+| `no hooks · agent-pane hooks install says how to fix it`, `⚠ hooks refused: <reason>` | this copy is one `hooks install` refuses (writable by its group or others, owned by another user, inside a git work tree), so nothing is offered; `agent-pane hooks install` says it in full, with the fix. Before you apply that fix, make sure you are the one who changed it |
 | `no hooks` | the same as `hooks: off`, in a view that was given no hook state to offer from |
+| `hooks not installed: run claude once, then press h again` | Claude Code has never run here, so it has no settings folder to write to |
 | `hooks not installed: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks outdated: …` | the entry is in an older format and still runs. An entry from before the theme package that no longer matches this install reads `version changed · h re-pins hooks` instead, since it runs nothing |
 | `n themes overridden` | see [Themes](#themes) |
 | `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
-| `⚠ hooks refused: code changed since install` | the package no longer matches what install pinned, and its version did not change, so the hooks do nothing and no re-pin is offered: find out what changed it (see [Upgrade](#upgrade)) |
+| `⚠ hooks refused: code changed · agent-pane hooks install says more` | the package no longer matches what install pinned, and its version did not change, so the hooks do nothing and no re-pin is offered: find out what changed it (see [Upgrade](#upgrade)) |
 | `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file. The hooks still run that `node` on every prompt until you act: after `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
 | `⚠ hooks silent: a prompt wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
 | `⚠ hooks failed to record 3m ago: a BLOCKED or the end may be missing` | a hook could not write a line it was due, this long ago (see [Hooks](#hooks)). This session's failures show whatever their age; one that named no session shows only when newer than the view |
-| `bound by guess: …`, `session env ignored` | see [Which session](#which-session) |
+| `newest session here · --session picks another`, `session env ignored` | see [Which session](#which-session) |
 
 ### Which session
 
-- Entered from the dashboard, the view is bound to the row you entered, so `bound by guess` and
-  `session env ignored` never show there.
+- Entered from the dashboard, the view is bound to the row you entered, so neither
+  `newest session here` nor `session env ignored` shows there.
 - `--session <id>` wins.
 - Started from inside a session, `follow` binds to it by the `CLAUDE_CODE_SESSION_ID` that Claude
   Code sets in every process it starts. The variable is undocumented, so a test checks it, but only
@@ -536,7 +539,8 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
   environment, not the caller's, so in a split `follow` guesses.
 - Started anywhere else, `follow` binds to the newest session launched from this folder. That is
   wrong under worktrees and with two sessions in one folder, so the view line says
-  `bound by guess`. Use `agent-pane sessions` to find the one you want.
+  `newest session here · --session picks another`, without a `⚠`: it is so every time, and the folder
+  beside the id says which session it took. Use `agent-pane sessions` to find the one you want.
 
 ## Sessions
 

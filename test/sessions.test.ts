@@ -190,7 +190,7 @@ test('`sessions --folder` takes a path, and . is the folder it runs in', () => {
   const dot = spawnSync(process.execPath, [cli, 'sessions', '--folder', '.'], { encoding: 'utf8', env, cwd: here });
   assert.equal(dot.stdout, byPath.stdout);
   const none = spawnSync(process.execPath, [cli, 'sessions', '--folder', join(here, 'absent')], { encoding: 'utf8', env });
-  assert.deepEqual([none.status, none.stdout, none.stderr], [0, '', '']);
+  assert.deepEqual([none.status, none.stdout, none.stderr], [0, '', 'agent-pane: no sessions found for that folder; leave out --folder to see every one\n'], 'stdout stays a list for a pipe');
 });
 
 test('`sessions` refuses a bad --since, a missing value and a repeated flag with 2, echoing nothing', () => {

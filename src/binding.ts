@@ -50,7 +50,7 @@ export const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   not_a_file: 'the session transcript is not a regular file',
   not_found: 'no session matches that id; `agent-pane sessions` lists them',
   ambiguous: 'more than one session matches that prefix; give more of it',
-  no_session: 'no session found under this folder; pass --session <id>',
+  no_session: 'no Claude Code session for this folder; start one here, or run agent-pane to see recent sessions',
   engine_invalid: 'CLAUDE_CODE_SESSION_ID is not a session id; pass --session <id>',
   engine_not_found: 'the session this was started from has no transcript yet; pass --session <id>',
 };
@@ -77,7 +77,7 @@ export interface BindInput {
 
 /** Spec §7.5's notice shape, as `view_line` ranks it. */
 export interface Notice {
-  readonly kind: 'source' | 'bind' | 'skipped' | 'session' | 'file';
+  readonly kind: 'source' | 'bind' | 'guess' | 'skipped' | 'session' | 'file';
   readonly text: string;
 }
 
@@ -155,12 +155,17 @@ export function bind({ roots, cwd, session, engineSession, engineVouched, transc
 /** D146: why the session variable didn't bind. A `bind` notice, so it ranks with the guess it leaves. */
 export const ENGINE_IGNORED: Notice = { kind: 'bind', text: 'session env ignored: not started by that session' };
 
+/** The session was picked, not named (D114). Information, not a fault (Alex 2026-12-23, D345): a plain `follow` is a
+ *  guess every time, so a ⚠ here meant nothing, and its slug took the line from the hooks offer. The label beside the
+ *  session id still says which folder. */
+const GUESSED: Notice = { kind: 'guess', text: 'newest session here · --session picks another' };
+
 /** A guess always speaks (D114). Empty for a bound-by-id session, which has nothing to warn of. */
 export function bindingNotices(result: BindResult): Notice[] {
   const ignored = result.engineIgnored === true ? [ENGINE_IGNORED] : [];
   if (result.ok) {
     return result.binding.source === 'guess'
-      ? [{ kind: 'bind', text: `bound by guess: ${result.binding.label}` }, ...ignored]
+      ? [GUESSED, ...ignored]
       : ignored;
   }
   if (result.refusal === 'no_session') return [{ kind: 'session', text: 'no session found under cwd' }];

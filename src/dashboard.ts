@@ -364,9 +364,11 @@ export class Dashboard implements View {
   private drawList(viewport: Viewport, now: number): readonly string[] {
     const rows = this.rows.rows(now).map((row) => listRowOf(row, this.rows.settled(row, now), now, this.faults(row, now)));
     const notices = machineNotices(this.surround, now);
+    const { discovery, windowMs } = this.options.rows;
+    const empty = { older: discovery.any ?? true, windowMs, offer: this.surround.offered };
     const frameAt = (cursor: string | null) =>
       listFrame(
-        { rows, since: this.options.since, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },
+        { rows, since: this.options.since, empty, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },
         viewport.cols,
         viewport.rows,
       );
