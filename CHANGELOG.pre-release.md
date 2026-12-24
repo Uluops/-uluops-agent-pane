@@ -340,6 +340,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **CI runs again on Linux.** Every run failed from 2026-12-04 to 2026-12-23 (41 runs). First, the hook tests linked
+  their `node` to the runner's, which GitHub leaves group-writable, so D295 rightly refused each install; the tests now
+  link to a private copy on such a machine. Then, from 12-18, `npm ci` could not read the restricted
+  `@uluops/agent-pane-theme`; the workflow now takes a read-only `NPM_TOKEN` secret and says so when it is missing.
+  No product change: the suite passes in Linux containers on Node 22 and 24, `node` at 0775 and 0777.
+
 - **A test ran a fresh copy of `node`, and one run of it took 840 s (tracker 643ce33e).** Test only; nothing a
   person installs changes. The D295 test for a group-writable `node` copied the real binary (a hard link can't be
   chmodded without changing the real one) and ran the CLI with the copy. macOS assesses a new binary on its first

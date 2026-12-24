@@ -319,6 +319,23 @@ function withTheme(pkg: string): void {
   copyFileSync(join(BUILT, THEME_DIR, 'package.json'), join(theme, 'package.json'));
 }
 
+/**
+ * The binary a layout's `node` is linked to. D295 refuses a `node` its group or others can write, and a hard
+ * link carries the real binary's mode, which GitHub's runners set to 0775: every install below was refused
+ * there from 2026-12-04, when D295 landed, until this was added. The real binary is never chmodded, so on
+ * such a machine the layouts link to one private copy, made once per run of this file.
+ */
+let linkable: string | undefined;
+function linkableNode(): string {
+  if (linkable !== undefined) return linkable;
+  const real = realpathSync(process.execPath);
+  if ((statSync(real).mode & 0o022) === 0) return (linkable = real);
+  const copy = join(tmp('node'), 'node');
+  copyFileSync(real, copy);
+  chmodSync(copy, 0o755);
+  return (linkable = copy);
+}
+
 /** A real global layout: `<prefix>/bin/node` and `<prefix>/lib/node_modules/@uluops/agent-pane`. */
 function globalInstall(root: string) {
   const prefix = join(root, 'prefix');
@@ -327,7 +344,7 @@ function globalInstall(root: string) {
   mkdirSync(join(prefix, 'bin'), { recursive: true });
   mkdirSync(pkg, { recursive: true });
   try {
-    linkSync(realpathSync(process.execPath), node); // A hard link has its own real path.
+    linkSync(linkableNode(), node); // A hard link has its own real path.
   } catch {
     copyFileSync(realpathSync(process.execPath), node);
     chmodSync(node, 0o755);
@@ -337,7 +354,7 @@ function globalInstall(root: string) {
   withTheme(pkg);
   // D295 refuses a group- or other-writable package, so the fixture can't take its modes from the umask
   // or the build: strip those bits from what it made (run #44). `node` is a hard link to the real binary
-  // and is never chmodded.
+  // or to `linkableNode`'s copy, and is never chmodded.
   for (const path of [join(prefix, 'lib'), join(prefix, 'lib', 'node_modules'), join(prefix, 'lib', 'node_modules', '@uluops'), pkg]) chmodSync(path, statSync(path).mode & 0o7755);
   for (const name of readdirSync(pkg, { recursive: true })) {
     const path = join(pkg, String(name));
