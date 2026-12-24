@@ -271,7 +271,7 @@ first, then the rest, and the rule reads `WAITING ON YOU · no room for details`
 **The header** replaces the view line while the list shows: `⚠ n asking` with the newest prompt's
 age, `n your turn`, then the fleet strip, one glyph per row not ended in the list's order (the marks
 above, `–` open, `◇` a row failed or with a hook fault), so a short pane still shows what asks when its
-rows have scrolled off. Hook notices are the view line's ([The view line](#the-view-line)), and `n unknown`
+rows have scrolled off. Hook notices are the view line's ([The view line](#the-view-line)), as is a theme that did not load, and `n unknown`
 after the window counts the rows the header cannot vouch for: not read yet, failed, or with a hook
 fault.
 
