@@ -343,7 +343,9 @@ export function sweepSpools(
  * spool of an old session a `follow` elsewhere was reading, and a `follow` starting took a wide dashboard's listed
  * spools. Only the folder is set, never the spool file: discovery dates a session by the file (recency, the prompt
  * screen), so setting the file would make an old session look new. Real directories only, a link never followed
- * (`lutimesSync`), and nothing is created: a session with no folder has no spool to keep.
+ * (`lutimesSync`). A session whose only record is the in-session pane's file has no folder, so its folder is made,
+ * empty and `0700`, to carry the time (review run #55: another reader's sweep took that file from under an open view).
+ * With neither, nothing is created: there is no spool to keep.
  */
 export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number): void {
   const root = dataRoot(panes);
@@ -357,6 +359,7 @@ export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number
     if (!SESSION_ID.test(id)) continue;
     const dir = join(root, id);
     try {
+      if (lstatSync(dir, { throwIfNoEntry: false }) === undefined && r3Time(panes, id) !== undefined) mkdirSync(dir, { mode: 0o700 });
       if (lstatSync(dir).isDirectory()) lutimesSync(dir, at, at);
     } catch {
       // Gone, or not ours to set: retention then judges it by what it has.

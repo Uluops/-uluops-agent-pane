@@ -7,7 +7,7 @@ import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Dashboard, type EnteredView } from '../src/dashboard.js';
-import { DEEP_MS, DEEP_ROWS, MIN_HOLD_MS, RETRY_MS, type RowPipeline } from '../src/dashboard_rows.js';
+import { DEEP_MS, DEEP_ROWS, MIN_HOLD_MS, RETRY_MS, type Found, type RowPipeline } from '../src/dashboard_rows.js';
 import { FOLD_STOP, HEADLESS_STOP } from '../src/dashboard_view.js';
 import { frame } from '../src/frame.js';
 import { NO_FACTS } from '../src/fold.js';
@@ -28,6 +28,8 @@ class FakeView implements EnteredView {
   selection: Ui;
   readonly presses: Action[] = [];
   throws: 'step' | 'draw' | 'press' | undefined;
+  /** What `draw` returns. */
+  says = 'inside';
   constructor(
     readonly pipeline: RowPipeline,
     readonly seed: FollowerSeed,
@@ -44,7 +46,7 @@ class FakeView implements EnteredView {
   }
   draw(): readonly string[] {
     if (this.throws === 'draw') throw new Error('draw');
-    return ['inside'];
+    return [this.says];
   }
   press(action: Action): void {
     if (this.throws === 'press') throw new Error('press');
@@ -827,7 +829,7 @@ test('DA-5: the header shows machine-wide hook notices; a session’s own failur
   assert.doesNotMatch(lines[0] ?? '', /failed to record/, 'not the header');
   assert.match(lines.join('\n'), /⚠ hooks failed to record/, 'on its row');
   const drift = dash(w, { state: () => 'drift', failures });
-  assert.match(drift.tick(1)[0] ?? '', /hooks changed since install/, 'a machine-wide notice is the header’s');
+  assert.match(drift.tick(1)[0] ?? '', /hooks changed · if that was you/, 'a machine-wide notice is the header’s');
   const unreadable = dash(w, { state: () => 'unreadable', failures });
   assert.match(unreadable.tick(1)[0] ?? '', /⚠ hooks unknown: can't read Claude Code's settings\.json/, 'PC-7: and so is settings it cannot read');
 });
@@ -874,7 +876,9 @@ test('D314: the header offers h with no hooks; h installs from the list, under i
   // With the list's key up, h still installs (the key is put away by other keys, not this one's job).
   state = 'none';
   s.tick(1);
-  s.keys('key', 'hooks');
+  s.keys('key');
+  s.tick(1);
+  s.keys('hooks');
   assert.equal(installs, 2);
   s.keys('key'); // Put the key away, or the next key only does that.
   // Inside a row: the machine's, so the entered view never sees it.
@@ -883,6 +887,11 @@ test('D314: the header offers h with no hooks; h installs from the list, under i
   cursorTo(s, 'a');
   s.keys('open');
   const inside = s.views.at(-1) as FakeView;
+  s.tick(1);
+  s.keys('hooks');
+  assert.equal(installs, 2, 'run #55: the session drawn does not offer it');
+  inside.says = 'hooks: off · h installs them';
+  s.tick(1);
   s.keys('hooks');
   assert.equal(installs, 3);
   assert.deepEqual(inside.presses, []);
@@ -907,4 +916,35 @@ test('PC-5: the empty dashboard tells no sessions yet from none in the window, a
   const alerts = 'h turns on alerts for sessions waiting on you';
   assert.ok(lines(false, { kind: 'ready', install: () => ({ ok: true }) }).includes(alerts));
   assert.ok(!lines(false, { kind: 'global' }).includes(alerts));
+});
+
+test('run #57, A2: with no hook to record a prompt the waiting zone says so; a session the in-session pane records, or an ended one, is no reason to', () => {
+  const zone = (state: 'none' | 'ok', ...extra: Partial<Found>[]) => {
+    const w = world();
+    extra.forEach((e, at) => w.add({ ...found(`s${at}`, NOW - MIN), ...e }));
+    return dash(w, { state: () => state }).tick(2).map((l) => l.replace(/\u001b\[[0-9;]*m/g, '').trim());
+  };
+  const unseen = "can't see prompts: hooks are off";
+  const off = zone('none', {});
+  assert.ok(off.includes(unseen) && !off.includes('nothing waiting'), off.join('\n'));
+  const on = zone('ok', {});
+  assert.ok(on.includes('nothing waiting') && !on.includes(unseen), 'control: hooks on');
+  assert.ok(zone('none').includes(unseen), 'an empty list');
+  assert.ok(zone('none', { paneSpool: true }).includes('nothing waiting'), 'the in-session pane records it');
+  assert.ok(zone('none', { paneSpool: true }, {}).includes(unseen), 'one of two is still unseen');
+  const w = world();
+  w.add(found('e', NOW - MIN), 'ended');
+  const over = dash(w, { state: () => 'none' }).tick(2).join('\n');
+  assert.ok(over.includes('nothing waiting') && !over.includes(unseen), 'every session listed has ended');
+});
+
+test('run #55: with a fault in the header\'s slot, an empty list still offers h, and h works there', () => {
+  const w = world();
+  let installs = 0;
+  const s = dash(w, { state: () => 'none' }, { kind: 'ready', install: () => ((installs += 1), { ok: false, text: 'x' }) }, [{ kind: 'theme', text: 'theme not used: a.theme.json (not JSON)' }]);
+  const rows = s.tick(1);
+  assert.doesNotMatch(rows[0] ?? '', /h installs them/);
+  assert.ok(rows.some((r) => r.includes('h turns on alerts')));
+  s.d.press('hooks');
+  assert.equal(installs, 1);
 });

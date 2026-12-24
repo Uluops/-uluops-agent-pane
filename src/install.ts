@@ -499,6 +499,20 @@ export function withoutOurs(settings: Json): Json {
   return out;
 }
 
+/**
+ * A `hooks` value `withOurs` would have to replace to add ours: `hooks` that is not an object, or one of our events
+ * that is not a list. `hooks install` refuses it (review run #55): until then it was written over, and whatever the
+ * person had there was gone. Another event's odd value is not ours to judge; it is kept as it is.
+ */
+export function hooksMisshapen(settings: Json): boolean {
+  const hooks = settings['hooks'];
+  if (hooks === undefined) return false;
+  return !isObject(hooks) || EVENTS.some((event) => hooks[event] !== undefined && !Array.isArray(hooks[event]));
+}
+
+/** `disableAllHooks` in the person's own settings: Claude Code runs none, ours included (review run #56). */
+export const hooksDisabled = (settings: Json): boolean => settings['disableAllHooks'] === true;
+
 /** One group per event, ours, after whatever was there (D72: agent-metrics and autosave keep theirs). */
 export function withOurs(settings: Json, command: string): Json {
   const base = withoutOurs(settings);
@@ -639,7 +653,8 @@ export type HookState =
   | 'drift' // `node`'s digest, owner or mode moved, or a file the entry names is refused by `safeOpen`
   | 'outdated' // an entry in the `/1` format (D154), or a `/2` whose own check still passes (D338, amended)
   | 'refused' // the package's pin no longer matches: under D150 the entry doesn't run (D151)
-  | 'unreadable'; // `settings.json` is there and can't be read, so nothing is known of the hooks (PC-7)
+  | 'unreadable' // `settings.json` is there and can't be read, so nothing is known of the hooks (PC-7)
+  | 'disabled'; // `disableAllHooks` is set there, so no entry runs, installed or not (review run #56)
 
 function statKey(path: string): string | undefined {
   try {
@@ -655,6 +670,7 @@ export class HookWatch {
   private settingsKey: string | undefined | null = null;
   private entries: Parsed[] = [];
   private refused = false;
+  private disabled = false;
   private checked: { key: string; state: HookState } | undefined;
   private changedMs: number | undefined;
 
@@ -689,8 +705,10 @@ export class HookWatch {
       // Present but not readable as a file (a FIFO, a device): not "no hooks", which would read as healthy,
       // nor drift, which says hooks were installed (PC-7).
       this.refused = read?.ok === false && read.reason === 'unreadable';
+      this.disabled = read?.ok === true && hooksDisabled(read.value);
     }
     if (this.refused) return 'unreadable';
+    if (this.disabled) return 'disabled'; // Before the entries: whatever they are, none runs.
     if (this.entries.length < EVENTS.length) return 'none';
     const [first] = this.entries as [Parsed, ...Parsed[]];
     if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.

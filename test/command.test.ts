@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { asksHelp, bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, NODE_FLOOR, nodeRefusal, noSessionsText, onTerminal, SINCE_REFUSED, sweepFailedText } from '../src/command.js';
+import { asksHelp, bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, NODE_FLOOR, nodeRefusal, noSessionsText, onTerminal, SINCE_REFUSED, sessionsSaid, sweepFailedText, uninstallSaid } from '../src/command.js';
 import type { Binding } from '../src/binding.js';
 import { found } from './rows-fixture.js';
 import { parseSince } from '../src/sessions.js';
@@ -126,4 +126,21 @@ test('PC-5: an empty listing names the filter that may have emptied it, and neve
     'no sessions found for that folder; leave out --folder to see every one',
     'no sessions found; try a longer --since, or leave out --folder',
   ]);
+});
+
+test('run #55: sessionsSaid names the folder and exits 2 only when a fault left nothing to list', () => {
+  const none = { since: false, folder: false };
+  assert.deepEqual(sessionsSaid([], 3, none, false), { code: 0 });
+  assert.deepEqual(sessionsSaid([], 0, none, false), { err: 'no sessions found; start claude, then run this again', code: 0 });
+  assert.deepEqual(sessionsSaid([{ folder: '', code: 'EACCES' }], 0, none, false), { err: "can't read ~/.claude/projects (EACCES), so no sessions are listed", code: 2 });
+  const one = { folder: '-a', code: 'EACCES' };
+  assert.deepEqual(sessionsSaid([one], 0, none, false), { err: "can't read ~/.claude/projects/-a (EACCES); sessions there are not listed", code: 2 });
+  assert.deepEqual(sessionsSaid([one, one], 2, none, false), { err: "can't read ~/.claude/projects/-a (EACCES) or 1 more folder; sessions there are not listed", code: 0 });
+  assert.match(sessionsSaid([one, one, one], 2, none, true).err ?? '', /^can't read \$CLAUDE_CONFIG_DIR\/projects\/-a \(EACCES\) or 2 more folders;/);
+});
+
+test('run #55: uninstallSaid exits 2 with a record left, and 0 without', () => {
+  assert.deepEqual(uninstallSaid(true, 2, null), { out: 'hooks removed; 2 spool folders removed', code: 0 });
+  assert.equal(uninstallSaid(false, 0, 'EPERM').code, 2);
+  assert.match(uninstallSaid(false, 0, 'EPERM').err ?? '', /could not be deleted \(EPERM\)/);
 });

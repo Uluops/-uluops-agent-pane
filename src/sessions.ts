@@ -36,18 +36,26 @@ export function realpathOrSelf(path: string): string {
   }
 }
 
-function entries(dir: string): Dirent[] {
+/** A folder that is there and could not be read: its slug, or '' for the projects folder itself, and the error's code. */
+export interface ReadFault {
+  readonly folder: string;
+  readonly code: string;
+}
+
+function entries(dir: string, failed?: (code: string) => void): Dirent[] {
   try {
     return readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code !== 'ENOENT') failed?.(typeof code === 'string' ? code : 'unknown'); // Not there yet is no fault.
     return [];
   }
 }
 
 /** Sessions in one project folder. `isFile()` is false for a symlink, so one is never listed. */
-export function sessionsIn(roots: Roots, slug: string): Session[] {
+export function sessionsIn(roots: Roots, slug: string, faults?: ReadFault[]): Session[] {
   const found: Session[] = [];
-  for (const entry of entries(join(roots.projects, slug))) {
+  for (const entry of entries(join(roots.projects, slug), (code) => faults?.push({ folder: slug, code }))) {
     const id = entry.name.slice(0, -'.jsonl'.length);
     if (!entry.isFile() || !entry.name.endsWith('.jsonl') || !SESSION_ID.test(id)) continue;
     const transcript = join(roots.projects, slug, entry.name);
@@ -57,12 +65,30 @@ export function sessionsIn(roots: Roots, slug: string): Session[] {
   return found;
 }
 
-/** Every session under the root, newest first; equal times fall back to the id, so order is stable. */
-export function listSessions(roots: Roots): Session[] {
-  return entries(roots.projects)
+const newestFirst = (a: Session, b: Session): number => b.mtimeMs - a.mtimeMs || a.id.localeCompare(b.id);
+
+/** Every session under the root, newest first; equal times fall back to the id, so order is stable. `faults` collects
+ *  the folders that could not be read, whose sessions are missing from the list (review run #55). */
+export function listSessions(roots: Roots, faults?: ReadFault[]): Session[] {
+  return entries(roots.projects, (code) => faults?.push({ folder: '', code }))
     .filter((entry) => entry.isDirectory() && SLUG.test(entry.name))
-    .flatMap((entry) => sessionsIn(roots, entry.name))
-    .sort((a, b) => b.mtimeMs - a.mtimeMs || a.id.localeCompare(b.id));
+    .flatMap((entry) => sessionsIn(roots, entry.name, faults))
+    .sort(newestFirst);
+}
+
+/**
+ * The same sessions dated as the dashboard dates them (`Discovery`, dashboard spec §5.1): the newest of the
+ * transcript, its agents' files and its spools. A main thread waiting on its agents writes nothing, so by its
+ * transcript alone a busy session read as old, and `--since` left it out (review run #55). Every session's agent
+ * files are looked at: which one is newest is not known before. `follow`'s guess still goes by the transcript.
+ */
+export function byActivity(sessions: readonly Session[], spoolsOf: (id: string) => readonly string[]): Session[] {
+  return sessions
+    .map((session) => {
+      const times = [...agentFiles(session), ...spoolsOf(session.id)].map((path) => statOf(path)?.mtimeMs ?? 0);
+      return { ...session, mtimeMs: times.reduce((latest, t) => Math.max(latest, t), session.mtimeMs) };
+    })
+    .sort(newestFirst);
 }
 
 /**
@@ -133,9 +159,13 @@ export function selectSessions(
   return { shown, older: kept.length - shown.length };
 }
 
-export function agentCount(session: Session): number {
+function agentFiles(session: Session): string[] {
   const dir = join(session.transcript.slice(0, -'.jsonl'.length), 'subagents');
-  return entries(dir).filter((e) => e.isFile() && AGENT_FILE.test(e.name)).length;
+  return entries(dir).flatMap((e) => (e.isFile() && AGENT_FILE.test(e.name) ? [join(dir, e.name)] : []));
+}
+
+export function agentCount(session: Session): number {
+  return agentFiles(session).length;
 }
 
 /** An age in `sessions` form: minutes, hours under two days, then days (D178). The list's age cell reads it too (dashboard §5.1). */

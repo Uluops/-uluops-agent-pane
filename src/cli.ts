@@ -163,6 +163,13 @@ async function hooksCommand(args: readonly string[]): Promise<number> {
   }
 }
 
+/** Prints what a command decided to say, and returns its exit code. */
+function say({ out, err, code }: import('./command.js').Said): number {
+  if (out !== undefined) process.stdout.write(`${out}\n`);
+  if (err !== undefined) process.stderr.write(`agent-pane: ${err}\n`);
+  return code;
+}
+
 async function hooksRun(args: readonly string[]): Promise<number> {
   const [what] = args;
   if (args.length !== 1 || (what !== 'install' && what !== 'uninstall')) {
@@ -184,10 +191,10 @@ async function hooksRun(args: readonly string[]): Promise<number> {
       process.stderr.write(`agent-pane: ${SETTINGS_CHANGED}\n`);
       return 2;
     }
-    const { panesRoot, sweepSpools } = await import('./spool.js');
-    const removed = sweepSpools(panesRoot(homedir()), Date.now(), 'all');
-    process.stdout.write(`${change === 'written' ? 'hooks removed' : 'no agent-pane hooks were installed'}; ${removed} spool folders removed\n`);
-    return 0;
+    const [{ panesRoot, sweepSpools }, { uninstallSaid }] = await Promise.all([import('./spool.js'), import('./command.js')]);
+    const fault: import('./spool.js').SweepFault = { code: null };
+    const removed = sweepSpools(panesRoot(homedir()), Date.now(), 'all', new Set(), fault);
+    return say(uninstallSaid(change === 'written', removed, fault.code));
   }
   const done = run.installHooks({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: process.cwd(), settings: path });
   if (!done.ok) {
@@ -197,7 +204,7 @@ async function hooksRun(args: readonly string[]): Promise<number> {
   // Both paths passed SAFE_PATH, so they print as they are.
   process.stdout.write(
     `${done.written ? 'hooks installed' : 'hooks already installed'}: ${install.EVENTS.join(', ')} -> ${done.script}\n` +
-      'a session waiting for your permission now shows ⏸ BLOCKED; under auto mode nothing asks\n',
+      `${(await import('./command.js')).installMeans(done.disabled)}\n`,
   );
   return 0;
 }
@@ -379,13 +386,13 @@ async function dashboard(args: readonly string[]): Promise<number> {
 
 /** D178. Lines go to stdout, one a session, so a pipe gets only those; what the cut left out is said on stderr. */
 async function sessions(args: readonly string[]): Promise<number> {
-  const { flags, noSessionsText, SINCE_REFUSED } = await import('./command.js');
+  const { flags, sessionsSaid, SINCE_REFUSED } = await import('./command.js');
   const given = flags(args, ['--since', '--folder'], ['--all']);
   if (given === undefined) {
     process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once; a value can't start with --\n");
     return 2;
   }
-  const { folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN } = await import('./sessions.js');
+  const [{ byActivity, folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN }, { panesRoot, spoolPaths }] = await Promise.all([import('./sessions.js'), import('./spool.js')]);
   const since = given.get('--since');
   const sinceMs = since === undefined ? undefined : parseSince(since);
   if (since !== undefined && sinceMs === undefined) {
@@ -400,15 +407,20 @@ async function sessions(args: readonly string[]): Promise<number> {
   }
   const slug = folder === undefined ? undefined : folderSlug(folder, process.cwd());
   const nowMs = Date.now();
-  const { shown, older } = selectSessions(listSessions(resolveRoots(process.env, homedir())), nowMs, {
+  const faults: import('./sessions.js').ReadFault[] = [];
+  const panes = panesRoot(homedir());
+  const listed = byActivity(listSessions(resolveRoots(process.env, homedir()), faults), (id) => spoolPaths(panes, id));
+  const { shown, older } = selectSessions(listed, nowMs, {
     ...(slug === undefined ? {} : { slug }),
     ...(sinceMs === undefined ? {} : { sinceMs }),
     ...(given.has('--all') ? {} : { limit: SESSIONS_SHOWN }),
   });
-  if (shown.length === 0) process.stderr.write(`agent-pane: ${noSessionsText({ since: since !== undefined, folder: folder !== undefined })}\n`);
+  // Another folder's fault says nothing about the one asked for.
+  const mattering = faults.filter((f) => f.folder === '' || slug === undefined || f.folder === slug);
+  const code = say(sessionsSaid(mattering, shown.length, { since: since !== undefined, folder: folder !== undefined }, Boolean(process.env['CLAUDE_CONFIG_DIR'])));
   process.stdout.write(formatSessions(shown, nowMs));
   if (older > 0) process.stderr.write(`${older} older: --all\n`);
-  return 0;
+  return code;
 }
 
 function main(args: readonly string[]): number | Promise<number> {

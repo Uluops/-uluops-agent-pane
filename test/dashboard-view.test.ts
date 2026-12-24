@@ -80,6 +80,17 @@ test('DA-4: an empty waiting zone keeps its rule and says nothing waiting (contr
   assert.equal(rule(f, 'EVERYTHING ELSE'), 3);
 });
 
+test('run #57, A2: prompts nothing can record take the place of nothing waiting, in a list and an empty one', () => {
+  for (const rows of [[row({ id: sid('01010101') })], []]) {
+    const f = frame({ ...view(rows), promptsUnseen: true });
+    assert.equal(f.lines[2], `${' '.repeat(INDENT)}can't see prompts: hooks are off`);
+    assert.equal(rule(f, 'EVERYTHING ELSE'), 3);
+  }
+  // Someone is waiting: the zone lists them, and says nothing of what it cannot see.
+  const busy = frame({ ...view([row({ state: 'your-turn', ages: { turn: '1m' } })]), promptsUnseen: true });
+  assert.ok(!busy.lines.some((l) => l.includes("can't see prompts")));
+});
+
 test('DA-4: WAITING ON YOU is bold with a waiting row and muted with none; EVERYTHING ELSE is muted (DB-94)', () => {
   const calm = frame(view([row()]));
   assert.deepEqual(spansAt(calm, 1)[0]?.mark, { emphasis: 'muted' });

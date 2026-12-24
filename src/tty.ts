@@ -43,10 +43,14 @@ const LABEL_CAP = 128;
 export { ARCHETYPES } from './archetypes.js';
 /** Short, so the counts and `+n off screen` still fit beside it at 80 columns (D132). */
 const NO_HOOKS: ViewNotice = { kind: 'hooks', text: 'no hooks' };
-/** D112: the bytes a hook runs are not the ones install checked. A fault: it runs outside the sandbox. */
-const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed since install · run agent-pane hooks install' };
+/** D112: the bytes a hook runs are not the ones install checked. A fault: it runs outside the sandbox. Running install
+ *  vouches for them, so the words ask first whether the change was the person's (review run #57, A3). */
+const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed · if that was you, run agent-pane hooks install' };
 /** `settings.json` can't be read, so nothing is known of the hooks (PC-7): it read as drift, on installs that never had any. */
 const HOOK_UNREADABLE: ViewNotice = { kind: 'drift', text: "hooks unknown: can't read Claude Code's settings.json" };
+/** `disableAllHooks` is set in the person's own settings, so no hook runs, ours or anyone's (review run #56). Information,
+ *  like `hooks: off`: they set it. `h` is not offered, since an install would change nothing. */
+const HOOKS_DISABLED: ViewNotice = { kind: 'hooks', text: 'hooks off: disableAllHooks is set in settings.json' };
 /** D150, D151: the package's pin no longer matches, so the entry doesn't run. A fault: `BLOCKED` is lost. */
 const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code changed · agent-pane hooks install says more' };
 /** D151: a person answered a prompt and the spool holds none for it. A fault, like refused: a `BLOCKED` can be lost. */
@@ -70,12 +74,17 @@ export const HOOKS_ON_MS = 8000;
 const HOOKS_NOT_INSTALLED: ViewNotice = { kind: 'hooks', text: 'hooks not installed: the reason prints when you quit' };
 /** D314, re-pin offered (review run #45): the hooks don't run, and the entries are this install's at another
  *  version, so `h` re-pins them. A fault, like `refused`: `BLOCKED` is lost until it is pressed. A forged build
- *  stamp shows this too, which is why it is offered and never done unasked. */
-const HOOKS_REPIN: ViewNotice = { kind: 'drift', text: 'version changed · h re-pins hooks' };
+ *  stamp shows this too, which is why it is offered and never done unasked, and why the words put the condition
+ *  before the key: they said `version changed · h re-pins hooks`, and pressing it vouches for the code (run #57, A3). */
+const HOOKS_REPIN: ViewNotice = { kind: 'drift', text: 'if you just upgraded, h re-pins hooks' };
 /** D314: `h` was pressed to re-pin and it was refused; its words wait until the view has quit. */
 const HOOKS_NOT_REPINNED: ViewNotice = { kind: 'drift', text: 'hooks not re-pinned: the reason prints when you quit' };
 /** D154: an entry in the old format. Information, like `no hooks`: it still runs. */
 const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run agent-pane hooks install' };
+/** The hook states in which no hook of ours runs. */
+const UNSEEN: readonly HookState[] = ['none', 'dead', 'refused', 'disabled'];
+/** Colour codes, taken out of a drawn row before its words are looked for. */
+const SGR = /\u001b\[[0-9;]*m/g;
 /** How long the notice slot holds one notice before it turns to the next (D131). */
 export const TURN_MS = 4000;
 
@@ -147,6 +156,8 @@ export class Surround {
   private hooksOnSince: 'new' | number | null = null;
   /** The version our `refused` entries carry when they are this install's at another one: `h` re-pins them. */
   private upgradeFrom: string | undefined;
+  /** What the last frame drawn said `h` would do, or null when it said nothing: `h` does that and no more. */
+  private keyDrawn: 'install' | 're-pin' | null = null;
 
   constructor(
     private readonly hooks: HookWatch | undefined,
@@ -176,7 +187,8 @@ export class Surround {
    * process's install since is seen (review run #45, L4), and again after, so the header turns at once. With
    * hooks in any other state it does nothing: drift, a same-version `refused` and outdated each have their own
    * words, and `hooks install` is the deliberate act for those. A throw is caught and kept as the refusal: a key
-   * must not end the view.
+   * must not end the view. Only what the last frame offered is done (review run #55): the offer can be off screen,
+   * behind another notice or cut on a narrow terminal, and a key pressed then writes to `settings.json` unasked.
    */
   installHooks(): void {
     const offer = this.offer;
@@ -184,7 +196,7 @@ export class Surround {
     this.refresh();
     // Asked again on the press: entries rewritten while they stayed `refused` are judged as they are now (run #46, A5).
     if (this.hookState === 'refused') this.upgradeFrom = offer.upgrade?.();
-    if (!this.offerable && !this.repinnable) return;
+    if (this.keyAct === null || this.keyAct !== this.keyDrawn) return;
     let done: ReturnType<typeof offer.install>;
     try {
       done = offer.install();
@@ -209,6 +221,28 @@ export class Surround {
     if (shown >= 0 && shown < HOOKS_ON_MS) return [HOOKS_ON];
     this.hooksOnSince = null;
     return [];
+  }
+
+  /** What `h` would do now: install when there are no hooks of ours, re-pin after an upgrade, else nothing. */
+  private get keyAct(): 'install' | 're-pin' | null {
+    if (this.offer?.kind !== 'ready') return null;
+    return this.offerable ? 'install' : this.repinnable ? 're-pin' : null;
+  }
+
+  /**
+   * A frame was drawn: whether it said, whole, what `h` does. The words are the notice's, the last refusal's included
+   * (`press h again`), or `installOffer`, the empty list's own.
+   */
+  drew(rows: readonly string[], installOffer?: string): void {
+    const act = this.keyAct;
+    const words = act === 'install' ? [...this.noHooks().map((n) => n.text), ...(installOffer === undefined ? [] : [installOffer])] : act === 're-pin' ? this.refusedNotices().map((n) => n.text) : [];
+    this.keyDrawn = rows.some((row) => words.some((text) => row.replace(SGR, '').includes(text))) ? act : null;
+  }
+
+  /** No hook of ours can record a prompt now, so a list with nobody waiting is not one where nobody is. Not said of
+   *  `unreadable`, where the hooks may well run, or with no hook state to read. */
+  get promptsUnseen(): boolean {
+    return this.hooks !== undefined && UNSEEN.includes(this.hookState);
   }
 
   /** `h` would install the hooks now: none of ours, and this copy can. */
@@ -301,6 +335,7 @@ export function machineNotices(surround: Surround, wallMs: number): ViewNotice[]
   return [
     ...(state === 'drift' ? [HOOK_DRIFT] : []),
     ...(state === 'unreadable' ? [HOOK_UNREADABLE] : []),
+    ...(state === 'disabled' ? [HOOKS_DISABLED] : []),
     ...surround.refusedNotices(),
     ...(state === 'outdated' ? [HOOK_OUTDATED] : []),
     ...(failedAt === undefined ? [] : [hookFailed(age(Math.max(0, Math.floor((wallMs - failedAt) / 1000))) ?? '0s')]),
@@ -451,6 +486,7 @@ export class Follower implements View {
       // (D151): the hooks speak for the main thread too, since D147.
       ...(hookState === 'drift' ? [HOOK_DRIFT] : []),
       ...(hookState === 'unreadable' ? [HOOK_UNREADABLE] : []),
+      ...(hookState === 'disabled' ? [HOOKS_DISABLED] : []),
       ...this.surround.refusedNotices(),
       ...(hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       // A signature proves an install, not a running hook: the person's own answers are the witness (D151).
@@ -470,14 +506,16 @@ export class Follower implements View {
     const context = this.context?.(wallMs);
     const told = context === undefined ? status : { ...status, elsewhere: context.elsewhere, title: context.title, known: context.known };
     this.last = frame(pipeline.facts, this.health(), now, viewport, this.ui, told, this.looks, this.bodies(now));
-    return screenRows(this.last.canvas, this.depth);
+    const rows = screenRows(this.last.canvas, this.depth);
+    this.surround.drew(rows);
+    return rows;
   }
 
   /** A key against the last frame. The grid's cursor walks the panes drawn; an open pane walks every
    *  agent, off-screen ones too, in the list's order, so `→` goes to the row below it (D82, D173), and
    *  scrolls no further than `paint` drew. Before any frame, a key has nothing to act on. */
   press(action: Action): void {
-    // `h` needs no frame: what it installs is the machine's, not a pane's (D314).
+    // What `h` installs is the machine's, not a pane's (D314); the surround knows whether a frame offered it.
     if (action === 'hooks') {
       this.surround.installHooks();
       return;

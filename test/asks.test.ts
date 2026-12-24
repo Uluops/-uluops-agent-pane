@@ -191,7 +191,7 @@ test('the view line says what the asks could not record: a refused or full spool
   assert.deepEqual(said({ ...NO_ASKS, spool: 'refused', unwritten: 0 }), ['spool-r3 refused']);
   assert.deepEqual(said({ ...NO_ASKS, spool: 'over', unwritten: 0 }), ['spool-r3 full']);
   assert.deepEqual(said({ ...NO_ASKS, dropped: 2, spool: 'written', unwritten: 1 }), ['3 asks not recorded']);
-  assert.deepEqual(said({ ...NO_ASKS, spool: 'no-data', unwritten: 0 }), ['spool-r3 not written: run agent-pane once']);
+  assert.deepEqual(said({ ...NO_ASKS, spool: 'no-data', unwritten: 0 }), ['spool-r3 not written: run agent-pane in a shell once']);
   // A lost ask is said apart, first, and never as `not recorded` (run #48, P4).
   assert.deepEqual(said({ ...NO_ASKS, spool: 'written', unwritten: 0, lost: 1 } as never), ['1 ask lost']);
   assert.deepEqual(heldNotices({ ...base, asks: null }).map((n) => n.text), ['asks could not be read']);

@@ -6,7 +6,7 @@
 import { clockForms } from './clock.js';
 import { composeList, type Viewport } from './compose.js';
 import { listRowOf, Rows, type Row, type RowFaults, type RowPipeline, type RowsOptions } from './dashboard_rows.js';
-import { FOLD_STOP, HEADLESS_STOP, listFrame, type ListFrame } from './dashboard_view.js';
+import { FOLD_STOP, HEADLESS_STOP, listFrame, type ListFrame, LIST_HOOKS_OFFER } from './dashboard_view.js';
 import { asking } from './derive.js';
 import type { Action, Ui } from './interact.js';
 import { Pipeline } from './pipeline.js';
@@ -192,6 +192,12 @@ export class Dashboard implements View {
   }
 
   draw(viewport: Viewport, wallMs: number): readonly string[] {
+    const rows = this.drawNow(viewport, wallMs);
+    this.surround.drew(rows, LIST_HOOKS_OFFER); // The list or the session entered, whichever is on screen: `h` does only what it said.
+    return rows;
+  }
+
+  private drawNow(viewport: Viewport, wallMs: number): readonly string[] {
     this.dropped(wallMs);
     const inside = this.entered;
     if (inside !== null) {
@@ -362,7 +368,12 @@ export class Dashboard implements View {
    * now at its place.
    */
   private drawList(viewport: Viewport, now: number): readonly string[] {
-    const rows = this.rows.rows(now).map((row) => listRowOf(row, this.rows.settled(row, now), now, this.faults(row, now)));
+    const listed = this.rows.rows(now);
+    const rows = listed.map((row) => listRowOf(row, this.rows.settled(row, now), now, this.faults(row, now)));
+    // A session that has ended asks nothing, and one the in-session pane records is seen without the settings hooks. One
+    // running the pane that has asked nothing yet has no file to tell it by, so it counts as unseen.
+    const unseen = rows.length === 0 || rows.some((row, at) => row.state !== 'ended' && listed[at]?.found.paneSpool !== true);
+    const promptsUnseen = this.surround.promptsUnseen && unseen;
     // A theme that didn't load is the machine's fault, as a hook's is, so the header says it too (PC-7, amending DB-34).
     // Faults only: what a loaded theme dropped or overrode is `follow`'s and `validate`'s to say.
     const notices = [...machineNotices(this.surround, now), ...(this.options.themeNotices ?? []).filter(({ kind }) => kind === 'theme')];
@@ -370,7 +381,7 @@ export class Dashboard implements View {
     const empty = { older: discovery.any ?? true, windowMs, offer: this.surround.offered };
     const frameAt = (cursor: string | null) =>
       listFrame(
-        { rows, since: this.options.since, empty, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },
+        { rows, since: this.options.since, empty, promptsUnseen, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },
         viewport.cols,
         viewport.rows,
       );

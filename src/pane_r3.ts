@@ -182,7 +182,7 @@ function askNotices(held: Held): ViewNotice[] {
     refused: 'spool-r3 refused',
     over: 'spool-r3 full',
     'no-home': 'spool-r3 not written: no home',
-    'no-data': 'spool-r3 not written: run agent-pane once',
+    'no-data': 'spool-r3 not written: run agent-pane in a shell once',
   };
   const lost = asks.lost ?? 0;
   const unrecorded = asks.dropped + asks.unwritten;

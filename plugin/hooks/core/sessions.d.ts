@@ -15,10 +15,23 @@ export interface Session {
 /** The root is resolved once, at start, so a dotfile-managed folder works (D91). */
 export declare function resolveRoots(env: NodeJS.ProcessEnv, home: string): Roots;
 export declare function realpathOrSelf(path: string): string;
+/** A folder that is there and could not be read: its slug, or '' for the projects folder itself, and the error's code. */
+export interface ReadFault {
+    readonly folder: string;
+    readonly code: string;
+}
 /** Sessions in one project folder. `isFile()` is false for a symlink, so one is never listed. */
-export declare function sessionsIn(roots: Roots, slug: string): Session[];
-/** Every session under the root, newest first; equal times fall back to the id, so order is stable. */
-export declare function listSessions(roots: Roots): Session[];
+export declare function sessionsIn(roots: Roots, slug: string, faults?: ReadFault[]): Session[];
+/** Every session under the root, newest first; equal times fall back to the id, so order is stable. `faults` collects
+ *  the folders that could not be read, whose sessions are missing from the list (review run #55). */
+export declare function listSessions(roots: Roots, faults?: ReadFault[]): Session[];
+/**
+ * The same sessions dated as the dashboard dates them (`Discovery`, dashboard spec §5.1): the newest of the
+ * transcript, its agents' files and its spools. A main thread waiting on its agents writes nothing, so by its
+ * transcript alone a busy session read as old, and `--since` left it out (review run #55). Every session's agent
+ * files are looked at: which one is newest is not known before. `follow`'s guess still goes by the transcript.
+ */
+export declare function byActivity(sessions: readonly Session[], spoolsOf: (id: string) => readonly string[]): Session[];
 /**
  * The folder name Claude Code files a session under: the launch cwd with every character that isn't
  * an ASCII letter or digit turned to `-` (298 of 298 sessions, spec §5.2). `follow`'s guess and

@@ -767,7 +767,7 @@ test('hookOffer, on a real global install: h installs; after a new build it name
   assert.equal(offer?.kind, 'ready');
   if (offer?.kind !== 'ready') return;
   assert.equal(offer.upgrade?.(), undefined, 'nothing installed: no upgrade');
-  assert.deepEqual(offer.install(), { ok: true, written: true, script: join(w.pkg, 'dist', 'cli.js') });
+  assert.deepEqual(offer.install(), { ok: true, written: true, script: join(w.pkg, 'dist', 'cli.js'), disabled: false });
   assert.equal(new HookWatch(w.settings).state(), 'ok');
   assert.equal(offer.upgrade?.(), undefined, 'this version pinned: no upgrade');
   const panes = panesRoot(w.home);
@@ -928,7 +928,7 @@ test('hooks install refuses a group-writable node with a chmod route covering it
   chmodSync(w.node, 0o775);
   assert.deepEqual(install(), {
     ok: false,
-    text: 'not installed: node can be written by its group or by others (usual under umask 002); run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
+    text: 'not installed: node can be written by its group or by others (usual under umask 002); if you installed it that way, run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
   });
   assert.equal(existsSync(w.settings), false);
   // Control: the same stand-in without the group's write bit installs, so the bit is what refused it.
@@ -944,7 +944,7 @@ test('hooks install refuses a group-writable package with the chmod route, writi
   assert.equal(r.status, 2);
   assert.equal(
     r.stderr,
-    'agent-pane: not installed: this package can be written by its group or by others (usual under umask 002); run chmod -R go-w "$(npm root -g)/@uluops/agent-pane", then install the hooks again\n',
+    'agent-pane: not installed: this package can be written by its group or by others (usual under umask 002); if you installed it that way, run chmod -R go-w "$(npm root -g)/@uluops/agent-pane", then install the hooks again\n',
   );
   assert.equal(existsSync(w.settings), false);
 });
@@ -2087,4 +2087,67 @@ test('PC-5: hooks install says what is on now, not a warning', () => {
   const r = world().run(['hooks', 'install']);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.split('\n')[1], 'a session waiting for your permission now shows ⏸ BLOCKED; under auto mode nothing asks');
+});
+
+// --- review runs #55 and #56: settings install must not overwrite, or cannot turn on ---------------------------
+
+test('run #55: a hooks entry in the wrong shape is refused and left byte for byte; another event\'s odd value is kept', () => {
+  const w = world();
+  const install = () => installHooks({ execPath: w.node, packageDir: w.pkg, cwd: w.home, settings: w.settings });
+  for (const hooks of ['mine', ['mine'], null, { PermissionRequest: { mine: 1 } }, { SessionEnd: 'mine' }, { PermissionRequest: null }]) {
+    const text = `${JSON.stringify({ model: 'x', hooks })}\n`;
+    writeFileSync(w.settings, text);
+    assert.deepEqual(install(), { ok: false, text: "Claude Code's settings.json has a hooks entry in the wrong shape; nothing was changed. Fix it, then try again" }, text);
+    assert.equal(readFileSync(w.settings, 'utf8'), text);
+  }
+  // Control: a value install never touches is not its to refuse, and it survives.
+  writeFileSync(w.settings, JSON.stringify({ hooks: { Stop: 'theirs', PermissionRequest: [] } }));
+  assert.equal(install().ok, true);
+  assert.equal(settingsOf(w.settings).hooks.Stop, 'theirs');
+  // The command's own half.
+  writeFileSync(w.settings, '{"hooks":"mine"}');
+  const r = w.run(['hooks', 'install']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^agent-pane: Claude Code's settings\.json has a hooks entry in the wrong shape/);
+  assert.equal(readFileSync(w.settings, 'utf8'), '{"hooks":"mine"}');
+});
+
+test('run #56: with disableAllHooks set, install says the hooks won\'t run, and the watch says disabled until it is taken out', () => {
+  const w = world();
+  writeFileSync(w.settings, '{"disableAllHooks":true}');
+  const r = w.run(['hooks', 'install']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /they won't run while disableAllHooks is set in Claude Code's settings\.json/);
+  assert.doesNotMatch(r.stdout, /now shows/);
+  assert.equal(new HookWatch(w.settings).state(), 'disabled');
+  const { disableAllHooks, ...rest } = settingsOf(w.settings);
+  assert.equal(disableAllHooks, true);
+  writeFileSync(w.settings, JSON.stringify(rest));
+  assert.equal(new HookWatch(w.settings).state(), 'ok');
+  // Only `true` turns them off, and with no entries at all it is still the thing to say.
+  writeFileSync(w.settings, JSON.stringify({ ...rest, disableAllHooks: false }));
+  assert.equal(new HookWatch(w.settings).state(), 'ok');
+  assert.match(w.run(['hooks', 'install']).stdout, /now shows ⏸ BLOCKED/);
+  writeFileSync(w.settings, '{"disableAllHooks":true}');
+  assert.equal(new HookWatch(w.settings).state(), 'disabled');
+});
+
+test('run #55: uninstall says what it could not delete and exits 2; the hooks are out all the same', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const panes = panesRoot(w.home);
+  assert.equal(appendSpool(panes, SID, '{"event":"PermissionRequest"}\n'), true);
+  const dir = join(dataRoot(panes), SID);
+  chmodSync(dir, 0o500);
+  try {
+    const r = w.run(['hooks', 'uninstall']);
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout, 'hooks removed; 0 spool folders removed\n');
+    assert.equal(r.stderr, 'agent-pane: some hook records in ~/.uluops/panes/data could not be deleted (EACCES); delete that folder yourself\n');
+    assert.ok(existsSync(join(dir, SPOOL_FILE)));
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  const again = w.run(['hooks', 'uninstall']);
+  assert.deepEqual([again.status, again.stdout, again.stderr], [0, 'no agent-pane hooks were installed; 1 spool folders removed\n', '']);
 });

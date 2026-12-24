@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import {
   agentCount,
+  byActivity,
   folderSlug,
   formatSessions,
   listSessions,
@@ -14,6 +15,7 @@ import {
   selectSessions,
   SESSIONS_SHOWN,
   slugOf,
+  type ReadFault,
   type Session,
 } from '../src/sessions.js';
 
@@ -74,7 +76,8 @@ test('`agent-pane sessions` prints the store and survives a missing one', () => 
   const env = { ...process.env, CLAUDE_CONFIG_DIR: claude };
   const listed = spawnSync(process.execPath, [cli, 'sessions'], { encoding: 'utf8', env });
   assert.equal(listed.status, 0);
-  assert.deepEqual(listed.stdout.trim().split('\n').map((line) => line.slice(0, 8)), ['bbbbbbbb', 'aaaaaaaa']);
+  // `A`'s transcript is the older, and its agent wrote last: it leads, as on the dashboard (review run #55).
+  assert.deepEqual(listed.stdout.trim().split('\n').map((line) => line.slice(0, 8)), ['aaaaaaaa', 'bbbbbbbb']);
 
   const missing = { ...process.env, CLAUDE_CONFIG_DIR: join(claude, 'absent') };
   const empty = spawnSync(process.execPath, [cli, 'sessions'], { encoding: 'utf8', env: missing });
@@ -225,4 +228,49 @@ test('`sessions --folder ""` is refused, so an unset variable is not this folder
   const { env } = store(1);
   const r = spawnSync(process.execPath, [cli, 'sessions', '--folder', ''], { encoding: 'utf8', env });
   assert.deepEqual([r.status, r.stdout], [2, '']);
+});
+
+test('run #55: byActivity dates a session by its newest agent file or spool, as the dashboard does', () => {
+  const { claude, roots } = fixture();
+  const agent = join(roots.projects, '-one', A, 'subagents', 'agent-a16c5fbf.jsonl');
+  const ages = (spools: readonly string[] = []) => byActivity(listSessions(roots), (id) => (id === A ? spools : [])).map((s) => [s.id, s.mtimeMs]);
+  utimesSync(agent, 300, 300);
+  assert.deepEqual(ages(), [[A, 300_000], [B, 200_000]]);
+  utimesSync(agent, 50, 50); // Older than its transcript: the transcript's time stands.
+  assert.deepEqual(ages(), [[B, 200_000], [A, 100_000]]);
+  const spool = join(claude, 'spool.jsonl');
+  writeFileSync(spool, '');
+  utimesSync(spool, 400, 400);
+  assert.deepEqual(ages([join(claude, 'absent'), spool]), [[A, 400_000], [B, 200_000]]);
+  // The command: `--since` keeps a session whose agent wrote just now.
+  utimesSync(agent, new Date(), new Date());
+  const r = spawnSync(process.execPath, [cli, 'sessions', '--since', '5m'], { encoding: 'utf8', env: { ...process.env, HOME: claude, CLAUDE_CONFIG_DIR: claude } });
+  assert.deepEqual([r.status, r.stdout.slice(0, 8), r.stdout.split('\n').length], [0, 'aaaaaaaa', 2]);
+});
+
+test('run #55: a folder that cannot be read is named with its reason, never `no sessions found`', () => {
+  const { claude, roots } = fixture();
+  const run = (...args: string[]) => spawnSync(process.execPath, [cli, 'sessions', ...args], { encoding: 'utf8', env: { ...process.env, HOME: claude, CLAUDE_CONFIG_DIR: claude } });
+  chmodSync(join(roots.projects, '-two'), 0);
+  try {
+    const faults: ReadFault[] = [];
+    assert.deepEqual(listSessions(roots, faults).map((s) => s.id), [A]);
+    assert.deepEqual(faults, [{ folder: '-two', code: 'EACCES' }]);
+    const partly = run();
+    assert.deepEqual([partly.status, partly.stdout.slice(0, 8)], [0, 'aaaaaaaa']);
+    assert.equal(partly.stderr, "agent-pane: can't read $CLAUDE_CONFIG_DIR/projects/-two (EACCES); sessions there are not listed\n");
+  } finally {
+    chmodSync(join(roots.projects, '-two'), 0o700);
+  }
+  chmodSync(roots.projects, 0);
+  try {
+    const none = run();
+    assert.deepEqual([none.status, none.stdout], [2, '']);
+    assert.equal(none.stderr, "agent-pane: can't read $CLAUDE_CONFIG_DIR/projects (EACCES), so no sessions are listed\n");
+  } finally {
+    chmodSync(roots.projects, 0o700);
+  }
+  const faults: ReadFault[] = [];
+  assert.deepEqual(listSessions({ projects: join(claude, 'absent') }, faults), []);
+  assert.deepEqual(faults, [], 'control: not there yet is no fault');
 });

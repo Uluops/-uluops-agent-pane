@@ -133,6 +133,12 @@ export interface EmptyList {
 
 const DAY_MS = 86_400_000;
 
+/** An empty waiting zone where a waiting prompt would not show: the verdict `nothing waiting` is not the list's to give. */
+export const PROMPTS_UNSEEN = "can't see prompts: hooks are off";
+
+/** An empty list's offer of `h`: drawn when a narrow header drops its own. `h` acts on either (`Surround.drew`). */
+export const LIST_HOOKS_OFFER = 'h turns on alerts for sessions waiting on you';
+
 /** An empty list's lines: what is so, then what to do about it. */
 export function emptyLines(since: string, empty: EmptyList | undefined): string[] {
   const none = `no sessions in the last ${clean(since)}`;
@@ -140,7 +146,7 @@ export function emptyLines(since: string, empty: EmptyList | undefined): string[
   const said = empty.older
     ? [none, empty.windowMs < DAY_MS ? 'agent-pane --since 1d looks further back' : 'a longer --since looks further back']
     : ['no Claude Code sessions yet', 'start claude in another terminal and it shows here'];
-  return empty.offer ? [...said, 'h turns on alerts for sessions waiting on you'] : said;
+  return empty.offer ? [...said, LIST_HOOKS_OFFER] : said;
 }
 
 /** What the list draws besides its rows. */
@@ -148,6 +154,8 @@ export interface ListView {
   readonly rows: readonly ListRow[];
   /** The window as typed, `1h` (D308). */
   readonly since: string;
+  /** No hook can record a prompt, so an empty waiting zone says that, not `nothing waiting` (review run #57, A2). */
+  readonly promptsUnseen?: boolean;
   /** What an empty list says next (PC-5). Absent, only that nothing is in the window. */
   readonly empty?: EmptyList;
   /** The machine-wide hook notices, with the view line's kinds (DB-34). */
@@ -721,11 +729,12 @@ export function listFrame(view: ListView, cols: number, height: number): ListFra
   // door line). Its door line needs no keeping: door lines draw only when every waiting row and its door line fit in
   // body lines 1 to height − 3 (the height rule above), so with the cursor's row in view its door line is too.
   let cursorAt = -1;
+  const quiet = plain(`${' '.repeat(INDENT)}${view.promptsUnseen === true ? PROMPTS_UNSEEN : W.nothingWaiting}`);
   if (view.key) {
     body.push(...LIST_KEY.map(plain));
   } else if (view.rows.length === 0) {
     // The rules stay even with nothing listed, so the zones never move (DB-77).
-    body.push(rule(W.waiting, cols, MUTED), plain(`${' '.repeat(INDENT)}${W.nothingWaiting}`), rule(W.rest, cols, MUTED));
+    body.push(rule(W.waiting, cols, MUTED), quiet, rule(W.rest, cols, MUTED));
     body.push(...emptyLines(view.since, view.empty).map((line) => plain(`${' '.repeat(INDENT)}${line}`)));
   } else {
     const waiting = shown.filter((u) => WAITING.includes(stateOf(u)));
@@ -740,7 +749,7 @@ export function listFrame(view: ListView, cols: number, height: number): ListFra
     const cols_ = columns(cells_, cols);
     const words = `${W.waiting}${dropped ? ` · ${W.noRoom}` : ''}`;
     body.push(rule(words, cols, waiting.length > 0 ? BOLD : MUTED));
-    if (waiting.length === 0) body.push(plain(`${' '.repeat(INDENT)}${W.nothingWaiting}`));
+    if (waiting.length === 0) body.push(quiet);
     for (const d of cells_) {
       if (d.unit === rest[0]) body.push(rule(W.rest, cols, MUTED));
       const mine = stopOf(d.unit) === view.cursor;

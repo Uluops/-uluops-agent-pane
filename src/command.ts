@@ -5,6 +5,7 @@
 // only, so loading it loads nothing else, and `hook`, loaded on every permission prompt, never loads it.
 import type { Binding } from './binding.js';
 import type { Found, RowPipeline, RowsOptions } from './dashboard_rows.js';
+import type { ReadFault } from './sessions.js';
 
 /** The dashboard's window when `--since` is not given (D308). */
 export const DEFAULT_WINDOW = '1h';
@@ -43,6 +44,48 @@ export function noSessionsText(filters: { readonly since: boolean; readonly fold
   if (filters.since) return 'no sessions found; try a longer --since';
   if (filters.folder) return 'no sessions found for that folder; leave out --folder to see every one';
   return 'no sessions found; start claude, then run this again';
+}
+
+/** What a command says and exits with, decided here so a test can hold it. */
+export interface Said {
+  readonly out?: string;
+  readonly err?: string;
+  readonly code: number;
+}
+
+/**
+ * What `sessions` says besides its list (review run #55): a folder that can't be read is named with its reason, never
+ * passed off as `no sessions found`. The folder is written as the person would find it, never as its resolved path;
+ * a project folder's name has passed `SLUG`, so it prints as it is. Exit 2 when a fault left nothing to list.
+ */
+export function sessionsSaid(
+  faults: readonly ReadFault[],
+  shown: number,
+  filters: { readonly since: boolean; readonly folder: boolean },
+  configDir: boolean,
+): Said {
+  const projects = `${configDir ? '$CLAUDE_CONFIG_DIR' : '~/.claude'}/projects`;
+  const [first] = faults;
+  if (first === undefined) return shown === 0 ? { err: noSessionsText(filters), code: 0 } : { code: 0 };
+  if (first.folder === '') return { err: `can't read ${projects} (${first.code}), so no sessions are listed`, code: 2 };
+  const more = faults.length - 1;
+  const others = more === 0 ? '' : ` or ${more} more folder${more === 1 ? '' : 's'}`;
+  return { err: `can't read ${projects}/${first.folder} (${first.code})${others}; sessions there are not listed`, code: shown === 0 ? 2 : 0 };
+}
+
+/** What `hooks uninstall` says: `fault` is the first record that could not be deleted. It said all was removed and exited
+ *  0, and the next thing a person runs is `npm uninstall`, after which nothing is left to notice (review run #55). */
+export function uninstallSaid(written: boolean, removed: number, fault: string | null): Said {
+  const out = `${written ? 'hooks removed' : 'no agent-pane hooks were installed'}; ${removed} spool folders removed`;
+  if (fault === null) return { out, code: 0 };
+  return { out, err: `some hook records in ~/.uluops/panes/data could not be deleted (${fault}); delete that folder yourself`, code: 2 };
+}
+
+/** What an install means for the person: with `disableAllHooks` set, the entries are there and none runs (review run #56). */
+export function installMeans(disabled: boolean): string {
+  return disabled
+    ? "they won't run while disableAllHooks is set in Claude Code's settings.json; take it out to see ⏸ BLOCKED"
+    : 'a session waiting for your permission now shows ⏸ BLOCKED; under auto mode nothing asks';
 }
 
 /** `--flag value` pairs, each at most once. Undefined for anything else, so a typo isn't ignored. */

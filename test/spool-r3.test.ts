@@ -88,3 +88,27 @@ test('F2: a reader\'s start (retainSpools: follow, the dashboard) makes the data
   }
   assert.equal(statSync(dataRoot(p)).mode & 0o777, 0o700);
 });
+
+test('run #55: a reader keeps a session whose only record is the pane\'s file from every other reader\'s sweep', () => {
+  const p = panes();
+  assert.ok(ensureDataRoot(p));
+  const file = spoolR3Path(p, SID) as string;
+  writeFileSync(file, line(SID));
+  age(file, RETENTION_MS + 60_000);
+  const written = statSync(file).mtimeMs;
+  retainSpools(p, NOW, new Set([SID])); // The view that has it open.
+  sweepSpools(p, NOW + 60_000); // Another reader, which does not list it.
+  assert.ok(readdirSync(dataRoot(p)).includes(`${SID}.${SPOOL_R3_FILE}`), 'kept');
+  assert.equal(statSync(file).mtimeMs, written, 'the file is not touched: discovery dates the session by it');
+  assert.equal(statSync(join(dataRoot(p), SID)).mode & 0o777, 0o700);
+  assert.ok(appendSpool(p, SID, line(SID)), 'and the settings hooks can still write there');
+  // Control: a session with no record gets no folder, and one nobody reads any more goes.
+  const q = panes();
+  retainSpools(q, NOW, new Set([OLD]));
+  assert.deepEqual(readdirSync(dataRoot(q)), []);
+  writeFileSync(spoolR3Path(q, SID) as string, line(SID));
+  age(spoolR3Path(q, SID) as string, RETENTION_MS + 60_000);
+  retainSpools(q, NOW, new Set([SID]));
+  sweepSpools(q, NOW + RETENTION_MS + 60_000);
+  assert.deepEqual(readdirSync(dataRoot(q)), []);
+});

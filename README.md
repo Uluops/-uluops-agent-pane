@@ -32,7 +32,7 @@ design for every agent. The package ships themes for 57 UluOps agents and famili
 `~/.uluops/panes/` restyles any agent, yours included; an agent no theme binds draws grey borders
 ([Themes](#themes)).
 
-Not yet: your own themes in the in-session pane, and `--host-surface`. Not published to npm: it will go out restricted and
+Not yet: your own themes in the in-session pane. Not published to npm: it will go out restricted and
 unlicensed until it is polished (`LICENSE`: all rights reserved). Claude Code on macOS and Linux only.
 
 ## Install
@@ -76,7 +76,7 @@ optional; what they add is under [Hooks](#hooks).
 
 Install the new tarball the same way. An entry pins the code it was installed with, and an upgraded
 package doesn't match it, so the hooks do nothing until they are pinned again. The dashboard and
-`follow` say so: `version changed · h re-pins hooks`, and `h` re-pins them through the same checks as
+`follow` say so: `if you just upgraded, h re-pins hooks`, and `h` re-pins them through the same checks as
 `hooks install`. Nothing re-pins them unasked, because the version is something the package says about
 itself: code changed by anyone who can write the package, with a new build stamp written beside it, looks
 like an upgrade, and the same offer appears. If you did not just upgrade, don't press it; find out what
@@ -220,11 +220,15 @@ what the pane shows, never what the session does.
 | `⏎` | enter the session; on the headless row or the fold, open or shut it |
 | `esc` | inside a session, with no pane or key open: back to the list |
 | `?` | what every mark and word on the list means; the next key but `h` puts it away, and `q` still quits |
-| `h` | with `hooks: off · h installs them` or `version changed · h re-pins hooks` in the header: install or re-pin the hooks (see [Hooks](#hooks)) |
+| `h` | while `hooks: off · h installs them`, `if you just upgraded, h re-pins hooks`, or an empty list's `h turns on alerts …` is on screen: do what it says (see [Hooks](#hooks)). Otherwise nothing |
 | `q`, ctrl-c | quit |
 
 **What waits on you.** `WAITING ON YOU` holds the sessions asking and those whose turn it is; with
-none, its rule stays and says `nothing waiting`, so the list below does not jump. `EVERYTHING ELSE`
+none, its rule stays and says `nothing waiting`, so the list below does not jump. When no hook can record a
+prompt (not installed, not running, or `disableAllHooks` set in your settings) it says `can't see prompts: hooks
+are off` instead, unless every session still going has had a prompt recorded by the
+[in-session pane](#the-in-session-pane). One running that pane that has asked nothing yet can't be told from one
+without it, so it counts as unseen. `EVERYTHING ELSE`
 holds the rest, ended sessions folded into one line at its foot. A row's first cell is its mark:
 
 | Mark | The session |
@@ -305,7 +309,7 @@ NO_COLOR=1 agent-pane follow           # no colour at all
 | `esc` | back to the grid |
 | `↑` `↓`, the wheel, `PgUp` `PgDn` or space | scroll an open pane, the wheel a line per turn; `↓ 12 more` on its bottom edge says what is below |
 | `?` | show the strips' key over the grid's top row, where no row is free for it; any other key but `h` puts it away |
-| `h` | with `hooks: off · h installs them` or `new version · h re-pins hooks` on the view line: install or re-pin the hooks (see [Hooks](#hooks)) |
+| `h` | while `hooks: off · h installs them` or `if you just upgraded, h re-pins hooks` is on the view line: do what it says (see [Hooks](#hooks)). Otherwise nothing |
 | `q`, ctrl-c | quit |
 
 It draws in the terminal's alternate screen, and `q` or ctrl-c gives the terminal back. The wheel
@@ -505,7 +509,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 |---|---|
 | `main ⏸ BLOCKED 20s` | a prompt in the main thread, which has no pane; shown ahead of anything else (see [Hooks](#hooks)) |
 | `⚠ 2 elsewhere` | in a session entered from the dashboard: other listed sessions are asking. It follows `main ⏸ BLOCKED` and comes before any notice. They are at the top of the list, which `esc` returns to once no pane is open |
-| `version changed · h re-pins hooks` | the hooks don't run: the package is a different version from the one they were pinned to. After an upgrade you made, `h` re-pins them; otherwise find out what changed it (see [Upgrade](#upgrade)) |
+| `⚠ if you just upgraded, h re-pins hooks` | the hooks don't run: the package is a different version from the one they were pinned to. `h` tells the hooks to trust the code that is there now, so press it only after an upgrade you made; otherwise find out what changed it (see [Upgrade](#upgrade)) |
 | `hooks not re-pinned: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks: off · h installs them` | no hook entry is installed, so `BLOCKED` can't show, and a session's end shows only when its transcript records one (see [Hooks](#hooks)). `h` runs `agent-pane hooks install`, with its checks, and the line goes. It shows with or without a subagent: the hooks speak for the main thread too |
 | `hooks on · a session waiting on you shows ⏸` | `h` worked; it stands for 8 s |
@@ -514,15 +518,21 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `no hooks` | the same as `hooks: off`, in a view that was given no hook state to offer from |
 | `hooks not installed: run claude once, then press h again` | Claude Code has never run here, so it has no settings folder to write to |
 | `hooks not installed: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
-| `hooks outdated: …` | the entry is in an older format and still runs. An entry from before the theme package that no longer matches this install reads `version changed · h re-pins hooks` instead, since it runs nothing |
+| `hooks outdated: …` | the entry is in an older format and still runs. An entry from before the theme package that no longer matches this install reads `if you just upgraded, h re-pins hooks` instead, since it runs nothing |
+| `hooks off: disableAllHooks is set in settings.json` | your own Claude Code settings turn every hook off, so `BLOCKED` can't show, whether or not these are installed. Take `disableAllHooks` out to have them run. A project's own `disableAllHooks` is not read: see `hooks silent` |
 | `n themes overridden` | see [Themes](#themes) |
 | `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
 | `⚠ hooks refused: code changed · agent-pane hooks install says more` | the package no longer matches what install pinned, and its version did not change, so the hooks do nothing and no re-pin is offered: find out what changed it (see [Upgrade](#upgrade)) |
-| `⚠ hooks changed since install · run agent-pane hooks install` | `node`'s digest, owner or mode moved, or a file the entry names is not a plain file. The hooks still run that `node` on every prompt until you act: after `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
+| `⚠ hooks changed · if that was you, run agent-pane hooks install` | `node`'s digest, owner or mode moved, or a file the entry names is not a plain file. The hooks still run that `node` on every prompt until you act: after `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
 | `⚠ hooks unknown: can't read Claude Code's settings.json` | the file is there and can't be read, or is not a plain file, so whether the hooks are installed is not known. Check that it is a file you can read |
 | `⚠ hooks silent: a prompt wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
 | `⚠ hooks failed to record 3m ago: a BLOCKED or the end may be missing` | a hook could not write a line it was due, this long ago (see [Hooks](#hooks)). This session's failures show whatever their age; one that named no session shows only when newer than the view |
 | `⚠ can't read token counts · agent-pane may need an update (…)`, the same for transcript lines, tool calls, agent names and subagent files | Claude Code's transcript format changed under this version of the pane. What it can't read is left out, and the rest still shows. In brackets, for a bug report: the Claude Code version and the field |
+| `⚠ 3 transcript lines skipped` | lines of the transcript could not be read, so what they held is missing here |
+| `⚠ 4 tool blocks lost: 2 Read, 1 Agent, 1 tool result` | tool calls or results could not be read; the most-lost kinds are named, three at most |
+| `⚠ 2 files can't be read` | transcript files were refused or could not be opened, so those agents, or part of them, are missing |
+| `⚠ transcript gone · showing what was read` | the session's transcript was deleted or moved while open; nothing new will arrive |
+| `⚠ 5 records failed to read` | records were read and could not be used. The rest still shows |
 | `⚠ theme not used: <file> (<rule>) · agent-pane validate says more` | a theme file did not load, so its agent draws as the pane's own. The dashboard's header says it too (see [Themes](#themes)) |
 | `newest session here · --session picks another`, `⚠ may be the wrong session · --session picks another` | see [Which session](#which-session) |
 
@@ -559,7 +569,8 @@ agent-pane sessions --folder ~/work/app     # launched from that folder exactly;
 9f2b7e11    2h     0  -Users-me-other
 ```
 
-One line a session, most recently written first: the id's first eight characters, age, agent count,
+One line a session, most recently active first, dated as the dashboard dates it: by the newest of its
+transcript, its subagents' files and its hook records. Each line has the id's first eight characters, age, agent count,
 and the folder it launched from. An age is printed in whole units, rounded down, so `--since 3d`
 reaches back to just under four days: everything the column would print as `3d` or less. The
 dashboard's `--since` reads the same way, so its default `1h` reaches back to just under two hours.
@@ -569,7 +580,8 @@ matches the whole folder name, never part of it: a scratchpad's folder name cont
 so a part match on a project's name would list every scratchpad too. The path is resolved through
 links and to the case on disk, as Claude Code names the folder, and a folder since deleted still
 matches. It reads `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set,
-and only names and file times, never a transcript's content.
+and only names and file times, never a transcript's content. A folder there that can't be read is named on
+stderr with the reason; when that leaves nothing to list, it exits 2.
 
 ## Hooks
 
@@ -578,6 +590,9 @@ agent-pane hooks install     # PermissionRequest and SessionEnd, in ~/.claude/se
                              # ($CLAUDE_CONFIG_DIR/settings.json when that is set)
 agent-pane hooks uninstall   # removes them, and every spool
 ```
+
+`uninstall` names what it could not delete, and exits 2. `install` changes nothing when `settings.json` can't be
+read, isn't JSON, or has a `hooks` entry in the wrong shape, and says which.
 
 Two hooks, both optional: everything else comes from transcripts. They show `BLOCKED` and the
 session's end, and they make `waited` mean something. Without them a session that closes still reads
@@ -609,14 +624,15 @@ same checks and refusals; a refusal prints its reason once you quit. The offer i
 that is the running `node`'s global install. From `npx` the line says a global install is needed, since
 install refuses that copy. A global install that `hooks install` would refuse (group-writable, owned by
 another user, inside a work tree) is offered nothing either: the line names the refusal, and
-`agent-pane hooks install` prints it in full with what fixes it. Nothing is installed without the key, and only a key pressed on its own
+`agent-pane hooks install` prints it in full with what fixes it. Nothing is installed without the key, the key does only what the screen offers
+at that moment, and only a key pressed on its own
 counts: an `h` in pasted text does nothing. The offer never writes `settings.json` on its own, and
 neither does anything else in the views; nor does `sessions`.
 
 Spools untouched for seven days are removed by whatever reads them: by `follow` when it starts, and
 by the dashboard once it has listed the sessions, then hourly. A reader first marks what it shows as
 fresh (`follow` its session, the dashboard every session it lists), so a session open in one view is
-not cleared by another. If something due could not be removed, the view says so once on stderr when
+not cleared by another, whether the hooks or the in-session pane recorded it. If something due could not be removed, the view says so once on stderr when
 it quits, `old hook records in ~/.uluops/panes/data could not be cleared (EACCES); what was shown was
 not affected`; a folder holding files that are not the pane's is left alone and is not a failure.
 
@@ -633,7 +649,7 @@ last changed, since an answer before that had no hook to record it. Any edit to 
 by another tool's install, starts that window again. Nor does a failure before the hook's own code
 runs leave a marker: the entry checks the package against what install pinned, reads it to do so, and
 loads it, and any of those failing does nothing, by design (see the list below). One that repeats, a
-changed package or `node`, shows as `hooks refused` or `hooks changed since install`; a passing read
+changed package or `node`, shows as `hooks refused` or `hooks changed`; a passing read
 error there shows as nothing.
 
 Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
@@ -669,7 +685,7 @@ not `npx`, a linked checkout, or a project's `node_modules`. Debian's `/usr/bin/
 since its npm installs globals under `/usr/local`, so the copy isn't that `node`'s. Homebrew's `node`
 works: it lives in a versioned folder that `/opt/homebrew/bin/node` links to, and the package counts
 as that `node`'s because the prefix's own `bin/node` leads to it. `brew upgrade node` deletes the old
-folder, so after one the view shows `no hooks` until you install again. Install also refuses when
+folder, so after one the view shows `hooks: off · h installs them` until you install again. Install also refuses when
 `node` or the package sits inside a git work tree, judged from their real paths, whichever folder
 you run it from: a `node` inside a project is one a sandboxed Bash can rewrite. nvm's own clone, a
 work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out of git. So is Homebrew's
@@ -809,13 +825,17 @@ from `validate`: empty, not UTF-8, or the parser's message.
 
 The validator is its own package, `@uluops/agent-pane-theme`, which this one depends on and pins exactly;
 it holds the theme schema, the colour maths, the width count, the hidden-character table and the pane's
-reserved words, so the pane, the sprite studio and the registry run one copy. Import it from there:
+reserved words, so the pane, the sprite studio and the registry run one copy. A global `agent-pane` keeps its copy
+to itself, so add the package to your own project (`npm install @uluops/agent-pane-theme`) and import it from there:
 
 ```js
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { validateTheme } from '@uluops/agent-pane-theme';
 
-const problems = validateTheme(JSON.parse(readFileSync('my-reviewer.json', 'utf8')));
+const file = join(homedir(), '.uluops/panes/my-reviewer.theme.json'); // what `init theme my-reviewer` writes
+const problems = validateTheme(JSON.parse(readFileSync(file, 'utf8')));
 const loads = problems.every(({ rule }) => rule === 'fence'); // no problem but `fence` means it loads
 for (const { rule, at, detail } of problems) console.log(rule, at, detail);
 ```
@@ -962,8 +982,8 @@ manifest's hash goes in `test/shipped.test.ts`, which pins the one this package 
 `build:plugin` refuses while `src/shipped.ts` is stale against its sources, and `test/shipped.test.ts`
 fails then too: run `npm run gen:shipped`.
 
-The design spec lives in `uluops-specifications/specs/cross-repo/drafts/agent-panes/`, a private
-repository for now; build units are its §11. The `D` numbers in `CHANGELOG.pre-release.md` and in
+The design spec lives in `uluops-specifications/specs/cross-repo/drafts/agent-panes/`, on that
+repository's `feat/agent-panes-spec` branch, not yet on `main` (2026-12-24); the repository is private for now; build units are its §11. The `D` numbers in `CHANGELOG.pre-release.md` and in
 code comments are rows of its decision table.
 
 ### The in-session pane
@@ -1068,7 +1088,7 @@ so the terminal dashboard and `follow` show the session's `⏸` with no hooks in
 leaves the file. It writes only what the hooks write (the ids, the tool name, the time, `SessionEnd`'s
 reason). It never makes a folder: the plugin cannot set a mode, and a folder made at your umask can stop
 the hooks writing theirs. It writes only into a data folder that is there, which the hooks, `agent-pane`
-and `agent-pane follow` make (at `0700`); with none, the view line says `run agent-pane once`. The data
+and `agent-pane follow` make (at `0700`); with none, the view line says `run agent-pane in a shell once`. The data
 folder and the file must not be links and must resolve to their own paths; a refusal, or a file past 1 MiB,
 is said on the view line. The file itself gets your default mode, inside the `0700` folder. Retention and
 uninstall remove it with the session's other spool. With both the hooks and the plugin installed, each
@@ -1108,4 +1128,4 @@ test would be flaky on a loaded machine, so `draw_cost.mjs` is its only check.
 
 Two changelogs. `CHANGELOG.pre-release.md` is the development record from before the first publish,
 review provenance and all; it stays in the repository and does not ship. `CHANGELOG.md` records
-changes from the first public release on, and until then holds only `[Unreleased]`.
+changes from the first publish on, and until then holds only `[Unreleased]`.

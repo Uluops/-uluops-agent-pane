@@ -15,7 +15,7 @@ import type { Facts } from '../src/fold.js';
 import { mainActiveAt } from '../src/derive.js';
 import type { HookFailures } from '../src/spool.js';
 import { Pipeline } from '../src/pipeline.js';
-import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, KEY_DRAW_MS, machineNotices, paintScreen, POLL_MS, run, HOOKS_ON_MS, Surround, terminalGone, viewOf, type FollowerSeed, type FollowOptions, type HookOffer, type Io, type View } from '../src/tty.js';
+import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, KEY_DRAW_MS, machineNotices, paintScreen, POLL_MS, run, HOOKS_ON_MS, Surround, terminalGone, TURN_MS, viewOf, type FollowerSeed, type FollowOptions, type HookOffer, type Io, type View } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
 
@@ -1204,7 +1204,7 @@ const spoolOf = (home: string, ...lines: (object | string)[]) => {
   return path;
 };
 const sec = (s: number) => Date.UTC(2026, 10, 7, 0, 0, s) / 1000;
-const hooksAre = (state: 'none' | 'ok' | 'dead' | 'drift' | 'outdated' | 'refused' | 'unreadable') => ({ state: () => state });
+const hooksAre = (state: 'none' | 'ok' | 'dead' | 'drift' | 'outdated' | 'refused' | 'unreadable' | 'disabled') => ({ state: () => state });
 const settle = (f: Follower) => {
   for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
 };
@@ -1263,7 +1263,7 @@ test('the hook state speaks: none and dead say no hooks; drift is a fault that o
     ['none', false, 'no hooks'],
     ['dead', false, 'no hooks'],
     ['ok', true, undefined],
-    ['drift', true, 'hooks changed since install · run agent-pane hooks install'],
+    ['drift', true, 'hooks changed · if that was you, run agent-pane hooks install'],
     ['outdated', true, 'hooks outdated: run agent-pane hooks install'],
     ['unreadable', false, "hooks unknown: can't read Claude Code's settings.json"],
     ['refused', false, 'hooks refused: code changed · agent-pane hooks install says more'],
@@ -1277,7 +1277,7 @@ test('the hook state speaks: none and dead say no hooks; drift is a fault that o
   const f = follower(session(), { hooks: hooksAre('drift') });
   settle(f);
   const line = f.draw({ cols: 120, rows: 3 }, 0)[0] ?? '';
-  assert.ok(line.includes('⚠ hooks changed since install'), line);
+  assert.ok(line.includes('⚠ hooks changed · if that was you'), line);
 });
 
 test('PC-7: a follower whose agents’ files are gone says so in the empty view, from what its reader saw', () => {
@@ -2326,6 +2326,15 @@ function offered(start: 'none' | 'dead' | 'ok' | 'drift' | 'refused' | 'outdated
   return { hooks, offer, installs: () => installs, set: (next: typeof state) => (state = next) };
 }
 
+/** Draws until the view is caught up and has shown each notice in its slot, ending on the frame that shows `text`. */
+const sees = (f: Follower, text: string) => {
+  for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
+  for (let n = 0; n < 6; n += 1) if ((f.draw({ cols: 160, rows: 10 }, T0 + n * TURN_MS)[0] ?? '').includes(text)) return;
+  assert.fail(`never drawn: ${text}`);
+};
+const OFFER = 'hooks: off · h installs them';
+const REPIN = 'if you just upgraded, h re-pins hooks';
+
 const hookTexts = (f: Follower) => f.notices(0, 0).filter((n) => n.kind === 'hooks').map((n) => n.text);
 
 test('D314: with no hooks and a copy that can install them, the line offers h; h installs once and the line turns at once', () => {
@@ -2333,7 +2342,10 @@ test('D314: with no hooks and a copy that can install them, the line offers h; h
   const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
   f.step();
   assert.deepEqual(hookTexts(f), ['hooks: off · h installs them']);
-  f.press('hooks'); // Before any frame: h needs none.
+  f.press('hooks'); // Before any frame nothing has offered it.
+  assert.equal(o.installs(), 0);
+  sees(f, OFFER);
+  f.press('hooks');
   assert.equal(o.installs(), 1);
   assert.deepEqual(hookTexts(f), ['hooks on · a session waiting on you shows ⏸'], 'read again on the press, not a tick later');
   assert.equal(f.health().hooks, true);
@@ -2377,7 +2389,7 @@ test('D314: an npx copy is not offered h, and the line says a global install is 
 test('D314: a refused h says so on the line and keeps hooks install\'s words for after; a throw is a refusal, not an end', () => {
   const o = offered('none', () => ({ ok: false, text: 'not installed: the install path has a character that is not safe in a hook command' }));
   const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
-  f.step();
+  sees(f, OFFER);
   f.press('hooks');
   assert.deepEqual(hookTexts(f), ['hooks not installed: the reason prints when you quit']);
   assert.equal(f.installRefused, 'not installed: the install path has a character that is not safe in a hook command');
@@ -2388,7 +2400,7 @@ test('D314: a refused h says so on the line and keeps hooks install\'s words for
     throw Object.assign(new Error('EACCES: /secret/path'), { syscall: 'open' });
   });
   const g = follower(session(), { hooks: boom.hooks, hookOffer: boom.offer });
-  g.step();
+  sees(g, OFFER);
   assert.doesNotThrow(() => g.press('hooks'));
   assert.match(g.installRefused ?? '', /^hooks not changed: a file could not be read or written\. Check that/);
   assert.doesNotMatch(g.installRefused ?? '', /secret/, 'the path is not echoed');
@@ -2396,7 +2408,7 @@ test('D314: a refused h says so on the line and keeps hooks install\'s words for
   let fail = true;
   const later = offered('none', () => (fail ? { ok: false, text: 'x' } : { ok: true }));
   const h = follower(session(), { hooks: later.hooks, hookOffer: later.offer });
-  h.step();
+  sees(h, OFFER);
   h.press('hooks');
   fail = false;
   h.press('hooks');
@@ -2409,6 +2421,7 @@ test('D314: the header\'s machine notices carry the offer too', () => {
   const surround = new Surround(o.hooks, undefined, 0, o.offer);
   surround.tick();
   assert.deepEqual(machineNotices(surround, 0).map((n) => n.text), ['hooks: off · h installs them']);
+  surround.drew([OFFER]);
   surround.installHooks();
   assert.deepEqual(machineNotices(surround, 0).map((n) => n.text), ['hooks on · a session waiting on you shows ⏸']);
   assert.deepEqual(machineNotices(surround, HOOKS_ON_MS), []);
@@ -2419,7 +2432,8 @@ test('review run #45: refused entries of this install at another version are off
   const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
   f.step();
   const drift = (v: Follower) => v.notices(0, 0).filter((n) => n.kind === 'drift').map((n) => n.text);
-  assert.deepEqual(drift(f), ['version changed · h re-pins hooks']);
+  assert.deepEqual(drift(f), [REPIN]);
+  sees(f, REPIN);
   f.press('hooks');
   assert.equal(o.installs(), 1);
   assert.deepEqual(drift(f), [], 'read again on the press');
@@ -2433,7 +2447,7 @@ test('review run #45: refused entries of this install at another version are off
   // A refused re-pin says so, and keeps install's words for after.
   const no = offered('refused', () => ({ ok: false, text: 'not installed: this package can be written by its group or by others' }), '0.0.0+old.0123456789ab');
   const h = follower(session(), { hooks: no.hooks, hookOffer: no.offer });
-  h.step();
+  sees(h, REPIN);
   h.press('hooks');
   assert.deepEqual(drift(h), ['hooks not re-pinned: the reason prints when you quit']);
   assert.equal(h.installRefused, 'not installed: this package can be written by its group or by others');
@@ -2442,7 +2456,7 @@ test('review run #45: refused entries of this install at another version are off
 test('review run #45, L4: h reads the state first; hooks installed by another process since the last tick are left alone', () => {
   const o = offered('none');
   const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
-  f.step(); // Ticked as `none`.
+  sees(f, OFFER); // Ticked as `none`, and offered.
   o.set('ok'); // Another process installed since.
   f.press('hooks');
   assert.equal(o.installs(), 0);
@@ -2451,7 +2465,7 @@ test('review run #45, L4: h reads the state first; hooks installed by another pr
 test('review run #45, L5: a refusal kept from h is dropped once the hooks run, so no stale reason prints at quit', () => {
   const o = offered('none', () => ({ ok: false, text: 'settings.json is not valid JSON; nothing was changed' }));
   const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
-  f.step();
+  sees(f, OFFER);
   f.press('hooks');
   assert.equal(f.installRefused, 'settings.json is not valid JSON; nothing was changed');
   o.set('ok'); // Installed some other way.
@@ -2480,7 +2494,7 @@ test('run #46, A5: h asks the upgrade again on the press, so entries rewritten w
   let installs = 0;
   const offer: HookOffer = { kind: 'ready', install: () => ((installs += 1), { ok: true }), upgrade: () => upgrade };
   const f = follower(session(), { hooks: { state: () => 'refused' as const }, hookOffer: offer });
-  f.step(); // Cached: an upgrade.
+  sees(f, REPIN); // Cached: an upgrade, and offered.
   upgrade = undefined; // The entries were rewritten, and are no longer this install's at another version.
   f.press('hooks');
   assert.equal(installs, 0);
@@ -2495,6 +2509,7 @@ test('PC-5: h that worked says so from the first draw after it, for HOOKS_ON_MS,
   const s = new Surround(o.hooks, undefined, 0, o.offer);
   s.tick();
   assert.deepEqual(said(s, 0), [], 'nothing before a press');
+  s.drew([OFFER]);
   s.installHooks();
   assert.deepEqual(said(s, 50_000), [on], 'counted from when a view first says it, not from the press');
   assert.deepEqual(said(s, 50_000 + HOOKS_ON_MS - 1), [on]);
@@ -2503,16 +2518,19 @@ test('PC-5: h that worked says so from the first draw after it, for HOOKS_ON_MS,
   // Hooks that stopped running meanwhile are not on.
   const q = offered('none');
   const t = new Surround(q.hooks, undefined, 0, q.offer);
+  t.drew([OFFER]);
   t.installHooks();
   q.set('drift');
   t.tick();
   assert.deepEqual(said(t, 0), []);
   // A refused h says nothing is on, and a clock stepped back ends it.
   const no = new Surround(offered('none').hooks, undefined, 0, offered('none', () => ({ ok: false, text: 'x' })).offer);
+  no.drew([OFFER]);
   no.installHooks();
   assert.deepEqual(said(no, 0), []);
   const r = offered('none');
   const back = new Surround(r.hooks, undefined, 0, r.offer);
+  back.drew([OFFER]);
   back.installHooks();
   assert.deepEqual(said(back, 9000), [on]);
   assert.deepEqual(said(back, 10), []);
@@ -2521,7 +2539,7 @@ test('PC-5: h that worked says so from the first draw after it, for HOOKS_ON_MS,
 test('PC-5: a refusal with words for the line shows them in place of `the reason prints`, and keeps the full text for after', () => {
   const o = offered('none', () => ({ ok: false, text: 'the full text', line: 'hooks not installed: run claude once, then press h again' }));
   const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
-  f.step();
+  sees(f, OFFER);
   f.press('hooks');
   assert.deepEqual(hookTexts(f), ['hooks not installed: run claude once, then press h again']);
   assert.equal(f.installRefused, 'the full text');
@@ -2536,4 +2554,70 @@ test('PC-5: offered is no hooks of ours and a copy that can install them, nothin
   };
   assert.deepEqual([at('none'), at('dead'), at('ok'), at('refused')], [true, true, false, false]);
   assert.deepEqual([at('none', { kind: 'global' }), at('none', { kind: 'refused', reason: 'x' })], [false, false]);
+});
+
+// --- review runs #55 to #57: what h acts on, and hooks turned off in settings ----------------------------------
+
+test('run #55: h does only what the last frame offered: hidden, cut, or offered as something else, it does nothing', () => {
+  const o = offered('none');
+  const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
+  sees(f, OFFER);
+  // Too narrow for the offer's words: the frame on screen no longer says what h does.
+  assert.ok(!(f.draw({ cols: 24, rows: 10 }, T0)[0] ?? '').includes(OFFER));
+  f.press('hooks');
+  assert.equal(o.installs(), 0);
+  sees(f, OFFER);
+  f.press('hooks');
+  assert.equal(o.installs(), 1, 'control: on screen, it installs');
+  // Offered an install; by the press the entries are another version's. A re-pin vouches for code, and was not offered.
+  const p = offered('none', () => ({ ok: true }), '0.0.0+old.0123456789ab');
+  const g = follower(session(), { hooks: p.hooks, hookOffer: p.offer });
+  sees(g, OFFER);
+  p.set('refused');
+  g.press('hooks');
+  assert.equal(p.installs(), 0);
+  sees(g, REPIN);
+  g.press('hooks');
+  assert.equal(p.installs(), 1, 'control: offered as a re-pin, it re-pins');
+  // Drift: an install there vouches for changed code, so h is not its key, whatever the frame says.
+  const d = offered('drift');
+  const e = new Surround(d.hooks, undefined, 0, d.offer);
+  e.tick();
+  e.drew(['h turns on alerts'], 'h turns on alerts');
+  e.installHooks();
+  assert.equal(d.installs(), 0);
+  // Colour codes inside a row do not hide the words, and the list's own offer counts when it is given.
+  const q = offered('none');
+  const s = new Surround(q.hooks, undefined, 0, q.offer);
+  s.tick();
+  s.drew(['h turns on alerts']);
+  s.installHooks();
+  assert.equal(q.installs(), 0, 'words nobody named as an offer');
+  s.drew(['\u001b[1mh turns\u001b[0m on alerts'], 'h turns on alerts');
+  s.installHooks();
+  assert.equal(q.installs(), 1);
+});
+
+test('run #56: disableAllHooks is said in both views, no prompt is claimed seen, and h is not offered', () => {
+  const o = offered('ok');
+  const hooks = { state: () => 'disabled' as const };
+  const f = follower(session(), { hooks, hookOffer: o.offer });
+  f.step();
+  assert.deepEqual(hookTexts(f), ['hooks off: disableAllHooks is set in settings.json']);
+  assert.equal(f.health().hooks, false, 'the grid says no hooks');
+  const s = new Surround(hooks, undefined, 0, o.offer);
+  s.tick();
+  assert.deepEqual(machineNotices(s, 0).map((n) => n.text), ['hooks off: disableAllHooks is set in settings.json']);
+  s.drew([OFFER]);
+  s.installHooks();
+  assert.equal(o.installs(), 0);
+});
+
+test('run #57: promptsUnseen is the states in which no hook of ours runs, and never a guess', () => {
+  for (const [state, unseen] of [['none', true], ['dead', true], ['refused', true], ['disabled', true], ['ok', false], ['drift', false], ['outdated', false], ['unreadable', false]] as const) {
+    const s = new Surround({ state: () => state }, undefined, 0);
+    s.tick();
+    assert.equal(s.promptsUnseen, unseen, state);
+  }
+  assert.equal(new Surround(undefined, undefined, 0).promptsUnseen, false, 'no hook state to read');
 });

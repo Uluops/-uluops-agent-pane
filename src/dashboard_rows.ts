@@ -175,6 +175,8 @@ export interface Found {
   /** The session's spools, the settings hooks' and the in-session pane's (R3-5, D317), whose bytes count
    *  toward the grown rule (DB-56). Each may not exist. */
   readonly spools: readonly string[];
+  /** The in-session pane has recorded this session's prompts, so they are seen with no settings hook. */
+  readonly paneSpool?: boolean;
 }
 
 interface Shallow {
@@ -300,6 +302,8 @@ export class Discovery {
       prompts,
       candidates,
       spools,
+      // `spoolPaths` gives the settings hooks' first, then the in-session pane's.
+      paneSpool: stats[1]?.stat !== undefined,
     };
   }
 

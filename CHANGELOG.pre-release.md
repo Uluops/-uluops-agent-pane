@@ -18,6 +18,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `websocket-validator`, which was `websocket-validator-agent`. They bind to their type's archetype; no shipped theme
   covers the three new profiles yet. `mencius-analyst` is still absent: the corpus holds its render and no definition.
 
+- **Eleven fixes from three reviews (runs #55 to #57; Alex 2026-12-24).** What each replaced:
+  - **`hooks install` overwrote a `hooks` value in the wrong shape.** `withOurs` took `hooks` that was not an object, or
+    one of our events that was not a list, for nothing there, so what the person had was lost. Refused now, nothing
+    written (`hooksMisshapen`). An odd value under another event is kept, as before.
+  - **The re-pin offer states its condition:** `if you just upgraded, h re-pins hooks` (was `version changed · h re-pins
+    hooks`). Code changed by someone else, with a made-up stamp, gets the same offer (run #45), and pressing `h` vouches
+    for it; the README said so and the screen did not. `hooks changed · if that was you, run agent-pane hooks install`
+    and the two `chmod` refusals (`if you installed it that way, run …`) ask the same.
+  - **`disableAllHooks` in the person's own settings has a state, `disabled`.** Install said `now shows ⏸ BLOCKED` and
+    the views said `hooks on`, with nothing able to run. Read from the user settings only: a project's own is still
+    caught by `hooks silent` after the first prompt.
+  - **`nothing waiting` is not claimed when no hook can record a prompt:** the list says `can't see prompts: hooks are
+    off`. A session the in-session pane has recorded, or one that has ended, does not cause it. Limit: a session running
+    that pane that has asked nothing yet has no file to know it by.
+  - **Retention kept only folders fresh**, so the in-session pane's `<session>.spool-r3.jsonl`, which has none, could be
+    swept while another view had the session open. `keepFresh` makes that session an empty `0700` folder to carry the
+    time; the file's own time is not touched, since discovery dates a session by it.
+  - **`hooks uninstall` names what it could not delete, exit 2.** It exited 0.
+  - **`sessions` names a folder it can't read**, exit 2 when nothing is left to list. It said `no sessions found`.
+  - **`h` does only what the last frame offered**, in `follow` and in the dashboard, which share it. It acted with the
+    offer behind another notice, or cut on a narrow terminal. The key is asked on the frame drawn (`Surround.drew`),
+    so an offer to install is never taken as leave to re-pin.
+  - **`sessions` dates a session by its subagents and hook records too**, as the dashboard does, so its order and
+    `--since` change: a main thread waiting on its agents writes nothing. `follow`'s guess still goes by the transcript.
+  - **The in-session pane says `run agent-pane in a shell once`:** `/agent-pane`, the nearer reading, makes no folder.
+  - README: the wrong hook texts, five missing data-loss notices, the validator example, a flag that never existed, the
+    design spec's branch, and one starting point for `CHANGELOG.md`, the first publish.
+
 - **What a fault says (PC-7; Alex 2026-12-23).** A census of every error and notice, triggered one by one, found 22 that
   named no cause, no way on, or something untrue. Twenty are here; two are the theme package's. The words are the
   README's table; what changed besides words:

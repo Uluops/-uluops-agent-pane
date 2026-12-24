@@ -25,7 +25,8 @@ export const NOT_INSTALLED: Readonly<Record<Exclude<ProvenanceRefusal, OwnerRefu
  * Fixed text (D295), one per refusal and per thing that failed, since each is fixed differently. The
  * commands compute the path themselves, so none is echoed (D148). A group-writable install is the usual
  * result of umask 002 (Linux user-private groups), where installing again writes the same modes, so that
- * text says `chmod`, not reinstall (review run #44: the old single text sent the person round that loop).
+ * text says `chmod`, not reinstall (review run #44: the old single text sent the person round that loop). It asks
+ * first whether they made it so: another account in the group could have written it (review run #57, A3).
  */
 export const OWNER_REFUSED: Readonly<Record<OwnerRefusal, Readonly<Record<OwnerMember, string>>>> = {
   foreign_owner: {
@@ -33,9 +34,9 @@ export const OWNER_REFUSED: Readonly<Record<OwnerRefusal, Readonly<Record<OwnerM
     package: 'this package is owned by another user, neither you nor root; install it again with npm install -g, as yourself or as root',
   },
   shared_writable: {
-    node: 'node can be written by its group or by others (usual under umask 002); run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
+    node: 'node can be written by its group or by others (usual under umask 002); if you installed it that way, run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
     package:
-      'this package can be written by its group or by others (usual under umask 002); run chmod -R go-w "$(npm root -g)/@uluops/agent-pane", then install the hooks again',
+      'this package can be written by its group or by others (usual under umask 002); if you installed it that way, run chmod -R go-w "$(npm root -g)/@uluops/agent-pane", then install the hooks again',
   },
 };
 
@@ -57,6 +58,7 @@ export const SETTINGS_REFUSED = {
   not_object: "Claude Code's settings.json is not a JSON object; nothing was changed. It should hold { … }; fix it, then try again",
   unreadable: "Claude Code's settings.json cannot be read; nothing was changed. Check that it is a file you can read, then try again",
   dangling_link: "Claude Code's settings.json is a link to a missing file; nothing was changed. Fix or remove the link, then try again",
+  hooks_shape: "Claude Code's settings.json has a hooks entry in the wrong shape; nothing was changed. Fix it, then try again",
 } as const;
 
 /** Claude Code has never run here, so there is no folder to write to (PC-5): the I/O text named neither the cause nor the fix. */
@@ -75,7 +77,7 @@ export interface Where {
 }
 
 /** What an install did: written or already there, with the script it points at; or why not, as `hooks install` prints it. */
-export type Installed = { readonly ok: true; readonly written: boolean; readonly script: string } | { readonly ok: false; readonly text: string; readonly line?: string };
+export type Installed = { readonly ok: true; readonly written: boolean; readonly script: string; readonly disabled: boolean } | { readonly ok: false; readonly text: string; readonly line?: string };
 
 /**
  * `hooks install`'s checks and write, once, for the command and for the views' `h` (D314): the same
@@ -102,10 +104,11 @@ export function installHooks(where: Where): Installed {
   const command = install.commandOf(checked.target, signature);
   const read = install.readSettings(where.settings);
   if (!read.ok) return { ok: false, text: SETTINGS_REFUSED[read.reason] };
+  if (install.hooksMisshapen(read.value)) return { ok: false, text: SETTINGS_REFUSED.hooks_shape };
   if (install.repinRefused(read.value, signature)) return { ok: false, text: `not installed: ${REPIN_REFUSED}` };
   const change = install.writeSettings(read, install.withOurs(read.value, command));
   if (change === 'conflict') return { ok: false, text: SETTINGS_CHANGED };
-  return { ok: true, written: change === 'written', script: checked.target.script };
+  return { ok: true, written: change === 'written', script: checked.target.script, disabled: install.hooksDisabled(read.value) };
 }
 
 /**
