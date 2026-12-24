@@ -6,7 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { colourOf, FLOOR } from '@uluops/agent-pane-theme/colour';
-import { checkTheme, loadedTheme, paletteLines, toneProblems, type Folders } from '../src/check.js';
+import { checkTheme, loadedTheme, paletteLines, previewRefused, toneProblems, type Folders } from '../src/check.js';
 import { STATE_STYLE, type Style } from '../src/style.js';
 import type { Theme } from '../src/resolve.js';
 import { starterTheme } from '../src/init.js';
@@ -30,7 +30,7 @@ test('a file outside every folder follow reads is checked alone', () => {
   writeFileSync(join(away, 'scout.theme.json'), json(starterTheme('scout')));
   const report = checkTheme(join(away, 'scout.theme.json'), folders);
   assert.equal(report.loads, true);
-  assert.deepEqual(report.lines, ['scout.theme.json: loads', own('scout'), 'not in a folder follow reads; checked alone']);
+  assert.deepEqual(report.lines, ['scout.theme.json: loads', own('scout'), 'not in ~/.uluops/panes, so it is checked but not used']);
 });
 
 test('in a folder, a file names what it overrides and what overrides it (D169)', () => {
@@ -86,7 +86,7 @@ test('the 65th file in name order is not loaded, however valid', () => {
   for (let n = 0; n < 65; n += 1) writeFileSync(join(user, `${String(n).padStart(2, '0')}.theme.json`), json(starterTheme(`a${n}`)));
   const last = checkTheme(join(user, '64.theme.json'), folders);
   assert.equal(last.loads, false);
-  assert.deepEqual(last.lines, ['64.theme.json: loads', own('a64'), 'in your themes folder', '  not loaded: past the first 64 files in name order']);
+  assert.deepEqual(last.lines, ['64.theme.json: valid, but not loaded', own('a64'), 'in your themes folder', '  not loaded: past the first 64 files in name order']);
   assert.equal(checkTheme(join(user, '63.theme.json'), folders).loads, true);
 });
 
@@ -95,7 +95,8 @@ test('a file in the folder without the suffix is never read there', () => {
   writeFileSync(join(user, 'scout.json'), json(starterTheme('scout')));
   const report = checkTheme(join(user, 'scout.json'), folders);
   assert.equal(report.loads, false);
-  assert.equal(report.lines[2], 'in your themes folder, but only *.theme.json files load there');
+  assert.equal(report.lines[0], 'scout.json: valid, but not loaded', 'not `loads` over a line that says it does not (PC-7)');
+  assert.equal(report.lines[2], 'in your themes folder, but only *.theme.json files load there; rename it to end in .theme.json');
 });
 
 test('a folder that cannot be listed is said once; the file is still checked, and does not load (F7)', { skip: uid === 0 ? 'root reads anything' : false }, () => {
@@ -105,7 +106,7 @@ test('a folder that cannot be listed is said once; the file is still checked, an
   chmodSync(user, 0o300);
   try {
     const report = checkTheme(join(user, 'scout.theme.json'), folders);
-    assert.deepEqual(report.lines, ['scout.theme.json: loads', own('scout'), "in your themes folder, which can't be read, so follow loads nothing from it"]);
+    assert.deepEqual(report.lines, ['scout.theme.json: valid, but not loaded', own('scout'), "in your themes folder, which can't be read, so follow loads nothing from it"]);
     assert.equal(report.loads, false, 'follow loads nothing from it, so neither does validate (D172)');
     assert.equal(report.reason, "scout.theme.json: in your themes folder, which can't be read, so follow loads nothing from it");
     const bad = checkTheme(join(user, 'bad.theme.json'), folders);
@@ -208,12 +209,16 @@ test('a file under a folder that cannot be searched is not called missing', { sk
 test('every way a file fails to load carries the reason preview refuses with', () => {
   const { folders, user, away } = setup();
   writeFileSync(join(user, 'demo.json'), json(starterTheme('demo')));
-  assert.equal(checkTheme(join(user, 'demo.json'), folders).reason, 'demo.json: in your themes folder, but only *.theme.json files load there');
+  assert.equal(checkTheme(join(user, 'demo.json'), folders).reason, 'demo.json: in your themes folder, but only *.theme.json files load there; rename it to end in .theme.json');
   writeFileSync(join(away, 'bad.theme.json'), '{}');
   assert.equal(checkTheme(join(away, 'bad.theme.json'), folders).reason, 'bad.theme.json: does not load (schema)');
   assert.equal(checkTheme(join(away, 'none.theme.json'), folders).reason, 'none.theme.json: no such file');
   writeFileSync(join(away, 'ok.theme.json'), json(starterTheme('ok')));
   assert.equal(checkTheme(join(away, 'ok.theme.json'), folders).reason, undefined);
+  // PC-7: `preview` sends the person to `validate` only when that says more than the reason does.
+  assert.equal(previewRefused(checkTheme(join(away, 'bad.theme.json'), folders)), 'bad.theme.json: does not load (schema); agent-pane validate says why');
+  assert.equal(previewRefused(checkTheme(join(away, 'none.theme.json'), folders)), 'none.theme.json: no such file');
+  assert.equal(previewRefused(checkTheme(join(user, 'demo.json'), folders)), 'demo.json: in your themes folder, but only *.theme.json files load there; rename it to end in .theme.json');
 });
 
 test('preview draws only what would load: a valid file its folder refuses is not drawn (D170)', () => {
@@ -264,7 +269,7 @@ test('a dropped accent and a light ground are named under loads, with the basis 
     "  accent: dropped on the terminal at truecolor, ansi16 (2.61:1, 1.77:1 on xterm's defaults; needs 3.0:1 on #1e1e1e)",
     "  ground: light (luminance 0.79, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used",
     '  binds by profile: confucius (4 agents in the shipped profiles)',
-    'not in a folder follow reads; checked alone',
+    'not in ~/.uluops/panes, so it is checked but not used',
   ]);
   const rams = JSON.parse(fixture('rams')) as Theme;
   assert.deepEqual(paletteLines(rams), [

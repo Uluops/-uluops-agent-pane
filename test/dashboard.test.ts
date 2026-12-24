@@ -56,7 +56,7 @@ class FakeView implements EnteredView {
 }
 
 /** A dashboard over the fake store, its clock in the test's hands. */
-function dash(w: ReturnType<typeof world>, hooks?: HookWatch, hookOffer?: HookOffer) {
+function dash(w: ReturnType<typeof world>, hooks?: HookWatch, hookOffer?: HookOffer, themeNotices?: readonly { kind: string; text: string }[]) {
   let t = NOW;
   const views: FakeView[] = [];
   const d = new Dashboard({
@@ -66,6 +66,7 @@ function dash(w: ReturnType<typeof world>, hooks?: HookWatch, hookOffer?: HookOf
     health: () => HEALTHY,
     ...(hooks === undefined ? {} : { hooks }),
     ...(hookOffer === undefined ? {} : { hookOffer }),
+    ...(themeNotices === undefined ? {} : { themeNotices }),
     enter: (pipeline, seed) => {
       const view = new FakeView(pipeline, seed);
       views.push(view);
@@ -827,6 +828,15 @@ test('DA-5: the header shows machine-wide hook notices; a session’s own failur
   assert.match(lines.join('\n'), /⚠ hooks failed to record/, 'on its row');
   const drift = dash(w, { state: () => 'drift', failures });
   assert.match(drift.tick(1)[0] ?? '', /hooks changed since install/, 'a machine-wide notice is the header’s');
+});
+
+test('PC-7: the header shows a theme that did not load, as follow does; what a loaded theme lost stays with follow', () => {
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  const themes = (...themeNotices: { kind: string; text: string }[]) => dash(w, { state: () => 'ok' }, undefined, themeNotices).tick(1)[0] ?? '';
+  assert.match(themes({ kind: 'theme', text: 'theme not used: a.theme.json (not JSON)' }), /⚠ theme not used: a\.theme\.json \(not JSON\)/);
+  const lost = themes({ kind: 'dropped', text: 'theme field dropped: b' }, { kind: 'overridden', text: '2 themes overridden' });
+  assert.doesNotMatch(lost, /dropped|overridden/);
 });
 
 test('DA-5: the dashboard’s step returns the entered pipeline’s more alone', () => {

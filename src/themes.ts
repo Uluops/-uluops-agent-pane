@@ -220,9 +220,9 @@ export function loadThemes(folder: string, { source, uid }: LoadOptions): Loaded
 /** §7.5: a theme skipped, naming the file and the rule. Fixed text around a cleaned name. */
 export function themeNotices(skipped: readonly Skip[]): ViewNotice[] {
   const named = skipped.length > NAMED ? skipped.slice(0, NAMED - 1) : skipped;
-  const notices = named.map(({ file, rule }) => ({ kind: 'theme', text: `theme skipped: ${file} (${rule})` }));
+  const notices = named.map(({ file, rule }) => ({ kind: 'theme', text: `theme not used: ${file} (${rule}) · agent-pane validate says more` }));
   const rest = skipped.length - named.length;
-  return rest > 0 ? [...notices, { kind: 'theme', text: `${rest} more themes skipped` }] : notices;
+  return rest > 0 ? [...notices, { kind: 'theme', text: `${rest} more themes not used` }] : notices;
 }
 
 /** D172: whose folder couldn't be listed. Fixed text: no path is echoed. */

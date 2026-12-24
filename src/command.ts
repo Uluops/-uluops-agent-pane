@@ -19,6 +19,11 @@ export const DASHBOARD_USAGE =
 /** No terminal, with arguments (DB-10): the dashboard's own text, so a pipe is pointed at the command that prints. */
 export const DASHBOARD_NO_TTY = 'the dashboard draws to a terminal; stdin and stdout must both be one (agent-pane sessions lists sessions to a pipe)';
 
+/** A hook install or uninstall met an I/O error: the command's text and what a view prints on quit after `h` (PC-7: the
+ *  view's used to send the person to the command, which said no more). Fixed: the error's own message carries a path. */
+export const HOOKS_IO_FAILED =
+  "hooks not changed: a file could not be read or written. Check that Claude Code's settings folder (usually ~/.claude) is yours to write, then try again";
+
 /** The oldest Node this runs on, by major version: `engines.node`'s floor, held to it by a test. */
 export const NODE_FLOOR = 22;
 

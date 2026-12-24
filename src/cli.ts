@@ -51,6 +51,21 @@ function version(): string {
 /** How much of an internal failure is printed. */
 const FAILURE_CAP = 400;
 
+/**
+ * An internal failure in words (PC-7). A module of the package that isn't there is a broken install, which the person can
+ * fix; anything else is ours, and says so before its cause, cleaned and capped, since it can carry a path. Here and not in
+ * `command.ts`: the file that is missing can be that one, or `sanitize.js`.
+ */
+async function internalText(error: unknown): Promise<string> {
+  if ((error as { code?: unknown } | null)?.code === 'ERR_MODULE_NOT_FOUND') return 'this install is missing files; run npm install -g @uluops/agent-pane again';
+  try {
+    const { clean } = await import('./sanitize.js');
+    return `internal error: ${clean(String(error), FAILURE_CAP)}`;
+  } catch {
+    return 'internal error';
+  }
+}
+
 /** Said beside a refusal when the session variable was set but no `claude` process started this one (D146). */
 const ENGINE_IGNORED_TEXT = 'CLAUDE_CODE_SESSION_ID was ignored: this was not started by that session (a tmux or screen server can carry it on)';
 
@@ -118,10 +133,10 @@ async function validate(args: readonly string[]): Promise<number> {
 async function preview(args: readonly string[]): Promise<number> {
   const report = await checked('preview', args);
   if (report === undefined) return 2;
-  const { loadedTheme } = await import('./check.js');
+  const { loadedTheme, previewRefused } = await import('./check.js');
   const theme = loadedTheme(report);
   if (theme === undefined) {
-    process.stderr.write(`agent-pane: ${report.reason ?? 'that theme does not load'}; agent-pane validate says why\n`);
+    process.stderr.write(`agent-pane: ${previewRefused(report)}\n`);
     return 2;
   }
   const { previewCols, previewDepth, previewRows } = await import('./preview.js');
@@ -131,10 +146,6 @@ async function preview(args: readonly string[]): Promise<number> {
   return 0;
 }
 
-/** Fixed text: a failed read or write carries the path it failed on, and none of it is echoed (§7.4). */
-const HOOKS_IO_FAILED =
-  'hooks not changed: a file this needs could not be read or written; check that the folder holding settings.json exists and is yours to write';
-
 async function hooksCommand(args: readonly string[]): Promise<number> {
   try {
     return await hooksRun(args);
@@ -142,17 +153,12 @@ async function hooksCommand(args: readonly string[]): Promise<number> {
     // A system error (it has a `syscall`) is real I/O: fixed text, since its message carries a path. Anything
     // else is not what the fixed text says, so it shows its cause, cleaned and capped as `follow stopped` is.
     if (typeof (error as { syscall?: unknown } | null)?.syscall === 'string') {
+      // Fixed text: a failed read or write carries the path it failed on, and none of it is echoed (§7.4).
+      const { HOOKS_IO_FAILED } = await import('./command.js');
       process.stderr.write(`agent-pane: ${HOOKS_IO_FAILED}\n`);
       return 2;
     }
-    let cause = 'internal failure';
-    try {
-      const { clean } = await import('./sanitize.js');
-      cause = clean(String(error), FAILURE_CAP);
-    } catch {
-      // The fixed text stands.
-    }
-    process.stderr.write(`agent-pane: hooks not changed: ${cause}\n`);
+    process.stderr.write(`agent-pane: hooks not changed: ${await internalText(error)}\n`);
     return 2;
   }
 }
@@ -292,7 +298,7 @@ let viewRan = false;
 
 /** Runs a view on the terminal until it quits, and says why when it failed. */
 async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View, mouse: boolean): Promise<number> {
-  const [{ clean }, { descriptorScreen, run }] = await Promise.all([import('./sanitize.js'), import('./tty.js')]);
+  const { descriptorScreen, run } = await import('./tty.js');
   // Frames go through a non-blocking descriptor on the terminal, so a hung-up terminal fails a write
   // instead of freezing the process (see `descriptorScreen`). No terminal to open: stdout, as before.
   let screen: import('./tty.js').Screen = process.stdout;
@@ -328,7 +334,7 @@ async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View
   );
   const code = await shell.done;
   // Not fixed text: an internal error can carry a path. It passes `clean` and is capped all the same.
-  if (code === 1) process.stderr.write(`agent-pane: ${name} stopped: ${clean(String(shell.failure()), FAILURE_CAP)}\n`);
+  if (code === 1) process.stderr.write(`agent-pane: ${name} stopped: ${await internalText(shell.failure())}\n`);
   return code;
 }
 
@@ -473,14 +479,7 @@ function finish(code: number): void {
  */
 async function failed(error: unknown): Promise<number> {
   if (process.argv[2] === 'hook') return hookLost();
-  let text = 'internal failure';
-  try {
-    const { clean } = await import('./sanitize.js');
-    text = clean(String(error), FAILURE_CAP);
-  } catch {
-    // The fixed text stands.
-  }
-  process.stderr.write(`agent-pane: failed: ${text}\n`);
+  process.stderr.write(`agent-pane: ${await internalText(error)}\n`);
   return 1;
 }
 

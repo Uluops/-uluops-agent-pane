@@ -363,7 +363,9 @@ export class Dashboard implements View {
    */
   private drawList(viewport: Viewport, now: number): readonly string[] {
     const rows = this.rows.rows(now).map((row) => listRowOf(row, this.rows.settled(row, now), now, this.faults(row, now)));
-    const notices = machineNotices(this.surround, now);
+    // A theme that didn't load is the machine's fault, as a hook's is, so the header says it too (PC-7, amending DB-34).
+    // Faults only: what a loaded theme dropped or overrode is `follow`'s and `validate`'s to say.
+    const notices = [...machineNotices(this.surround, now), ...(this.options.themeNotices ?? []).filter(({ kind }) => kind === 'theme')];
     const { discovery, windowMs } = this.options.rows;
     const empty = { older: discovery.any ?? true, windowMs, offer: this.surround.offered };
     const frameAt = (cursor: string | null) =>

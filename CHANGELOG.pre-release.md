@@ -13,6 +13,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **What a fault says (PC-7; Alex 2026-12-23).** A census of every error and notice, triggered one by one, found 22 that
+  named no cause, no way on, or something untrue. Twenty are here; two are the theme package's. The words are the
+  README's table; what changed besides words:
+  - **A `settings.json` that can't be read has its own state, `unreadable`**, and reads `hooks unknown: can't read Claude
+    Code's settings.json`. It read as drift, `hooks changed since install`, on machines that never had any. Drift now
+    names its fix.
+  - **The dashboard's header shows a theme that did not load** (amending DB-34, where only `follow` did). Fields dropped
+    and themes overridden stay with `follow`.
+  - A session whose subagents' files are missing says so in the empty view, not `no subagents yet` under the fault.
+  - `validate` begins `valid, but not loaded` where the folder's rules keep a valid theme out; it said `loads` and
+    contradicted itself two lines on. `preview` points at `validate` only when that says more.
+  - `h` that failed on a file prints the text `hooks install` prints. It sent the person to that command, which said no more.
+  - A module missing from the package reads `this install is missing files; run npm install -g @uluops/agent-pane again`;
+    any other failure of ours, `internal error: …`. Exit codes are unchanged.
+  - A source that can't be read leads with what is missing and `agent-pane may need an update`; the version and field
+    follow, since 80 columns cut the end. `session env ignored` named a variable: it is `may be the wrong session`.
+
 - **What a new user is told (PC-5; Alex 2026-12-23).** A census of every first-run screen, in a clean home, found 15
   that said nothing, named no way on, or warned of nothing wrong. Now:
   - An empty dashboard tells "no Claude Code sessions yet" (`start claude in another terminal and it shows here`) from

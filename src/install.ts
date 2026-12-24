@@ -636,9 +636,10 @@ export type HookState =
   | 'none'
   | 'ok'
   | 'dead'
-  | 'drift' // `node`'s digest, owner or mode moved, or a file the watch reads is refused by `safeOpen`
+  | 'drift' // `node`'s digest, owner or mode moved, or a file the entry names is refused by `safeOpen`
   | 'outdated' // an entry in the `/1` format (D154), or a `/2` whose own check still passes (D338, amended)
-  | 'refused'; // the package's pin no longer matches: under D150 the entry doesn't run (D151)
+  | 'refused' // the package's pin no longer matches: under D150 the entry doesn't run (D151)
+  | 'unreadable'; // `settings.json` is there and can't be read, so nothing is known of the hooks (PC-7)
 
 function statKey(path: string): string | undefined {
   try {
@@ -685,10 +686,11 @@ export class HookWatch {
       this.changedMs = key === undefined ? undefined : Number(key.split(':')[2]);
       const read = key === undefined ? undefined : readSettings(this.path);
       this.entries = read?.ok === true ? oursIn(read.value) : [];
-      // Present but not readable as a file (a FIFO, a device): not "no hooks", which would read as healthy.
+      // Present but not readable as a file (a FIFO, a device): not "no hooks", which would read as healthy,
+      // nor drift, which says hooks were installed (PC-7).
       this.refused = read?.ok === false && read.reason === 'unreadable';
     }
-    if (this.refused) return 'drift';
+    if (this.refused) return 'unreadable';
     if (this.entries.length < EVENTS.length) return 'none';
     const [first] = this.entries as [Parsed, ...Parsed[]];
     if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.

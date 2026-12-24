@@ -82,15 +82,15 @@ test('the notice slot on the view line turns with the wall clock, every four sec
   const f = follower(session());
   for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
   f.pipeline.notices = () => [
-    { kind: 'file', text: '1 files refused' },
-    { kind: 'skipped', text: '3 records skipped' },
-    { kind: 'session', text: 'no session found' },
+    { kind: 'file', text: '1 file can\'t be read' },
+    { kind: 'skipped', text: '3 transcript lines skipped' },
+    { kind: 'session', text: 'transcript gone · showing what was read' },
   ];
   const line = (wall: number) => f.draw({ cols: 120, rows: 3 }, wall)[0] ?? '';
-  assert.ok(line(0).includes('⚠ 3 records skipped (1/3)'), line(0));
+  assert.ok(line(0).includes('⚠ 3 transcript lines skipped (1/3)'), line(0));
   assert.ok(line(2000).includes('(1/3)') && line(3999).includes('(1/3)'), 'one notice holds the whole four seconds');
-  assert.ok(line(4000).includes('⚠ no session found (2/3)'), line(4000));
-  assert.ok(line(8000).includes('⚠ 1 files refused (3/3)'), line(8000));
+  assert.ok(line(4000).includes('⚠ transcript gone · showing what was read (2/3)'), line(4000));
+  assert.ok(line(8000).includes('⚠ 1 file can\'t be read (3/3)'), line(8000));
   assert.ok(line(12000).includes('(1/3)'));
   for (const wall of [0, 4000, 8000]) assert.ok(!line(wall).includes('no hooks'), 'information takes no turn from a fault (D135)');
 });
@@ -1204,7 +1204,7 @@ const spoolOf = (home: string, ...lines: (object | string)[]) => {
   return path;
 };
 const sec = (s: number) => Date.UTC(2026, 10, 7, 0, 0, s) / 1000;
-const hooksAre = (state: 'none' | 'ok' | 'dead' | 'drift' | 'outdated' | 'refused') => ({ state: () => state });
+const hooksAre = (state: 'none' | 'ok' | 'dead' | 'drift' | 'outdated' | 'refused' | 'unreadable') => ({ state: () => state });
 const settle = (f: Follower) => {
   for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
 };
@@ -1255,7 +1255,7 @@ test('a spool line that is not what the hook writes is skipped and counted, neve
   settle(f);
   const rows = f.draw({ cols: 120, rows: 10 }, Date.UTC(2026, 10, 7, 0, 0, 9));
   assert.ok(!rows.some((r) => /blocked/i.test(r)), rows.join('\n'));
-  assert.ok(f.notices(0, 0).some((n) => n.text === '7 records skipped'), JSON.stringify(f.notices(0, 0)));
+  assert.ok(f.notices(0, 0).some((n) => n.text === '7 transcript lines skipped'), JSON.stringify(f.notices(0, 0)));
 });
 
 test('the hook state speaks: none and dead say no hooks; drift is a fault that outranks the guess', () => {
@@ -1263,8 +1263,9 @@ test('the hook state speaks: none and dead say no hooks; drift is a fault that o
     ['none', false, 'no hooks'],
     ['dead', false, 'no hooks'],
     ['ok', true, undefined],
-    ['drift', true, 'hooks changed since install'],
+    ['drift', true, 'hooks changed since install · run agent-pane hooks install'],
     ['outdated', true, 'hooks outdated: run agent-pane hooks install'],
+    ['unreadable', false, "hooks unknown: can't read Claude Code's settings.json"],
     ['refused', false, 'hooks refused: code changed · agent-pane hooks install says more'],
   ] as const) {
     const f = follower(session(), { hooks: hooksAre(state) });
@@ -1277,6 +1278,22 @@ test('the hook state speaks: none and dead say no hooks; drift is a fault that o
   settle(f);
   const line = f.draw({ cols: 120, rows: 3 }, 0)[0] ?? '';
   assert.ok(line.includes('⚠ hooks changed since install'), line);
+});
+
+test('PC-7: a follower whose agents’ files are gone says so in the empty view, from what its reader saw', () => {
+  const home = session();
+  const main = join(home, 'projects', '-w', `${SID}.jsonl`);
+  const at = (second: number) => new Date(sec(second) * 1000).toISOString();
+  const base = { sessionId: SID, version: '2.1.316' };
+  writeFileSync(main, `${[
+    { ...base, type: 'assistant', uuid: 'pc7-a', timestamp: at(1), message: { role: 'assistant', content: [{ type: 'tool_use', id: 'pc7', name: 'Agent', input: {} }] } },
+    { ...base, type: 'user', uuid: 'pc7-b', timestamp: at(2), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'pc7', content: 'done' }] } },
+  ].map((line) => JSON.stringify(line)).join('\n')}\n`);
+  rmSync(agentFile(home));
+  const f = follower(home);
+  settle(f);
+  const rows = f.draw({ cols: 120, rows: 5 }, 0).map((row) => row.trim());
+  assert.ok(rows.includes("subagents ran, but their files can't be found"), rows.join('\n'));
 });
 
 test('while replaying, a spool line moves now, but never past the spool file own time (D111)', () => {
@@ -1715,14 +1732,14 @@ test("a bound theme's captions replace the plain ones where a tier carries voice
 
 test('a theme bound to another name changes nothing, and a skipped theme is on the view line', () => {
   const other = { ...scoutTheme, agent: { name: 'not-scout' } };
-  const notice = { kind: 'theme', text: 'theme skipped: x.theme.json (symlink)' };
+  const notice = { kind: 'theme', text: 'theme not used: x.theme.json (symlink)' };
   const f = follower(session(), { themes: [{ source: 'user', theme: other }], themeNotices: [notice] });
   for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
   const rows = f.draw({ cols: 120, rows: 24 }, Date.UTC(2026, 10, 7, 0, 0, 3));
   assert.ok(!rows.join('\n').includes('Scout Prime'));
   assert.ok(f.notices(0, 0).some((n) => n.text === notice.text));
   // The only fault, so it takes the slot with ⚠.
-  assert.ok(rows[0]?.includes('⚠ theme skipped: x.theme.json (symlink)'), rows[0]);
+  assert.ok(rows[0]?.includes('⚠ theme not used: x.theme.json (symlink)'), rows[0]);
 });
 
 const NOTICE = / hooks failed to record (\d+[smh]) ago: a BLOCKED or the end may be missing$/;
@@ -2358,12 +2375,12 @@ test('D314: an npx copy is not offered h, and the line says a global install is 
 });
 
 test('D314: a refused h says so on the line and keeps hooks install\'s words for after; a throw is a refusal, not an end', () => {
-  const o = offered('none', () => ({ ok: false, text: 'not installed: the install path holds a shell metacharacter' }));
+  const o = offered('none', () => ({ ok: false, text: 'not installed: the install path has a character that is not safe in a hook command' }));
   const f = follower(session(), { hooks: o.hooks, hookOffer: o.offer });
   f.step();
   f.press('hooks');
   assert.deepEqual(hookTexts(f), ['hooks not installed: the reason prints when you quit']);
-  assert.equal(f.installRefused, 'not installed: the install path holds a shell metacharacter');
+  assert.equal(f.installRefused, 'not installed: the install path has a character that is not safe in a hook command');
   // Pressed again, it tries again: the cause may have been fixed meanwhile.
   f.press('hooks');
   assert.equal(o.installs(), 2);
@@ -2373,7 +2390,7 @@ test('D314: a refused h says so on the line and keeps hooks install\'s words for
   const g = follower(session(), { hooks: boom.hooks, hookOffer: boom.offer });
   g.step();
   assert.doesNotThrow(() => g.press('hooks'));
-  assert.match(g.installRefused ?? '', /^hooks not changed: a file this needs could not be read or written/);
+  assert.match(g.installRefused ?? '', /^hooks not changed: a file could not be read or written\. Check that/);
   assert.doesNotMatch(g.installRefused ?? '', /secret/, 'the path is not echoed');
   // A later h that works clears it.
   let fail = true;

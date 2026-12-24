@@ -298,22 +298,24 @@ export class Ingest {
   notices(nowMs: number): Notice[] {
     const { stopped, lost, version } = this.gate;
     const notices: Notice[] = [];
+    // What is missing and what to do come first, since a narrow line cuts the end; the version and the field are for
+    // whoever fixes it (PC-7).
     const source = (what: string, field?: string) =>
       notices.push({
         kind: 'source',
-        text: `${what} unavailable for Claude Code ${version}${field === undefined ? '' : ` (${field})`}`,
+        text: `can't ${what} · agent-pane may need an update (${version === 'unknown' ? 'version unknown' : version}${field === undefined ? '' : ` ${field}`})`,
       });
-    if (lost !== undefined || stopped.has('lines')) source('transcript lines', stopped.get('lines') ?? lost);
-    if (stopped.has('tokens')) source('token meter', stopped.get('tokens'));
-    if (stopped.has('tools')) source('tool calls', stopped.get('tools'));
-    if (stopped.has('names')) source('agent names', stopped.get('names'));
-    if (!this.mainGone && this.agentCallsMade > 0 && this.agentFiles === 0) source('agent files');
+    if (lost !== undefined || stopped.has('lines')) source('read transcript lines', stopped.get('lines') ?? lost);
+    if (stopped.has('tokens')) source('read token counts', stopped.get('tokens'));
+    if (stopped.has('tools')) source('read tool calls', stopped.get('tools'));
+    if (stopped.has('names')) source('read agent names', stopped.get('names'));
+    if (this.agentsUnfound) source('find subagent files');
     const skipped = [...this.skippedLines.values()].reduce((sum, n) => sum + n, 0);
-    if (skipped > 0) notices.push({ kind: 'skipped', text: `${skipped} records skipped` });
+    if (skipped > 0) notices.push({ kind: 'skipped', text: `${skipped} transcript line${skipped === 1 ? '' : 's'} skipped` });
     const blocks = this.lostBlockText();
     if (blocks !== undefined) notices.push({ kind: 'skipped', text: blocks });
-    if (this.refused > 0) notices.push({ kind: 'file', text: `${this.refused} files refused` });
-    if (this.mainGone) notices.push({ kind: 'session', text: 'no session found' });
+    if (this.refused > 0) notices.push({ kind: 'file', text: `${this.refused} file${this.refused === 1 ? '' : 's'} can't be read` });
+    if (this.mainGone) notices.push({ kind: 'session', text: 'transcript gone · showing what was read' });
     return notices;
   }
 
@@ -329,6 +331,11 @@ export class Ingest {
     if (ranked.length > 3) named.push(`${ranked.length - 3} more kinds`);
     const total = ranked.reduce((sum, [, n]) => sum + n, 0);
     return `${total} tool blocks lost: ${named.join(', ')}`;
+  }
+
+  /** An agent ran and no file of any is there: the session has subagents, and none can be shown. */
+  get agentsUnfound(): boolean {
+    return !this.mainGone && this.agentCallsMade > 0 && this.agentFiles === 0;
   }
 
   /** Files that can't be read right now: a bad name, a link, a FIFO. Names stay in here, unprintable. */

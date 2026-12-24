@@ -220,7 +220,7 @@ what the pane shows, never what the session does.
 | `⏎` | enter the session; on the headless row or the fold, open or shut it |
 | `esc` | inside a session, with no pane or key open: back to the list |
 | `?` | what every mark and word on the list means; the next key but `h` puts it away, and `q` still quits |
-| `h` | with `hooks: off · h installs them` or `new version · h re-pins hooks` in the header: install or re-pin the hooks (see [Hooks](#hooks)) |
+| `h` | with `hooks: off · h installs them` or `version changed · h re-pins hooks` in the header: install or re-pin the hooks (see [Hooks](#hooks)) |
 | `q`, ctrl-c | quit |
 
 **What waits on you.** `WAITING ON YOU` holds the sessions asking and those whose turn it is; with
@@ -518,15 +518,18 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `n themes overridden` | see [Themes](#themes) |
 | `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
 | `⚠ hooks refused: code changed · agent-pane hooks install says more` | the package no longer matches what install pinned, and its version did not change, so the hooks do nothing and no re-pin is offered: find out what changed it (see [Upgrade](#upgrade)) |
-| `⚠ hooks changed since install` | `node`'s digest, owner or mode moved, or a file the check reads is not a plain file. The hooks still run that `node` on every prompt until you act: after `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
+| `⚠ hooks changed since install · run agent-pane hooks install` | `node`'s digest, owner or mode moved, or a file the entry names is not a plain file. The hooks still run that `node` on every prompt until you act: after `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
+| `⚠ hooks unknown: can't read Claude Code's settings.json` | the file is there and can't be read, or is not a plain file, so whether the hooks are installed is not known. Check that it is a file you can read |
 | `⚠ hooks silent: a prompt wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
 | `⚠ hooks failed to record 3m ago: a BLOCKED or the end may be missing` | a hook could not write a line it was due, this long ago (see [Hooks](#hooks)). This session's failures show whatever their age; one that named no session shows only when newer than the view |
-| `newest session here · --session picks another`, `session env ignored` | see [Which session](#which-session) |
+| `⚠ can't read token counts · agent-pane may need an update (…)`, the same for transcript lines, tool calls, agent names and subagent files | Claude Code's transcript format changed under this version of the pane. What it can't read is left out, and the rest still shows. In brackets, for a bug report: the Claude Code version and the field |
+| `⚠ theme not used: <file> (<rule>) · agent-pane validate says more` | a theme file did not load, so its agent draws as the pane's own. The dashboard's header says it too (see [Themes](#themes)) |
+| `newest session here · --session picks another`, `⚠ may be the wrong session · --session picks another` | see [Which session](#which-session) |
 
 ### Which session
 
 - Entered from the dashboard, the view is bound to the row you entered, so neither
-  `newest session here` nor `session env ignored` shows there.
+  `newest session here` nor `may be the wrong session` shows there.
 - `--session <id>` wins.
 - Started from inside a session, `follow` binds to it by the `CLAUDE_CODE_SESSION_ID` that Claude
   Code sets in every process it starts. The variable is undocumented, so a test checks it, but only
@@ -535,7 +538,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 - The variable also lives on in anything that outlasts the session, such as a tmux or screen server
   started inside one, and every pane opened there later carries it. So it counts only when a
   `claude` process is among the follower's ancestors, and a detached server isn't one. Otherwise it
-  is ignored and the view line says `session env ignored`. A tmux split takes the server's
+  is ignored, `follow` guesses, and the view line says `may be the wrong session · --session picks another`. A tmux split takes the server's
   environment, not the caller's, so in a split `follow` guesses.
 - Started anywhere else, `follow` binds to the newest session launched from this folder. That is
   wrong under worktrees and with two sessions in one folder, so the view line says

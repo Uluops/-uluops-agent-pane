@@ -41,7 +41,7 @@ test('a symlinked theme is refused and a notice names it (U18 exit)', () => {
   const got = user(dir);
   assert.deepEqual(got.themes, []);
   assert.equal(rule(got.skipped, 'linked.theme.json'), 'symlink');
-  assert.deepEqual(themeNotices(got.skipped), [{ kind: 'theme', text: 'theme skipped: linked.theme.json (symlink)' }]);
+  assert.deepEqual(themeNotices(got.skipped), [{ kind: 'theme', text: 'theme not used: linked.theme.json (symlink) · agent-pane validate says more' }]);
 });
 
 test('a folder reached through a link loads once the caller resolves it (D91)', () => {
@@ -120,7 +120,7 @@ test('past three skipped, the rest share one notice', () => {
   assert.equal(themeNotices(skip(3)).length, 3);
   assert.deepEqual(
     themeNotices(skip(5)).map((n) => n.text),
-    ['theme skipped: f0.theme.json (symlink)', 'theme skipped: f1.theme.json (symlink)', '3 more themes skipped'],
+    ['theme not used: f0.theme.json (symlink) · agent-pane validate says more', 'theme not used: f1.theme.json (symlink) · agent-pane validate says more', '3 more themes not used'],
   );
   assert.deepEqual(themeNotices([]), []);
 });
@@ -232,8 +232,8 @@ test('every source\'s skips are named and its overrides counted together, skips 
   const mine = { themes: [], skipped: [{ file: 'x.theme.json', raw: 'x.theme.json', rule: 'symlink' as const }], overridden: [pair], dropped: [] };
   const pkg = { themes: [], skipped: [{ file: 'y.theme.json', raw: 'y.theme.json', rule: 'not JSON' as const }], overridden: [pair], dropped: [] };
   assert.deepEqual(noticesOf([mine, pkg]).map((n) => [n.kind, n.text]), [
-    ['theme', 'theme skipped: x.theme.json (symlink)'],
-    ['theme', 'theme skipped: y.theme.json (not JSON)'],
+    ['theme', 'theme not used: x.theme.json (symlink) · agent-pane validate says more'],
+    ['theme', 'theme not used: y.theme.json (not JSON) · agent-pane validate says more'],
     ['overridden', '2 themes overridden'],
   ]);
   assert.deepEqual(noticesOf([]), []);
@@ -258,7 +258,7 @@ test('a folder that is there but cannot be listed says so, as a fault ahead of t
   assert.deepEqual(noticesOf([{ themes: [], skipped: [skip], overridden: [], dropped: [] }, user(asFile), loadThemes(asFile, { source: 'shipped' })]).map((n) => [n.kind, n.text]), [
     ['theme', "your themes folder can't be read"],
     ['theme', "the package's themes folder can't be read"],
-    ['theme', 'theme skipped: x.theme.json (symlink)'],
+    ['theme', 'theme not used: x.theme.json (symlink) · agent-pane validate says more'],
   ]);
 });
 

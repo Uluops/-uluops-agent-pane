@@ -46,13 +46,13 @@ export type Refusal =
 export const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   invalid_id: 'a session id, or a prefix of one, is 8 to 64 letters, digits, _ or -; `agent-pane sessions` lists them',
   invalid_path: 'the engine named a path that is not a session transcript',
-  outside_root: 'the session folder resolves outside the projects root',
+  outside_root: "this folder's sessions are behind a link that leaves Claude Code's projects folder, so they are not read",
   not_a_file: 'the session transcript is not a regular file',
   not_found: 'no session matches that id; `agent-pane sessions` lists them',
   ambiguous: 'more than one session matches that prefix; give more of it',
   no_session: 'no Claude Code session for this folder; start one here, or run agent-pane to see recent sessions',
   engine_invalid: 'CLAUDE_CODE_SESSION_ID is not a session id; pass --session <id>',
-  engine_not_found: 'the session this was started from has no transcript yet; pass --session <id>',
+  engine_not_found: 'this session has no messages yet; send one, then try again, or pass --session <id>',
 };
 
 export type BindResult = (
@@ -152,8 +152,9 @@ export function bind({ roots, cwd, session, engineSession, engineVouched, transc
   return engine ? { ...rest, engineIgnored: true } : rest;
 }
 
-/** D146: why the session variable didn't bind. A `bind` notice, so it ranks with the guess it leaves. */
-export const ENGINE_IGNORED: Notice = { kind: 'bind', text: 'session env ignored: not started by that session' };
+/** D146: the session variable didn't bind. It says what that means, not the variable's name (PC-7), and fits 80 columns.
+ *  A `bind` notice, a fault: unlike a plain guess, something here named another session. */
+export const ENGINE_IGNORED: Notice = { kind: 'bind', text: 'may be the wrong session · --session picks another' };
 
 /** The session was picked, not named (D114). Information, not a fault (Alex 2026-12-23, D345): a plain `follow` is a
  *  guess every time, so a ⚠ here meant nothing, and its slug took the line from the hooks offer. The label beside the

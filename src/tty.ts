@@ -7,6 +7,7 @@ import { age } from './apply_layout.js';
 import { ARCHETYPES } from './archetypes.js';
 import type { Notice } from './binding.js';
 import { clockForms } from './clock.js';
+import { HOOKS_IO_FAILED } from './command.js';
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
 import { atEnd, derive, finished, mainActivityAt, mainBlock } from './derive.js';
@@ -43,7 +44,9 @@ export { ARCHETYPES } from './archetypes.js';
 /** Short, so the counts and `+n off screen` still fit beside it at 80 columns (D132). */
 const NO_HOOKS: ViewNotice = { kind: 'hooks', text: 'no hooks' };
 /** D112: the bytes a hook runs are not the ones install checked. A fault: it runs outside the sandbox. */
-const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed since install' };
+const HOOK_DRIFT: ViewNotice = { kind: 'drift', text: 'hooks changed since install · run agent-pane hooks install' };
+/** `settings.json` can't be read, so nothing is known of the hooks (PC-7): it read as drift, on installs that never had any. */
+const HOOK_UNREADABLE: ViewNotice = { kind: 'drift', text: "hooks unknown: can't read Claude Code's settings.json" };
 /** D150, D151: the package's pin no longer matches, so the entry doesn't run. A fault: `BLOCKED` is lost. */
 const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code changed · agent-pane hooks install says more' };
 /** D151: a person answered a prompt and the spool holds none for it. A fault, like refused: a `BLOCKED` can be lost. */
@@ -186,7 +189,7 @@ export class Surround {
     try {
       done = offer.install();
     } catch {
-      done = { ok: false, text: 'hooks not changed: a file this needs could not be read or written; run agent-pane hooks install to see it fail in full' };
+      done = { ok: false, text: HOOKS_IO_FAILED };
     }
     // Read as a new state, so a re-pin that left the entries `refused` checks its upgrade again. Then the outcome,
     // after the read, which would drop a refusal if the hooks run.
@@ -297,6 +300,7 @@ export function machineNotices(surround: Surround, wallMs: number): ViewNotice[]
   const failedAt = machine !== undefined && machine >= surround.openedAt ? machine : undefined;
   return [
     ...(state === 'drift' ? [HOOK_DRIFT] : []),
+    ...(state === 'unreadable' ? [HOOK_UNREADABLE] : []),
     ...surround.refusedNotices(),
     ...(state === 'outdated' ? [HOOK_OUTDATED] : []),
     ...(failedAt === undefined ? [] : [hookFailed(age(Math.max(0, Math.floor((wallMs - failedAt) / 1000))) ?? '0s')]),
@@ -446,6 +450,7 @@ export class Follower implements View {
       // Information, not a fault. Shown whenever no signature is installed, with or without an agent
       // (D151): the hooks speak for the main thread too, since D147.
       ...(hookState === 'drift' ? [HOOK_DRIFT] : []),
+      ...(hookState === 'unreadable' ? [HOOK_UNREADABLE] : []),
       ...this.surround.refusedNotices(),
       ...(hookState === 'outdated' ? [HOOK_OUTDATED] : []),
       // A signature proves an install, not a running hook: the person's own answers are the witness (D151).
@@ -461,7 +466,7 @@ export class Follower implements View {
     const now = pipeline.now(wallMs);
     const since = mainBlock(pipeline.mainThread);
     const mainBlocked = since === null ? null : age(Math.max(0, Math.floor((now - since) / 1000)));
-    const status = { session: pipeline.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, mainActive: mainActivityAt(pipeline.mainThread), clock: clockForms(now) };
+    const status = { session: pipeline.binding.sessionId, label: this.label, replaying: this.replaying, notices: this.notices(now, wallMs), turn: Math.floor(wallMs / TURN_MS), mainBlocked, mainActive: mainActivityAt(pipeline.mainThread), agentsUnfound: pipeline.agentsUnfound, clock: clockForms(now) };
     const context = this.context?.(wallMs);
     const told = context === undefined ? status : { ...status, elsewhere: context.elsewhere, title: context.title, known: context.known };
     this.last = frame(pipeline.facts, this.health(), now, viewport, this.ui, told, this.looks, this.bodies(now));

@@ -172,10 +172,14 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
     lines.push(...paletteLines(checked.theme));
     lines.push(bindLine(checked.theme));
   }
+  /** The theme is valid and its folder's rules keep it out: the first line can't say `loads` over that (PC-7). */
+  const keptOut = () => {
+    if (loads) lines[0] = `${name}: valid, but not loaded`;
+  };
   // A file that doesn't load says so on its first line.
   const verdict = loads ? {} : { reason: lines[0] as string };
   if (source === undefined) {
-    lines.push('not in a folder follow reads; checked alone');
+    lines.push('not in ~/.uluops/panes, so it is checked but not used');
     return { loads, lines, checked, ...verdict };
   }
   const where = FOLDER_WORDS[source];
@@ -183,7 +187,8 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
   const folder = source === 'user' ? folders.user : folders.shipped;
   const listed = listedName(folder, raw, path);
   if (!listed.endsWith(SUFFIX)) {
-    const line = `in ${where}, but only *${SUFFIX} files load there`;
+    const line = `in ${where}, but only *${SUFFIX} files load there; rename it to end in ${SUFFIX}`;
+    keptOut();
     lines.push(line);
     return { loads: false, lines, checked, reason: loads ? `${name}: ${line}` : (lines[0] as string) };
   }
@@ -192,6 +197,7 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
   // file without the suffix doesn't load however valid. The file was still checked, above.
   if (load.unreadable !== undefined) {
     const line = `in ${where}, which can't be read, so follow loads nothing from it`;
+    keptOut();
     lines.push(line);
     return { loads: false, lines, checked, reason: loads ? `${name}: ${line}` : (lines[0] as string) };
   }
@@ -199,6 +205,7 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
   // Matched on the names as listed: two names can clean to one string, and only one of them is this file.
   const capped = load.skipped.find((skip) => skip.raw === listed && skip.rule === 'over 64 files');
   if (capped !== undefined) {
+    keptOut();
     lines.push('  not loaded: past the first 64 files in name order');
     return { loads: false, lines, checked, reason: `${name}: not loaded, past the first 64 files in name order` };
   }
@@ -208,6 +215,14 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
     if (rawBy === listed) lines.push(`  overrides ${file}`);
   }
   return { loads, lines, checked, ...verdict };
+}
+
+/** What `preview` says when it won't draw: why, and `validate` only when that would say more (PC-7: a missing file was sent
+ *  there to be told it is missing). */
+export function previewRefused(report: CheckReport): string {
+  const { checked, reason = 'that theme does not load' } = report;
+  const more = checked !== undefined && 'rule' in checked && (checked.detail !== undefined || checked.problems.length > 0);
+  return more ? `${reason}; agent-pane validate says why` : reason;
 }
 
 /** D170: the theme `preview` may draw, or undefined. What wouldn't load isn't previewed, for any reason

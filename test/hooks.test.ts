@@ -668,7 +668,7 @@ test('install re-pins a new build, keeping the spools; code changed under an unc
   appendFileSync(spoolJs, '\n// changed without a release\n');
   const refused = w.run(['hooks', 'install']);
   assert.equal(refused.status, 2);
-  assert.match(refused.stderr, /the hook's code changed but its version and build stamp didn't, so this is not a new build; look at what changed it\. To pin it anyway, run `agent-pane hooks uninstall` \(it deletes every spool\), then `agent-pane hooks install`/);
+  assert.match(refused.stderr, /the installed code was changed after hooks were installed, and it is not a new version\. If you didn't change it, reinstall: npm install -g @uluops\/agent-pane\. If you did, run agent-pane hooks uninstall \(this also deletes recorded hook data\), then agent-pane hooks install/);
   assert.equal(readFileSync(w.settings, 'utf8'), installed, 'nothing was written');
   // A new build of the same 0.0.0: a new stamp, so a new version. Install re-pins it, no uninstall, and the
   // spool stays (control: on bc7f159's versionOf, which read package.json alone, this was refused).
@@ -785,7 +785,7 @@ test('hookOffer, on a real global install: h installs; after a new build it name
   assert.equal(offer.upgrade?.(), undefined);
   const refused = offer.install();
   assert.equal(refused.ok, false);
-  assert.match(refused.ok ? '' : refused.text, /^not installed: the hook's code changed but its version and build stamp didn't/);
+  assert.match(refused.ok ? '' : refused.text, /^not installed: the installed code was changed after hooks were installed/);
 });
 
 test('hookOffer: an npx-style copy is told to install globally; another install\'s entries are no upgrade; a group-writable build gets the alarm with its reason and no offer (D314, run #46)', () => {
@@ -1317,11 +1317,11 @@ function stateWithin(settings: string, ms = 3000): { state: string | null; timed
   return { state: r.status === 0 ? r.stdout : null, timedOut: r.error !== undefined };
 }
 
-test('a FIFO at the settings path is drift, and answers at once', () => {
+test('a FIFO at the settings path is unreadable, not drift, and answers at once (PC-7)', () => {
   const root = tmp('fifo');
   const settings = join(root, 'settings.json');
   execFileSync('mkfifo', [settings]);
-  assert.deepEqual(stateWithin(settings), { state: 'drift', timedOut: false });
+  assert.deepEqual(stateWithin(settings), { state: 'unreadable', timedOut: false });
 });
 
 test('a FIFO at the recorded node path, or the recorded script, is drift, and answers at once', () => {
@@ -1501,33 +1501,45 @@ test('hooks install into a missing config folder exits 2 with fixed text: no sta
 
 /**
  * The built CLI in a folder of its own, with one module taken out: an import that fails is a rejection.
- * It runs with a temp HOME, so nothing reaches the real one.
+ * It runs with a temp HOME, so nothing reaches the real one. `instead` puts other code in the module's place.
  */
-function brokenCli(without: string, home: string = tmp('broken-home')) {
+function brokenCli(without: string, home: string = tmp('broken-home'), instead?: string) {
   const root = tmp('broken');
   mkdirSync(join(root, 'dist'));
   cpSync(join(BUILT, 'dist'), join(root, 'dist'), { recursive: true });
   copyFileSync(join(BUILT, 'package.json'), join(root, 'package.json'));
   withTheme(root);
   unlinkSync(join(root, 'dist', without));
+  if (instead !== undefined) writeFileSync(join(root, 'dist', without), instead);
   return (...args: string[]) => spawnSync(process.execPath, [join(root, 'dist', 'cli.js'), ...args], { encoding: 'utf8', input: '{}', env: { PATH: '/usr/bin:/bin', HOME: home } });
 }
 
+/** A module that throws as it loads: over the cap, with a control byte, and on two lines. */
+const THROWS = "throw new Error('went wrong ' + 'x'.repeat(900) + '\\u001b[31m\\nsecond line');\n";
+
+test('PC-7: a module missing from the package says to reinstall, and nothing of the path', () => {
+  const again = 'this install is missing files; run npm install -g @uluops/agent-pane again\n';
+  const r = brokenCli('sessions.js')('sessions');
+  assert.deepEqual([r.status, r.stderr], [1, `agent-pane: ${again}`]);
+  const hooks = brokenCli('install.js')('hooks', 'install');
+  assert.deepEqual([hooks.status, hooks.stderr], [2, `agent-pane: hooks not changed: ${again}`]);
+});
+
 test('a hooks error that is not file I/O shows its cause: one cleaned, capped line, exit 2 (tracker run #21)', () => {
-  const r = brokenCli('install.js')('hooks', 'install');
+  const r = brokenCli('install.js', undefined, THROWS)('hooks', 'install');
   assert.equal(r.status, 2, r.stderr);
-  assert.match(r.stderr, /^agent-pane: hooks not changed: [^\n]*install\.js[^\n]*\n$/, r.stderr);
+  assert.match(r.stderr, /^agent-pane: hooks not changed: internal error: Error: went wrong x+[^\n]*\n$/, r.stderr);
   assert.ok(!r.stderr.includes('could not be read or written'), 'not the I/O text');
   assert.ok(!/\n\s+at /.test(r.stderr), 'no stack');
-  assert.ok(r.stderr.length <= 'agent-pane: hooks not changed: '.length + 400 + 1, `capped: ${r.stderr.length}`);
+  assert.ok(r.stderr.length <= 'agent-pane: hooks not changed: internal error: '.length + 400 + 1, `capped: ${r.stderr.length}`);
 });
 
 test('an internal failure ends as one capped, cleaned line and exit 1; a hook stays silent and exits 0', () => {
-  const sessions = brokenCli('sessions.js')('sessions');
+  const sessions = brokenCli('sessions.js', undefined, THROWS)('sessions');
   assert.equal(sessions.status, 1, sessions.stderr);
-  assert.match(sessions.stderr, /^agent-pane: failed: [^\n]+\n$/, 'one line');
+  assert.match(sessions.stderr, /^agent-pane: internal error: Error: went wrong x+[^\n]*\n$/, 'one line');
   assert.ok(!/\n\s+at /.test(sessions.stderr), 'no stack');
-  assert.ok(sessions.stderr.length <= 'agent-pane: failed: '.length + 400 + 1, `capped: ${sessions.stderr.length}`);
+  assert.ok(sessions.stderr.length <= 'agent-pane: internal error: '.length + 400 + 1, `capped: ${sessions.stderr.length}`);
   // With the spool module gone there is nowhere to leave a marker either: silent, and 1 (D216).
   const hook = brokenCli('spool.js')('hook');
   assert.deepEqual([hook.status, hook.stdout, hook.stderr], [1, '', ''], 'silent, and the status says nothing was left');
@@ -2068,7 +2080,7 @@ test('PC-5: a missing settings folder has its own words for the line; a folder t
   mkdirSync(shut, { mode: 0o500 });
   const r = w.run(['hooks', 'install'], w.home, { CLAUDE_CONFIG_DIR: shut });
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /^agent-pane: hooks not changed: a file this needs could not be read or written/);
+  assert.match(r.stderr, /^agent-pane: hooks not changed: a file could not be read or written/);
 });
 
 test('PC-5: hooks install says what is on now, not a warning', () => {

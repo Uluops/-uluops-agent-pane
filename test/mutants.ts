@@ -4921,7 +4921,7 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `the watch ignores a refused settings file`,
-    from: `    if (this.refused) return 'drift';
+    from: `    if (this.refused) return 'unreadable';
 `,
     to: ``,
   },
@@ -5575,9 +5575,11 @@ function count(value: number): string {
   { file: CHECK, name: `validate never says what a file overrides`, from: `    if (rawBy === listed) lines.push(\`  overrides \${file}\`);
 `, to: `` },
   { file: CHECK, name: `the 65th file loads in validate`, from: `return { loads: false, lines, checked, reason: \`\${name}: not loaded`, to: `return { loads: true, lines, checked, reason: \`\${name}: not loaded` },
-  { file: CHECK, name: `a file without the suffix loads in its folder`, from: `files load there\`;
+  { file: CHECK, name: `a file without the suffix loads in its folder`, from: `rename it to end in \${SUFFIX}\`;
+    keptOut();
     lines.push(line);
-    return { loads: false,`, to: `files load there\`;
+    return { loads: false,`, to: `rename it to end in \${SUFFIX}\`;
+    keptOut();
     lines.push(line);
     return { loads,` },
   { file: CHECK, name: `every problem is printed`, from: `checked.problems.slice(0, PROBLEMS_SHOWN)`, to: `checked.problems` },
@@ -5611,8 +5613,10 @@ function count(value: number): string {
   { file: CHECK, name: `a file goes by the name given`, from: `const listed = listedName(folder, raw, path);`, to: `const listed = raw;` },
   { file: CHECK, name: `the listed name is never looked for`, from: `return names.find((entry) => same(idOf(join(folder, entry)), self)) ?? raw;`, to: `return raw;` },
   { file: CHECK, name: `a file in an unlistable folder loads`, from: `so follow loads nothing from it\`;
+    keptOut();
     lines.push(line);
     return { loads: false,`, to: `so follow loads nothing from it\`;
+    keptOut();
     lines.push(line);
     return { loads,` },
   { file: INIT, name: `a failed write leaves its file`, from: `    unlinkSync(path);
@@ -7636,8 +7640,8 @@ function count(value: number): string {
   {
     file: TTY,
     name: `the live view carries no clock`,
-    from: `mainBlocked, mainActive: mainActivityAt(pipeline.mainThread), clock: clockForms(now) };`,
-    to: `mainBlocked, mainActive: mainActivityAt(pipeline.mainThread) };`,
+    from: `mainBlocked, mainActive: mainActivityAt(pipeline.mainThread), agentsUnfound: pipeline.agentsUnfound, clock: clockForms(now) };`,
+    to: `mainBlocked, mainActive: mainActivityAt(pipeline.mainThread), agentsUnfound: pipeline.agentsUnfound };`,
   },
   {
     file: 'src/clock.ts',
@@ -8002,7 +8006,7 @@ function count(value: number): string {
   { file: DERIVE, name: `the main thread's later work does not clear the session end (spec 6.2)`, from: `if (mainActive !== null && mainActive > ended.t) return null;`, to: `` },
   { file: DERIVE, name: `a main thread's work at the end clears it (spec 6.2)`, from: `if (mainActive !== null && mainActive > ended.t) return null;`, to: `if (mainActive !== null && mainActive >= ended.t) return null;` },
   { file: DERIVE, name: `a main call is no main activity (spec 6.2)`, from: `return [...ticks, ...calls.map((c) => c.t)].reduce`, to: `return [...ticks, ...calls.map(() => 0)].reduce` },
-  { file: TTY, name: `the view line is given no main activity (spec 6.2)`, from: `mainActive: mainActivityAt(pipeline.mainThread), clock`, to: `mainActive: null, clock` },
+  { file: TTY, name: `the view line is given no main activity (spec 6.2)`, from: `mainActive: mainActivityAt(pipeline.mainThread), agentsUnfound`, to: `mainActive: null, agentsUnfound` },
   { file: INGEST, name: `an agent's call times survive its file restarting (D291)`, from: `        this.callStart.delete(agent.id);\n`, to: `` },
   { file: INGEST, name: `the main's call times survive its transcript restarting (D291)`, from: `    this.callStart.delete(null);\n`, to: `` },
   { file: INGEST, name: `an agent's answer reads the main thread's call times (D291)`, from: `(this.callStart.get(who)?.get(a.call) ?? a.t)`, to: `(this.callStart.get(null)?.get(a.call) ?? a.t)` },  // DA-0 (DB-48): the header's title is bold, its count is attention, and no pane cell changes.
@@ -8579,6 +8583,21 @@ function count(value: number): string {
   { file: DASH, name: `PC-5: the dashboard never learns there are none`, from: `older: discovery.any ?? true`, to: `older: true` },
   { file: DASH, name: `PC-5: the empty list offers h whatever the hooks`, from: `offer: this.surround.offered }`, to: `offer: true }` },
   { file: FRAME, name: `PC-5: no subagents is said while replaying`, from: `if (facts.instances.size === 0 && !status.replaying) {`, to: `if (facts.instances.size === 0) {` },
-  { file: FRAME, name: `PC-5: an ended session is still waiting for subagents`, from: `noAgents(gone !== null, viewport.cols - 2)`, to: `noAgents(false, viewport.cols - 2)` },
+  { file: FRAME, name: `PC-5: an ended session is still waiting for subagents`, from: `noAgents(gone !== null, status`, to: `noAgents(false, status` },
   { file: FRAME, name: `PC-5: the long form is cut where the short one fits`, from: `return cells(long) <= room ? long :`, to: `return cells(long) <= room + 200 ? long :` },
+  // PC-7 (Alex 2026-12-23): what a fault says, and theme faults on the dashboard.
+  { file: INSTALL, name: `PC-7: an unreadable settings file is drift`, from: `if (this.refused) return 'unreadable';`, to: `if (this.refused) return 'drift';` },
+  { file: TTY, name: `PC-7: the dashboard is silent on unreadable settings`, from: `    ...(state === 'unreadable' ? [HOOK_UNREADABLE] : []),`, to: `` },
+  { file: TTY, name: `PC-7: follow is silent on unreadable settings`, from: `      ...(hookState === 'unreadable' ? [HOOK_UNREADABLE] : []),`, to: `` },
+  { file: TTY, name: `PC-7: the frame never learns agent files are missing`, from: `agentsUnfound: pipeline.agentsUnfound`, to: `agentsUnfound: false` },
+  { file: FRAME, name: `PC-7: missing agent files read as no subagents yet`, from: `unfound ? NO_AGENTS.unfound : ended`, to: `ended` },
+  { file: DASH, name: `PC-7: the header leaves out theme faults`, from: `...(this.options.themeNotices ?? []).filter(({ kind }) => kind === 'theme')`, to: `` },
+  { file: DASH, name: `PC-7: the header takes every theme notice`, from: `.filter(({ kind }) => kind === 'theme')`, to: `` },
+  { file: CHECK, name: `PC-7: a theme kept out still says loads`, from: `    if (loads) lines[0] = \`\${name}: valid, but not loaded\`;`, to: `` },
+  { file: CHECK, name: `PC-7: a theme that is not valid is called valid`, from: `    if (loads) lines[0] = \`\${name}: valid`, to: `    lines[0] = \`\${name}: valid` },
+  { file: CHECK, name: `PC-7: preview always points at validate`, from: `return more ? \`\${reason}; agent-pane`, to: `return true ? \`\${reason}; agent-pane` },
+  { file: CHECK, name: `PC-7: preview never points at validate`, from: `return more ? \`\${reason}; agent-pane`, to: `return false ? \`\${reason}; agent-pane` },
+  { file: 'src/cli.ts', name: `PC-7: a missing module is an internal error`, from: `=== 'ERR_MODULE_NOT_FOUND'`, to: `=== 'NEVER'` },
+  { file: INGEST, name: `PC-7: one skipped line is plural`, from: `transcript line\${skipped === 1 ? '' : 's'} skipped`, to: `transcript lines skipped` },
+  { file: INGEST, name: `PC-7: one refused file is plural`, from: `file\${this.refused === 1 ? '' : 's'} can't`, to: `files can't` },
 ];

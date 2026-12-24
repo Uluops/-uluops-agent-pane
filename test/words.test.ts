@@ -77,7 +77,7 @@ test('d8: a refused field is dropped, the theme loads, and the view line, valida
   const view = { session: 'abcdef12', label: '', running: 1, finished: 0, hidden: 0, replaying: false };
   const line = viewLine({ ...view, notices }, 120);
   assert.ok(line.includes('theme field dropped: socrates.theme.json voice.labels.findings (pane word)') && !line.includes('⚠'), line);
-  assert.ok(!viewLine({ ...view, notices: [...notices, { kind: 'theme', text: 'theme skipped: x (schema)' }] }, 120).includes('dropped'));
+  assert.ok(!viewLine({ ...view, notices: [...notices, { kind: 'theme', text: 'theme not used: x (schema)' }] }, 120).includes('dropped'));
   // validate: loads, then the field, its entry and the rule; `loads` is what sets the exit code to 0.
   const report = checkTheme(join(dir, 'socrates.theme.json'), { user: join(dir, 'elsewhere'), shipped: join(dir, 'also'), uid });
   assert.equal(report.loads, true);

@@ -127,6 +127,11 @@ export class Pipeline {
     return this.ingest.health;
   }
 
+  /** An agent ran and no file of any is there (`Ingest.agentsUnfound`). */
+  get agentsUnfound(): boolean {
+    return this.ingest.agentsUnfound;
+  }
+
   /** The reader's own notices, unordered. */
   notices(nowMs: number): Notice[] {
     return this.ingest.notices(nowMs);

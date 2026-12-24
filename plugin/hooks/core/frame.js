@@ -34,10 +34,11 @@ export function lookOf(theme) {
 /** What a session with no subagents says, by whether it has ended; the short form where the long one would be cut. */
 export const NO_AGENTS = {
     live: ['no subagents yet · each gets a pane here when the session starts one', 'no subagents yet'],
+    unfound: ["subagents ran, but their files can't be found", 'subagent files not found'],
     ended: ['no subagents: this session started none', 'no subagents'],
 };
-function noAgents(ended, room) {
-    const [long, short] = ended ? NO_AGENTS.ended : NO_AGENTS.live;
+function noAgents(ended, unfound, room) {
+    const [long, short] = unfound ? NO_AGENTS.unfound : ended ? NO_AGENTS.ended : NO_AGENTS.live;
     return cells(long) <= room ? long : fit(short, Math.max(0, room));
 }
 /** The strips' key parts merged by glyph, so each glyph appears once whichever panes drew it (D214); a
@@ -213,7 +214,7 @@ bodies = new Map()) {
     const gone = standingEnd(facts, status.mainActive ?? null);
     // No subagents, read to the end: say so, or the screen is blank under its line (PC-5).
     if (facts.instances.size === 0 && !status.replaying) {
-        const text = noAgents(gone !== null, viewport.cols - 2);
+        const text = noAgents(gone !== null, status.agentsUnfound === true, viewport.cols - 2);
         if (viewport.rows > 1)
             placed.push({ id: '', tier: 'empty', x: 0, y: viewport.rows > 3 ? 1 : 0, w: viewport.cols, h: 1, lines: [text] });
     }

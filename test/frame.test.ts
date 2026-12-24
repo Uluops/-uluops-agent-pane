@@ -46,7 +46,7 @@ test('the view line counts running and finished by the stop rule', () => {
 });
 
 test('notices reach the view line, and a standing session end speaks for itself', () => {
-  assert.ok(draw({ cols: 120, rows: 30 }, { notices: [{ kind: 'skipped', text: '3 records skipped' }] }).rows[0]?.includes('⚠ 3 records skipped'));
+  assert.ok(draw({ cols: 120, rows: 30 }, { notices: [{ kind: 'skipped', text: '3 transcript lines skipped' }] }).rows[0]?.includes('⚠ 3 transcript lines skipped'));
   const ended: Facts = { ...facts, ends: [{ t: end + 1, reason: 'exit' }] };
   assert.ok(draw({ cols: 120, rows: 30 }, {}, ended).rows[0]?.includes('session ended: exit'));
   assert.ok(draw({ cols: 120, rows: 30 }, { replaying: true }).rows[0]?.includes('catching up'));
@@ -71,6 +71,10 @@ test('PC-5: a session with no subagents says so under its line; the screen used 
   assert.deepEqual(said({ cols: 80, rows: 24 }, {}, { ...NO_FACTS, ends: [{ t: end + 1, reason: 'exit' }] }), ['no subagents: this session started none'], 'an ended one starts no more');
   assert.deepEqual(said({ cols: 80, rows: 24 }, { replaying: true }), [], 'not while catching up: they may be further on');
   assert.ok(!draw().rows.some((row) => row.includes('no subagents')), 'nor with agents');
+  // PC-7: some ran, and their files are missing: `no subagents yet` under that fault was untrue.
+  assert.deepEqual(said({ cols: 80, rows: 24 }, { agentsUnfound: true }), ["subagents ran, but their files can't be found"]);
+  assert.deepEqual(said({ cols: 40, rows: 24 }, { agentsUnfound: true }), ['subagent files not found']);
+  assert.deepEqual(said({ cols: 80, rows: 24 }, { agentsUnfound: true }, { ...NO_FACTS, ends: [{ t: end + 1, reason: 'exit' }] }), ["subagents ran, but their files can't be found"], 'ended or not');
 });
 
 const renamed = (names: (id: string, n: number) => string): Facts => ({

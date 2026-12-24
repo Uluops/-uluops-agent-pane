@@ -40,7 +40,8 @@ export interface Notice {
 }
 /** Takes the first route given: `--session`, the engine's id when vouched for, the engine's path, then the `cwd` guess. Refuses, never throws. */
 export declare function bind({ roots, cwd, session, engineSession, engineVouched, transcriptPath }: BindInput): BindResult;
-/** D146: why the session variable didn't bind. A `bind` notice, so it ranks with the guess it leaves. */
+/** D146: the session variable didn't bind. It says what that means, not the variable's name (PC-7), and fits 80 columns.
+ *  A `bind` notice, a fault: unlike a plain guess, something here named another session. */
 export declare const ENGINE_IGNORED: Notice;
 /** A guess always speaks (D114). Empty for a bound-by-id session, which has nothing to warn of. */
 export declare function bindingNotices(result: BindResult): Notice[];

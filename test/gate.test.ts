@@ -84,7 +84,7 @@ test('a line goes on without its bad tool block, its tokens and other blocks int
   assert.deepEqual(message['content'], [text, good]);
   assert.deepEqual(message['usage'], usage);
   assert.deepEqual(said(ingest), [
-    'source: tool calls unavailable for Claude Code 2.1.316 (tool_use.id)',
+    'source: can\'t read tool calls · agent-pane may need an update (2.1.316 tool_use.id)',
     'skipped: 1 tool blocks lost: 1 Read',
   ]);
   assert.deepEqual([...(ingest.health.lostBlocks.get(AGENT) ?? [])], [['Read', 1]]);
@@ -143,7 +143,7 @@ test('a bad usage leaves the line and its tool calls, without the counters', () 
   const message = records[1]?.line['message'] as Record<string, unknown>;
   assert.deepEqual(message['content'], [call]);
   assert.equal('usage' in message, false);
-  assert.deepEqual(said(ingest), ['source: token meter unavailable for Claude Code 2.1.316 (usage.output_tokens)']);
+  assert.deepEqual(said(ingest), ['source: can\'t read token counts · agent-pane may need an update (2.1.316 usage.output_tokens)']);
 });
 
 test('a line with no content is held back and counted: a user one would read as a wake', () => {
@@ -159,7 +159,7 @@ test('a notice names the field that stopped the source first, and keeps it', () 
   s.agent(user('u'), assistant('a', { usage, content: [] }), assistant('b', { id: 'm', content: [] }));
   const ingest = s.ingest();
   ingest.poll();
-  assert.deepEqual(said(ingest), ['source: token meter unavailable for Claude Code 2.1.316 (message.id)']);
+  assert.deepEqual(said(ingest), ['source: can\'t read token counts · agent-pane may need an update (2.1.316 message.id)']);
 });
 
 test('of two bad fields on a line, the first is the one named', () => {
@@ -172,7 +172,7 @@ test('an agent whose every line has no content is lost, with nothing left to rea
   s.agent(user('u', 0, { message: { text: 'go' } }));
   const ingest = s.ingest();
   ingest.poll();
-  assert.ok(said(ingest).includes('source: transcript lines unavailable for Claude Code 2.1.316 (no line recognised)'));
+  assert.ok(said(ingest).includes('source: can\'t read transcript lines · agent-pane may need an update (2.1.316 no line recognised)'));
   assert.equal(ingest.health.tokens, false);
 });
 
@@ -208,14 +208,14 @@ test('one agent on a changed format reads as lost, though another is healthy', (
   writeFileSync(other, `${JSON.stringify({ ...user('v'), timestamp: undefined })}\n`);
   const ingest = s.ingest();
   ingest.poll();
-  assert.equal(said(ingest).some((n) => n.includes('transcript lines unavailable')), true);
+  assert.equal(said(ingest).some((n) => n.includes("can't read transcript lines")), true);
 
   const t = session();
   t.agent(user('u'), assistant('a'));
   writeFileSync(join(t.folder, 'agent-bbbbbbbbbbbb.jsonl'), `${JSON.stringify(assistant('b'))}\n`);
   const second = t.ingest();
   second.poll();
-  assert.deepEqual(said(second), ['source: transcript lines unavailable for Claude Code 2.1.316 (no user line)']);
+  assert.deepEqual(said(second), ['source: can\'t read transcript lines · agent-pane may need an update (2.1.316 no user line)']);
   assert.equal(second.health.stopped.has('lines'), true);
   assert.equal(second.health.tokens, false);
 });
@@ -321,7 +321,7 @@ test('usage renamed stops the meter and names the version, and the lines still p
   s.agent(user('u'), assistant('a', { id: 'm1', usageX: usage, content: [] }));
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 2);
-  assert.deepEqual(said(ingest), ['source: token meter unavailable for Claude Code 2.1.316 (usage.input_tokens)']);
+  assert.deepEqual(said(ingest), ['source: can\'t read token counts · agent-pane may need an update (2.1.316 usage.input_tokens)']);
   assert.equal(ingest.health.tokens, false);
 });
 
@@ -330,7 +330,7 @@ test('every line renamed reads as a stopped source, not a skip count', () => {
   s.agent(...Array.from({ length: 3 }, (_, i) => ({ kind: 'user', uuid: `u${i}`, version: '2.1.316' })));
   const ingest = s.ingest();
   ingest.poll();
-  assert.deepEqual(said(ingest), ['source: transcript lines unavailable for Claude Code 2.1.316 (no line recognised)']);
+  assert.deepEqual(said(ingest), ['source: can\'t read transcript lines · agent-pane may need an update (2.1.316 no line recognised)']);
   assert.deepEqual(ingest.health, { tokens: false, skipped: new Map(), lostBlocks: new Map(), stopped: new Set(['lines']) });
 });
 
@@ -340,8 +340,8 @@ test('every timestamp renamed holds every line back and stops the source', () =>
   const ingest = s.ingest();
   assert.deepEqual(ingest.poll().records, []);
   assert.deepEqual(said(ingest), [
-    'source: transcript lines unavailable for Claude Code 2.1.316 (timestamp)',
-    'skipped: 2 records skipped',
+    'source: can\'t read transcript lines · agent-pane may need an update (2.1.316 timestamp)',
+    'skipped: 2 transcript lines skipped',
   ]);
   assert.equal(ingest.health.tokens, false);
 });
@@ -352,7 +352,7 @@ test('tool fields renamed stop tool calls alone', () => {
   const ingest = s.ingest();
   ingest.poll();
   assert.deepEqual(said(ingest), [
-    'source: tool calls unavailable for Claude Code 2.1.316 (tool_use.name)',
+    'source: can\'t read tool calls · agent-pane may need an update (2.1.316 tool_use.name)',
     'skipped: 1 tool blocks lost: 1 unnamed tool',
   ]);
   assert.equal(ingest.health.tokens, true);
@@ -365,7 +365,7 @@ test('a skipped line raises health.skipped and a count, and a refused file its o
   const ingest = s.ingest();
   ingest.poll();
   assert.deepEqual(ingest.health, { tokens: true, skipped: new Map([[AGENT, 1]]), lostBlocks: new Map(), stopped: new Set() });
-  assert.deepEqual(said(ingest), ['skipped: 1 records skipped', 'file: 1 files refused']);
+  assert.deepEqual(said(ingest), ['skipped: 1 transcript line skipped', 'file: 1 file can\'t be read']);
 });
 
 test('lines that are all garbage are a lost source too', () => {
@@ -373,7 +373,7 @@ test('lines that are all garbage are a lost source too', () => {
   s.agent('{broken', '{also');
   const ingest = s.ingest();
   ingest.poll();
-  assert.ok(said(ingest).includes('source: transcript lines unavailable for Claude Code unknown (no line recognised)'));
+  assert.ok(said(ingest).includes('source: can\'t read transcript lines · agent-pane may need an update (version unknown no line recognised)'));
 });
 
 test('a successful Agent call with no agent file is a lost source; renamed subagents/ raises it', () => {
@@ -385,7 +385,7 @@ test('a successful Agent call with no agent file is a lost source; renamed subag
   assert.deepEqual(said(ingest), []);
   renameSync(s.folder, `${s.folder}-moved`);
   ingest.poll();
-  assert.deepEqual(said(ingest), ['source: agent files unavailable for Claude Code 2.1.316']);
+  assert.deepEqual(said(ingest), ['source: can\'t find subagent files · agent-pane may need an update (2.1.316)']);
 });
 
 test('a failed Agent call promises no file, and neither does one with no result yet', () => {
@@ -438,8 +438,8 @@ test('one line missing its time among good ones still stops the source', () => {
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 2);
   assert.deepEqual(said(ingest), [
-    'source: transcript lines unavailable for Claude Code 2.1.316 (timestamp)',
-    'skipped: 1 records skipped',
+    'source: can\'t read transcript lines · agent-pane may need an update (2.1.316 timestamp)',
+    'skipped: 1 transcript line skipped',
   ]);
   assert.equal(ingest.health.tokens, false);
   assert.equal(ingest.health.skipped.get(AGENT), 1, 'the tally is short, so it must not print exact');
@@ -450,7 +450,7 @@ test('a session that never had an agent file says so, with the version from the 
   s.main({ ...call('c1'), version: '2.1.316' }, answer('c1'));
   const ingest = s.ingest();
   ingest.poll();
-  assert.deepEqual(said(ingest), ['source: agent files unavailable for Claude Code 2.1.316']);
+  assert.deepEqual(said(ingest), ['source: can\'t find subagent files · agent-pane may need an update (2.1.316)']);
 });
 
 test('a badly named file is not an agent file', () => {
@@ -459,7 +459,7 @@ test('a badly named file is not an agent file', () => {
   writeFileSync(join(s.folder, 'agent-bad.name!.jsonl'), '');
   const ingest = s.ingest();
   ingest.poll();
-  assert.ok(said(ingest).includes('source: agent files unavailable for Claude Code 2.1.316'));
+  assert.ok(said(ingest).includes('source: can\'t find subagent files · agent-pane may need an update (2.1.316)'));
 });
 
 const pad = `{"pad":"${'x'.repeat(2_000_000)}"}`;
@@ -541,8 +541,8 @@ test('`assistant` renamed alone stops the meter, though user lines still make ev
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 1);
   assert.deepEqual(said(ingest), [
-    'source: token meter unavailable for Claude Code 2.1.316 (usage on another line type)',
-    'skipped: 1 records skipped',
+    'source: can\'t read token counts · agent-pane may need an update (2.1.316 usage on another line type)',
+    'skipped: 1 transcript line skipped',
   ]);
   assert.equal(ingest.health.tokens, false);
   assert.equal(ingest.health.skipped.get(AGENT), 1, 'its tool calls are gone too, so the tally is short');
@@ -553,7 +553,7 @@ test('`user` renamed alone reads as a lost source, though assistant lines still 
   s.agent({ ...user('u'), type: 'human' }, assistant('a'));
   const ingest = s.ingest();
   assert.equal(ingest.poll().records.length, 1);
-  assert.deepEqual(said(ingest), ['source: transcript lines unavailable for Claude Code 2.1.316 (no user line)']);
+  assert.deepEqual(said(ingest), ['source: can\'t read transcript lines · agent-pane may need an update (2.1.316 no user line)']);
   assert.equal(ingest.health.tokens, false);
 });
 
@@ -598,13 +598,13 @@ test('a main line the gate cannot trust stops tool calls: it could hide the call
     const ingest = s.ingest();
     ingest.poll();
     assert.equal(said(ingest).length, 1, String(line));
-    assert.match(said(ingest)[0] ?? '', /^source: tool calls unavailable for Claude Code unknown \(.+\)$/);
+    assert.match(said(ingest)[0] ?? '', /^source: can't read tool calls · agent-pane may need an update \(version unknown .+\)$/);
   }
   const over = session();
   over.main(`{"pad":"${'x'.repeat(5 * 1024 * 1024)}"}`);
   const ingest = over.ingest();
   while (ingest.poll().more);
-  assert.deepEqual(said(ingest), ['source: tool calls unavailable for Claude Code unknown (main transcript line)']);
+  assert.deepEqual(said(ingest), ['source: can\'t read tool calls · agent-pane may need an update (version unknown main transcript line)']);
 });
 
 test('a main line with no tool in it is not the gate\'s business', () => {
@@ -615,7 +615,7 @@ test('a main line with no tool in it is not the gate\'s business', () => {
   assert.deepEqual(said(ingest), []);
 });
 
-test('a session moved after an Agent call reads only "no session found"', () => {
+test('a session moved after an Agent call says only that the transcript is gone', () => {
   const s = session();
   s.main(call('c1'), answer('c1'));
   s.agent(user('u'));
@@ -623,18 +623,18 @@ test('a session moved after an Agent call reads only "no session found"', () => 
   ingest.poll();
   renameSync(s.root, `${s.root}.moved`);
   ingest.poll();
-  assert.deepEqual(said(ingest), ['session: no session found']);
+  assert.deepEqual(said(ingest), ['session: transcript gone · showing what was read']);
   renameSync(`${s.root}.moved`, s.root);
 });
 
-test('a session bound present and gone before the first poll reads "no session found"', () => {
+test('a session bound present and gone before the first poll says the transcript is gone', () => {
   const s = session();
   const ingest = new Ingest({ ...s.binding, present: true });
   ingest.poll();
-  assert.deepEqual(said(ingest), ['session: no session found']);
+  assert.deepEqual(said(ingest), ['session: transcript gone · showing what was read']);
 });
 
-test('a main transcript refused and then removed reads "no session found"', () => {
+test('a main transcript refused and then removed says the transcript is gone', () => {
   const s = session();
   symlinkSync(join(s.root, 'nowhere'), s.binding.transcript);
   const ingest = s.ingest();
@@ -642,7 +642,7 @@ test('a main transcript refused and then removed reads "no session found"', () =
   assert.equal(ingest.refused, 1);
   rmSync(s.binding.transcript);
   ingest.poll();
-  assert.deepEqual(said(ingest), ['session: no session found']);
+  assert.deepEqual(said(ingest), ['session: transcript gone · showing what was read']);
 });
 
 const metaPath = (s: ReturnType<typeof session>) => join(s.folder, `agent-${AGENT}.meta.json`);
@@ -771,7 +771,7 @@ test('a whole meta.json that is not an object stops the names', () => {
     writeFileSync(metaPath(s), body);
     const ingest = s.ingest();
     ingest.poll();
-    assert.deepEqual(said(ingest), ['source: agent names unavailable for Claude Code 2.1.316 (meta.json shape)'], body);
+    assert.deepEqual(said(ingest), ['source: can\'t read agent names · agent-pane may need an update (2.1.316 meta.json shape)'], body);
   }
 });
 
@@ -852,7 +852,7 @@ test('meta.json without its agent name says so, and stops only the names', () =>
   s.meta({ agent_type: 'x', description: 'y' });
   const ingest = s.ingest();
   ingest.poll();
-  assert.deepEqual(said(ingest), ['source: agent names unavailable for Claude Code 2.1.316 (agentType)']);
+  assert.deepEqual(said(ingest), ['source: can\'t read agent names · agent-pane may need an update (2.1.316 agentType)']);
   assert.equal(ingest.health.tokens, true);
 });
 
@@ -874,14 +874,14 @@ test('a linked main transcript is refused and counted, and clears once it is a f
   symlinkSync(join(s.root, 'elsewhere'), s.binding.transcript);
   const ingest = s.ingest();
   ingest.poll();
-  assert.deepEqual(said(ingest), ['file: 1 files refused']);
+  assert.deepEqual(said(ingest), ['file: 1 file can\'t be read']);
   rmSync(s.binding.transcript);
   writeFileSync(s.binding.transcript, '');
   ingest.poll();
   assert.deepEqual(said(ingest), []);
 });
 
-test('a session that moves away reads "no session found"; one not begun yet does not', () => {
+test('a session that moves away says the transcript is gone; one not begun yet does not', () => {
   const s = session();
   const ingest = s.ingest();
   ingest.poll();
@@ -890,7 +890,7 @@ test('a session that moves away reads "no session found"; one not begun yet does
   ingest.poll();
   renameSync(s.binding.transcript, `${s.binding.transcript}.moved`);
   ingest.poll();
-  assert.deepEqual(said(ingest), ['session: no session found']);
+  assert.deepEqual(said(ingest), ['session: transcript gone · showing what was read']);
   renameSync(`${s.binding.transcript}.moved`, s.binding.transcript);
   ingest.poll();
   assert.deepEqual(said(ingest), []);

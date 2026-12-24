@@ -7,16 +7,18 @@ import * as install from './install.js';
 import type { OwnerMember, OwnerRefusal, ProvenanceRefusal } from './install.js';
 import type { HookOffer } from './tty.js';
 
+const NODE_NOT_STANDARD = 'this node is not in a standard install; use one from nvm, nodejs.org or Homebrew, then install agent-pane with its npm';
+
 /** Fixed text. Paths aren't echoed for a refusal: the one that failed may hold anything. */
 export const NOT_INSTALLED: Readonly<Record<Exclude<ProvenanceRefusal, OwnerRefusal>, string>> = {
-  node_unresolved: 'the running node cannot be resolved',
-  node_layout: 'the running node is not <prefix>/bin/node',
+  node_unresolved: NODE_NOT_STANDARD,
+  node_layout: NODE_NOT_STANDARD,
   not_global: "this copy is not the running node's own global install; install the package with that node's npm (npm install -g), then run that copy",
   prefix_mismatch:
     "npm installed this copy under a different prefix from the running node's; install it with the npm that came with this node, or use a node from nvm or nodejs.org",
   cwd_work_tree: 'the node or package to install sits inside the git work tree you are running this from; run it again from a folder outside that tree, such as your home folder',
   in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org, Homebrew)',
-  unsafe_path: 'the install path holds a shell metacharacter',
+  unsafe_path: 'the install path has a character that is not safe in a hook command; install under a path of letters, digits, spaces and . _ - / @ + , : = ~',
 };
 
 /**
@@ -48,13 +50,13 @@ export function notInstalled(refused: { readonly refusal: ProvenanceRefusal; rea
 // which deletes every spool. D219 (Alex 2026-12-06, option A): a build's stamp is part of the version, so a
 // new build re-pins with no refusal, and what is left here is code changed under an unchanged stamp.
 export const REPIN_REFUSED =
-  "the hook's code changed but its version and build stamp didn't, so this is not a new build; look at what changed it. To pin it anyway, run `agent-pane hooks uninstall` (it deletes every spool), then `agent-pane hooks install`";
+  "the installed code was changed after hooks were installed, and it is not a new version. If you didn't change it, reinstall: npm install -g @uluops/agent-pane. If you did, run agent-pane hooks uninstall (this also deletes recorded hook data), then agent-pane hooks install";
 
 export const SETTINGS_REFUSED = {
   unparseable: "Claude Code's settings.json is not valid JSON; nothing was changed. Fix the file, then try again",
-  not_object: 'settings.json is not a JSON object; nothing was changed',
-  unreadable: 'settings.json cannot be read; nothing was changed',
-  dangling_link: 'settings.json is a link to a missing file; nothing was changed',
+  not_object: "Claude Code's settings.json is not a JSON object; nothing was changed. It should hold { … }; fix it, then try again",
+  unreadable: "Claude Code's settings.json cannot be read; nothing was changed. Check that it is a file you can read, then try again",
+  dangling_link: "Claude Code's settings.json is a link to a missing file; nothing was changed. Fix or remove the link, then try again",
 } as const;
 
 /** Claude Code has never run here, so there is no folder to write to (PC-5): the I/O text named neither the cause nor the fix. */

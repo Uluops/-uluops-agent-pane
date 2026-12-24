@@ -133,6 +133,8 @@ export declare class Ingest {
     notices(nowMs: number): Notice[];
     /** Most-lost first, three at most: `4 tool blocks lost: 2 Read, 1 Agent, 1 tool result`. */
     private lostBlockText;
+    /** An agent ran and no file of any is there: the session has subagents, and none can be shown. */
+    get agentsUnfound(): boolean;
     /** Files that can't be read right now: a bad name, a link, a FIFO. Names stay in here, unprintable. */
     get refused(): number;
     /**

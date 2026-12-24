@@ -19,6 +19,8 @@ export interface Status {
     readonly mainBlocked?: string | null;
     /** When the main thread last acted, in ms (`mainActivityAt`: a request, a call or a spool prompt, DB-39): a session end it works after no longer stands (spec 6.2). */
     readonly mainActive?: number | null;
+    /** An agent ran and none of its files is there (`Ingest.agentsUnfound`): an empty grid says so, not `no subagents yet` (PC-7). */
+    readonly agentsUnfound?: boolean;
     /** False where no key works, as in `preview`'s printed frame (D170). */
     readonly keys?: boolean;
     /** The view line's clock, its forms widest first, formatted by the shell from `now` (`clockForms`). Absent, none. */
@@ -58,6 +60,7 @@ export declare function lookOf(theme: Theme): Look;
 /** What a session with no subagents says, by whether it has ended; the short form where the long one would be cut. */
 export declare const NO_AGENTS: {
     readonly live: readonly ["no subagents yet · each gets a pane here when the session starts one", "no subagents yet"];
+    readonly unfound: readonly ["subagents ran, but their files can't be found", "subagent files not found"];
     readonly ended: readonly ["no subagents: this session started none", "no subagents"];
 };
 /** The strips' key parts merged by glyph, so each glyph appears once whichever panes drew it (D214); a
