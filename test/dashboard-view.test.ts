@@ -480,15 +480,31 @@ test('DA-4: header narrowing: keys, window, clock, then the strip shortens to +n
   for (const w of widths) assert.ok(cells(at(w)) <= w, `${w}: ${at(w)}`);
 });
 
-test('DA-4: hook notices with the view line\'s kinds: a fault carries ⚠ and outlasts the title; information goes with it (DB-34, DB-117)', () => {
+test('DA-4: hook notices with the view line\'s kinds: a fault carries ⚠ and goes last; information goes after the title and the time (DB-34, PC-5)', () => {
   const fault = frame(view([row()], { notices: [{ kind: 'drift', text: 'hooks refused' }, { kind: 'hooks', text: 'no hooks' }] }));
   assert.match(fault.lines[0] as string, /· ⚠ hooks refused/);
   const info = frame(view([row()], { notices: [{ kind: 'hooks', text: 'no hooks' }] }));
   assert.match(info.lines[0] as string, /· no hooks/);
   assert.doesNotMatch(info.lines[0] as string, /⚠/);
-  const narrow = (n: ListView['notices']) => frame(view(sheet(), { notices: n }), 44).lines[0] as string;
-  assert.match(narrow([{ kind: 'drift', text: 'hooks refused' }]), /hooks refused/);
-  assert.doesNotMatch(narrow([{ kind: 'hooks', text: 'no hooks' }]), /no hooks/);
+  const narrow = (n: ListView['notices'], cols: number) => frame(view(sheet(), { notices: n }), cols).lines[0] as string;
+  const hooks = [{ kind: 'hooks', text: 'no hooks' }];
+  assert.match(narrow([{ kind: 'drift', text: 'hooks refused' }], 30), /hooks refused/);
+  assert.match(narrow(hooks, 52), /⚠ 1 asking · 40s · no hooks/);
+  assert.doesNotMatch(narrow(hooks, 52), /AGENT PANE/);
+  assert.match(narrow(hooks, 44), /⚠ 1 asking · 40s/);
+  assert.doesNotMatch(narrow(hooks, 44), /no hooks/);
+});
+
+test('PC-5: every hook notice shows whole in the header at 80 columns, the time giving way before it does', () => {
+  // Control: with information going with the title (DB-117) none of these was drawn at 80.
+  const at = (text: string) => frame(view([], { notices: [{ kind: 'hooks', text }] }), 80).lines[0] as string;
+  for (const text of [
+    'hooks on · a session waiting on you shows ⏸',
+    'no hooks · needs npm install -g @uluops/agent-pane',
+    'no hooks · agent-pane hooks install says how to fix it',
+    'hooks not installed: run claude once, then press h again',
+  ]) assert.ok(at(text).includes(text), at(text));
+  assert.ok(at('hooks: off · h installs them').includes('AGENT PANE'), 'a short one keeps the title');
 });
 
 test('DA-4: n unknown counts counting, failed and hook-fault rows, and stays with the window (DB-61, DB-69)', () => {

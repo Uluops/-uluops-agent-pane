@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     none in the window (`agent-pane --since 1d looks further back`; from a day up, `a longer --since`), and offers `h`
     in the list, where a narrow header drops it. "None yet" is claimed only when every folder was listed.
   - `follow` on a session with no subagents says so; the screen was blank under its line. Not while catching up.
+  - The dashboard's header keeps an information notice after the title and the time have gone (amending DB-117, where
+    it went with the title): at 80 columns, every new hook notice but the offer would never have shown.
   - `h` that worked says `hooks on · a session waiting on you shows ⏸` for 8 s; the offer used to vanish unexplained.
   - No Claude Code settings folder reads `hooks not installed: run claude once, then press h again`, not an I/O error.
   - `agent-pane sessions` with nothing to list says so on stderr, naming the filter that may have emptied it. stdout

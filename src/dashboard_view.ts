@@ -586,8 +586,9 @@ interface Piece {
 /**
  * The header row (§5.2): title, window and `n unknown`, the asking count and the newest prompt's age, `n your turn`,
  * the hook notice, the fleet strip, the keys and the clock. Narrowing (DB-103, DB-117): the keys shorten, then the
- * window, then the clock loses its date, then the strip shortens to `+n` and goes, then `n your turn`, then the title
- * with the information notices; the asking part and the faults go last.
+ * window, then the clock loses its date, then the strip shortens to `+n` and goes, then `n your turn`, then the title,
+ * then the time, then the information notices; the asking part and the faults go last. Until PC-5 information went
+ * with the title (DB-117), so at 80 columns a notice of over 40 cells never showed.
  */
 function header(view: ListView, all: readonly Unit[], cols: number): Cell {
   const listed = view.rows;
@@ -608,7 +609,7 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell {
   // The forms by meaning, not by index: the widest, then the narrowest (the time alone), then none (DB-103).
   const clocks = [given[0], given[given.length - 1]];
 
-  /** One narrowing step: the keys' form, the long window, the clock's form, the strip's glyphs, `n your turn`, the title. */
+  /** One narrowing step: the keys' form, the long window, the clock's form, the strip's glyphs, `n your turn`, the title, information. */
   interface Step {
     readonly keys: number;
     readonly window: boolean;
@@ -616,6 +617,7 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell {
     readonly strip: number;
     readonly turn: boolean;
     readonly title: boolean;
+    readonly info: boolean;
   }
   const build = (o: Step): Cell => {
     const pieces: Piece[][] = [];
@@ -626,7 +628,7 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell {
       pieces.push([{ text: `⚠ ${askingRows.length} ${W.asking}${age === null ? '' : ` · ${age}`}`, mark: ATTENTION }]);
     }
     if (o.turn && turns > 0) pieces.push([{ text: `${turns} ${W.yourTurn}`, mark: null }]);
-    if (notice !== null && (o.title || faults.length > 0)) pieces.push([{ text: notice, mark: null }]);
+    if (notice !== null && (o.info || faults.length > 0)) pieces.push([{ text: notice, mark: null }]);
     let text = ' ';
     const spans: HeaderSpan[] = [];
     const add = (p: Piece) => {
@@ -652,12 +654,13 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell {
   };
   const full = Math.min(strip.length, STRIP_MAX);
   const steps: Step[] = [];
-  const base: Step = { keys: 0, window: true, form: 0, strip: full, turn: true, title: true };
+  const base: Step = { keys: 0, window: true, form: 0, strip: full, turn: true, title: true, info: true };
   steps.push(base, { ...base, keys: 1 }, { ...base, keys: 1, window: false }, { ...base, keys: 1, window: false, form: 1 });
   const narrow: Step = { ...base, keys: 1, window: false, form: 1 };
   for (let n = full - 1; n >= 1; n -= 1) steps.push({ ...narrow, strip: n });
-  steps.push({ ...narrow, strip: 0 }, { ...narrow, strip: 0, turn: false }, { ...narrow, strip: 0, turn: false, title: false });
-  steps.push({ ...narrow, strip: 0, turn: false, title: false, form: 2 }, { ...narrow, strip: 0, turn: false, title: false, form: 2, keys: 2 });
+  steps.push({ ...narrow, strip: 0 }, { ...narrow, strip: 0, turn: false });
+  const bare: Step = { ...narrow, strip: 0, turn: false, title: false };
+  steps.push(bare, { ...bare, form: 2 }, { ...bare, info: false }, { ...bare, info: false, form: 2 }, { ...bare, info: false, form: 2, keys: 2 });
   for (const step of steps) {
     const cell = build(step);
     // A step fits when the clock it asked for is drawn, or it asked for none, and the line is within the width.
