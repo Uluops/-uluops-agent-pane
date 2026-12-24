@@ -129,13 +129,13 @@ test('D326: seven archetype bodies, executor among them; an archetype theme for 
   }
 });
 
-test('D28: profiles.json holds the corpus census: 267 agents, 148 with a profile, every type a body', () => {
+test('D28: profiles.json holds the corpus census: 275 agents, 154 with a profile, every type a body', () => {
   const doc = JSON.parse(readFileSync(at('profiles.json'), 'utf8')) as { spec: string; agents: Record<string, { agent_type: string; profile?: string }> };
   assert.equal(doc.spec, 'agent-pane-profiles/0.1');
   // Census pins, deliberately: a regenerated profiles.json changes them in the same commit, so the change is read
   // (gen:profiles prints who joined or left), never absorbed.
-  assert.equal(PROFILES.size, 267);
-  assert.equal([...PROFILES.values()].filter((p) => p.profile !== undefined).length, 148);
+  assert.equal(PROFILES.size, 275);
+  assert.equal([...PROFILES.values()].filter((p) => p.profile !== undefined).length, 154);
   for (const { agent_type } of PROFILES.values()) assert.ok(BODIES.has(agent_type), agent_type);
   assert.deepEqual(Object.keys(doc.agents).length, PROFILES.size);
 });

@@ -4,7 +4,7 @@ export interface Profile {
     readonly agent_type: string;
     readonly profile?: string;
 }
-/** Harness agent name to archetype and profile, from "uluops-agent-workflows" "a1fd5cb7" (D28, D328). */
+/** Harness agent name to archetype and profile, from "uluops-agent-workflows" "82b88e53" (D28, D328). */
 export declare const PROFILES: ReadonlyMap<string, Profile>;
 /** The archetype bodies, 12 rows of 12 (`.` empty, `b` body), keyed by archetype (D326). */
 export declare const BODIES: ReadonlyMap<string, readonly string[]>;

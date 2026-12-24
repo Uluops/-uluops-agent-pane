@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`profiles.json` follows the corpus (Alex 2026-12-24):** 275 agents, 154 with a profile, from `82b88e53` (was 267 and
+  148, from `a1fd5cb7`). Joined: the Austin, Dignāga-Dharmakīrti and Dōgen pairs, `judge-precision`, `judge-recall`, and
+  `websocket-validator`, which was `websocket-validator-agent`. They bind to their type's archetype; no shipped theme
+  covers the three new profiles yet. `mencius-analyst` is still absent: the corpus holds its render and no definition.
+
 - **What a fault says (PC-7; Alex 2026-12-23).** A census of every error and notice, triggered one by one, found 22 that
   named no cause, no way on, or something untrue. Twenty are here; two are the theme package's. The words are the
   README's table; what changed besides words:

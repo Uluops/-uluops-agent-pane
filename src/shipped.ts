@@ -9,7 +9,7 @@ export interface Profile {
   readonly profile?: string;
 }
 
-/** Harness agent name to archetype and profile, from "uluops-agent-workflows" "a1fd5cb7" (D28, D328). */
+/** Harness agent name to archetype and profile, from "uluops-agent-workflows" "82b88e53" (D28, D328). */
 export const PROFILES: ReadonlyMap<string, Profile> = new Map<string, Profile>([
   ["absent-stakeholder-modeler", {"agent_type":"analyst","profile":"meta-cognitive"}],
   ["adl-agent-sync-validator", {"agent_type":"validator"}],
@@ -38,6 +38,8 @@ export const PROFILES: ReadonlyMap<string, Profile> = new Map<string, Profile>([
   ["ats-optimization", {"agent_type":"validator"}],
   ["attack-path-composer", {"agent_type":"analyst"}],
   ["audience-assumption-excavator", {"agent_type":"analyst"}],
+  ["austin-analyst", {"agent_type":"analyst","profile":"austin"}],
+  ["austin-validator", {"agent_type":"validator","profile":"austin"}],
   ["awe-witness", {"agent_type":"analyst","profile":"meta-cognitive"}],
   ["bacon-analyst", {"agent_type":"analyst","profile":"bacon"}],
   ["bacon-validator", {"agent_type":"validator","profile":"bacon"}],
@@ -103,8 +105,12 @@ export const PROFILES: ReadonlyMap<string, Profile> = new Map<string, Profile>([
   ["dewey-validator", {"agent_type":"validator","profile":"dewey"}],
   ["dieter-rams-analyst", {"agent_type":"analyst","profile":"dieter-rams"}],
   ["dieter-rams-generator", {"agent_type":"generator","profile":"dieter-rams"}],
+  ["dignaga-dharmakirti-analyst", {"agent_type":"analyst","profile":"dignaga-dharmakirti"}],
+  ["dignaga-dharmakirti-validator", {"agent_type":"validator","profile":"dignaga-dharmakirti"}],
   ["docker-validator", {"agent_type":"validator"}],
   ["docs-validator", {"agent_type":"validator"}],
+  ["dogen-analyst", {"agent_type":"analyst","profile":"dogen"}],
+  ["dogen-explorer", {"agent_type":"explorer","profile":"dogen"}],
   ["dx-validator", {"agent_type":"validator"}],
   ["ecosystem-pressure-forecaster", {"agent_type":"forecaster"}],
   ["embodiment-lens", {"agent_type":"analyst","profile":"meta-cognitive"}],
@@ -152,6 +158,8 @@ export const PROFILES: ReadonlyMap<string, Profile> = new Map<string, Profile>([
   ["integration-validator", {"agent_type":"validator"}],
   ["intervention-forecaster", {"agent_type":"forecaster"}],
   ["issue-batcher", {"agent_type":"executor"}],
+  ["judge-precision", {"agent_type":"analyst"}],
+  ["judge-recall", {"agent_type":"analyst"}],
   ["kintsugi-explorer", {"agent_type":"explorer","profile":"kintsugi"}],
   ["kubernetes-validator", {"agent_type":"validator"}],
   ["kuhn-analyst", {"agent_type":"analyst","profile":"kuhn"}],
@@ -264,7 +272,7 @@ export const PROFILES: ReadonlyMap<string, Profile> = new Map<string, Profile>([
   ["verifiability-checker", {"agent_type":"validator"}],
   ["wang-yangming-analyst", {"agent_type":"analyst","profile":"wang-yangming"}],
   ["wang-yangming-validator", {"agent_type":"validator","profile":"wang-yangming"}],
-  ["websocket-validator-agent", {"agent_type":"validator"}],
+  ["websocket-validator", {"agent_type":"validator"}],
   ["william-james-analyst", {"agent_type":"analyst","profile":"william-james"}],
   ["william-james-explorer", {"agent_type":"explorer","profile":"william-james"}],
   ["william-james-forecaster", {"agent_type":"forecaster","profile":"william-james"}],
