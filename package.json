@@ -1,8 +1,8 @@
 {
   "name": "@uluops/agent-pane",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
-  "description": "Early build: a pane per subagent of a Claude Code session, in the terminal",
+  "description": "A terminal dashboard for Claude Code: a pane per subagent, and the sessions that wait on you",
   "keywords": [
     "claude-code",
     "subagents",
@@ -63,6 +63,6 @@
     "typescript": "^5.0.0"
   },
   "dependencies": {
-    "@uluops/agent-pane-theme": "0.1.0"
+    "@uluops/agent-pane-theme": "0.2.0"
   }
 }

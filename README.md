@@ -7,7 +7,7 @@ which ones wait on you.
 ## Quickstart
 
 ```bash
-npm install -g @uluops/agent-pane   # not on npm yet: until it is, see Install below
+npm install -g @uluops/agent-pane   # restricted: needs an npm login that can read @uluops (see Install)
 agent-pane                          # your recent sessions; ⏎ enters one, esc comes back, q quits
 ```
 
@@ -18,7 +18,7 @@ inside a Claude Code session instead, see [In a Claude Code session](#in-a-claud
 
 ## Status
 
-Early build. Two front ends draw the same frame from one core:
+An early release, 0.x. Two front ends draw the same frame from one core:
 
 - **In a terminal:** `agent-pane` alone opens the dashboard: your recent sessions, those asking for an
   answer or waiting for your prompt at the top, and `⏎` to enter one ([The dashboard](#the-dashboard)).
@@ -32,36 +32,42 @@ design for every agent. The package ships themes for 57 UluOps agents and famili
 `~/.uluops/panes/` restyles any agent, yours included; an agent no theme binds draws grey borders
 ([Themes](#themes)).
 
-Not yet: your own themes in the in-session pane. Not published to npm: the repository is
-private for now, and the first releases go out restricted to the `uluops` npm organization. Claude Code on macOS
-and Linux only.
+Not yet: your own themes in the in-session pane. The repository is private for now, and the npm package is
+restricted to the `uluops` npm organization. Claude Code on macOS and Linux only.
 
 The code is under the MIT license (`LICENSE`). `engine-types/` is not: it is Claude Code's own type declarations,
 kept in the repository to check the plugin against and not shipped in the package.
 
 ## Install
 
-Needs Node 22 or later and Claude Code (the hooks were measured on 2.1.316). An older Node is refused by
+Needs Node 22 or later and Claude Code (the hooks were measured on 2.1.316 and 2.1.354). An older Node is refused by
 name, except for `--help`, `--version` and `hooks uninstall`.
 
-The package is not on npm yet. Until it is, build it from the repository and install the tarball
-globally, so `agent-pane` is on your `PATH` and is a real global install (the hooks refuse anything
-else, see [Hooks](#hooks)):
+The package is on npm, restricted: log in as an account that can read the `@uluops` scope. Without one npm
+answers 404, as if the package did not exist.
+
+```bash
+npm login                                                  # once; `npm whoami` says who you are
+npm install -g @uluops/agent-pane
+agent-pane --version
+```
+
+Install it globally: the hooks refuse anything else (see [Hooks](#hooks)). To run a build of the repository
+instead, install its tarball:
 
 ```bash
 git clone git@github.com:Uluops/-uluops-agent-pane.git    # private for now
 cd ./-uluops-agent-pane                                    # ./ since a leading - reads as an option
 npm ci
 npm run build                                              # npm pack does not build
-npm pack                                                   # writes uluops-agent-pane-0.0.0.tgz
-npm install -g ./uluops-agent-pane-0.0.0.tgz
+npm pack                                                   # writes uluops-agent-pane-<version>.tgz
+npm install -g ./uluops-agent-pane-*.tgz
 agent-pane --version
 ```
 
 `npm link` and `npm install -g .` won't do: both leave a link to the checkout, which `hooks install`
 refuses. A `node` from nvm, fnm, mise, asdf (0.18), Volta, nodejs.org, Homebrew or a Linux distribution works,
-if it is 22 or later (Debian 13's is 20). Once the package is published this becomes
-`npm install -g @uluops/agent-pane`.
+if it is 22 or later (Debian 13's is 20).
 
 ### First frame
 
@@ -79,7 +85,7 @@ optional; what they add is under [Hooks](#hooks).
 
 ### Upgrade
 
-Install the new tarball the same way. An entry pins the code it was installed with, and an upgraded
+Run `npm install -g @uluops/agent-pane@latest`. A hook entry pins the code it was installed with, and an upgraded
 package doesn't match it, so the hooks do nothing until they are pinned again. The dashboard and
 `follow` say so: `if you just upgraded, h re-pins hooks`, and `h` re-pins them through the same checks as
 `hooks install`. Nothing re-pins them unasked, because the version is something the package says about
@@ -93,10 +99,9 @@ entries this same install wrote are offered a re-pin: after `brew upgrade node`,
 nvm version they were installed with, the entries name a `node` that is gone, the view shows
 `hooks: off · h installs them`, and `h` (or `agent-pane hooks install`) installs them again.
 
-Install re-pins only when the version changed. Every pre-release build is `0.0.0`, so the build
-stamps itself: `npm run build` writes `dist/build-stamp.js`, a digest of what it built (with the
-commit in front, for reading), and install pins it after the version (`ver=0.0.0+b72fa08.98c3ff43ff50`
-in `settings.json`). A new build is therefore a new version, and `agent-pane hooks install` re-pins it,
+Install re-pins only when the version changed. The version includes the build: `npm run build` writes
+`dist/build-stamp.js`, a digest of what it built (with the commit in front, for reading), and install pins it
+after the package's version (`ver=0.1.0+b72fa08.98c3ff43ff50` in `settings.json`). A new build is therefore a new version, and `agent-pane hooks install` re-pins it,
 keeping the spools; so does `h`, as above. Code changed in place keeps the old stamp, and install
 refuses it, and the view says `hooks refused` with no offer: look at what
 changed it. To pin it anyway, run `agent-pane hooks uninstall`, then `agent-pane hooks install`.
@@ -111,7 +116,7 @@ Run `agent-pane hooks uninstall` first, whether or not you installed the hooks, 
 names it: if you also installed hooks with another `CLAUDE_CONFIG_DIR`, run it again with that set.
 
 In the other order the entries and the spools stay. The entries do nothing and exit 0, and
-`hooks uninstall` from a reinstalled copy removes both. The in-session pane is removed on its own (see
+`npx @uluops/agent-pane hooks uninstall` removes both. The in-session pane is removed on its own (see
 [below](#in-a-claude-code-session)).
 
 ### In a Claude Code session
@@ -155,7 +160,7 @@ only once that folder exists, which running `agent-pane` once creates. More unde
 `claude plugin uninstall agent-pane`, and the marketplace with `claude plugin marketplace remove
 uluops-agent-pane`.
 
-The plugin's version is the package's with a hash of the plugin's files after it (for example `0.0.0-8e8c8aad`), so
+The plugin's version is the package's with a hash of the plugin's files after it (for example `0.1.0-8e8c8aad`), so
 `/plugin` names the build you run, and any change to the plugin is a new version that
 `claude plugin update` picks up. The plugin and the npm package are installed and updated apart, so the
 two can run different builds of the core. The dashboard reads the plugin's spool with its own checks
@@ -722,7 +727,7 @@ that writer and a re-pin, so press it only after an upgrade you made. Two limits
 after a real upgrade and before you press `h` rides that upgrade's offer, and nothing here can tell it
 apart; `hooks install` by hand has the same gap. And `h` is read as a key only when it arrives alone,
 which stops a paste, but not something that can type into your terminal (`tmux send-keys`, say), which
-could run `hooks install` itself. A pre-release build is the same version as the last one: see [Upgrade](#upgrade). Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
+could run `hooks install` itself. A build of the repository is a new version by its build stamp: see [Upgrade](#upgrade). Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
 refuse to let an agent run `hooks install`, as self-modification: run it yourself, or approve it.
 
 ## Hardening (optional)
@@ -841,7 +846,7 @@ from `validate`: empty, not UTF-8, or the parser's message.
 The validator is its own package, `@uluops/agent-pane-theme`, which this one depends on and pins exactly;
 it holds the theme schema, the colour maths, the width count, the hidden-character table and the pane's
 reserved words, so the pane, the sprite studio and the registry run one copy. A global `agent-pane` keeps its copy
-to itself, so add the package to your own project (`npm install @uluops/agent-pane-theme`) and import it from there:
+to itself, so add the package to your own project (`npm install @uluops/agent-pane-theme`, with the same npm login) and import it from there:
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -1031,7 +1036,7 @@ global the hooks runtime lacks (`Buffer`, `process`, `console`, `setTimeout`). A
 module can't install a dependency, and the subfolder keeps its `width.js` apart from the pane's `cells.js`.
 `test/plugin-closure.test.ts` holds those refusals.
 
-The engine's API types are pinned in `engine-types/`, beside `plugin/` so installers do not receive them (the declarations Claude Code 2.1.316
+The engine's API types are pinned in `engine-types/`, beside `plugin/` so installers do not receive them (the declarations Claude Code 2.1.354
 writes; the build is read from their first line), since the engine writes its own copy only beside a
 plugin it has loaded. `npm run typecheck:plugin` checks `plugin/` against the pin, and `build:plugin`
 takes the runtime's globals from it. The mod API may change between releases, so `npm run check:engine`
@@ -1142,5 +1147,5 @@ lag`). The 2026-12-10 fix is not: the wrap tests hold what `wrap` returns, not h
 test would be flaky on a loaded machine, so `draw_cost.mjs` is its only check.
 
 Two changelogs. `CHANGELOG.pre-release.md` is the development record from before the first publish,
-review provenance and all; it stays in the repository and does not ship. `CHANGELOG.md` records
-changes from the first publish on, and until then holds only `[Unreleased]`.
+review provenance and all, closed at 0.1.0; it stays in the repository and does not ship. `CHANGELOG.md`
+records changes from the first publish on.

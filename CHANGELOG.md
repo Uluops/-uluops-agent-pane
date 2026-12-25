@@ -1,10 +1,28 @@
 # Changelog
 
 All notable changes to `@uluops/agent-pane` from its first publish to npm on, restricted releases included, are
-recorded in this file. The package has not been published yet. Its development before then is recorded in
-[`CHANGELOG.pre-release.md`](CHANGELOG.pre-release.md) in the repository.
+recorded in this file. Its development before then is recorded in `CHANGELOG.pre-release.md` in the repository,
+which does not ship in the package.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-25
+
+The first publish, restricted to the `uluops` npm organization, under the MIT license. Claude Code on macOS and
+Linux, with Node 22 or later.
+
+### Added
+
+- `agent-pane`, the dashboard: your recent Claude Code sessions, the ones that wait on you first, and `⏎` to enter one.
+- `agent-pane follow`: one session for its whole life, a pane per subagent, with its status, tokens, files and
+  current activity, drawn as rows, tiles, cards or larger panes by how many fit.
+- `agent-pane hooks install` and `hooks uninstall`: two optional hooks that add `⏸ BLOCKED` and the session's end.
+  They are pinned to the code they were installed with, so after an upgrade `h` in the view, or `hooks install`, pins
+  them again.
+- `agent-pane sessions`, `init theme`, `validate` and `preview`: list sessions, start a theme of your own, check it,
+  and see a sample frame drawn with it.
+- Themes for 57 UluOps agents and families, and your own from `~/.uluops/panes/`. The theme 0.3 format is a draft and
+  may change before the public release; so may the event and layout schemas.

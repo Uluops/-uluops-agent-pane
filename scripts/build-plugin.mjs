@@ -42,8 +42,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 /** D337: the one bare specifier the core may hold, and the subfolder of the core its files are copied to. */
 const THEME = '@uluops/agent-pane-theme';
 const SUB = 'agent-pane-theme';
-// The pinned engine declarations, every `.d.ts` under `engine-types/` (one file when pinned from the
-// bundled copy, two when pinned from a loaded plugin's folder: see `scripts/engine-types.mjs`).
+// The pinned engine declarations, every `.d.ts` under `engine-types/` (one file, whichever place it
+// was pinned from: see `scripts/engine-types.mjs`).
 const PIN = join(HERE, '..', 'engine-types');
 const GLOBALS = readdirSync(PIN, { recursive: true }).filter((f) => String(f).endsWith('.d.ts')).map((f) => join(PIN, String(f))).sort();
 // Matched on the message, not a code list: the checker says "Cannot find name" under at least eleven

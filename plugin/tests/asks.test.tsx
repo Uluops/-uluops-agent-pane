@@ -211,7 +211,7 @@ test('with no data root nothing is written and no folder is made; the pane says 
   await ask($, AGENT)
   expect(w.files.size).toBe(0)
   expect(w.asks()?.spool).toBe('no-data')
-  expect((await rows($)).some(t => t.includes('spool-r3 not written: run agent-pane once'))).toBe(true)
+  expect((await rows($)).some(t => t.includes('spool-r3 not written: run agent-pane in a shell once'))).toBe(true)
   // Still drawn: the ask is the pane's, whatever the file.
   expect(blocked(await rows($))).toBe(true)
 })

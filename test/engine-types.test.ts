@@ -43,8 +43,11 @@ test('R3-6: a newer build\'s types are found in a loaded plugin\'s folder first,
   const laid = join(dir, 'laid');
   mkdirSync(join(laid, 'claude-code'), { recursive: true });
   mkdirSync(join(laid, 'claude-code-mcp'), { recursive: true });
+  mkdirSync(join(laid, 'claude-code-tools'), { recursive: true });
   writeFileSync(join(laid, 'claude-code', 'index.d.ts'), '// Written by Claude Code 9.0.0.\n');
   writeFileSync(join(laid, 'claude-code-mcp', 'index.d.ts'), 'this machine\'s servers, never read\n');
+  // As the engine writes it: no build on its first line. Read as API, it made the whole folder unusable.
+  writeFileSync(join(laid, 'claude-code-tools', 'index.d.ts'), '// The inputs of the built-in tools this build has\n');
   const skill = join(dir, 'tmp', 'bundled-skills', '9.0.1', 'abc', 'plugin-authoring', 'types');
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, 'claude-code.d.ts'), '// Written by Claude Code 9.0.1.\n');

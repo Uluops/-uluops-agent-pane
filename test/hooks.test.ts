@@ -39,6 +39,9 @@ import { CHECK, CHECK_V2, commandOf, ownerGuard, OwnerRefused, repinRefused, upg
 import { appendSpool, clearPanes, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
 import { cells } from '@uluops/agent-pane-theme/width';
 
+/** The package's own version: the tests follow it, so a release does not edit them. */
+const VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+
 const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const AGENT = 'a16c5fbf1e4addb06';
 const BUILT = new URL('../../', import.meta.url).pathname;
@@ -654,7 +657,9 @@ test('the check is literal inside single quotes: no quote, dollar, backtick or n
 test('install re-pins a new build, keeping the spools; code changed under an unchanged stamp is refused (D150, D219)', () => {
   const w = world();
   assert.equal(w.run(['hooks', 'install']).status, 0);
-  assert.match(ourCommand(w.settings), / ver=0\.0\.0\+(?:[0-9a-f]{7,40}(?:\.dirty)?\.)?[0-9a-f]{12}$/, 'the build stamp rides in the version');
+  const [version, build] = (/ ver=(\S+)$/.exec(ourCommand(w.settings))?.[1] ?? '').split('+');
+  assert.equal(version, VERSION);
+  assert.match(build ?? '', /^(?:[0-9a-f]{7,40}(?:\.dirty)?\.)?[0-9a-f]{12}$/, 'the build stamp rides in the version');
   const installed = readFileSync(w.settings, 'utf8');
   // The same pin: install as usual.
   const again = w.run(['hooks', 'install']);
@@ -671,12 +676,12 @@ test('install re-pins a new build, keeping the spools; code changed under an unc
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /the installed code was changed after hooks were installed, and it is not a new version\. If you didn't change it, reinstall: npm install -g @uluops\/agent-pane\. If you did, run agent-pane hooks uninstall \(this also deletes recorded hook data\), then agent-pane hooks install/);
   assert.equal(readFileSync(w.settings, 'utf8'), installed, 'nothing was written');
-  // A new build of the same 0.0.0: a new stamp, so a new version. Install re-pins it, no uninstall, and the
+  // A new build of the same version: a new stamp, so a new version. Install re-pins it, no uninstall, and the
   // spool stays (control: on bc7f159's versionOf, which read package.json alone, this was refused).
   writeFileSync(join(w.pkg, 'dist', 'build-stamp.js'), "export const BUILD = 'b72fa08.0123456789ab';\n");
   const rebuilt = w.run(['hooks', 'install']);
   assert.equal(rebuilt.status, 0, rebuilt.stderr);
-  assert.match(ourCommand(w.settings), / ver=0\.0\.0\+b72fa08\.0123456789ab$/);
+  assert.ok(ourCommand(w.settings).endsWith(` ver=${VERSION}+b72fa08.0123456789ab`), ourCommand(w.settings));
   assert.equal(new HookWatch(w.settings).state(), 'ok', 'the new build is the one pinned');
   assert.equal(readFileSync(spool, 'utf8'), '{"event":"PermissionRequest"}\n', 'the spool survived the re-pin');
   // A different version: the package was reinstalled, so the new pin is the one to take.
@@ -697,9 +702,11 @@ test('install re-pins a new build, keeping the spools; code changed under an unc
 test('a build stamp that is not the stamp\'s shape is refused; none at all reads as the version alone (D219)', () => {
   const w = world();
   const stamp = join(w.pkg, 'dist', 'build-stamp.js');
-  assert.match(versionOf(w.pkg), /^0\.0\.0\+(?:[0-9a-f]{7,40}(?:\.dirty)?\.)?[0-9a-f]{12}$/, 'the build writes one');
+  const [version, build] = versionOf(w.pkg).split('+');
+  assert.equal(version, VERSION);
+  assert.match(build ?? '', /^(?:[0-9a-f]{7,40}(?:\.dirty)?\.)?[0-9a-f]{12}$/, 'the build writes one');
   rmSync(stamp);
-  assert.equal(versionOf(w.pkg), '0.0.0', 'a package built before the stamp');
+  assert.equal(versionOf(w.pkg), VERSION, 'a package built before the stamp');
   for (const bad of ["export const BUILD = 'b72fa08';\n", "export const BUILD = 'x+y.0123456789ab';\n", "export const BUILD = 'B72FA08.0123456789AB';\n", '']) {
     writeFileSync(stamp, bad);
     assert.throws(() => versionOf(w.pkg), (e: unknown) => e instanceof Refused, JSON.stringify(bad));
@@ -778,7 +785,7 @@ test('hookOffer, on a real global install: h installs; after a new build it name
   assert.equal(new HookWatch(w.settings).state(), 'refused');
   assert.equal(offer.upgrade?.(), before, 'the entries carry the old version');
   assert.equal(offer.install().ok, true);
-  assert.match(ourCommand(w.settings), / ver=0\.0\.0\+b72fa08\.0123456789ab$/);
+  assert.ok(ourCommand(w.settings).endsWith(` ver=${VERSION}+b72fa08.0123456789ab`), ourCommand(w.settings));
   assert.equal(new HookWatch(w.settings).state(), 'ok');
   assert.equal(readFileSync(spoolPath(panes, SID) as string, 'utf8'), '{"event":"PermissionRequest"}\n', 'the spool survived');
   // Code changed under the same stamp: no upgrade, and install refuses it (D150).

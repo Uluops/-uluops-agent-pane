@@ -24,8 +24,9 @@
 //     replaces `engine-types/` with the installed build's types, then type-checks the plugin
 //     against them; exit 1 (nothing replaced) when it cannot find them or the check fails.
 //
-// Limit: the MCP declarations a loaded plugin's folder holds (`claude-code-mcp/`) are this machine's
-// connected servers, not the API, and are never pinned or checked.
+// Limit: the built-in tools' declarations (`claude-code-tools/`) name no build, so they are not pinned or checked,
+// and a call's own arguments are as loose as the API file leaves them. The MCP declarations (`claude-code-mcp/`)
+// are this machine's connected servers, not the API, and are never pinned or checked.
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,8 +41,10 @@ const PIN = join(ROOT, 'engine-types');
 const LAID = join(PLUGIN, '.claude-plugin', 'types');
 const TSC = join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 const WRITTEN_BY = /^\/\/ Written by Claude Code (\d+\.\d+\.\d+)\./;
-// The folders of a loaded plugin's types that are the API (the MCP folder and dependency contracts are not).
-const LAID_API = ['claude-code', 'claude-code-tools'];
+// The one folder of a loaded plugin's types that is the API and names its build. `claude-code-tools/` (the built-in
+// tools' inputs) has no build on its first line, so with it in the list this route never matched any build
+// (found 2026-12-25 on 2.1.354); the skill's copy, which every pin before then came from, never held it either.
+const LAID_API = ['claude-code'];
 
 /** Every `.d.ts` under `dir`, absolute, sorted. */
 function declarations(dir) {
@@ -163,7 +166,7 @@ function pin() {
   }
   rmSync(PIN, { recursive: true, force: true });
   if (found.layout === 'laid') {
-    for (const d of LAID_API) if (existsSync(join(LAID, d))) cpSync(join(LAID, d), join(PIN, d), { recursive: true });
+    for (const d of LAID_API) cpSync(join(LAID, d, 'index.d.ts'), join(PIN, `${d}.d.ts`));
   } else {
     cpSync(found.source, join(PIN, 'claude-code.d.ts'));
   }

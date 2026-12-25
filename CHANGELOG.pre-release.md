@@ -4,14 +4,25 @@ The development record of `@uluops/agent-pane` from its first commit to its firs
 why, and what it replaced, with the design spec's decision numbers (`D…`) and the reviews that led to
 each change. It is for developers. It stays in the repository and does not ship in the package.
 
-It closes at the first publish. From then on, `CHANGELOG.md` records what changes for people who
-install the package. Until then, every change is logged here.
+It closed at the first publish, 0.1.0. From then on, `CHANGELOG.md` records what changes for people who
+install the package.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-25
 
 ### Added
+
+- **The 0.1.0 release: texts, pins and the plugin's own suite.**
+  - The README's install, upgrade and uninstall go through npm, with the login it needs (D303, checklist R.2 (b) and (d)).
+  - `@uluops/agent-pane-theme` 0.2.0 (was 0.1.0): MIT, and a refused theme's details in words (PC-7 texts 21 and 22), so
+    `agent-pane validate` prints them. The theme 0.3 schema stays a draft until the public release (D62, D106; Alex 2026-12-25).
+  - The engine types are pinned at Claude Code 2.1.354 (was 2.1.316). `engine-types.mjs` never found a loaded plugin's
+    types: it also read `claude-code-tools/`, whose first line names no build, so the folder was passed over as half
+    written. It reads `claude-code/` alone now.
+  - `claude plugin test plugin` had one failing test since `79e6b85` reworded the `spool-r3 not
+    written` notice. The test follows the text now. `verify` does not run that suite, so nothing said so.
+  - The hook tests read the package's version instead of `0.0.0`.
 
 - **`hooks install` accepts a global install under another prefix than node's (D356, Alex 2026-12-25; amends D148, D181;
   issue 49a87cbb).** PC-9 measured correct `npm install -g` copies refused on Volta, on Ubuntu's, Fedora's and Alpine's
