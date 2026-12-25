@@ -7,6 +7,7 @@ import { tempDir } from './tmp.js';
 import {
   agentCount,
   byActivity,
+  configDirGone,
   folderSlug,
   formatSessions,
   listSessions,
@@ -79,7 +80,8 @@ test('`agent-pane sessions` prints the store and survives a missing one', () => 
   // `A`'s transcript is the older, and its agent wrote last: it leads, as on the dashboard (review run #55).
   assert.deepEqual(listed.stdout.trim().split('\n').map((line) => line.slice(0, 8)), ['aaaaaaaa', 'bbbbbbbb']);
 
-  const missing = { ...process.env, CLAUDE_CONFIG_DIR: join(claude, 'absent') };
+  // A config folder with no store in it yet; one that is not there at all is PC-8's, below.
+  const missing = { ...process.env, CLAUDE_CONFIG_DIR: realpathSync(tempDir('agent-pane-no-store-')) };
   const empty = spawnSync(process.execPath, [cli, 'sessions'], { encoding: 'utf8', env: missing });
   assert.deepEqual([empty.status, empty.stdout], [0, '']);
 });
@@ -273,4 +275,23 @@ test('run #55: a folder that cannot be read is named with its reason, never `no 
   const faults: ReadFault[] = [];
   assert.deepEqual(listSessions({ projects: join(claude, 'absent') }, faults), []);
   assert.deepEqual(faults, [], 'control: not there yet is no fault');
+});
+
+test('PC-8: only a CLAUDE_CONFIG_DIR that is set and names nothing is gone', () => {
+  const here = realpathSync(tempDir('agent-pane-config-'));
+  assert.equal(configDirGone({}), false);
+  assert.equal(configDirGone({ CLAUDE_CONFIG_DIR: '' }), false, 'empty falls back to ~/.claude, as resolveRoots does');
+  assert.equal(configDirGone({ CLAUDE_CONFIG_DIR: here }), false);
+  assert.equal(configDirGone({ CLAUDE_CONFIG_DIR: join(here, 'nope') }), true);
+  writeFileSync(join(here, 'file'), '');
+  assert.equal(configDirGone({ CLAUDE_CONFIG_DIR: join(here, 'file', 'under') }), true, 'nothing can be under a file');
+  mkdirSync(join(here, 'shut', 'config'), { recursive: true });
+  chmodSync(join(here, 'shut'), 0o000);
+  try {
+    assert.equal(configDirGone({ CLAUDE_CONFIG_DIR: join(here, 'shut', 'config') }), false, 'EACCES is the read to name');
+  } finally {
+    chmodSync(join(here, 'shut'), 0o700);
+  }
+  const r = spawnSync(process.execPath, [cli, 'sessions'], { cwd: here, env: { HOME: here, PATH: '/usr/bin:/bin', CLAUDE_CONFIG_DIR: join(here, 'nope') }, encoding: 'utf8' });
+  assert.deepEqual([r.status, r.stderr], [2, 'agent-pane: CLAUDE_CONFIG_DIR names a folder that does not exist, so no sessions are listed\n']);
 });

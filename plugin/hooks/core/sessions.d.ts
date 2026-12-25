@@ -14,6 +14,9 @@ export interface Session {
 }
 /** The root is resolved once, at start, so a dotfile-managed folder works (D91). */
 export declare function resolveRoots(env: NodeJS.ProcessEnv, home: string): Roots;
+/** `CLAUDE_CONFIG_DIR` is set and names nothing (issue 1be7ebbc). Without it, a missing `~/.claude` is a Claude Code that
+ *  has not run yet. Any other fault is left to the read, which names it. */
+export declare function configDirGone(env: NodeJS.ProcessEnv): boolean;
 export declare function realpathOrSelf(path: string): string;
 /** A folder that is there and could not be read: its slug, or '' for the projects folder itself, and the error's code. */
 export interface ReadFault {

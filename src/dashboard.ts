@@ -35,6 +35,8 @@ export interface EnteredView extends View {
 export interface DashboardOptions extends FollowOptions {
   /** The wall clock: every row predicate is judged by it (§0 The clock), and `step` reads it. */
   readonly clock: () => number;
+  /** `CLAUDE_CONFIG_DIR` names nothing (`configDirGone`), asked at each draw of an empty list. Absent, no. */
+  readonly configGone?: () => boolean;
   /** The window as typed (`1h`, D308), for the header and the empty list. */
   readonly since: string;
   /** Which sessions there are, and how a row's pipeline is built; the window in ms (`parseSince`). */
@@ -378,7 +380,7 @@ export class Dashboard implements View {
     // Faults only: what a loaded theme dropped or overrode is `follow`'s and `validate`'s to say.
     const notices = [...machineNotices(this.surround, now), ...(this.options.themeNotices ?? []).filter(({ kind }) => kind === 'theme')];
     const { discovery, windowMs } = this.options.rows;
-    const empty = { older: discovery.any ?? true, windowMs, offer: this.surround.offered };
+    const empty = { older: discovery.any ?? true, windowMs, offer: this.surround.offered, configGone: this.options.configGone?.() ?? false };
     const frameAt = (cursor: string | null) =>
       listFrame(
         { rows, since: this.options.since, empty, promptsUnseen, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },

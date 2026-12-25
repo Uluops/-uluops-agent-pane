@@ -58,7 +58,7 @@ class FakeView implements EnteredView {
 }
 
 /** A dashboard over the fake store, its clock in the test's hands. */
-function dash(w: ReturnType<typeof world>, hooks?: HookWatch, hookOffer?: HookOffer, themeNotices?: readonly { kind: string; text: string }[]) {
+function dash(w: ReturnType<typeof world>, hooks?: HookWatch, hookOffer?: HookOffer, themeNotices?: readonly { kind: string; text: string }[], configGone?: () => boolean) {
   let t = NOW;
   const views: FakeView[] = [];
   const d = new Dashboard({
@@ -69,6 +69,7 @@ function dash(w: ReturnType<typeof world>, hooks?: HookWatch, hookOffer?: HookOf
     ...(hooks === undefined ? {} : { hooks }),
     ...(hookOffer === undefined ? {} : { hookOffer }),
     ...(themeNotices === undefined ? {} : { themeNotices }),
+    ...(configGone === undefined ? {} : { configGone }),
     enter: (pipeline, seed) => {
       const view = new FakeView(pipeline, seed);
       views.push(view);
@@ -902,6 +903,16 @@ test('D314: the header offers h with no hooks; h installs from the list, under i
   r.keys('hooks');
   assert.equal(r.d.installRefused, 'settings.json is not valid JSON; nothing was changed');
   assert.match(r.tick(1)[0] ?? '', /hooks not installed: the reason prints when you quit/);
+});
+
+test('PC-8: the empty dashboard asks for CLAUDE_CONFIG_DIR at each draw', () => {
+  const w = world();
+  let gone = true;
+  const s = dash(w, { state: () => 'none' }, undefined, undefined, () => gone);
+  const has = (n: number) => s.tick(n).some((l) => l.includes('CLAUDE_CONFIG_DIR names a folder that does not exist'));
+  assert.equal(has(1), true);
+  gone = false; // claude ran with it set, and made the folder
+  assert.equal(has(2), false);
 });
 
 test('PC-5: the empty dashboard tells no sessions yet from none in the window, and offers h', () => {

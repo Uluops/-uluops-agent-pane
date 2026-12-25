@@ -129,6 +129,8 @@ export interface EmptyList {
   readonly windowMs: number;
   /** `h` would install the hooks: the header drops its offer on a narrow terminal, the list doesn't. */
   readonly offer: boolean;
+  /** `CLAUDE_CONFIG_DIR` names a folder that is not there, which is why there are none. */
+  readonly configGone?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -143,6 +145,8 @@ export const LIST_HOOKS_OFFER = 'h turns on alerts for sessions waiting on you';
 export function emptyLines(since: string, empty: EmptyList | undefined): string[] {
   const none = `no sessions in the last ${clean(since)}`;
   if (empty === undefined) return [none];
+  // No offer with it: there is no folder to install hooks into.
+  if (empty.configGone === true) return ['CLAUDE_CONFIG_DIR names a folder that does not exist', 'check it, or start claude with it set'];
   const said = empty.older
     ? [none, empty.windowMs < DAY_MS ? 'agent-pane --since 1d looks further back' : 'a longer --since looks further back']
     : ['no Claude Code sessions yet', 'start claude in another terminal and it shows here'];

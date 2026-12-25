@@ -745,4 +745,6 @@ test('PC-5: an empty list says what to do next, each on its own line and whole a
   assert.equal(said({ older: false, windowMs: HOUR, offer: true }).at(-1), offer);
   assert.equal(said({ older: true, windowMs: HOUR, offer: true }, '1h', 60).at(-1), offer, 'on a terminal too narrow for the header to offer it');
   assert.deepEqual(said(undefined), ['no sessions in the last 1h']);
+  // PC-8: the folder is why, and `h` has nowhere to install.
+  assert.deepEqual(said({ older: false, windowMs: HOUR, offer: true, configGone: true }), ['CLAUDE_CONFIG_DIR names a folder that does not exist', 'check it, or start claude with it set']);
 });

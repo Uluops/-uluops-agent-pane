@@ -191,10 +191,11 @@ async function hooksRun(args: readonly string[]): Promise<number> {
       process.stderr.write(`agent-pane: ${SETTINGS_CHANGED}\n`);
       return 2;
     }
-    const [{ panesRoot, sweepSpools }, { uninstallSaid }] = await Promise.all([import('./spool.js'), import('./command.js')]);
+    const [{ clearPanes, panesRoot, sweepSpools }, { uninstallSaid }] = await Promise.all([import('./spool.js'), import('./command.js')]);
     const fault: import('./spool.js').SweepFault = { code: null };
     const removed = sweepSpools(panesRoot(homedir()), Date.now(), 'all', new Set(), fault);
-    return say(uninstallSaid(change === 'written', removed, fault.code));
+    clearPanes(homedir(), fault);
+    return say(uninstallSaid(change === 'written', removed, fault.code, Boolean(process.env['CLAUDE_CONFIG_DIR'])));
   }
   const done = run.installHooks({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: process.cwd(), settings: path });
   if (!done.ok) {
@@ -225,7 +226,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices, REFUSAL_TEXT }, { resolveRoots }, { Follower }, spool, { Pipeline }] = await Promise.all([
+  const [{ bind, bindingNotices, REFUSAL_TEXT }, { configDirGone, resolveRoots }, { Follower }, spool, { Pipeline }] = await Promise.all([
     import('./binding.js'),
     import('./sessions.js'),
     import('./tty.js'),
@@ -244,6 +245,10 @@ async function follow(args: readonly string[]): Promise<number> {
     engineVouched,
   });
   if (!result.ok) {
+    if (configDirGone(process.env)) {
+      process.stderr.write(`agent-pane: ${(await import('./command.js')).CONFIG_DIR_GONE}; check it, then try again\n`);
+      return 2;
+    }
     const ignored = result.engineIgnored === true ? `\nagent-pane: ${ENGINE_IGNORED_TEXT}` : '';
     process.stderr.write(`agent-pane: ${REFUSAL_TEXT[result.refusal]}${ignored}\n`);
     return 2;
@@ -351,7 +356,7 @@ async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View
  * Retention runs inside the dashboard, after its first discovery (§5.5).
  */
 async function dashboard(args: readonly string[]): Promise<number> {
-  const [{ dashboardCall, dashboardSetup, onTerminal, sweepFailedText }, { parseSince, resolveRoots }] = await Promise.all([import('./command.js'), import('./sessions.js')]);
+  const [{ dashboardCall, dashboardSetup, onTerminal, sweepFailedText }, { configDirGone, parseSince, resolveRoots }] = await Promise.all([import('./command.js'), import('./sessions.js')]);
   const call = dashboardCall(args, onTerminal(process.stdin, process.stdout), parseSince);
   if (call.kind === 'usage') {
     process.stdout.write(USAGE);
@@ -371,6 +376,7 @@ async function dashboard(args: readonly string[]): Promise<number> {
   const view = new Dashboard({
     ...(await looks(panes, call.plain)),
     clock: () => Date.now(),
+    configGone: () => configDirGone(process.env),
     ...dashboardSetup(call, {
       discovery: new Discovery(resolveRoots(process.env, homedir()).projects, panes),
       pipeline: (binding, spoolAt) => new Pipeline(binding, spoolAt),
@@ -392,7 +398,7 @@ async function sessions(args: readonly string[]): Promise<number> {
     process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once; a value can't start with --\n");
     return 2;
   }
-  const [{ byActivity, folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN }, { panesRoot, spoolPaths }] = await Promise.all([import('./sessions.js'), import('./spool.js')]);
+  const [{ byActivity, configDirGone, folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN }, { panesRoot, spoolPaths }] = await Promise.all([import('./sessions.js'), import('./spool.js')]);
   const since = given.get('--since');
   const sinceMs = since === undefined ? undefined : parseSince(since);
   if (since !== undefined && sinceMs === undefined) {
@@ -417,7 +423,7 @@ async function sessions(args: readonly string[]): Promise<number> {
   });
   // Another folder's fault says nothing about the one asked for.
   const mattering = faults.filter((f) => f.folder === '' || slug === undefined || f.folder === slug);
-  const code = say(sessionsSaid(mattering, shown.length, { since: since !== undefined, folder: folder !== undefined }, Boolean(process.env['CLAUDE_CONFIG_DIR'])));
+  const code = say(sessionsSaid(mattering, shown.length, { since: since !== undefined, folder: folder !== undefined }, Boolean(process.env['CLAUDE_CONFIG_DIR']), configDirGone(process.env)));
   process.stdout.write(formatSessions(shown, nowMs));
   if (older > 0) process.stderr.write(`${older} older: --all\n`);
   return code;

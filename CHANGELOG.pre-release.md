@@ -18,6 +18,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `websocket-validator`, which was `websocket-validator-agent`. They bind to their type's archetype; no shipped theme
   covers the three new profiles yet. `mencius-analyst` is still absent: the corpus holds its render and no definition.
 
+- **Uninstall leaves nothing of the pane's behind (PC-8).** Measured with real global installs in clean homes, upgrades and
+  both uninstall orders:
+  - **`hooks uninstall` also clears** the machine-wide `hook-failed` marker, which no sweep took since it names no session,
+    then `~/.uluops/panes/data`, `~/.uluops/panes` and `~/.uluops`, each only when empty (`clearPanes`). A theme of the
+    person's own, another UluOps tool's file, and a linked panes folder (D91) stay.
+  - **It names the `settings.json` it cleaned:** `hooks removed from ~/.claude/settings.json; 1 spool removed` (was `hooks
+    removed; 1 spool folders removed`). Entries installed under another `CLAUDE_CONFIG_DIR` stay in that one; the pane
+    keeps no list of them, so the README says to run it again there.
+  - **What it could not delete is said without `delete that folder yourself`,** since the person's themes are beside it.
+  - **A `CLAUDE_CONFIG_DIR` that names nothing is said as that** by `sessions` (exit 2), `follow` and the empty dashboard.
+    They said there were no sessions (issue 1be7ebbc).
+  - The README's view-line sample and table no longer show a bare `no hooks`, which no shipped command draws there
+    (issue d72f6cf4).
+  - Upgrades needed no change: from the last build, from a `/2` entry and back down, the old entry records nothing, `h`
+    re-pins, and the spools are kept.
+
 - **Eleven fixes from three reviews (runs #55 to #57; Alex 2026-12-24).** What each replaced:
   - **`hooks install` overwrote a `hooks` value in the wrong shape.** `withOurs` took `hooks` that was not an object, or
     one of our events that was not a list, for nothing there, so what the person had was lost. Refused now, nothing

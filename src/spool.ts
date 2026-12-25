@@ -443,6 +443,32 @@ function sweepR3(panes: string, nowMs: number, olderThanMs: number | 'all', keep
 }
 
 /**
+ * What `hooks uninstall` clears after the sweep (PC-8): the machine-wide marker, which no sweep takes since it names no
+ * session, then `data`, `panes` and `~/.uluops`, each only when it is a real folder and empty. A theme of the person's
+ * own, or another UluOps tool's file, keeps the folder that holds it. `home` and not the resolved panes root: a
+ * dotfile-managed link (D91) and the folder it leads to are the person's, and removing the folder would leave the link
+ * pointing at nothing. The next view or hook makes the folders again.
+ */
+export function clearPanes(home: string, fault?: SweepFault): void {
+  const uluops = join(home, '.uluops');
+  const panes = join(uluops, 'panes');
+  const root = realpathOrSelf(panes);
+  try {
+    const marker = markerPath(root);
+    if (lstatSync(marker, { throwIfNoEntry: false })?.isFile() === true) unlinkSync(marker);
+  } catch (error) {
+    noteFault(fault, error);
+  }
+  for (const dir of [dataRoot(root), panes, uluops]) {
+    try {
+      if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === true) rmdirSync(dir);
+    } catch (error) {
+      noteFault(fault, error); // `ENOTEMPTY` is not a failure: something there is not ours to clear.
+    }
+  }
+}
+
+/**
  * The stand-ins' share of retention: regular files named for a valid id, in a panes root that is a real
  * directory, aged by `sessionTime`, so a live session's folder keeps its stand-in.
  */

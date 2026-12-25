@@ -139,8 +139,15 @@ test('run #55: sessionsSaid names the folder and exits 2 only when a fault left 
   assert.match(sessionsSaid([one, one, one], 2, none, true).err ?? '', /^can't read \$CLAUDE_CONFIG_DIR\/projects\/-a \(EACCES\) or 2 more folders;/);
 });
 
+test('PC-8: sessionsSaid names a CLAUDE_CONFIG_DIR that is not there, exit 2', () => {
+  const none = { since: false, folder: false };
+  assert.deepEqual(sessionsSaid([], 0, none, true, true), { err: 'CLAUDE_CONFIG_DIR names a folder that does not exist, so no sessions are listed', code: 2 });
+  assert.equal(sessionsSaid([], 0, none, true, false).code, 0);
+});
+
 test('run #55: uninstallSaid exits 2 with a record left, and 0 without', () => {
-  assert.deepEqual(uninstallSaid(true, 2, null), { out: 'hooks removed; 2 spool folders removed', code: 0 });
-  assert.equal(uninstallSaid(false, 0, 'EPERM').code, 2);
-  assert.match(uninstallSaid(false, 0, 'EPERM').err ?? '', /could not be deleted \(EPERM\)/);
+  assert.deepEqual(uninstallSaid(true, 2, null, false), { out: 'hooks removed from ~/.claude/settings.json; 2 spools removed', code: 0 });
+  assert.deepEqual(uninstallSaid(false, 1, null, true), { out: 'no agent-pane hooks in $CLAUDE_CONFIG_DIR/settings.json; 1 spool removed', code: 0 });
+  assert.equal(uninstallSaid(false, 0, 'EPERM', false).code, 2);
+  assert.match(uninstallSaid(false, 0, 'EPERM', false).err ?? '', /could not be deleted \(EPERM\)/);
 });

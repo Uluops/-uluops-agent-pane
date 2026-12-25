@@ -46,6 +46,9 @@ export function noSessionsText(filters: { readonly since: boolean; readonly fold
   return 'no sessions found; start claude, then run this again';
 }
 
+/** `CLAUDE_CONFIG_DIR` is set and nothing is there (`configDirGone`): `no sessions` alone sent people to start claude again. */
+export const CONFIG_DIR_GONE = 'CLAUDE_CONFIG_DIR names a folder that does not exist';
+
 /** What a command says and exits with, decided here so a test can hold it. */
 export interface Said {
   readonly out?: string;
@@ -63,7 +66,9 @@ export function sessionsSaid(
   shown: number,
   filters: { readonly since: boolean; readonly folder: boolean },
   configDir: boolean,
+  configGone = false,
 ): Said {
+  if (configGone) return { err: `${CONFIG_DIR_GONE}, so no sessions are listed`, code: 2 };
   const projects = `${configDir ? '$CLAUDE_CONFIG_DIR' : '~/.claude'}/projects`;
   const [first] = faults;
   if (first === undefined) return shown === 0 ? { err: noSessionsText(filters), code: 0 } : { code: 0 };
@@ -75,10 +80,13 @@ export function sessionsSaid(
 
 /** What `hooks uninstall` says: `fault` is the first record that could not be deleted. It said all was removed and exited
  *  0, and the next thing a person runs is `npm uninstall`, after which nothing is left to notice (review run #55). */
-export function uninstallSaid(written: boolean, removed: number, fault: string | null): Said {
-  const out = `${written ? 'hooks removed' : 'no agent-pane hooks were installed'}; ${removed} spool folders removed`;
+export function uninstallSaid(written: boolean, removed: number, fault: string | null, configDir: boolean): Said {
+  // The file is named (PC-8): with a second CLAUDE_CONFIG_DIR, entries stay in the one that was not cleaned.
+  const settings = `${configDir ? '$CLAUDE_CONFIG_DIR' : '~/.claude'}/settings.json`;
+  const out = `${written ? 'hooks removed from' : 'no agent-pane hooks in'} ${settings}; ${removed} spool${removed === 1 ? '' : 's'} removed`;
   if (fault === null) return { out, code: 0 };
-  return { out, err: `some hook records in ~/.uluops/panes/data could not be deleted (${fault}); delete that folder yourself`, code: 2 };
+  // Never "delete ~/.uluops/panes": the person's own themes are in it.
+  return { out, err: `some hook records in ~/.uluops/panes could not be deleted (${fault}); delete its data folder and hook-failed files yourself`, code: 2 };
 }
 
 /** What an install means for the person: with `disableAllHooks` set, the entries are there and none runs (review run #56). */

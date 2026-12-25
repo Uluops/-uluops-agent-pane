@@ -288,5 +288,5 @@ test('PC-5: an older Node is refused before a command runs; help, --version and 
   }
   assert.match(old('--plain', '--help').stdout, /^Usage: agent-pane/);
   assert.equal(old('--version').status, 0);
-  assert.match(old('hooks', 'uninstall').stdout, /^no agent-pane hooks were installed/);
+  assert.match(old('hooks', 'uninstall').stdout, /^no agent-pane hooks in ~\/\.claude\/settings\.json/);
 });

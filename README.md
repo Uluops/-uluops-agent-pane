@@ -100,10 +100,14 @@ then; the transcripts, and so the panes, are untouched.
 
 ### Uninstall
 
-Run `agent-pane hooks uninstall` first, if you installed them, then
-`npm uninstall -g @uluops/agent-pane`. In the other order the entries stay in
-`~/.claude/settings.json`. They do nothing and exit 0, and `hooks uninstall` from a reinstalled copy
-removes them.
+Run `agent-pane hooks uninstall` first, whether or not you installed the hooks, then
+`npm uninstall -g @uluops/agent-pane`. The first removes the hook entries, every spool, and
+`~/.uluops/panes` if that leaves it empty; a theme you put there stays. It cleans one `settings.json` and
+names it: if you also installed hooks with another `CLAUDE_CONFIG_DIR`, run it again with that set.
+
+In the other order the entries and the spools stay. The entries do nothing and exit 0, and
+`hooks uninstall` from a reinstalled copy removes both. The in-session pane is removed on its own (see
+[below](#in-a-claude-code-session)).
 
 ### In a Claude Code session
 
@@ -317,7 +321,7 @@ reaches the view through mouse reporting, so a plain drag no longer selects text
 iTerm2 hold Option to select, or run with `--no-mouse`. Exit codes are in `agent-pane --help`.
 
 ```text
-dd2dec1b -Users-me-project · no hooks · 0 running · 17 finished   q quit
+dd2dec1b -Users-me-project · 0 running · 17 finished   q quit
   agent                       status  tokens  cache  findings
   o workflow-synthesis #2     ■ done  148.9k    94%  not counted
   o circumvention-forecaster  ■ done  165.9k    95%  not counted
@@ -515,7 +519,6 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `hooks on · a session waiting on you shows ⏸` | `h` worked; it stands for 8 s |
 | `no hooks · needs npm install -g @uluops/agent-pane` | the same, from a copy that can't install them (`npx`, a linked checkout) |
 | `no hooks · agent-pane hooks install says how to fix it`, `⚠ hooks refused: <reason>` | this copy is one `hooks install` refuses (writable by its group or others, owned by another user, inside a git work tree), so nothing is offered; `agent-pane hooks install` says it in full, with the fix. Before you apply that fix, make sure you are the one who changed it |
-| `no hooks` | the same as `hooks: off`, in a view that was given no hook state to offer from |
 | `hooks not installed: run claude once, then press h again` | Claude Code has never run here, so it has no settings folder to write to |
 | `hooks not installed: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks outdated: …` | the entry is in an older format and still runs. An entry from before the theme package that no longer matches this install reads `if you just upgraded, h re-pins hooks` instead, since it runs nothing |
@@ -581,14 +584,15 @@ so a part match on a project's name would list every scratchpad too. The path is
 links and to the case on disk, as Claude Code names the folder, and a folder since deleted still
 matches. It reads `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set,
 and only names and file times, never a transcript's content. A folder there that can't be read is named on
-stderr with the reason; when that leaves nothing to list, it exits 2.
+stderr with the reason; when that leaves nothing to list, it exits 2. So does a `CLAUDE_CONFIG_DIR` that names a
+folder that does not exist, which the dashboard and `follow` name too.
 
 ## Hooks
 
 ```bash
 agent-pane hooks install     # PermissionRequest and SessionEnd, in ~/.claude/settings.json
                              # ($CLAUDE_CONFIG_DIR/settings.json when that is set)
-agent-pane hooks uninstall   # removes them, and every spool
+agent-pane hooks uninstall   # removes them, every spool, and ~/.uluops/panes once empty
 ```
 
 `uninstall` names what it could not delete, and exits 2. `install` changes nothing when `settings.json` can't be

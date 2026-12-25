@@ -1,7 +1,7 @@
 // Discovery: what sessions exist under ~/.claude/projects. Reads names and stats only, never a
 // transcript's content. A name failing its pattern is skipped, so everything this returns is
 // safe to print. `~/.claude` means $CLAUDE_CONFIG_DIR when set (spec §5.2).
-import { readdirSync, realpathSync, type Dirent } from 'node:fs';
+import { readdirSync, realpathSync, statSync, type Dirent } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { SESSION_ID } from './ids.js';
 import { statOf } from './safe_open.js';
@@ -26,6 +26,18 @@ export interface Session {
 /** The root is resolved once, at start, so a dotfile-managed folder works (D91). */
 export function resolveRoots(env: NodeJS.ProcessEnv, home: string): Roots {
   return { projects: realpathOrSelf(join(env['CLAUDE_CONFIG_DIR'] || join(home, '.claude'), 'projects')) };
+}
+
+/** `CLAUDE_CONFIG_DIR` is set and names nothing (issue 1be7ebbc). Without it, a missing `~/.claude` is a Claude Code that
+ *  has not run yet. Any other fault is left to the read, which names it. */
+export function configDirGone(env: NodeJS.ProcessEnv): boolean {
+  const dir = env['CLAUDE_CONFIG_DIR'];
+  if (dir === undefined || dir === '') return false;
+  try {
+    return statSync(dir, { throwIfNoEntry: false }) === undefined;
+  } catch {
+    return false;
+  }
 }
 
 export function realpathOrSelf(path: string): string {

@@ -36,7 +36,7 @@ import { tempDir } from './tmp.js';
 import { hookOffer, installHooks, NO_SETTINGS_FOLDER, NO_SETTINGS_FOLDER_LINE } from '../src/install_run.js';
 import { hook, readAll, takePayload } from '../src/hook.js';
 import { CHECK, CHECK_V2, commandOf, ownerGuard, OwnerRefused, repinRefused, upgradeDue, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, pinOfV2, provenance, readSettings, Refused, serialize, THEME_DIR, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
-import { appendSpool, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
+import { appendSpool, clearPanes, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
 import { cells } from '@uluops/agent-pane-theme/width';
 
 const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -2142,12 +2142,86 @@ test('run #55: uninstall says what it could not delete and exits 2; the hooks ar
   try {
     const r = w.run(['hooks', 'uninstall']);
     assert.equal(r.status, 2);
-    assert.equal(r.stdout, 'hooks removed; 0 spool folders removed\n');
-    assert.equal(r.stderr, 'agent-pane: some hook records in ~/.uluops/panes/data could not be deleted (EACCES); delete that folder yourself\n');
+    assert.equal(r.stdout, 'hooks removed from $CLAUDE_CONFIG_DIR/settings.json; 0 spools removed\n');
+    assert.equal(r.stderr, 'agent-pane: some hook records in ~/.uluops/panes could not be deleted (EACCES); delete its data folder and hook-failed files yourself\n');
     assert.ok(existsSync(join(dir, SPOOL_FILE)));
   } finally {
     chmodSync(dir, 0o700);
   }
   const again = w.run(['hooks', 'uninstall']);
-  assert.deepEqual([again.status, again.stdout, again.stderr], [0, 'no agent-pane hooks were installed; 1 spool folders removed\n', '']);
+  assert.deepEqual([again.status, again.stdout, again.stderr], [0, 'no agent-pane hooks in $CLAUDE_CONFIG_DIR/settings.json; 1 spool removed\n', '']);
+});
+
+// --- PC-8: what an uninstall leaves behind ---------------------------------------------------------
+
+test('PC-8: install, record, fail once, uninstall: ~/.uluops is as it was before', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const panes = panesRoot(w.home);
+  assert.equal(appendSpool(panes, SID, '{"event":"PermissionRequest"}\n'), true);
+  assert.equal(markHookFailed(panes), true);
+  assert.equal(existsSync(markerPath(panes)), true);
+  const r = w.run(['hooks', 'uninstall']);
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'hooks removed from $CLAUDE_CONFIG_DIR/settings.json; 1 spool removed\n', '']);
+  assert.equal(existsSync(join(w.home, '.uluops')), false);
+});
+
+test('PC-8: uninstall keeps what is not its own, and each folder that holds it, without a fault', () => {
+  const home = tmp('clear-own');
+  const panes = panesRoot(home);
+  const cleared = () => {
+    const fault = { code: null as string | null };
+    clearPanes(home, fault);
+    return fault.code;
+  };
+  assert.equal(cleared(), null, 'nothing there at all');
+  assert.equal(markHookFailed(panes), true);
+  writeFileSync(join(panes, 'mine.theme.json'), '{}');
+  assert.equal(cleared(), null);
+  assert.deepEqual(readdirSync(panes), ['mine.theme.json']);
+  unlinkSync(join(panes, 'mine.theme.json'));
+  writeFileSync(join(home, '.uluops', 'credentials.json'), '{}'); // Another UluOps tool's.
+  assert.equal(cleared(), null);
+  assert.deepEqual(readdirSync(join(home, '.uluops')), ['credentials.json']);
+});
+
+test('PC-8: a linked panes folder (D91) stays, link and folder; what is ours in it goes', () => {
+  const home = tmp('clear-link');
+  const real = join(home, 'dotfiles', 'panes');
+  mkdirSync(real, { recursive: true });
+  mkdirSync(join(home, '.uluops'));
+  symlinkSync(real, join(home, '.uluops', 'panes'));
+  assert.equal(appendSpool(panesRoot(home), SID, '{}\n'), true);
+  assert.equal(markHookFailed(panesRoot(home)), true);
+  sweepSpools(panesRoot(home), Date.now(), 'all');
+  const fault = { code: null as string | null };
+  clearPanes(home, fault);
+  assert.equal(fault.code, null);
+  assert.deepEqual(readdirSync(real), []);
+  assert.equal(realpathSync(join(home, '.uluops', 'panes')), realpathSync(real));
+});
+
+test('PC-8: a marker or data that is a link is left alone; a folder that will not go is a fault', () => {
+  const home = tmp('clear-planted');
+  const panes = join(home, '.uluops', 'panes');
+  mkdirSync(join(home, 'elsewhere'));
+  mkdirSync(panes, { recursive: true });
+  writeFileSync(join(home, 'elsewhere', 'file'), 'theirs');
+  symlinkSync(join(home, 'elsewhere', 'file'), join(panes, HOOK_FAILED_FILE));
+  symlinkSync(join(home, 'elsewhere'), join(panes, 'data'));
+  const fault = { code: null as string | null };
+  clearPanes(home, fault);
+  assert.equal(fault.code, null);
+  assert.deepEqual(readdirSync(panes).sort(), ['data', HOOK_FAILED_FILE]);
+  assert.equal(readFileSync(join(home, 'elsewhere', 'file'), 'utf8'), 'theirs');
+
+  const locked = tmp('clear-locked');
+  assert.equal(markHookFailed(panesRoot(locked)), true);
+  chmodSync(panesRoot(locked), 0o500);
+  try {
+    clearPanes(locked, fault);
+    assert.equal(fault.code, 'EACCES');
+  } finally {
+    chmodSync(panesRoot(locked), 0o700);
+  }
 });
