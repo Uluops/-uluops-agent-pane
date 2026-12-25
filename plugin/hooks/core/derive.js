@@ -85,8 +85,9 @@ export function blockState(agent) {
 /**
  * The oldest standing main-thread prompt's start, or null. Oldest first, each prompt closes on the first of:
  * (a) a result after it: the oldest unused result, whose id no earlier prompt used up (a result naming no
- * id is its own); it uses up its id. (b) an interrupt, a new request or the session's end. A call closes
- * nothing (DB-74).
+ * id is its own); it uses up its id. Or a start after it of a call to the tool it asks about, when that comes
+ * first (DB-138): the Yes itself. (b) an interrupt, a new request or the session's end. A call's own line
+ * closes nothing (DB-74).
  *
  * Why a call closes nothing (DB-74, C-9, 2026-12-06): the asking call's line is on disk before its prompt
  * shows. In the C-9 lab, every one of 8 main prompts (7 Bash, 1 `AskUserQuestion`) had its `tool_use` written
@@ -100,9 +101,13 @@ export function blockState(agent) {
  * writes an `is_error` result with none, then the interrupt marker, and no new message. Hence any result,
  * and the marker, close a prompt.
  *
- * Limits. Nothing is written at a Yes (C-9: an approved 20 s command wrote nothing anywhere until its
- * result), so after a Yes `BLOCKED` stands until the call's result: for as long as the approved command
- * runs. An `AskUserQuestion`'s result follows its answer at once. Any result after the prompt not matched
+ * A Yes (DB-138). Claude Code 2.1.354 writes `call-started` within 30 ms of it, with the call's id and tool. Many
+ * calls no one was asked about have one too, so a start counts only for a prompt about the same tool. No sibling
+ * started while a prompt stood (PROBE-RESULTS §19, T-3b), and the start's id is used up, so the approved
+ * call's own result cannot close a later prompt.
+ *
+ * Limits. 2.1.316 writes nothing at a Yes (C-9), so there `BLOCKED` stands until the call's result: for as
+ * long as the approved command runs. An `AskUserQuestion` has no start; its result follows its answer at once. Any result after the prompt not matched
  * to an earlier one is taken for its answer, so a call still running from an earlier message, or one made
  * in parallel in the same message, can clear the prompt early when it returns. Matching a prompt to its
  * own call would need the call's id, and the `PermissionRequest` payload carries none (measured on 2.1.314
@@ -117,13 +122,19 @@ export function mainBlock(main) {
  * the result that answers it. The dashboard's header age is the newest standing prompt's (DB-63), which
  * `mainBlock`, the oldest, cannot give while two stand.
  */
-export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }) {
+export function standingMainBlocks({ blocks, tools, starts, results, interrupts, ticks, ended }) {
     const standing = [];
     const left = [...results].sort((a, b) => a.t - b.t);
-    const used = new Set(); // Ids a prompt already used up by its result.
+    const begun = [...starts].sort((a, b) => a.t - b.t);
+    const used = new Set(); // Ids a prompt already used up by its start or its result.
     const over = (block) => interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
     for (const block of [...blocks].sort((a, b) => a - b)) {
         const at = left.findIndex((r) => r.t > block && (r.id === null || !used.has(r.id)));
+        const yes = begun.find((s) => s.t > block && s.name === tools.get(block) && !used.has(s.id));
+        if (yes !== undefined && (at === -1 || yes.t <= left[at].t)) {
+            used.add(yes.id);
+            continue;
+        }
         if (at !== -1) {
             const [answer] = left.splice(at, 1);
             if (answer.id !== null)
@@ -139,9 +150,15 @@ export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }
 /** D151: how old an answered prompt must be, with no `PermissionRequest` recorded for it, before the follower says so. */
 export const SILENT_GRACE_MS = 5000;
 /**
+ * D299: how long after its answer a prompt may be recorded and still account for it. The dialog does not wait for
+ * the hook (6 of 6 prompts, `async` or not), whose start-up took 101 ms at most, idle or with every core busy
+ * (PROBE-RESULTS §19, T-4, T-5). It can only hide a silent hook, never invent one.
+ */
+export const PAIRING_SLACK_MS = 5000;
+/**
  * D151: the answers (results carrying `permissionDecision.source` starting `user`) that no recorded
- * prompt accounts for. Each prompt accounts for one answer, oldest first, and only a prompt at or
- * before it: a person answers a prompt that already stood. The hook can fail without a sign of its
+ * prompt accounts for. Each prompt accounts for one answer, oldest first, and only a prompt recorded no
+ * later than `PAIRING_SLACK_MS` after it: a person answers a prompt that already stood. The hook can fail without a sign of its
  * own (a project's `disableAllHooks`, a crash, a failed write, a `HOME` the follower doesn't share),
  * so the answers are the witness. Times in ms.
  */
@@ -149,7 +166,7 @@ export function unrecordedAnswers(answers, prompts) {
     const free = [...prompts].sort((a, b) => a - b);
     const unrecorded = [];
     for (const t of [...answers].sort((a, b) => a - b)) {
-        const at = free.findIndex((p) => p <= t);
+        const at = free.findIndex((p) => p <= t + PAIRING_SLACK_MS);
         if (at === -1)
             unrecorded.push(t);
         else

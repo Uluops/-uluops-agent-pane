@@ -29,3 +29,32 @@ export function marked(records) {
         return stamp === undefined ? record : { ...record, message_last_ms: stamp };
     });
 }
+/** The harness's own opening of a fork's prompt: the line that ends the inherited lines (T-6: 21 of 21 forks, 0 of 5,038 others). */
+const FORK_PROMPT = '<fork-boilerplate>';
+/**
+ * A fork's transcript opens with copies of its parent's lines, already counted on the parent, so they make no
+ * event of any kind (D298). One line in; the line to read out, or none, and where the reading now stands.
+ *
+ * A fork of the main thread says so in its first line (`fork-context-ref`). A subagent's fork opens like any
+ * other agent, so `meta.json`'s `isFork` says it (D355). The inherited lines end at the fork's own prompt: that
+ * line also carries the result of the parent's call that made the fork, which is the parent's, so it is
+ * taken off and what is left is the fork's start. Should the prompt's opening change, the first reply
+ * attributed to the fork ends them too, so an unknown shape loses the start and not the agent.
+ *
+ * Limits: with no meta.json at the first line, a subagent's fork is read whole, as before. The marks are
+ * undocumented: re-run `probe/census/fork_census.py` per Claude Code version.
+ */
+export function forkStep(state, line, isFork) {
+    if (state === 'own' || (state === 'unread' && !isFork && line['type'] !== 'fork-context-ref'))
+        return { state: 'own', line };
+    if (line['type'] === 'user') {
+        const blocks = blocksOf(line);
+        if (blocks.some((b) => b['type'] === 'text' && typeof b['text'] === 'string' && b['text'].startsWith(FORK_PROMPT))) {
+            const message = line['message'];
+            return { state: 'own', line: { ...line, message: { ...message, content: blocks.filter((b) => b['type'] !== 'tool_result') } } };
+        }
+    }
+    if (line['type'] === 'assistant' && line['attributionAgent'] === 'fork')
+        return { state: 'own', line };
+    return { state: 'inherited', line: undefined };
+}

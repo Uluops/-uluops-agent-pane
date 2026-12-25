@@ -662,8 +662,9 @@ error there shows as nothing.
 
 Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
 shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: a
-result, an interrupt, a new request, or the session's end. The view reads no sign of a Yes, so
-after one `BLOCKED` stands until the approved call returns: for as long as an approved command runs.
+result, an interrupt, a new request, or the session's end. A Yes is read
+from the line Claude Code 2.1.354 writes when the approved call starts, matched by tool. 2.1.316 writes
+none, so there `BLOCKED` stands until the call returns: for as long as an approved command runs.
 An `AskUserQuestion` clears as soon as it is answered. Any result after the prompt not already matched
 to one is taken for its answer, so a call still running from an earlier message, or one made in
 parallel with the asking call in the same message, can clear a prompt early when it returns. The hook

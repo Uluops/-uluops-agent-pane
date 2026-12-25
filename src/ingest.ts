@@ -8,9 +8,9 @@ import { readdirSync, readSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
-import { SILENT_GRACE_MS, unrecordedAnswers, type MainCall, type MainFacts, type MainResult } from './derive.js';
+import { SILENT_GRACE_MS, unrecordedAnswers, type MainCall, type MainFacts, type MainResult, type MainStart } from './derive.js';
 import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, type Doc, type Source } from './gate.js';
-import { isStart, marked, messageOf } from './lines.js';
+import { forkStep, isStart, marked, messageOf, type ForkRead } from './lines.js';
 import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
 import { clean } from './sanitize.js';
@@ -147,6 +147,9 @@ interface Agent {
   failedKey?: string;
   joined?: Joined;
   finished: boolean;
+  /** `meta.json`'s `isFork`, and where the reading stands on a fork's inherited lines (D298, D355). */
+  isFork: boolean;
+  fork: ForkRead;
   /** The first start, sent unnamed. Holds its ids and time only, never the prompt. */
   unnamedStart?: Doc;
 }
@@ -223,6 +226,9 @@ export class Ingest {
   private mainBlocks: number[] = [];
   private mainEnded: number | null = null;
   private mainCalls: MainCall[] = [];
+  private mainStarts: MainStart[] = [];
+  /** Each main prompt's tool, by its time (DB-138). */
+  private mainTools = new Map<number, string>();
   private mainResults: MainResult[] = [];
   private mainInterrupts: number[] = [];
   private mainTicks: number[] = [];
@@ -378,6 +384,7 @@ export class Ingest {
         this.callStart.delete(agent.id);
         this.blocksLost.delete(agent.id);
         agent.held = []; // And so are the held ones.
+        agent.fork = 'unread';
       }
       this.count(agent, read.skipped);
       const fresh: Held[] = [];
@@ -396,6 +403,7 @@ export class Ingest {
     if (reads.some((read) => read.restarted)) {
       this.skippedLines.delete(SPOOL_SKIPS);
       this.mainBlocks = [];
+      this.mainTools = new Map();
       this.agentPrompts.clear();
       this.mainEnded = null;
       this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : new Tail(spool.path, { rewrites: true })));
@@ -433,10 +441,10 @@ export class Ingest {
   /** The main thread's state, for the view line's prompt (D147). Its end is the latest of the spool's and the
    *  transcript's (D311): either closes a prompt. */
   get mainThread(): MainFacts {
-    const { mainBlocks: blocks, mainCalls: calls, mainResults: results, mainInterrupts: interrupts, mainTicks: ticks } = this;
+    const { mainBlocks: blocks, mainCalls: calls, mainResults: results, mainInterrupts: interrupts, mainTicks: ticks, mainStarts: starts, mainTools: tools } = this;
     const { mainEnded: spool, transcriptEnded: transcript } = this;
     const ended = spool === null ? transcript : transcript === null ? spool : Math.max(spool, transcript);
-    return { blocks, calls, results, interrupts, ticks, ended };
+    return { blocks, tools, calls, starts, results, interrupts, ticks, ended };
   }
 
   /** The session's latest `aiTitle`, cleaned and capped at `TITLE_CAP`, or undefined. */
@@ -454,7 +462,9 @@ export class Ingest {
    *  too; otherwise each would stand again until the next request (D149). */
   private resetMain(): void {
     this.mainBlocks = [];
+    this.mainTools = new Map();
     this.mainCalls = [];
+    this.mainStarts = [];
     this.mainResults = [];
     this.mainInterrupts = [];
     this.mainTicks = [];
@@ -477,7 +487,8 @@ export class Ingest {
     // A prompt asked before the hooks were installed had no hook to record it, whenever it was answered
     // (D291): only an answer whose call began at or after the install counts. A call whose line was never
     // read has no known start, so its answer's own time stands in, as before D291. Pairing and the grace
-    // still run on the answer's time: the prompt is recorded when asked, the answer comes after.
+    // still run on the answer's time. The dialog does not wait for the hook (PROBE-RESULTS §19, T-4), so a prompt
+    // can be recorded just after its answer: pairing allows for it (D299).
     const missed = (who: string | null, prompts: readonly number[]): boolean =>
       unrecordedAnswers(
         (this.answered.get(who) ?? []).filter((a) => (a.call === null ? a.t : (this.callStart.get(who)?.get(a.call) ?? a.t)) >= since).map((a) => a.t),
@@ -519,6 +530,11 @@ export class Ingest {
         this.mainTicks.push(t);
       }
     }
+    if (line['type'] === 'call-started') {
+      const { toolUseId: id, name } = line;
+      if (typeof id === 'string' && typeof name === 'string') this.mainStarts.push({ id, name, t });
+      return;
+    }
     this.noteCalls(null, line, t);
     // D152: a call is kept by id, with its line's time; the asking call is the one stamped just before its prompt.
     if (line['type'] === 'assistant') {
@@ -539,9 +555,9 @@ export class Ingest {
   private takeMainLine(text: string, records: SourceRecord[]): void {
     const tools = text.includes('tool_use') || text.includes('tool_result');
     // A line with usage and no tool says only that a request was made (D147); an interrupt marker,
-    // that a prompt was refused (D149). Neither is gated: the gate covers the tool lines this file
+    // that a prompt was refused (D149); a `call-started`, that it was approved (DB-138). None is gated: the gate covers the tool lines this file
     // was read for, and a bad text line hides no call.
-    const watched = tools || text.includes('"usage"') || text.includes('[Request interrupted');
+    const watched = tools || text.includes('"usage"') || text.includes('[Request interrupted') || text.includes('"type":"call-started"');
     // D311 and the dashboard's your turn (§5.7): the session's end, its title, the turn-end line and a
     // background task's report. Each is matched again on the parsed line, so a tool result quoting one opens nothing.
     const notified = text.includes(NOTIFICATION);
@@ -666,7 +682,7 @@ export class Ingest {
       if (this.agents.has(id)) continue; // Its tail refuses what changes later.
       const tail = new Tail(join(this.folder, entry.name)); // A link or a FIFO is refused at its first read.
       const metaPath = join(this.folder, `agent-${id}.meta.json`);
-      this.agents.set(id, { id, tail, metaPath, finished: false, held: [] });
+      this.agents.set(id, { id, tail, metaPath, finished: false, isFork: false, fork: 'unread', held: [] });
     }
     return true;
   }
@@ -732,6 +748,7 @@ export class Ingest {
     this.gate.checkMeta(value);
     if (!isDoc(value)) return;
     const { agentType, description, finished } = value;
+    agent.isFork = value['isFork'] === true;
     if (typeof agentType === 'string') {
       agent.joined = {
         agent: { name: agentType },
@@ -765,7 +782,13 @@ export class Ingest {
   }
 
   private takeLine(agent: Agent, text: string, records: Held[]): void {
-    const parsed = parse(text);
+    let parsed = parse(text);
+    if (parsed !== undefined) {
+      const step = forkStep(agent.fork, parsed, agent.isFork);
+      agent.fork = step.state;
+      if (step.line === undefined) return; // The parent's line, counted on the parent (D298).
+      parsed = step.line;
+    }
     const line = this.gate.admit(agent.id, parsed);
     if (parsed !== undefined && !isRead(parsed)) {
       if (carriesUsage(parsed)) this.count(agent, 1); // A lost assistant line, so its totals are short.
@@ -814,7 +837,10 @@ export class Ingest {
       return;
     }
     this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
-    if (event === 'PermissionRequest' && payload['agent_id'] === undefined) this.mainBlocks.push(t * 1000);
+    if (event === 'PermissionRequest' && payload['agent_id'] === undefined) {
+      this.mainBlocks.push(t * 1000);
+      if (typeof payload['tool_name'] === 'string') this.mainTools.set(t * 1000, payload['tool_name']);
+    }
     if (event === 'PermissionRequest' && typeof payload['agent_id'] === 'string') {
       const times = this.agentPrompts.get(payload['agent_id']) ?? [];
       times.push(t * 1000);

@@ -89,6 +89,9 @@ export declare class Ingest {
     private mainBlocks;
     private mainEnded;
     private mainCalls;
+    private mainStarts;
+    /** Each main prompt's tool, by its time (DB-138). */
+    private mainTools;
     private mainResults;
     private mainInterrupts;
     private mainTicks;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atEnd, blockSpans, blockState, derive, endOf, failing, finished, mainActiveAt, mainBlock, standingEnd, stopCause, stoppedAt, unrecordedAnswers, type MainFacts, type Signal } from '../src/derive.js';
+import { atEnd, blockSpans, blockState, derive, endOf, failing, finished, mainActiveAt, mainBlock, PAIRING_SLACK_MS, standingEnd, stopCause, stoppedAt, unrecordedAnswers, type MainFacts, type Signal } from '../src/derive.js';
 import { foldAll, NO_FACTS, wakeOf, type AgentFacts, type Facts } from '../src/fold.js';
 import { shuffled } from './shuffled.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from '../src/normalize.js';
@@ -337,7 +337,7 @@ test('an agent cut at the first end, woken, cut at the second and woken again: t
 
 test('the end stands only while neither a subagent nor the main thread acts after it (spec 6.2)', () => {
   const stood: Facts = foldAll(NO_FACTS, [start(1), ended(5)]);
-  const main = (t: number): MainFacts => ({ blocks: [], calls: [], results: [], interrupts: [], ticks: [t], ended: null });
+  const main = (t: number): MainFacts => ({ blocks: [], tools: new Map(), starts: [], calls: [], results: [], interrupts: [], ticks: [t], ended: null });
   assert.equal(mainActiveAt(main(65)), 65);
   assert.equal(mainActiveAt({ ...main(1), ticks: [3, 9], calls: [{ id: 'c', t: 12 }] }), 12, 'the latest of requests and calls');
   assert.equal(mainActiveAt({ ...main(1), ticks: [] }), null);
@@ -442,7 +442,7 @@ test('a killed session\'s sub-agent reads done, not stalled (MS-3)', () => {
 
 // --- D147, D149: the main thread's prompt, on the view line -----------------------------------
 
-const main = (over: Partial<MainFacts> = {}): MainFacts => ({ blocks: [100], calls: [], results: [], interrupts: [], ticks: [], ended: null, ...over });
+const main = (over: Partial<MainFacts> = {}): MainFacts => ({ blocks: [100], tools: new Map(), starts: [], calls: [], results: [], interrupts: [], ticks: [], ended: null, ...over });
 /** A result, naming the call it answers or not; a call, by id. */
 const res = (t: number, id: string | null = null) => ({ id, t });
 const asked = (t: number, id: string) => ({ id, t });
@@ -473,11 +473,26 @@ test('a main prompt stands with its own call already on disk before it (DB-74, C
   assert.equal(mainBlock(main({ blocks: [1000], ticks: [931] })), 1000, 'the request that made the call is before it');
 });
 
-test('after a Yes, a main prompt stands until its call returns: nothing marks the Yes (DB-74, stated limit)', () => {
+test('after a Yes with no start written (2.1.316), a main prompt stands until its call returns (DB-74, stated limit)', () => {
   // C-9: an approved 20 s command wrote nothing to any file from the prompt to its result.
   const facts = (results: readonly ReturnType<typeof res>[]) => main({ blocks: [10_000], calls: [asked(9_925, 'w')], ticks: [9_000], results });
   assert.equal(mainBlock(facts([])), 10_000, 'running, approved: still BLOCKED');
   assert.equal(mainBlock(facts([res(30_000, 'w')])), null, 'its result closes it');
+});
+
+test('a Yes closes a main prompt at its call\'s start, for the tool it asks about (DB-138)', () => {
+  const begin = (t: number, id: string, name = 'Bash') => ({ t, id, name });
+  const bash = (over: Partial<MainFacts>) => main({ blocks: [100], tools: new Map([[100, 'Bash'], [200, 'Bash'], [300, 'Write']]), ...over });
+  assert.equal(mainBlock(bash({ starts: [begin(150, 'w')] })), null, 'approved and running');
+  assert.equal(mainBlock(bash({ starts: [begin(50, 'w')] })), 100, 'a call begun before the prompt');
+  assert.equal(mainBlock(bash({ starts: [begin(100, 'w')] })), 100, 'nor one at the same instant');
+  assert.equal(mainBlock(bash({ starts: [begin(150, 'w', 'Read')] })), 100, 'another tool');
+  assert.equal(mainBlock(main({ starts: [begin(150, 'w')] })), 100, 'a prompt whose tool is not known waits for its result');
+  assert.equal(mainBlock(bash({ blocks: [100, 200], starts: [begin(150, 'w')], results: [res(250, 'w')] })), 200, 'the approved call\'s result closes no later prompt');
+  assert.equal(mainBlock(bash({ blocks: [100, 200], starts: [begin(150, 'w')] })), 200, 'one start, one prompt');
+  // A No at 150 leaves a result and no start; the start at 250 answers the second prompt, not the first.
+  assert.equal(mainBlock(bash({ blocks: [100, 200], starts: [begin(250, 'v')], results: [res(150, 'w')] })), null, 'whichever came first closes it');
+  assert.equal(mainBlock(bash({ blocks: [100, 200], starts: [begin(250, 'v'), begin(150, 'w')] })), null, 'in time order, whatever the arrival order');
 });
 
 test('each result closes one main prompt, oldest first; an interrupt closes all before it (D149)', () => {
@@ -507,12 +522,14 @@ test('the known limit: a sibling call in the same message clears the prompt when
 
 // --- D151: answers no prompt accounts for ---------------------------------------------------------
 
-test('each prompt accounts for one answer, oldest first, and only one at or before it (D151)', () => {
+test('each prompt accounts for one answer, oldest first, and none recorded long after it (D151, D299)', () => {
   assert.deepEqual(unrecordedAnswers([10], []), [10]);
   assert.deepEqual(unrecordedAnswers([10], [10]), []);
-  assert.deepEqual(unrecordedAnswers([10], [11]), [10], 'a prompt after the answer is no partner');
+  assert.deepEqual(unrecordedAnswers([10], [10 + 2_700]), [], 'recorded just after its answer: the dialog does not wait for the hook (T-4)');
+  assert.deepEqual(unrecordedAnswers([10], [10 + PAIRING_SLACK_MS]), [], 'to the slack');
+  assert.deepEqual(unrecordedAnswers([10], [11 + PAIRING_SLACK_MS]), [10], 'a prompt far after the answer is no partner');
   assert.deepEqual(unrecordedAnswers([10, 20], [5]), [20], 'one prompt, one answer');
   assert.deepEqual(unrecordedAnswers([20, 10], [5, 15]), [], 'in any arrival order');
-  assert.deepEqual(unrecordedAnswers([10, 20], [15]), [10], 'the early answer has nothing before it');
+  assert.deepEqual(unrecordedAnswers([10, 20_000], [19_000]), [10], 'the early answer has nothing near it');
   assert.deepEqual(unrecordedAnswers([], [5]), []);
 });

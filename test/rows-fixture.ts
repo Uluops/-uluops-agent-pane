@@ -8,7 +8,7 @@ import type { ViewHealth } from '../src/project.js';
 export const MIN = 60_000;
 export const NOW = Date.parse('2026-12-07T12:00:00.000Z');
 export const HEALTHY: ViewHealth = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
-export const QUIET = { blocks: [] as number[], calls: [], results: [], interrupts: [], ticks: [] as number[], ended: null };
+export const QUIET = { blocks: [] as number[], tools: new Map<number, string>(), starts: [], calls: [], results: [], interrupts: [], ticks: [] as number[], ended: null };
 export const NO_TURN: TurnFacts = { endedAt: null, agentsPending: false, tasks: new Map(), promptAt: null };
 
 export type State = 'open' | 'asking' | 'ended' | 'turn';

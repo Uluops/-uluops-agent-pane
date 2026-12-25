@@ -5327,8 +5327,8 @@ function count(value: number): string {
   // --- D147, D149: the main thread's prompt on the view line ---------------------------------------
   // D147's own failure, put back: a prompt counts only once something of its call is on disk.
   // Re-anchored by DA-3: `mainBlock` is now the oldest of `standingMainBlocks`, which holds the rule.
-  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }: MainFacts): number[] {
-`, to: `export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }: MainFacts): number[] {
+  { file: DERIVE, name: `a main prompt needs its call on disk (the D147 guard)`, from: `export function standingMainBlocks({ blocks, tools, starts, results, interrupts, ticks, ended }: MainFacts): number[] {
+`, to: `export function standingMainBlocks({ blocks, tools, starts, results, interrupts, ticks, ended }: MainFacts): number[] {
   if (ticks.length === 0 && results.length === 0) return [];
 ` },
   { file: DERIVE, name: `a result at the prompt's instant answers it`, from: `left.findIndex((r) => r.t > block &&`, to: `left.findIndex((r) => r.t >= block &&` },
@@ -5344,20 +5344,47 @@ function count(value: number): string {
   // D147's rule, put back: only a result a person's source is on answers, so a No or an Esc leaves it.
   { file: INGEST, name: `only a sourced result answers (the D147 rule)`, from: `if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });`, to: `if (block['type'] === 'tool_result' && line['permissionDecision'] !== undefined) this.mainResults.push({ id: null, t });` },
   { file: INGEST, name: `a main result is never kept`, from: `if (block['type'] === 'tool_result') this.mainResults.push({ id: typeof block['tool_use_id'] === 'string' ? block['tool_use_id'] : null, t });`, to: `` },
+  // DB-138: a Yes closes a main prompt at its call's start.
+  { file: DERIVE, name: `a start closes no main prompt (DB-138)`, from: `if (yes !== undefined && (`, to: `if (false && yes !== undefined && (` },
+  { file: DERIVE, name: `any tool's start closes a main prompt (DB-138)`, from: `s.name === tools.get(block) && `, to: `` },
+  { file: DERIVE, name: `a start from before closes a main prompt (DB-138)`, from: `begun.find((s) => s.t > block && `, to: `begun.find((s) => ` },
+  { file: DERIVE, name: `a start at the prompt's instant closes it (DB-138)`, from: `begun.find((s) => s.t > block && `, to: `begun.find((s) => s.t >= block && ` },
+  { file: DERIVE, name: `a start is never used up (DB-138)`, from: `      used.add(yes.id);\n`, to: `` },
+  { file: DERIVE, name: `a start outranks an earlier result (DB-138)`, from: `(at === -1 || yes.t <= (left[at] as MainResult).t)`, to: `true` },
+  { file: DERIVE, name: `starts in arrival order (DB-138)`, from: `const begun = [...starts].sort((a, b) => a.t - b.t);`, to: `const begun = [...starts];` },
+  { file: INGEST, name: `a start line is not read (DB-138)`, from: ` || text.includes('"type":"call-started"');`, to: `;` },
+  { file: INGEST, name: `a restarted transcript keeps its starts (DB-138)`, from: `    this.mainStarts = [];\n`, to: `` },
+  { file: INGEST, name: `a prompt's tool is not kept (DB-138)`, from: `if (typeof payload['tool_name'] === 'string') this.mainTools.set(t * 1000, payload['tool_name']);`, to: `` },
+  // D299: the pairing slack.
+  { file: DERIVE, name: `no pairing slack (43c81c5f)`, from: `(p) => p <= t + PAIRING_SLACK_MS)`, to: `(p) => p <= t)` },
+  { file: DERIVE, name: `any later prompt accounts for an answer (43c81c5f)`, from: `(p) => p <= t + PAIRING_SLACK_MS)`, to: `() => true)` },
+  // D298, D355: a fork's inherited lines.
+  { file: LINES, name: `a fork's inherited lines are read (D355)`, from: `  return { state: 'inherited', line: undefined };`, to: `  return { state: 'inherited', line };` },
+  { file: LINES, name: `fork-context-ref says nothing (D355)`, from: ` && line['type'] !== 'fork-context-ref')`, to: `)` },
+  { file: LINES, name: `isFork says nothing (D355)`, from: `state === 'unread' && !isFork && `, to: `state === 'unread' && ` },
+  { file: LINES, name: `the parent's result stays on the fork's prompt (D355)`, from: `content: blocks.filter((b) => b['type'] !== 'tool_result')`, to: `content: blocks` },
+  { file: LINES, name: `a mention of the mark ends the inherited lines (D355)`, from: `.startsWith(FORK_PROMPT)`, to: `.includes(FORK_PROMPT)` },
+  { file: LINES, name: `an unrecognized fork prompt loses the agent (D355)`, from: `  if (line['type'] === 'assistant' && line['attributionAgent'] === 'fork') return { state: 'own', line };\n`, to: `` },
+  { file: INGEST, name: `the follower ignores isFork (D355)`, from: `    agent.isFork = value['isFork'] === true;\n`, to: `` },
+  { file: INGEST, name: `a restarted fork is read as its own (D355)`, from: `        agent.fork = 'unread';\n`, to: `` },
+  { file: CATCH_UP, name: `catch-up ignores isFork (D355)`, from: `isDoc(input.meta) && input.meta['isFork'] === true`, to: `false` },
+  { file: CATCH_UP, name: `a fork's report can be its parent's words (D355)`, from: `bodyOf(own)`, to: `bodyOf(whole === '' ? [] : whole.split('\\n'))` },
   // DB-74 (C-9): a call closes no main prompt. D152's rule, put back, is the control: it closed every prompt
   // whose call is on disk before it, which on C-9's build is every main prompt.
   // Re-anchored by DA-3 to `standingMainBlocks`.
-  { file: DERIVE, name: `D152's call window put back (DB-74 control)`, from: `export function standingMainBlocks({ blocks, results, interrupts, ticks, ended }: MainFacts): number[] {
+  { file: DERIVE, name: `D152's call window put back (DB-74 control)`, from: `export function standingMainBlocks({ blocks, tools, starts, results, interrupts, ticks, ended }: MainFacts): number[] {
   const standing: number[] = [];
   const left = [...results].sort((a, b) => a.t - b.t);
-  const used = new Set<string>(); // Ids a prompt already used up by its result.
+  const begun = [...starts].sort((a, b) => a.t - b.t);
+  const used = new Set<string>(); // Ids a prompt already used up by its start or its result.
   const over = (block: number) =>
     interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
   for (const block of [...blocks].sort((a, b) => a - b)) {
-`, to: `export function standingMainBlocks({ blocks, calls, results, interrupts, ticks, ended }: MainFacts): number[] {
+`, to: `export function standingMainBlocks({ blocks, tools, starts, calls, results, interrupts, ticks, ended }: MainFacts): number[] {
   const standing: number[] = [];
   const left = [...results].sort((a, b) => a.t - b.t);
-  const used = new Set<string>(); // Ids a prompt already used up by its result.
+  const begun = [...starts].sort((a, b) => a.t - b.t);
+  const used = new Set<string>(); // Ids a prompt already used up by its start or its result.
   const over = (block: number) =>
     interrupts.some((t) => t > block) || ticks.some((t) => t > block) || (ended !== null && ended >= block);
   for (const block of [...blocks].sort((a, b) => a - b)) {
@@ -5376,8 +5403,10 @@ function count(value: number): string {
 `, to: `` },
   { file: INGEST, name: `the interrupt marker is never kept`, from: `    if (interrupted(blocks)) this.mainInterrupts.push(t);
 `, to: `` },
-  { file: INGEST, name: `the interrupt marker never passes the filter`, from: ` || text.includes('[Request interrupted');`, to: `;` },
-  { file: INGEST, name: `a subagent prompt blocks the main thread`, from: `if (event === 'PermissionRequest' && payload['agent_id'] === undefined) this.mainBlocks.push`, to: `if (event === 'PermissionRequest') this.mainBlocks.push` },
+  { file: INGEST, name: `the interrupt marker never passes the filter`, from: ` || text.includes('[Request interrupted')`, to: `` },
+  { file: INGEST, name: `a subagent prompt blocks the main thread`, from: `if (event === 'PermissionRequest' && payload['agent_id'] === undefined) {
+      this.mainBlocks.push`, to: `if (event === 'PermissionRequest') {
+      this.mainBlocks.push` },
   { file: INGEST, name: `the session end leaves the main prompt`, from: `    if (event === 'SessionEnd') this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
 `, to: `` },
   { file: INGEST, name: `a restarted main transcript keeps its answers`, from: `    if (main.restarted) this.resetMain();
@@ -5388,6 +5417,7 @@ function count(value: number): string {
 ` },
   { file: INGEST, name: `a restarted spool keeps its main prompts`, from: `      this.skippedLines.delete(SPOOL_SKIPS);
       this.mainBlocks = [];
+      this.mainTools = new Map();
       this.agentPrompts.clear();
 `, to: `      this.skippedLines.delete(SPOOL_SKIPS);
       this.agentPrompts.clear();

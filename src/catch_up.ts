@@ -17,7 +17,7 @@ import { atEnd, finished as stoppedLife, stoppedAt } from './derive.js';
 import { foldAll, NO_FACTS } from './fold.js';
 import { carriesUsage, isDoc, isRead, lostBlocks, ShapeGate, type Doc } from './gate.js';
 import type { FinishedRecord, Joined, LineRecord } from './ingest.js';
-import { isStart, marked } from './lines.js';
+import { forkStep, isStart, marked, type ForkRead } from './lines.js';
 import { collapse, EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
 import { clean } from './sanitize.js';
 
@@ -101,10 +101,21 @@ export function catchUp(input: CatchUpInput): CaughtUp {
   const records: LineRecord[] = [];
   const lost: Record<string, number> = {};
   let skipped = 0;
+  // A fork's inherited lines are its parent's (D298, D355): they make nothing here, its body included.
+  const isFork = isDoc(input.meta) && input.meta['isFork'] === true;
+  let fork: ForkRead = 'unread';
+  const own: string[] = [];
   // A split on the newline character is a split on its byte: 0x0A never occurs inside a UTF-8 sequence.
   for (const text of whole === '' ? [] : whole.split('\n')) {
     if (text === '') continue; // A blank line says nothing, so it costs nothing (`Tail`).
-    const parsed = parse(text);
+    let parsed = parse(text);
+    if (parsed !== undefined) {
+      const step = forkStep(fork, parsed, isFork);
+      fork = step.state;
+      if (step.line === undefined) continue;
+      parsed = step.line;
+    }
+    own.push(text);
     const line = gate.admit(input.agent, parsed);
     if (parsed !== undefined && !isRead(parsed)) {
       if (carriesUsage(parsed)) skipped += 1;
@@ -136,7 +147,7 @@ export function catchUp(input: CatchUpInput): CaughtUp {
   // The body from the lines read (R3-5): the follower reads it only once a stop has landed, but the pane
   // shows a stalled agent's too (D100), so it is kept whatever the agent's state; `report_ready` is made for a
   // stopped agent only, by the plugin (it measures with `crypto.subtle`, which is async).
-  const read = bodyOf(whole === '' ? [] : whole.split('\n'));
+  const read = bodyOf(own);
   const body = read.ok ? { ...read.body, ...capped(read.body.text) } : null;
   const facts = foldAll(NO_FACTS, events);
   const raw = facts.instances.get(input.agent);

@@ -13,6 +13,7 @@ import type { Binding } from '../src/binding.js';
 import { BLOCKED_HOLD_MS, Discovery } from '../src/dashboard_rows.js';
 import { blockState, derive } from '../src/derive.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';
+import { mainBlock } from '../src/derive.js';
 import { Ingest } from '../src/ingest.js';
 import { EMPTY_CARRY, normalize, type PaneEvent } from '../src/normalize.js';
 import { ensureDataRoot, SPOOL_FILE, SPOOL_R3_FILE, spoolPaths, spoolRecord } from '../src/spool.js';
@@ -126,6 +127,27 @@ test('both spools are read: a settings hook line and an R3 line written in the s
   assert.equal(records.length, 2);
   // Control: given only the settings hooks' spool, as before R3-5, the R3 line is not read.
   assert.equal(new Ingest(s.binding, s.hooks).poll().records.filter((r) => 'event' in r && r.event === 'PermissionRequest').length, 1);
+});
+
+test('a call-started line in the main transcript closes the prompt it answers; each file\'s restart drops its own half (DB-138)', () => {
+  const s = session();
+  appendFileSync(s.hooks, s.line(T0 + 100));
+  const begin = (name: string) => `${JSON.stringify({ type: 'call-started', sessionId: SID, timestamp: new Date(T0 + 5_000).toISOString(), toolUseId: 'toolu_1', name, input: {} })}\n`;
+  const ingest = new Ingest(s.binding, s.hooks);
+  ingest.poll();
+  assert.deepEqual([...ingest.mainThread.tools.values()], ['Bash']);
+  assert.equal(mainBlock(ingest.mainThread), T0 + 100, 'standing');
+  appendFileSync(s.binding.transcript, begin('Write'));
+  ingest.poll();
+  assert.equal(mainBlock(ingest.mainThread), T0 + 100, 'control: another tool\'s start');
+  appendFileSync(s.binding.transcript, begin('Bash'));
+  ingest.poll();
+  assert.equal(mainBlock(ingest.mainThread), null, 'the Yes');
+  assert.deepEqual(ingest.mainThread.results, [], 'and no result yet');
+  assert.equal(ingest.mainThread.starts.length, 2);
+  writeFileSync(s.binding.transcript, '');
+  ingest.poll();
+  assert.deepEqual([ingest.mainThread.starts, [...ingest.mainThread.tools]], [[], []], 'a transcript that starts over');
 });
 
 test('R3 rewriting its file whole (a new inode) restarts every spool: the settings hook\'s lines are read again, not lost', () => {

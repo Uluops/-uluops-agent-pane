@@ -160,3 +160,68 @@ test('the name is cleaned and capped before anyone keeps it (run #47)', () => {
 test('the cap is what $.fs.read takes: 4 MiB', () => {
   assert.equal(TRANSCRIPT_CAP, 4 * 1024 * 1024);
 });
+
+// --- a fork's inherited lines (D298, D355) ---------------------------------------------------------
+
+const at = (s: number) => new Date(1_765_000_000_000 + s * 1000).toISOString();
+const reply = (s: number, id: string, block: object, by?: string) => ({
+  type: 'assistant', uuid: `u${s}`, timestamp: at(s), sessionId: SID, version: '2.1.354', cwd: '/w', ...(by === undefined ? {} : { attributionAgent: by }),
+  message: { id, model: 'claude-x', content: [block], usage: { input_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 7 } },
+});
+const said = (s: number, content: unknown) => ({ type: 'user', uuid: `u${s}`, timestamp: at(s), sessionId: SID, version: '2.1.354', cwd: '/w', message: { role: 'user', content } });
+const call = (id: string, name = 'Read') => ({ type: 'tool_use', id, name, input: { file_path: '/w/parent.txt' } });
+const done = (id: string) => ({ type: 'tool_result', tool_use_id: id, content: 'ok' });
+const BOUNDARY = said(5, [done('p2'), { type: 'text', text: '<fork-boilerplate>\nYou are a fork.' }]);
+const OWN = [reply(6, 'own', { type: 'text', text: 'mine' }, 'fork')];
+/** A subagent's fork: the parent's prompt, a call and its result, then the call that made the fork. */
+const FROM_AGENT = [said(1, 'the parent\'s task'), reply(2, 'm1', call('p1'), 'general-purpose'), said(3, [done('p1')]), reply(4, 'm2', call('p2', 'Agent'), 'general-purpose'), BOUNDARY, ...OWN];
+const FROM_MAIN = [{ type: 'fork-context-ref', agentId: AGENT, contextLength: 9 }, reply(4, 'm2', call('p2', 'Agent')), BOUNDARY, ...OWN];
+const FORK = { agentType: 'fork', isFork: true };
+const lines = (all: readonly object[]) => all.map((l) => `${JSON.stringify(l)}\n`).join('');
+const seen = (events: readonly PaneEvent[]) => events.map((e) => [e.type, e.t_ms - 1_765_000_000_000]);
+const ALONE = [['agent_spawned', 5000], ['token_delta', 6000]];
+
+test('a fork\'s inherited lines make no event of any kind, and its own prompt is its start (D298, D355)', () => {
+  for (const [name, all, meta] of [['a subagent\'s', FROM_AGENT, FORK], ['the main thread\'s', FROM_MAIN, FORK], ['the main thread\'s, no meta.json', FROM_MAIN, NO_META]] as const) {
+    const got = caught(lines(all), meta);
+    assert.deepEqual(seen(got.events), ALONE, name);
+    assert.deepEqual(got.events, followed(lines(all), meta), `${name}: the follower agrees`);
+    assert.deepEqual([got.skipped, got.stopped], [0, {}], name);
+  }
+});
+
+test('control: the same lines are all read for an agent that is not a fork', () => {
+  const { isFork: _, ...plain } = FORK;
+  const types = seen(caught(lines(FROM_AGENT), plain).events).map(([type]) => type);
+  assert.deepEqual([types.filter((t) => t === 'token_delta').length, types.filter((t) => t === 'tool_call').length, types.filter((t) => t === 'file_touched').length], [3, 4, 1]);
+  assert.deepEqual(caught(lines(FROM_AGENT), plain).events, followed(lines(FROM_AGENT), plain));
+});
+
+test('a fork whose prompt is not recognized is read from its first own reply, not lost', () => {
+  const odd = FROM_AGENT.map((l) => (l === BOUNDARY ? said(5, [done('p2'), { type: 'text', text: '<renamed>' }]) : l));
+  assert.deepEqual(seen(caught(lines(odd), FORK).events), [['token_delta', 6000]]);
+});
+
+test('a prompt that only mentions the mark ends nothing', () => {
+  const quoted = [said(1, [{ type: 'text', text: 'about <fork-boilerplate>' }]), ...FROM_AGENT.slice(1)];
+  assert.deepEqual(seen(caught(lines(quoted), FORK).events), ALONE);
+});
+
+test('a fork with no reply yet shows none of its parent\'s words as its report', () => {
+  const parent = reply(2, 'm1', { type: 'text', text: 'the parent said this' }, 'general-purpose');
+  assert.equal(caught(lines([said(1, 'task'), parent]), FORK).body, null);
+  assert.equal(caught(lines([said(1, 'task'), parent]), { agentType: 'x' }).bodyText, 'the parent said this', 'control');
+});
+
+test('a fork\'s file that starts over is read as a fork again', () => {
+  const dir = realpathSync(tempDir('agent-pane-fork-'));
+  const folder = join(dir, SID, 'subagents');
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, `agent-${AGENT}.jsonl`);
+  writeFileSync(join(folder, `agent-${AGENT}.meta.json`), JSON.stringify(FORK));
+  writeFileSync(file, lines(FROM_AGENT));
+  const ingest = new Ingest({ source: 'flag', sessionId: SID, label: '-x', transcript: join(dir, `${SID}.jsonl`), present: false });
+  assert.equal(ingest.poll().records.length, 2);
+  writeFileSync(file, lines(FROM_AGENT.slice(0, 4)));
+  assert.equal(ingest.poll().records.length, 0, 'shorter, so read again from the top: the parent\'s lines alone');
+});

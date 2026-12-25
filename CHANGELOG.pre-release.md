@@ -13,6 +13,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`BLOCKED` clears when you answer Yes (DB-138, Alex 2026-12-25; amends DB-74).** On the main thread it stood until the
+  approved command returned. Claude Code 2.1.354 writes `call-started` within 30 ms of a Yes; a start after a prompt, of a
+  call to the tool it asks about, closes it. On 2.1.316, which writes none, nothing changes.
+
+- **A fork no longer counts its parent's lines (D298, D355, Alex 2026-12-25; issue 807d27c4).** A fork's transcript opens
+  with copies of its parent's messages, and each was counted again as the fork's tokens, calls, files and start. They
+  make nothing now, and the fork starts at its own prompt. A subagent's fork is known by `meta.json`'s `isFork`.
+
+- **A prompt recorded just after its answer no longer reads as `hooks silent` (D299, issue 43c81c5f).** The permission
+  dialog does not wait for the hook, so a fast answer can be stamped first. Pairing allows 5 s; start-up took 101 ms at most.
+
 - **The README's hook and hardening claims are measured on Claude Code 2.1.354 (D296, probes T-1 to T-5).** Text only.
   The hardening example gains `"enabled": true`: without it `allowUnsandboxedCommands` does nothing, and a script run by
   Bash wrote every denied path. The two "weren't measured" clauses are gone, since the user-file rules and the `**` forms

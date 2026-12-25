@@ -1597,7 +1597,7 @@ test('a main answer with a source and no spool prompt reads silent after 5 s, an
   assert.ok(line.includes('⚠'), 'a fault, like refused: a BLOCKED can be lost');
 });
 
-test('a matching spool prompt at or before the answer keeps it from reading silent; one after does not (D151)', () => {
+test('a matching spool prompt at or before the answer keeps it from reading silent, as does one recorded just after it; one long after does not (D151, D299)', () => {
   const matched = session();
   mainSays(matched, mainResult(5, 'w1', 'user_temporary'));
   const f1 = follower(matched, { spool: spoolOf(matched, mainPrompt(4)), plain: true, hooks: hooksAre('ok') });
@@ -1608,10 +1608,16 @@ test('a matching spool prompt at or before the answer keeps it from reading sile
   const f2 = follower(same, { spool: spoolOf(same, mainPrompt(5)), plain: true, hooks: hooksAre('ok') });
   settle(f2);
   assert.equal(silentAt(f2, 600).length, 0, 'at the same instant counts');
-  // A prompt stamped after the answer can't have been what was answered.
+  // The dialog doesn't wait for the hook, so the prompt can be recorded a moment after its answer (T-4).
+  const late = session();
+  mainSays(late, mainResult(5, 'w1', 'user_temporary'));
+  const f5 = follower(late, { spool: spoolOf(late, mainPrompt(6)), plain: true, hooks: hooksAre('ok') });
+  settle(f5);
+  assert.equal(silentAt(f5, 600).length, 0, 'inside the slack');
+  // A prompt stamped long after the answer can't have been what was answered.
   const after = session();
   mainSays(after, mainResult(5, 'w1', 'user_temporary'));
-  const f3 = follower(after, { spool: spoolOf(after, mainPrompt(6)), plain: true, hooks: hooksAre('ok') });
+  const f3 = follower(after, { spool: spoolOf(after, mainPrompt(11)), plain: true, hooks: hooksAre('ok') });
   settle(f3);
   assert.equal(silentAt(f3, 600).length, 1);
   // One prompt, two answers: one-to-one, so one answer is unaccounted for.
