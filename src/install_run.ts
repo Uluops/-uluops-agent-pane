@@ -15,7 +15,7 @@ export const NOT_INSTALLED: Readonly<Record<Exclude<ProvenanceRefusal, OwnerRefu
   node_layout: NODE_NOT_STANDARD,
   not_global: "this copy is not the running node's own global install; install the package with that node's npm (npm install -g), then run that copy",
   prefix_mismatch:
-    "npm installed this copy under a different prefix from the running node's; install it with the npm that came with this node, or use a node from nvm or nodejs.org",
+    "this copy is in a global folder, but the agent-pane command beside that folder is missing or runs another copy; install the package again with npm install -g, then run agent-pane hooks install",
   cwd_work_tree: 'the node or package to install sits inside the git work tree you are running this from; run it again from a folder outside that tree, such as your home folder',
   in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org, Homebrew)',
   unsafe_path: 'the install path has a character that is not safe in a hook command; install under a path of letters, digits, spaces and . _ - / @ + , : = ~',

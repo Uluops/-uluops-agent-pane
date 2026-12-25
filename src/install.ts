@@ -1,8 +1,9 @@
 // `agent-pane hooks install` / `uninstall`, and the state the follower reads back (spec §5.2, §5.3,
 // D80, D99, D112). The harness runs a hook entry outside any sandbox, so what the entry points at is
 // the whole question. Install takes provenance as one predicate, anchored on the `node` actually
-// running: the package must be that node's own global install, by real path. That alone refuses a
-// linked checkout, a project-local copy, an `npx` cache and a `node` outside the install, and no
+// running: the package must be that node's own global install, or a global install npm made under another
+// prefix, shown by npm's own link (D356), by real path. That alone refuses a
+// linked checkout, a project-local copy and an `npx` cache, and no
 // `npm`, `PATH` or `npm_config_prefix` is ever consulted (TB6-03). Then a fence: nothing under the
 // work tree that holds `cwd` (2026-11-08, Alex; D112 named "a project root below `cwd`", which refuses
 // nvm's own git clone from `~`). The predicate proves a path, not that path's bytes, so the signature
@@ -58,7 +59,7 @@ export type ProvenanceRefusal =
   | 'node_unresolved' // the running node's real path can't be read
   | 'node_layout' // node isn't `<prefix>/bin/node`
   | 'not_global' // the package isn't that node's own global install, by real path
-  | 'prefix_mismatch' // it is a global install, under another prefix than node's (a distro node with npm's /usr/local)
+  | 'prefix_mismatch' // under another prefix than node's, and without npm's own `bin/agent-pane` link to it (D356)
   | 'cwd_work_tree' // node or package sits under the work tree holding cwd: no exemption (D144, D312 review)
   | 'in_work_tree' // node or package sits under any work tree but nvm's clone (D155) or Homebrew's prefix-clone (D312)
   | 'unsafe_path' // a path holds a shell metacharacter
@@ -95,6 +96,22 @@ export function workTreeOf(cwd: string): string | undefined {
       // Unreadable: not evidence of a work tree.
     }
     if (dirname(dir) === dir) return undefined;
+  }
+}
+
+/**
+ * D356: npm's own mark of a global install. `npm install -g` puts the package at `<P>/lib/node_modules` and
+ * links `<P>/bin/agent-pane` to its `dist/cli.js`. `<P>` need not be node's prefix: a distro's node is in
+ * `/usr` with npm's prefix at `/usr/local`, Volta gives each package a prefix, and people move npm's to their
+ * home folder. An `npx` cache and a project's `node_modules` have no such folder, and a linked checkout's real
+ * path is the checkout. It must be a link: a file there, or a link to another copy, proves nothing about this one.
+ */
+function isNpmGlobal(pkg: string, script: string): boolean {
+  const bin = join(pkg.slice(0, -PACKAGE.length), 'bin', 'agent-pane');
+  try {
+    return lstatSync(bin, { throwIfNoEntry: false })?.isSymbolicLink() === true && real(bin) === script;
+  } catch {
+    return false;
   }
 }
 
@@ -210,7 +227,7 @@ function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly ref
 /**
  * D80/D99/D112. `execPath` is `process.execPath`; `packageDir` is where the running code lives. Both
  * are taken by real path, and the package must be exactly `<prefix>/lib/node_modules/@uluops/agent-pane`
- * where node is `<prefix>/bin/node`. Then D295: no other user can change what the hook will run.
+ * where node is `<prefix>/bin/node`, or be linked from its own prefix's `bin` by npm (D356). Then D295: no other user can change what the hook will run.
  */
 export function provenance(execPath: string, packageDir: string, cwd: string, stat: OwnerStat = statSync): Provenance {
   const refuse = (refusal: ProvenanceRefusal): Provenance => ({ ok: false, refusal });
@@ -226,11 +243,14 @@ export function provenance(execPath: string, packageDir: string, cwd: string, st
   // hook still names node's real path, since the watch refuses links (D80); `brew upgrade` deletes the
   // keg, and the watch then reads the entry as dead, `no hooks`, until install runs again.
   const linked = pkg !== expected && pkg.endsWith(sep + PACKAGE) && real(join(pkg.slice(0, -PACKAGE.length), 'bin', 'node')) === node;
-  // Debian's nodejs: node is /usr/bin/node, npm's global prefix /usr/local, which has no bin/node. The
-  // copy is a real global install, so "install it globally" would repeat what the person just did (D148).
-  if (pkg !== expected && !linked) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');
-  const brewPrefix = linked ? pkg.slice(0, -(sep + PACKAGE).length) : undefined;
   const script = join(pkg, 'dist', 'cli.js');
+  // Neither node's prefix nor its link: a distro's node, Volta, a moved npm prefix. Npm's own link says it
+  // is a global install (D356, PC-9); refusing them told the person to do what they had just done (D148).
+  if (pkg !== expected && !linked) {
+    if (!pkg.endsWith(sep + PACKAGE)) return refuse('not_global');
+    if (!isNpmGlobal(pkg, script)) return refuse('prefix_mismatch');
+  }
+  const brewPrefix = linked ? pkg.slice(0, -(sep + PACKAGE).length) : undefined;
   if (real(script) !== script) return refuse('not_global'); // A linked cli.js is not the package's own.
   const tree = workTreeOf(cwd);
   if (tree !== undefined && (isUnder(node, tree) || isUnder(pkg, tree))) return refuse('cwd_work_tree');

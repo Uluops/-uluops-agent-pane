@@ -59,7 +59,8 @@ agent-pane --version
 ```
 
 `npm link` and `npm install -g .` won't do: both leave a link to the checkout, which `hooks install`
-refuses. A `node` from nvm, nodejs.org or Homebrew works. Once the package is published this becomes
+refuses. A `node` from nvm, fnm, mise, asdf (0.18), Volta, nodejs.org, Homebrew or a Linux distribution works,
+if it is 22 or later (Debian 13's is 20). Once the package is published this becomes
 `npm install -g @uluops/agent-pane`.
 
 ### First frame
@@ -689,9 +690,11 @@ entry runs:
   library that holds the runtime isn't covered: the deny rule under [Hardening](#hardening-optional),
   written for your node's prefix (`//opt/homebrew/**` for Homebrew), is what protects it.
 
-Install refuses, and says why, unless the package is that `node`'s own global install, by real path:
-not `npx`, a linked checkout, or a project's `node_modules`. Debian's `/usr/bin/node` is refused too,
-since its npm installs globals under `/usr/local`, so the copy isn't that `node`'s. Homebrew's `node`
+Install refuses, and says why, unless the package is a global install, by real path: not `npx`, a linked
+checkout, or a project's `node_modules`. It need not be under `node`'s own prefix. A Linux distribution's
+npm installs under `/usr/local`, Volta gives each package a folder, and you may have moved npm's prefix;
+there the proof is the link npm makes, `bin/agent-pane` beside `lib/node_modules`, leading to this copy.
+So a copy installed with `npm install -g --prefix <folder>` passes too, outside a git work tree. Homebrew's `node`
 works: it lives in a versioned folder that `/opt/homebrew/bin/node` links to, and the package counts
 as that `node`'s because the prefix's own `bin/node` leads to it. `brew upgrade node` deletes the old
 folder, so after one the view shows `hooks: off · h installs them` until you install again. Install also refuses when
@@ -700,7 +703,8 @@ you run it from: a `node` inside a project is one a sandboxed Bash can rewrite. 
 work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out of git. So is Homebrew's
 prefix on Apple Silicon, which is itself Homebrew's clone (`/opt/homebrew/.git`, holding
 `Library/Homebrew/brew.sh`) and keeps `Cellar/` and `lib/node_modules/` out of git: only when that
-prefix is the one whose `bin/node` leads to the running `node`. Neither exemption applies to the folder
+prefix is the one whose `bin/node` leads to the running `node`. nodenv, and asdf before 0.16, are git
+clones too and have no exemption: use another `node` there. Neither exemption applies to the folder
 you run install from: inside `~/.nvm` or `/opt/homebrew` it still refuses. Install also
 refuses a `node` or package that another user could change: owned by someone other than you or root,
 or writable by its group or by others. The second is what umask 002 (common on Linux, with a group of

@@ -5056,8 +5056,8 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `any package passes for the global one`,
-    from: `if (pkg !== expected && !linked) return refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global');`,
-    to: ``,
+    from: `if (pkg !== expected && !linked) {`,
+    to: `if (false) {`,
   },
   {
     file: INSTALL,
@@ -5322,8 +5322,13 @@ function count(value: number): string {
     equivalent: 'tests never plant a ps on PATH; the absolute path is held by reading, as SAFE_PATH-style hardening',
   },
   // --- D148: a global install under another prefix says so -----------------------------------------
-  { file: INSTALL, name: `a prefix mismatch reads as not global`, from: `refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global')`, to: `refuse('not_global')` },
-  { file: INSTALL, name: `every wrong copy reads as a prefix mismatch`, from: `refuse(pkg.endsWith(sep + PACKAGE) ? 'prefix_mismatch' : 'not_global')`, to: `refuse('prefix_mismatch')` },
+  { file: INSTALL, name: `a prefix mismatch reads as not global`, from: `if (!isNpmGlobal(pkg, script)) return refuse('prefix_mismatch');`, to: `if (!isNpmGlobal(pkg, script)) return refuse('not_global');` },
+  { file: INSTALL, name: `every wrong copy reads as a prefix mismatch`, from: `if (!pkg.endsWith(sep + PACKAGE)) return refuse('not_global');`, to: `if (!pkg.endsWith(sep + PACKAGE)) return refuse('prefix_mismatch');` },
+  // --- D356: npm's own link, under any prefix -----------------------------------------------------
+  { file: INSTALL, name: `D356: any global folder passes, linked or not`, from: `if (!isNpmGlobal(pkg, script)) return refuse('prefix_mismatch');`, to: `` },
+  { file: INSTALL, name: `D356: npm's link proves nothing`, from: `if (!isNpmGlobal(pkg, script)) return`, to: `return` },
+  { file: INSTALL, name: `D356: a file in the link's place passes`, from: `?.isSymbolicLink() === true && real(bin) === script`, to: `?.isSymbolicLink() === true || real(bin) !== undefined` },
+  { file: INSTALL, name: `D356: a link to another copy passes`, from: `?.isSymbolicLink() === true && real(bin) === script`, to: `?.isSymbolicLink() === true` },
   // --- D147, D149: the main thread's prompt on the view line ---------------------------------------
   // D147's own failure, put back: a prompt counts only once something of its call is on disk.
   // Re-anchored by DA-3: `mainBlock` is now the oldest of `standingMainBlocks`, which holds the rule.
@@ -6331,8 +6336,8 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `a Homebrew prefix is another node's`,
-    from: `if (pkg !== expected && !linked) return refuse(`,
-    to: `if (pkg !== expected) return refuse(`,
+    from: `if (pkg !== expected && !linked) {`,
+    to: `if (pkg !== expected) {`,
   },
   {
     file: INSTALL,

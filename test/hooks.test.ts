@@ -974,7 +974,7 @@ test('provenance: the package must be the running node own global install, by re
   cpSync(g.pkg, npx, { recursive: true });
   assert.equal(refusal(g.node, npx), 'not_global');
   // A node outside the global install: another prefix's node, this package. The package is a real
-  // global install, so the refusal names the mismatch, not "install it globally" (D148).
+  // global folder without npm's link (D356), so the refusal names that, not "install it globally" (D148).
   const other = globalInstall(join(root, 'other'));
   assert.equal(refusal(other.node, g.pkg), 'prefix_mismatch');
   // A node not at <prefix>/bin/node.
@@ -1074,7 +1074,7 @@ test('the target is fenced too: a node or package inside any git work tree is re
   const other = globalInstall(join(w.root, 'other'));
   const mismatch = spawnSync(other.node, [w.cli, 'hooks', 'install'], { cwd: w.home, env: w.env, encoding: 'utf8' });
   assert.equal(mismatch.status, 2);
-  assert.match(mismatch.stderr, /install it with the npm that came with this node, or use a node from nvm or nodejs\.org/);
+  assert.match(mismatch.stderr, /the agent-pane command beside that folder is missing or runs another copy; install the package again with npm install -g/);
   assert.doesNotMatch(mismatch.stderr, /prefix <|config set prefix/);
   // not_global names no registry package: unpublished, `npm install -g @uluops/agent-pane` can't work (1ac7b692).
   const local = join(w.root, 'project', 'node_modules', '@uluops', 'agent-pane');
@@ -1581,7 +1581,7 @@ test('provenance: a prefix whose bin/node links to the running node is that node
   copyFileSync(realpathSync(g.node), otherKeg);
   chmodSync(otherKeg, 0o755);
   assert.equal(refusal(otherKeg), 'prefix_mismatch');
-  // A prefix with no bin/node (Debian: node in /usr/bin, npm's prefix /usr/local) stays refused (D148).
+  // A prefix with no bin/node and no npm link stays refused (D148, D356).
   rmSync(join(prefix, 'bin', 'node'));
   assert.equal(refusal(keg), 'prefix_mismatch');
   // A bin/node that is a file of its own, not a link to this node, proves nothing.
@@ -1593,6 +1593,49 @@ test('provenance: a prefix whose bin/node links to the running node is that node
   assert.equal(refusal(keg), 'ok');
   mkdirSync(join(prefix, '.git'));
   assert.equal(refusal(keg), 'in_work_tree');
+});
+
+test('a global install under another prefix is accepted on npm\'s own link: a distro node, Volta, a moved prefix (D356)', () => {
+  const root = tmp('npm-prefix');
+  const away = tmp('cwd');
+  const node = globalInstall(join(root, 'usr')).node; // node's own prefix, holding another copy
+  const refusal = (pkg: string, cwd = away) => {
+    const p = provenance(node, pkg, cwd);
+    return p.ok ? 'ok' : p.refusal;
+  };
+  const other = (name: string, to = '../lib/node_modules/@uluops/agent-pane/dist/cli.js') => {
+    const g = globalInstall(join(root, name));
+    rmSync(g.node); // as /usr/local and Volta's package folders: no node beside it
+    const bin = join(g.prefix, 'bin', 'agent-pane');
+    symlinkSync(to, bin);
+    return { ...g, bin };
+  };
+  const local = other('local');
+  const p = provenance(node, local.pkg, away);
+  assert.ok(p.ok);
+  assert.deepEqual(p.target, { node: realpathSync(node), script: realpathSync(local.cli), packageDir: realpathSync(local.pkg) });
+  // No link, a file in its place, a dangling link, and a link to another copy each prove nothing.
+  rmSync(local.bin);
+  assert.equal(refusal(local.pkg), 'prefix_mismatch', 'no link');
+  linkSync(local.cli, local.bin);
+  assert.equal(refusal(local.pkg), 'prefix_mismatch', 'a file, not a link');
+  assert.equal(refusal(other('dangling', '../nowhere').pkg), 'prefix_mismatch', 'a dangling link');
+  assert.equal(refusal(other('elsewhere', local.cli).pkg), 'prefix_mismatch', 'a link to another copy');
+  // The other fences hold for it: a project's own `--prefix`, the cwd fence, and D295's modes.
+  const project = other('project');
+  assert.equal(refusal(project.pkg), 'ok');
+  mkdirSync(join(root, 'project', '.git'));
+  assert.equal(refusal(project.pkg), 'in_work_tree');
+  assert.equal(refusal(project.pkg, join(root, 'project')), 'cwd_work_tree');
+  const shared = other('shared');
+  chmodSync(shared.cli, 0o664);
+  assert.equal(refusal(shared.pkg), 'shared_writable');
+  // A linked checkout stays refused, npm's link or not: its real path is the checkout.
+  const linked = other('linked');
+  const checkout = join(root, 'checkout');
+  renameSync(linked.pkg, checkout);
+  symlinkSync(checkout, linked.pkg);
+  assert.equal(refusal(linked.pkg), 'not_global');
 });
 
 test('Homebrew on Apple Silicon: the prefix is its own clone, exempt only as D181\'s prefix (D312)', () => {

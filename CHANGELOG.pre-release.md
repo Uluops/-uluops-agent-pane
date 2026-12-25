@@ -13,6 +13,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`hooks install` accepts a global install under another prefix than node's (D356, Alex 2026-12-25; amends D148, D181;
+  issue 49a87cbb).** PC-9 measured correct `npm install -g` copies refused on Volta, on Ubuntu's, Fedora's and Alpine's
+  own node, and with npm's prefix moved, with advice to do the same install again. The proof is npm's own link,
+  `<prefix>/bin/agent-pane` leading to this copy's `dist/cli.js`. The work-tree, owner and digest checks are unchanged.
+  `npm install -g --prefix <folder>` outside a git work tree now passes. The `prefix_mismatch` text is new: it is left for
+  a copy without that link.
+
 - **`BLOCKED` clears when you answer Yes (DB-138, Alex 2026-12-25; amends DB-74).** On the main thread it stood until the
   approved command returned. Claude Code 2.1.354 writes `call-started` within 30 ms of a Yes; a start after a prompt, of a
   call to the tool it asks about, closes it. On 2.1.316, which writes none, nothing changes.
