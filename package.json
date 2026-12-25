@@ -14,7 +14,7 @@
     "type": "git",
     "url": "git+https://github.com/Uluops/-uluops-agent-pane.git"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "author": "UluOps",
   "publishConfig": {
     "access": "restricted"

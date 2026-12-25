@@ -10,3 +10,11 @@ const root = new URL('../../', import.meta.url);
 test('the plugin carries the repository\'s LICENSE, unchanged', () => {
   assert.equal(readFileSync(new URL('plugin/LICENSE', root), 'utf8'), readFileSync(new URL('LICENSE', root), 'utf8'));
 });
+
+test('both manifests name the license LICENSE holds, and the package stays restricted', () => {
+  const json = (path: string) => JSON.parse(readFileSync(new URL(path, root), 'utf8')) as { license?: unknown; publishConfig?: { access?: unknown } };
+  assert.match(readFileSync(new URL('LICENSE', root), 'utf8'), /^MIT License\n/);
+  assert.equal(json('package.json').license, 'MIT');
+  assert.equal(json('plugin/.claude-plugin/plugin.json').license, 'MIT');
+  assert.equal(json('package.json').publishConfig?.access, 'restricted'); // MIT, and still not public (Alex 2026-12-25).
+});

@@ -1,12 +1,12 @@
 {
   "name": "agent-pane",
-  "version": "0.0.0-410fdb7b",
+  "version": "0.0.0-48abc36a",
   "description": "A pane per subagent of this session, drawn beside the chat",
   "author": {
     "name": "UluOps",
     "email": "info@uluops.ai"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": "https://github.com/Uluops/-uluops-agent-pane",
   "keywords": [
     "subagents",

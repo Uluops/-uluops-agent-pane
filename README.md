@@ -32,8 +32,12 @@ design for every agent. The package ships themes for 57 UluOps agents and famili
 `~/.uluops/panes/` restyles any agent, yours included; an agent no theme binds draws grey borders
 ([Themes](#themes)).
 
-Not yet: your own themes in the in-session pane. Not published to npm: it will go out restricted and
-unlicensed until it is polished (`LICENSE`: all rights reserved). Claude Code on macOS and Linux only.
+Not yet: your own themes in the in-session pane. Not published to npm: the repository is
+private for now, and the first releases go out restricted to the `uluops` npm organization. Claude Code on macOS
+and Linux only.
+
+The code is under the MIT license (`LICENSE`). `engine-types/` is not: it is Claude Code's own type declarations,
+kept in the repository to check the plugin against and not shipped in the package.
 
 ## Install
 
