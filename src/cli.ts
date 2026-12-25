@@ -202,9 +202,10 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     process.stderr.write(`agent-pane: ${done.text}\n`);
     return 2;
   }
-  // Both paths passed SAFE_PATH, so they print as they are.
+  // The path passed SAFE_PATH, so it prints as it is. Never after a `>`: this line said `SessionEnd -> <path>`, and
+  // pasted into a shell that is a redirect, which emptied the installed `cli.js` (2026-12-25).
   process.stdout.write(
-    `${done.written ? 'hooks installed' : 'hooks already installed'}: ${install.EVENTS.join(', ')} -> ${done.script}\n` +
+    `${done.written ? 'hooks installed' : 'hooks already installed'}: ${install.EVENTS.join(', ')}, run from ${done.script}\n` +
       `${(await import('./command.js')).installMeans(done.disabled)}\n`,
   );
   return 0;

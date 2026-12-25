@@ -403,7 +403,8 @@ test('install twice over agent-metrics and autosave: one group per event, theirs
   nvmClone(join(w.home, '.nvm'));
   const first = w.run(['hooks', 'install']);
   assert.equal(first.status, 0, first.stderr);
-  assert.match(first.stdout, /^hooks installed: PermissionRequest, SessionEnd -> /);
+  assert.match(first.stdout, /^hooks installed: PermissionRequest, SessionEnd, run from /);
+  assert.ok(!first.stdout.includes('>'), 'pasted into a shell, a > would empty the file it names');
   const second = w.run(['hooks', 'install']);
   assert.equal(second.status, 0, second.stderr);
   assert.match(second.stdout, /^hooks already installed/);

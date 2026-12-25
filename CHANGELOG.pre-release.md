@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `websocket-validator`, which was `websocket-validator-agent`. They bind to their type's archetype; no shipped theme
   covers the three new profiles yet. `mencius-analyst` is still absent: the corpus holds its render and no definition.
 
+- **`hooks install` no longer prints its path after a `>`.** It said `SessionEnd -> <path>/dist/cli.js`. Pasted into a
+  shell, that is a redirect into the installed file: `cli.js` was found empty on 2026-12-25, and `agent-pane` then printed
+  nothing and exited 0. It says `SessionEnd, run from <path>` now.
+
 - **MIT license (Alex 2026-12-25).** `LICENSE`, its copy in the plugin, `package.json` and `plugin.json` said all rights
   reserved, for authorized use only, and nothing said who was authorized (issue 6ff12ca8). The repository stays private
   and the package restricted: `publishConfig.access` is unchanged. `engine-types/` is Claude Code's, and the README says
