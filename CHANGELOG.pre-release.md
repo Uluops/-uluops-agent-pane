@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The README's hook and hardening claims are measured on Claude Code 2.1.354 (D296, probes T-1 to T-5).** Text only.
+  The hardening example gains `"enabled": true`: without it `allowUnsandboxedCommands` does nothing, and a script run by
+  Bash wrote every denied path. The two "weren't measured" clauses are gone, since the user-file rules and the `**` forms
+  held. Uninstalling reaches open sessions too. The asking call's line is no longer said to be on disk before its prompt.
+  Evidence: PROBE-RESULTS §19.
+
 - **`profiles.json` follows the corpus (Alex 2026-12-24):** 275 agents, 154 with a profile, from `82b88e53` (was 267 and
   148, from `a1fd5cb7`). Joined: the Austin, Dignāga-Dharmakīrti and Dōgen pairs, `judge-precision`, `judge-recall`, and
   `websocket-validator`, which was `websocket-validator-agent`. They bind to their type's archetype; no shipped theme

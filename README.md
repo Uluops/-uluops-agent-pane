@@ -622,9 +622,9 @@ that file's prompts. No prompt, no tool input, no path. Install
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
 account or API key is needed. A session
-already running when you install gets the hooks on its next prompt, with no restart: a hook added to
-`~/.claude/settings.json` mid-session fired on that session's next prompt (an interactive session,
-measured 2026-12-12). If one doesn't, its first answered prompt shows `hooks silent`.
+already running when you install gets the hooks on its next prompt, with no restart, and one running when
+you uninstall stops firing them at its next (interactive sessions, measured on Claude Code 2.1.354). If one
+doesn't get them, its first answered prompt shows `hooks silent`.
 
 With no hooks installed, the dashboard and `follow` offer them: the header or view line says
 `hooks: off · h installs them`, and `h` runs the same install as `agent-pane hooks install`, with the
@@ -662,14 +662,14 @@ error there shows as nothing.
 
 Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
 shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: a
-result, an interrupt, a new request, or the session's end. Nothing is written when you answer Yes, so
-after a Yes `BLOCKED` stands until the approved call returns: for as long as an approved command runs.
+result, an interrupt, a new request, or the session's end. The view reads no sign of a Yes, so
+after one `BLOCKED` stands until the approved call returns: for as long as an approved command runs.
 An `AskUserQuestion` clears as soon as it is answered. Any result after the prompt not already matched
 to one is taken for its answer, so a call still running from an earlier message, or one made in
 parallel with the asking call in the same message, can clear a prompt early when it returns. The hook
 can't tell them apart: Claude Code's `PermissionRequest` payload carries no call id. The asking call's
-own line is on disk before the prompt shows, and is not read as an answer (measured on Claude Code
-2.1.316, 2026-12-06; an earlier measurement on the same version found it landing after the answer).
+own line can land before the prompt shows, while it stands or only after the answer (all three have been
+measured, on Claude Code 2.1.316 and 2.1.354), so it is not read as an answer.
 
 Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
 entry runs:
@@ -725,9 +725,10 @@ refuse to let an agent run `hooks install`, as self-modification: run it yoursel
 Nothing here is needed to use the pane. It is for anyone who runs Claude Code under `auto`, where
 Claude Code's file tools can write `settings.json` and the global install directly, with no prompt.
 An agent then never needs `hooks install` to add a hook of its own. That is the harness's permission
-model, and only a deny rule closes it. A measurement on Claude Code 2.1.316 found that a deny rule
+model, and only a deny rule closes it. Measured on Claude Code 2.1.316, a deny rule
 held under `auto`: over an allow, for a subagent, and through a respelled path. A rule for `Edit`
-also stopped the `Write` tool. For example, in `~/.claude/settings.json`:
+also stopped the `Write` tool. The rules below, kept in the user file, held against the `Write` tool on
+2.1.354, the `**` forms in a project no rule names included. For example, in `~/.claude/settings.json`:
 
 ```json
 {
@@ -737,7 +738,7 @@ also stopped the `Write` tool. For example, in `~/.claude/settings.json`:
     "Edit(~/.uluops/panes/**)",
     "Edit(//Users/me/.nvm/versions/node/**)"
   ] },
-  "sandbox": { "allowUnsandboxedCommands": false }
+  "sandbox": { "enabled": true, "allowUnsandboxedCommands": false }
 }
 ```
 
@@ -750,15 +751,16 @@ also stopped the `Write` tool. For example, in `~/.claude/settings.json`:
 - `**/.claude/settings*.json` covers every project's `settings.json` and `settings.local.json`. With
   it, Claude Code can't edit those files for you even when you ask (to add a permission, say): you
   edit them yourself.
-- Every measurement ran with `allowUnsandboxedCommands` set to `false`. With the default, a Bash
-  call can ask to run outside the sandbox.
-- Two things in this example weren't measured: the `**` form (the spool path uses it too), and a
-  rule kept in the user file. The measurement named each folder outright and passed its rules by
-  flag.
+- Both `sandbox` settings matter. A rule stops a Bash command that names a denied path, but not a script
+  that builds the path itself: with the sandbox off, such a script wrote every target here. With both set,
+  the sandbox refused it the spool, the node prefix and the project's own `settings.local.json`. With
+  `allowUnsandboxedCommands` left at its default, a Bash call that asked to run outside the sandbox did, and
+  under `auto` with Bash allowed it wrote them all with no prompt (measured on 2.1.354).
 
 What these rules do not cover:
 
-- An `Edit` rule doesn't cover Bash: keep the sandbox on.
+- A script run by Bash can still write another project's `.claude/settings*.json`, if that folder is one the
+  session may write (`--add-dir`, say): the sandbox didn't hold the `**` rule there (measured on 2.1.354).
 - It doesn't cover a filesystem-capable MCP server, which writes through its own tools, not `Edit`.
 - A project's `"disableAllHooks": true` silences the hooks. The entries are in `settings.json`,
   unchanged, and nothing runs them, so `BLOCKED` and the session's end never arrive; the view says
