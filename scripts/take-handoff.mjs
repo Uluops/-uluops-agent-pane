@@ -24,6 +24,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJson } from './read-json.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The studio's folder name and the package's, per kind. The test that holds the files to the manifest uses it. */
@@ -67,7 +68,7 @@ export function unpassed(manifest) {
 
 function take(from) {
   const manifestPath = join(from, 'manifest.json');
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const manifest = readJson(manifestPath);
   const entries = entriesOf(manifest);
   const problems = unpassed(manifest);
   for (const { kind, name, sha256 } of entries) {

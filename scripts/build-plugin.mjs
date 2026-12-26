@@ -36,6 +36,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { writePluginVersion } from './plugin-version.mjs';
+import { readJson } from './read-json.mjs';
 
 const ENTRIES = ['frame', 'adapter_a', 'catch_up', 'pane_r3', 'press'];
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -115,7 +116,7 @@ function themeOf(dir, refusals) {
     return { dist: join(dir, 'dist'), exports: new Map() };
   }
   const exports = new Map();
-  for (const [key, value] of Object.entries(JSON.parse(readFileSync(manifest, 'utf8')).exports ?? {})) {
+  for (const [key, value] of Object.entries(readJson(manifest).exports ?? {})) {
     const target = typeof value === 'string' ? value : value?.default;
     // Only the compiled modules: `./schemas/*` and `./package.json` are not code, and nothing in the core loads them.
     const flat = typeof target === 'string' ? /^\.\/dist\/([^/]+\.js)$/.exec(target) : null;

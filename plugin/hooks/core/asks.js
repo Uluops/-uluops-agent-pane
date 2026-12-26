@@ -23,7 +23,7 @@
 // the next rewrite, so the dashboard, which keeps a prompt standing until its asker writes again or the hold runs
 // out (`dashboard_rows.ts`), does not hold a row for an answered prompt (run #48, P6; Alex 2026-12-15). Each
 // rewrite can then change the file's start, so the follower reads this file with a Tail that checks its offset's
-// last bytes (`tail.ts`, `rewrites`).
+// bytes (`tail.ts`, `rewrites`).
 import { digestOf } from './body.js';
 import { toolKey } from './sanitize.js';
 import { spoolRecord } from './spool_record.js';
@@ -60,9 +60,15 @@ export function stable(value, depth = 0) {
 export async function askKey(tool, input) {
     return (await digestOf(`${tool}\u0000${stable(input)}`)).sha256;
 }
-/** `asks` with one more, for an agent (`who`) or the main thread (null). Past the cap it is counted, not held.
- *  What else the caller keeps beside the asks rides through. */
-export function withAsk(asks, who, t, tool, key) {
+/** `asks` without the ended ones: a prompt that stands is worth more than the wait a past one counted. */
+function standing(asks) {
+    const open = (list) => list.filter((ask) => ask.cleared === null);
+    return { ...asks, main: open(asks.main), agents: Object.fromEntries(Object.entries(asks.agents).map(([who, list]) => [who, open(list)])) };
+}
+/** `asks` with one more, for an agent (`who`) or the main thread (null). At the cap the ended ones are let go, and
+ *  with none ended it is counted, not held. What else the caller keeps beside the asks rides through. */
+export function withAsk(held, who, t, tool, key) {
+    const asks = count(held) >= ASKS_CAP ? standing(held) : held;
     if (count(asks) >= ASKS_CAP)
         return { ...asks, dropped: asks.dropped + 1 };
     const ask = { id: `r3-ask:${who ?? 'main'}:${t}:${count(asks)}`, t, tool: toolKey(tool), key, cleared: null };

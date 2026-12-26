@@ -270,6 +270,8 @@ function band(entry, r, view) {
 }
 export function applyLayout(layout, view, profile, ctx) {
     const tier = layout.tiers.find(({ id }) => id === ctx.tier);
+    if (tier === undefined)
+        throw new Error(`the layout has no tier ${ctx.tier}`);
     // With no transcript line read yet there is no band (D281), and so no node: the regions below sit where they did.
     const entries = tier.regions.filter((entry) => entry.region !== 'recorder' || view.recorder !== null);
     const regions = entries.map((entry) => {

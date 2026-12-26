@@ -19,26 +19,32 @@
 // the file that writes it).
 import type { EngineInterface } from 'claude-code'
 
+import { SESSION_ID } from './core/ids.js'
+
 export const SPOOL_R3_FILE = 'spool-r3.jsonl'
 /** The most the file may hold: past it, nothing more is written and the pane says so. */
 export const SPOOL_R3_CAP = 1024 * 1024
-/** `src/ids.ts`'s `SESSION_ID`, restated: a plugin file outside `core` imports no core module. */
-const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/
 
-/** `no-data`: there is no data root to write into, and R3 makes no folder. */
-export type SpoolWrite = 'written' | 'refused' | 'over' | 'no-home' | 'no-data'
+/** `no-data`: there is no data root to write into, and R3 makes no folder. `failed`: every try was refused by the
+ *  file system or beaten by another write. */
+export type SpoolWrite = 'written' | 'refused' | 'over' | 'no-home' | 'no-data' | 'failed'
+
+/** Where the spool goes, and what stands there: the version to write against, 0 for no file. None given (a host that
+ *  keeps no versions): the write is a plain one. */
+export type SpoolPlace = { readonly file: string; readonly version?: number | undefined }
+
+type Own = { readonly is: 'ok' | 'missing' | 'refused'; readonly version?: number | undefined }
 
 /** A path that, where it exists, is a `kind`, not a link, and resolves to itself; `missing` when it is not there. */
-async function own($: EngineInterface, path: string, kind: 'dir' | 'file'): Promise<'ok' | 'missing' | 'refused'> {
+async function own($: EngineInterface, path: string, kind: 'dir' | 'file'): Promise<Own> {
   const stat = await $.fs.stat(path, { resolve: true }).catch(() => undefined)
-  if (stat === undefined) return 'missing'
-  return stat.kind === kind && !stat.isLink && stat.realPath === path ? 'ok' : 'refused'
+  if (stat === undefined) return { is: 'missing' }
+  return stat.kind === kind && !stat.isLink && stat.realPath === path ? { is: 'ok', version: stat.version } : { is: 'refused' }
 }
 
-/** Writes `text` as this session's spool, after the checks above. Throws only what `$` throws. */
-export async function writeSpoolR3($: EngineInterface, session: string, text: string): Promise<SpoolWrite> {
+/** This session's spool, after the checks above, or why there is none to write. */
+export async function spoolPlace($: EngineInterface, session: string): Promise<SpoolPlace | SpoolWrite> {
   if (!SESSION_ID.test(session)) return 'refused'
-  if (new TextEncoder().encode(text).length > SPOOL_R3_CAP) return 'over'
   const home = await $.env.get('HOME')
   if (home === undefined || home === '') return 'no-home'
   // A relative HOME would land under the session's working folder (`$.fs` resolves it there): refused (run #48, F1).
@@ -50,9 +56,20 @@ export async function writeSpoolR3($: EngineInterface, session: string, text: st
   if (resolved.kind !== 'dir') return 'refused'
   const data = `${resolved.realPath ?? spelled}/data`
   const root = await own($, data, 'dir')
-  if (root !== 'ok') return root === 'missing' ? 'no-data' : 'refused'
+  if (root.is !== 'ok') return root.is === 'missing' ? 'no-data' : 'refused'
   const file = `${data}/${session}.${SPOOL_R3_FILE}`
-  if ((await own($, file, 'file')) === 'refused') return 'refused'
-  await $.fs.write(file, text)
-  return 'written'
+  const stands = await own($, file, 'file')
+  if (stands.is === 'refused') return 'refused'
+  return { file, version: stands.is === 'missing' ? 0 : stands.version }
+}
+
+/** Writes `text` at `place`; `beaten` when another write got there since the place was read, and nothing was written.
+ *  Throws only what `$` throws, and the file can then be left empty or cut short. */
+export async function writeSpoolR3($: EngineInterface, place: SpoolPlace, text: string): Promise<'written' | 'over' | 'beaten'> {
+  if (new TextEncoder().encode(text).length > SPOOL_R3_CAP) return 'over'
+  if (place.version === undefined) {
+    await $.fs.write(place.file, text)
+    return 'written'
+  }
+  return (await $.fs.write(place.file, text, { ifVersion: place.version })).isSet ? 'written' : 'beaten'
 }

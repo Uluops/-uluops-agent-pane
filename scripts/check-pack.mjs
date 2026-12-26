@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readJson } from './read-json.mjs';
 
 const REQUIRED = [
   'dist/cli.js',
@@ -36,7 +37,7 @@ if (stale.length > 0) {
   process.exit(1);
 }
 
-const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+const manifest = readJson('package.json');
 const dir = mkdtempSync(join(tmpdir(), 'agent-pane-pack-'));
 // Under `npm publish --dry-run`, this runs from prepublishOnly with npm_config_dry_run=true set,
 // which turns the nested pack and install below into no-ops. Each nested npm gets a clean config.
@@ -75,7 +76,7 @@ try {
   // version pinned; a hoisted or global copy would never satisfy the pin.
   const pane = join(prefix, 'lib', 'node_modules', '@uluops', 'agent-pane');
   const pinned = manifest.dependencies['@uluops/agent-pane-theme'];
-  const nested = JSON.parse(readFileSync(join(pane, 'node_modules', '@uluops', 'agent-pane-theme', 'package.json'), 'utf8'));
+  const nested = readJson(join(pane, 'node_modules', '@uluops', 'agent-pane-theme', 'package.json'));
   if (nested.version !== pinned) throw new Error(`the theme package installed at ${nested.version}, pinned ${pinned}`);
   // D336: `./validate` is no export of this package any more; the theme package's `.` is the validator.
   const probe = execFileSync(

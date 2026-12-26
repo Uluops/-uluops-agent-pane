@@ -198,7 +198,7 @@ Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
        agent-pane preview <file>
                               print one frame of a sample run drawn with the theme
        agent-pane -V, --version
-       agent-pane -h, --help        also among the dashboard's or follow's flags
+       agent-pane -h, --help        also after any command, or among the flags
 The dashboard and follow draw to a terminal. They exit 0, 2 on a refusal, 1 on an internal
 failure, 128+n on signal n.
 ```
@@ -1120,7 +1120,8 @@ so the terminal dashboard and `follow` show the session's `⏸` with no hooks in
 leaves the file. It writes only what the hooks write (the ids, the tool name, the time, `SessionEnd`'s
 reason). It never makes a folder: the plugin cannot set a mode, and a folder made at your umask can stop
 the hooks writing theirs. It writes only into a data folder that is there, which the hooks, `agent-pane`
-and `agent-pane follow` make (at `0700`); with none, the view line says `run agent-pane in a shell once`. The data
+and `agent-pane follow` make (at `0700`); with none, the view line says `prompts show here only, until
+agent-pane runs in a shell`, which is no fault if the plugin is all you use. The data
 folder and the file must not be links and must resolve to their own paths; a refusal, or a file past 1 MiB,
 is said on the view line. The file itself gets your default mode, inside the `0700` folder. Retention and
 uninstall remove it with the session's other spool. With both the hooks and the plugin installed, each

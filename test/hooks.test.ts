@@ -28,6 +28,8 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
@@ -922,6 +924,29 @@ test('signing with ownerGuard refuses a file that fails D295 through the fd it h
     () => signatureOf({ ...target, node: standIn }, ownerGuard),
     (error: unknown) => error instanceof OwnerRefused && error.refusal === 'shared_writable' && error.member === 'node',
   );
+});
+
+test('run #65: hooks install signs with the owner guard, so a file changed after the first check is not pinned', () => {
+  const w = world();
+  const cli = join(w.pkg, 'dist', 'cli.js');
+  const real = fs.existsSync;
+  // `installHooks` asks for the settings folder between `provenance` and signing: the file changes there.
+  fs.existsSync = ((path: Parameters<typeof real>[0]) => {
+    if (path === dirname(w.settings)) chmodSync(cli, 0o664);
+    return real(path);
+  }) as typeof real;
+  syncBuiltinESMExports();
+  try {
+    const done = installHooks({ execPath: w.node, packageDir: w.pkg, cwd: w.home, settings: w.settings });
+    assert.equal(done.ok, false);
+    assert.equal(statSync(cli).mode & 0o777, 0o664, 'the change was made, after the first check passed');
+    assert.ok(!real(w.settings) || !readFileSync(w.settings, 'utf8').includes('PermissionRequest'));
+  } finally {
+    fs.existsSync = real;
+    syncBuiltinESMExports();
+    chmodSync(cli, 0o644);
+  }
+  assert.equal(installHooks({ execPath: w.node, packageDir: w.pkg, cwd: w.home, settings: w.settings }).ok, true, 'control: unchanged, it installs');
 });
 
 test('hooks install refuses a group-writable node with a chmod route covering its folder too (D295, run #78 A4)', () => {

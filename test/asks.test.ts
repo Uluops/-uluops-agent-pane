@@ -61,6 +61,17 @@ test('past the cap an ask is counted, not held', () => {
   const over = withAsk(asks, AGENT, T0, 'Bash', 'k');
   assert.equal(over.dropped, 1);
   assert.equal(over.agents[AGENT], undefined);
+  // Ended ones make room (run #65): the prompt that stands is held, and nothing is counted lost.
+  const ended = settled(asks, null, T0 + 2, { kind: 'request' });
+  const held = withAsk(ended, AGENT, T0 + ASKS_CAP, 'Bash', 'k');
+  assert.deepEqual([held.dropped, held.agents[AGENT]?.length, held.main.length], [0, 1, ASKS_CAP - 3]);
+});
+
+test('run #65: an ask whose time is no time is counted refused, never written', () => {
+  for (const t of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.deepEqual(spoolText(withAsk(NO_ASKS, null, t, 'Bash', 'k'), null, SID, new Map()), { text: '', refused: 1 }, String(t));
+  }
+  assert.equal(spoolText(withAsk(NO_ASKS, null, 1, 'Bash', 'k'), null, SID, new Map()).refused, 0);
 });
 
 test('held asks fold to the facts R1 makes from a settings hook\'s line and an answered call', async () => {
@@ -264,7 +275,11 @@ test('the view line says what the asks could not record: a refused or full spool
   assert.deepEqual(said({ ...NO_ASKS, spool: 'refused', unwritten: 0 }), ['spool-r3 refused']);
   assert.deepEqual(said({ ...NO_ASKS, spool: 'over', unwritten: 0 }), ['spool-r3 full']);
   assert.deepEqual(said({ ...NO_ASKS, dropped: 2, spool: 'written', unwritten: 1 }), ['3 asks not recorded']);
-  assert.deepEqual(said({ ...NO_ASKS, spool: 'no-data', unwritten: 0 }), ['spool-r3 not written: run agent-pane in a shell once']);
+  assert.deepEqual(said({ ...NO_ASKS, spool: 'no-data', unwritten: 0 }), ['prompts show here only, until agent-pane runs in a shell']);
+  // With the plugin alone that is no fault, so no warning mark (run #65); a write that failed is one.
+  const kinds = (spool: string) => heldNotices({ ...base, asks: { ...NO_ASKS, spool, unwritten: 0 } as never }).map((n) => n.kind);
+  assert.deepEqual([kinds('no-data'), kinds('failed')], [['hooks'], ['drift']]);
+  assert.deepEqual(said({ ...NO_ASKS, spool: 'failed', unwritten: 0 }), ['spool-r3 not written: the write failed']);
   // A lost ask is said apart, first, and never as `not recorded` (run #48, P4).
   assert.deepEqual(said({ ...NO_ASKS, spool: 'written', unwritten: 0, lost: 1 } as never), ['1 ask lost']);
   assert.deepEqual(heldNotices({ ...base, asks: null }).map((n) => n.text), ['asks could not be read']);
@@ -334,4 +349,15 @@ test('run #60: a tool name longer than either writer keeps is still one tool: on
       assert.equal(mainBlock(ingest.mainThread), null, `${spools}: the start closes it`);
     }
   }
+});
+
+test('run #65: a second question, raised after the first was answered with no read between, is read', () => {
+  const s = session();
+  writeFileSync(s.r3, s.line(T0 + 100));
+  const ingest = new Ingest(s.binding, spoolPaths(s.panes, SID));
+  ingest.poll();
+  assert.deepEqual(ingest.mainThread.blocks, [T0 + 100]);
+  writeFileSync(s.r3, s.line(T0 + 9900)); // Answered and asked again: the same length, and far enough apart to be two.
+  ingest.poll();
+  assert.deepEqual(ingest.mainThread.blocks, [T0 + 9900]);
 });

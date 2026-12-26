@@ -125,7 +125,8 @@ export function heldNotices(held) {
 }
 /** What the asks cannot show. A lost ask, the fault D319 ranks worst, is said in its own words (`N asks lost`),
  *  never folded into `events not recorded` (run #48, P4). A spool not written means the R1 dashboard cannot see
- *  this session's prompts (D317); with no data root, the line names what makes one. A value that could not be read
+ *  this session's prompts (D317). With no data root that is no fault: a person may have the plugin alone, so it is said
+ *  as information, with what makes one (runs #48 F2, #65). A value that could not be read
  *  says so. */
 function askNotices(held) {
     const asks = held.asks;
@@ -137,13 +138,14 @@ function askNotices(held) {
         refused: 'spool-r3 refused',
         over: 'spool-r3 full',
         'no-home': 'spool-r3 not written: no home',
-        'no-data': 'spool-r3 not written: run agent-pane in a shell once',
+        failed: 'spool-r3 not written: the write failed',
+        'no-data': 'prompts show here only, until agent-pane runs in a shell',
     };
     const lost = asks.lost ?? 0;
     const unrecorded = asks.dropped + asks.unwritten;
     return [
         ...(lost > 0 ? [{ kind: 'source', text: `${lost} ask${lost === 1 ? '' : 's'} lost` }] : []),
-        ...(Object.hasOwn(spool, asks.spool) ? [{ kind: 'drift', text: spool[asks.spool] }] : []),
+        ...(Object.hasOwn(spool, asks.spool) ? [{ kind: asks.spool === 'no-data' ? 'hooks' : 'drift', text: spool[asks.spool] }] : []),
         ...(unrecorded > 0 ? [{ kind: 'drift', text: `${unrecorded} ask${unrecorded === 1 ? '' : 's'} not recorded` }] : []),
     ];
 }

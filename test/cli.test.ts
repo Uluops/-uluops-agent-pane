@@ -304,3 +304,12 @@ test('ship run #58: sessions runs from a deleted folder, and a relative --folder
   assert.doesNotMatch(gone('sessions', '--folder', home).stderr, /internal error|ENOENT/);
   assert.doesNotMatch(gone('hooks', 'install').stderr, /internal error|yours to write/);
 });
+
+test('run #65: --help or -h after any command prints usage and does nothing else', () => {
+  for (const args of [['sessions'], ['hooks'], ['hooks', 'install'], ['init', 'theme'], ['validate'], ['preview']]) {
+    for (const flag of ['--help', '-h']) {
+      const r = run(...args, flag);
+      assert.deepEqual([r.status, r.stdout, r.stderr], [0, run('--help').stdout, ''], [...args, flag].join(' '));
+    }
+  }
+});

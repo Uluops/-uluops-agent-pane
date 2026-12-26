@@ -69,7 +69,7 @@ export type HeldAsks = {
   main: readonly Ask[]
   dropped: number
   lost: number
-  spool: 'none' | 'written' | 'refused' | 'over' | 'no-home' | 'no-data'
+  spool: 'none' | 'written' | 'refused' | 'over' | 'no-home' | 'no-data' | 'failed'
   unwritten: number
 }
 

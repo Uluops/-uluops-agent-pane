@@ -20,12 +20,13 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJson } from './read-json.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LEFT_OUT = [/^\.claude-plugin\/plugin\.json$/, /^\.claude-plugin\/types\//, /^tests\//];
 
 /** The derived version for the plugin folder `plugin` of a package at `packageVersion`. */
-export function pluginVersion(plugin = join(ROOT, 'plugin'), packageVersion = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version) {
+export function pluginVersion(plugin = join(ROOT, 'plugin'), packageVersion = readJson(join(ROOT, 'package.json')).version) {
   const files = readdirSync(plugin, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath ?? entry.path, entry.name).slice(plugin.length + 1).split(sep).join('/'))
@@ -43,7 +44,7 @@ export function pluginVersion(plugin = join(ROOT, 'plugin'), packageVersion = JS
 /** Writes the derived version into the plugin's manifest, keeping every other field and its order. */
 export function writePluginVersion(plugin = join(ROOT, 'plugin')) {
   const path = join(plugin, '.claude-plugin', 'plugin.json');
-  const manifest = JSON.parse(readFileSync(path, 'utf8'));
+  const manifest = readJson(path);
   manifest.version = pluginVersion(plugin);
   writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest.version;

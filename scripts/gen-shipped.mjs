@@ -16,6 +16,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readJson } from './read-json.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'src', 'shipped.ts');
@@ -26,11 +27,11 @@ const comment = (value) => JSON.stringify(value).replaceAll('*/', '*\\/');
 
 /** The module's text from a package root, using that root's `dist/themes.js`. Throws naming what is wrong. */
 export async function shippedSource(root = ROOT) {
-  const profiles = JSON.parse(readFileSync(join(root, 'profiles.json'), 'utf8'));
+  const profiles = readJson(join(root, 'profiles.json'));
   if (profiles.spec !== 'agent-pane-profiles/0.1') throw new Error('profiles.json: not agent-pane-profiles/0.1');
   const bodies = [];
   for (const file of readdirSync(join(root, 'archetypes')).filter((f) => f.endsWith('.body.json')).sort()) {
-    const body = JSON.parse(readFileSync(join(root, 'archetypes', file), 'utf8'));
+    const body = readJson(join(root, 'archetypes', file));
     const ok = body.spec === 'sprite-studio-body/0.1' && `${body.type}.body.json` === file && body.size === 12
       && Array.isArray(body.rows) && body.rows.length === 12 && body.rows.every((r) => BODY_ROW.test(r));
     if (!ok) throw new Error(`archetypes/${file}: not a 12×12 sprite-studio-body/0.1 named for its type`);

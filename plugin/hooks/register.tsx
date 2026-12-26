@@ -35,14 +35,14 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AgentLog, Caught, HeldAsks, PaneUi, PaneView, ReportBody, Roster, Transcripts } from '../types'
 import { catchUpSession, type Keeper } from './catch_up.js'
 import { adapt, type AdapterCarry, type EngineEvent, type EngineUsage } from './core/adapter_a.js'
-import { askKey, hasOpen, settled, spoolText, withAsk, type Ended, type Settle } from './core/asks.js'
+import { askKey, hasOpen, NO_ASKS, settled, spoolText, withAsk, type Ended, type Settle } from './core/asks.js'
 import { capped, reportReady, type HeldBody } from './core/body.js'
 import { fit } from './core/cells.js'
 import type { Frame } from './core/frame.js'
 import type { Action } from './core/interact.js'
 import { buttonsFor, labelOf, pageOf, paneFrame, runCells, runsOf, scrollRoom, scrollUi, SESSION_MEMBER, shownRows, type Held, type HeldLog } from './core/pane_r3.js'
 import { pressOn } from './core/press.js'
-import { writeSpoolR3 } from './spool_r3.js'
+import { spoolPlace, writeSpoolR3, type SpoolWrite } from './spool_r3.js'
 
 const PANE = 'agent-pane'
 const TITLE = 'Agents'
@@ -198,39 +198,49 @@ async function keepReport($: EngineInterface, id: string, text: string): Promise
  * settings hook's own record, made from the held values as if R3 had not written them (D318). How it went is
  * kept, so the pane can say so. A fault is counted, never thrown.
  *
- * Two hooks can be in here at once, and the engine orders neither's write: an older text that lands last would lose
- * the newer ask, or put back an answered one, until the next change (run #63). So each looks again once its write
- * has landed, and writes again while what is held has moved on. Whichever write lands last is then followed by a
- * look, and stands only if it was right. The look is an `update`, never a `read`, which inside a hook can answer
- * the value from before another's change (see `settle`).
+ * Two hooks can be in here at once, and a plain write lands in any order (measured on 2.1.354: of six at once, the
+ * first landed last). An older text landing last would lose the newer ask, or put back an answered one (run #63). So
+ * the file's version is read first, then what is held, and the write goes through only while the file still stands at
+ * that version: a writer another one beat looks again. Whatever changes what is held writes after it, so the last
+ * write that goes through holds it all. The look is an `update`, never a `read`, which inside a hook can answer the
+ * value from before another's change (see `settle`).
+ *
+ * A write that throws can leave the file empty or cut short, the open asks gone from it, so it is tried again. After
+ * `SPOOL_TRIES` the pane says the write failed (run #65: it said only that an event was not recorded).
  */
 async function writeSpool($: EngineInterface): Promise<void> {
   try {
     const session = await $.session.id()
-    const textOf = (held: HeldAsks, log: AgentLog | null) => {
-      const end = (log?.events ?? []).filter(e => e.type === 'session_ended').at(-1)
-      const ended: Ended | null = end === undefined ? null : { t: end.t_ms, reason: typeof end.data['reason'] === 'string' ? end.data['reason'] : 'unknown' }
-      return spoolText(held, ended, session, new Map())
+    for (let left = SPOOL_TRIES; left > 0; left -= 1) {
+      const place = await spoolPlace($, session)
+      if (typeof place === 'string') return await noteSpool($, place)
+      const { text, refused } = await heldText($, session)
+      const done = await writeSpoolR3($, place, text).catch(() => 'threw' as const)
+      if (done === 'written' || done === 'over') return await noteSpool($, done, refused)
     }
-    const own = memberOf(agentLog, { requestId: SESSION })
-    const [held, log] = await Promise.all([read($, asks), read($, own).catch(() => null)])
-    let next = textOf(held, log)
-    for (;;) {
-      const { text, refused } = next
-      const spool = await writeSpoolR3($, session, text)
-      let nowLog: AgentLog | null = null
-      await update($, own, (l: AgentLog): AgentLog => (nowLog = l))
-      let nowHeld: HeldAsks = held
-      await update($, asks, (a: HeldAsks): HeldAsks => {
-        nowHeld = a
-        return a.spool === spool && a.unwritten === refused ? a : { ...a, spool, unwritten: refused }
-      })
-      next = textOf(nowHeld, nowLog)
-      if (spool !== 'written' || next.text === text) return
-    }
+    await noteSpool($, 'failed')
   } catch {
     await fault($)
   }
+}
+
+/** How often one change tries to write the spool. Each try another writer beats, that writer's went through. */
+const SPOOL_TRIES = 16
+
+/** The spool's text from what is held now. */
+async function heldText($: EngineInterface, session: string): Promise<{ readonly text: string; readonly refused: number }> {
+  let log: AgentLog = { carry: null, events: [] }
+  await update($, memberOf(agentLog, { requestId: SESSION }), (l: AgentLog): AgentLog => (log = l)).catch(() => undefined)
+  let held: HeldAsks | null = null
+  await update($, asks, (a: HeldAsks): HeldAsks => (held = a))
+  const end = log.events.filter(e => e.type === 'session_ended').at(-1)
+  const ended: Ended | null = end === undefined ? null : { t: end.t_ms, reason: typeof end.data['reason'] === 'string' ? end.data['reason'] : 'unknown' }
+  return spoolText(held ?? NO_ASKS, ended, session, new Map())
+}
+
+/** Keeps how the write went, for the pane to say. */
+async function noteSpool($: EngineInterface, spool: SpoolWrite, unwritten?: number): Promise<void> {
+  await update($, asks, (a: HeldAsks): HeldAsks => ({ ...a, spool, unwritten: unwritten ?? a.unwritten }))
 }
 
 /** A person was asked at `t` (`classic.PermissionRequest`): held for the agent, or the main thread, and written. With

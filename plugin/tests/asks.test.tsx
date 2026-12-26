@@ -10,6 +10,7 @@ import type { On } from 'claude-code'
 import { expect, test, type Engine } from 'claude-code/testing'
 
 import type { HeldAsks } from '../types'
+import { SPOOL_R3_CAP, writeSpoolR3 } from '../hooks/spool_r3'
 
 const SID = '5ce5fcb2-638e-4f47-8eee-b3a31d44f8ac'
 const AGENT = 'aaaaaaaa01'
@@ -30,6 +31,10 @@ type Setup = {
   hold?: Promise<void>
   /** HOME as the engine answers it. */
   home?: string
+  /** The session's id as the engine answers it. */
+  session?: string
+  /** This many file writes reject, each leaving the file empty. */
+  writeFails?: number
   /** Holds the first file write until released: `reached` is called as it starts. */
   slow?: { readonly reached: () => void; readonly held: Promise<void> }
   /** The clock refuses this many reads, then answers: the first is the one an ask is held at. */
@@ -42,12 +47,14 @@ function engine(on: On, setup: Setup = {}) {
   let now = T0
   const written = new Map<string, unknown>()
   const files = new Map<string, string>()
+  const versions = new Map<string, number>()
+  let writes = 0
   on('state.set', (_, e, next) => {
     written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
     return next(e)
   })
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? (setup.home ?? '/home/u') : undefined }))
-  on('session.id', () => ({ value: SID }))
+  on('session.id', () => ({ value: setup.session ?? SID }))
   on('session.cwd', () => ({ value: '/repo' }))
   on('session.root', () => ({ value: '/repo' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -70,11 +77,13 @@ function engine(on: On, setup: Setup = {}) {
     return { value: now }
   })
   on('fs.stat', (_, e) => {
-    const node = disk[e.path]
+    const version = versions.get(e.path)
+    const node: Node | undefined = disk[e.path] ?? (version === undefined ? undefined : { kind: 'file' })
     if (node === undefined) throw new Error(`ENOENT: ${e.path}`)
-    return { value: { kind: node.kind, size: 0, mtimeMs: 1, isLink: node.isLink === true, ...(e.resolve ? { realPath: node.realPath ?? e.path } : {}) } }
+    return { value: { kind: node.kind, size: 0, mtimeMs: 1, version: version ?? 1, isLink: node.isLink === true, ...(e.resolve ? { realPath: node.realPath ?? e.path } : {}) } }
   })
   let slow = setup.slow
+  let failing = setup.writeFails ?? 0
   on('fs.write', async (_, e) => {
     const first = slow
     slow = undefined
@@ -82,11 +91,21 @@ function engine(on: On, setup: Setup = {}) {
       first.reached()
       await first.held
     }
+    writes += 1
+    const at = versions.get(e.path) ?? 0
+    if (e.ifVersion !== undefined && e.ifVersion !== at) return { value: { isSet: false, version: at } }
+    versions.set(e.path, at + 1)
+    if (failing > 0) {
+      failing -= 1
+      files.set(e.path, '') // As the engine's types say a rejected write can leave it.
+      throw new Error('EIO')
+    }
     files.set(e.path, e.text)
-    return { value: undefined }
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: at + 1 } }
   })
   return {
     files,
+    writes: () => writes,
     asks: () => written.get('asks:') as HeldAsks | undefined,
     at: (t: number) => {
       now = T0 + t
@@ -220,7 +239,7 @@ test('with no data root nothing is written and no folder is made; the pane says 
   await ask($, AGENT)
   expect(w.files.size).toBe(0)
   expect(w.asks()?.spool).toBe('no-data')
-  expect((await rows($)).some(t => t.includes('spool-r3 not written: run agent-pane in a shell once'))).toBe(true)
+  expect((await rows($)).some(t => t.includes('prompts show here only, until agent-pane runs in a shell'))).toBe(true)
   // Still drawn: the ask is the pane's, whatever the file.
   expect(blocked(await rows($))).toBe(true)
 })
@@ -326,4 +345,56 @@ test('run #64: an ask is dated when it is raised, not when a slow hook beneath h
   w.at(100)
   await ask($, AGENT, 'make')
   expect(w.asks()?.agents[AGENT]?.map(a => a.t)).toEqual([T0 + 100])
+})
+
+test('run #65: a write that throws is tried again, and the open asks stand in the file', async ($, on) => {
+  const w = engine(on, { writeFails: 1 })
+  await $.agent.spawn(SPAWN)
+  w.at(100)
+  await ask($, AGENT, 'make')
+  expect(w.lines()).toHaveLength(1)
+  expect(w.asks()?.spool).toBe('written')
+})
+
+test('run #65: writes that keep throwing are given up, and the pane says the write failed', async ($, on) => {
+  const w = engine(on, { writeFails: 1000 })
+  await $.agent.spawn(SPAWN)
+  w.at(100)
+  await ask($, AGENT, 'make')
+  expect(w.writes()).toBe(16)
+  expect(w.asks()?.spool).toBe('failed')
+  expect((await rows($)).some(t => t.includes('spool-r3 not written: the write failed'))).toBe(true)
+})
+
+test('run #65: a session id that fails its pattern writes nothing', async ($, on) => {
+  const w = engine(on, { session: '../../escape' })
+  await ask($, undefined)
+  expect(w.asks()?.spool).toBe('refused')
+  expect(w.writes()).toBe(0)
+})
+
+test('run #65: a panes root that is a file is refused', async ($, on) => {
+  const w = engine(on, { disk: { [PANES]: { kind: 'file' } } })
+  await ask($, undefined)
+  expect(w.asks()?.spool).toBe('refused')
+  expect(w.writes()).toBe(0)
+})
+
+test('run #65: a spool past its cap is not written, and a write another one beat says so', async () => {
+  // A stand-in for the engine's `$.fs`: a test's `$` has none, and a hook of the test's may not write.
+  const wrote: number[] = []
+  const host = {
+    fs: {
+      write: async (_: string, text: string, { ifVersion }: { ifVersion: number }) => {
+        if (ifVersion !== wrote.length) return { isSet: false, version: wrote.length }
+        wrote.push(text.length)
+        return { isSet: true, version: wrote.length }
+      },
+    },
+  } as unknown as Parameters<typeof writeSpoolR3>[0]
+  const place = { file: SPOOL, version: 0 }
+  expect(await writeSpoolR3(host, place, 'x'.repeat(SPOOL_R3_CAP + 1))).toBe('over')
+  expect(await writeSpoolR3(host, place, 'x'.repeat(SPOOL_R3_CAP))).toBe('written')
+  expect(await writeSpoolR3(host, place, 'older')).toBe('beaten')
+  expect(wrote).toEqual([SPOOL_R3_CAP])
 })

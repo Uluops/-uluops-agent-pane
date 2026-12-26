@@ -32,6 +32,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJson } from './read-json.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN = join(ROOT, 'plugin');
@@ -103,7 +104,7 @@ function defaultTmpRoots() {
 
 /** Type-checks the plugin's hooks, contract and tests against `files`, with the plugin's own compiler options. */
 export function typecheckAgainst(files) {
-  const own = JSON.parse(readFileSync(join(PLUGIN, 'tsconfig.json'), 'utf8'));
+  const own = readJson(join(PLUGIN, 'tsconfig.json'));
   const scratch = mkdtempSync(join(tmpdir(), 'agent-pane-engine-'));
   try {
     const config = join(scratch, 'tsconfig.json');

@@ -29,7 +29,7 @@ const USAGE = `Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
        agent-pane preview <file>
                               print one frame of a sample run drawn with the theme
        agent-pane -V, --version
-       agent-pane -h, --help        also among the dashboard's or follow's flags
+       agent-pane -h, --help        also after any command, or among the flags
 The dashboard and follow draw to a terminal. They exit 0, 2 on a refusal, 1 on an internal
 failure, 128+n on signal n.
 `;
@@ -453,6 +453,11 @@ function main(args: readonly string[]): number | Promise<number> {
     if (old !== undefined && !asksHelp(args) && !(first === 'hooks' && args[1] === 'uninstall')) {
       process.stderr.write(`agent-pane: ${old}\n`);
       return 2;
+    }
+    // After any command, not only the two that take flags: the others said what was wrong with `--help` (run #65).
+    if (!forDashboard(args) && asksHelp(args)) {
+      process.stdout.write(USAGE);
+      return 0;
     }
     return forDashboard(args) ? dashboard(args) : command(args);
   });

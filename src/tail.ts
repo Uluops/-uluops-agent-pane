@@ -13,8 +13,14 @@ export const READ_BUDGET = 8 * 1024 * 1024;
 const NEWLINE = 0x0a;
 /** No inode: a file that vanished comes back as a new one, even on the same number. */
 const GONE = -1;
-/** How many bytes before the offset a `rewrites` Tail keeps, to see that the file it follows was rewritten. */
-export const REWRITE_WITNESS = 64;
+/**
+ * How many bytes before the offset a `rewrites` Tail keeps, to see that the file it follows was rewritten: as many as
+ * the plugin's spool may hold (`SPOOL_R3_CAP`), so all of it. The last 64 were kept until run #65. Two questions of one
+ * asker about one tool are lines of equal length that differ only in their time, which is earlier in the line: the
+ * second, written after the first was answered with no read between, was never read, and the dashboard said nothing was
+ * waiting. A longer file is the hooks' own, which is only ever added to.
+ */
+export const REWRITE_WITNESS = 1024 * 1024;
 const chunk = Buffer.allocUnsafe(1024 * 1024); // Shared: every read here is synchronous.
 
 export interface TailRead {
@@ -48,7 +54,7 @@ export class Tail {
    * `rewrites`: the file may be rewritten whole, in place, by a writer that keeps every line it had but can put one
    * before another (`spool-r3.jsonl`, which the in-session pane rebuilds from what it holds, D317). An append-only
    * reader would read on from its offset into shifted bytes. Such a Tail keeps the last `REWRITE_WITNESS` bytes
-   * before its offset and restarts when they changed. The writer's own lines are short, so a shift moves them.
+   * before its offset and restarts when they changed.
    */
   constructor(
     readonly path: string,

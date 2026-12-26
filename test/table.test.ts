@@ -217,3 +217,9 @@ test('no word of a table is lost at any width, but the name over a record\'s tit
     }
   }
 });
+
+test('run #65: a table that costs exactly what is left is laid out', () => {
+  const table = (rows: number) => ['a|bb', '-|--', ...Array<string>(rows).fill('1|2')];
+  assert.equal(layoutBody(table(24_999), 80)[0], 'a  bb', '25,000 rows with its heading, times 4 characters');
+  assert.equal(layoutBody(table(25_000), 80)[0], 'a|bb');
+});

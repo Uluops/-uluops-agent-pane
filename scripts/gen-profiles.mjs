@@ -20,6 +20,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJson } from './read-json.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'profiles.json');
@@ -105,7 +106,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   let made;
   try { made = generate(resolve(corpus)); } catch (e) { console.error(`gen:profiles: ${e.message}`); process.exit(1); }
-  const before = existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')) : { agents: {} };
+  const before = existsSync(OUT) ? readJson(OUT) : { agents: {} };
   const changes = changesOf(before.agents ?? {}, made.agents);
   const text = JSON.stringify(made, null, 2) + '\n';
   const n = Object.keys(made.agents).length;

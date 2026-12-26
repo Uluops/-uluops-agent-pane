@@ -23,7 +23,7 @@
 // the next rewrite, so the dashboard, which keeps a prompt standing until its asker writes again or the hold runs
 // out (`dashboard_rows.ts`), does not hold a row for an answered prompt (run #48, P6; Alex 2026-12-15). Each
 // rewrite can then change the file's start, so the follower reads this file with a Tail that checks its offset's
-// last bytes (`tail.ts`, `rewrites`).
+// bytes (`tail.ts`, `rewrites`).
 import { digestOf } from './body.js';
 import type { PaneEvent } from './normalize.js';
 import { toolKey } from './sanitize.js';
@@ -83,9 +83,16 @@ export async function askKey(tool: string, input: unknown): Promise<string> {
   return (await digestOf(`${tool}\u0000${stable(input)}`)).sha256;
 }
 
-/** `asks` with one more, for an agent (`who`) or the main thread (null). Past the cap it is counted, not held.
- *  What else the caller keeps beside the asks rides through. */
-export function withAsk<A extends Asks>(asks: A, who: string | null, t: number, tool: string, key: string): A {
+/** `asks` without the ended ones: a prompt that stands is worth more than the wait a past one counted. */
+function standing<A extends Asks>(asks: A): A {
+  const open = (list: readonly Ask[]) => list.filter((ask) => ask.cleared === null);
+  return { ...asks, main: open(asks.main), agents: Object.fromEntries(Object.entries(asks.agents).map(([who, list]) => [who, open(list)])) };
+}
+
+/** `asks` with one more, for an agent (`who`) or the main thread (null). At the cap the ended ones are let go, and
+ *  with none ended it is counted, not held. What else the caller keeps beside the asks rides through. */
+export function withAsk<A extends Asks>(held: A, who: string | null, t: number, tool: string, key: string): A {
+  const asks = count(held) >= ASKS_CAP ? standing(held) : held;
   if (count(asks) >= ASKS_CAP) return { ...asks, dropped: asks.dropped + 1 };
   const ask: Ask = { id: `r3-ask:${who ?? 'main'}:${t}:${count(asks)}`, t, tool: toolKey(tool), key, cleared: null };
   if (who === null) return { ...asks, main: [...asks.main, ask] };

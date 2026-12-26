@@ -59,7 +59,7 @@ test('R3-5: spool_r3.ts keeps no state of its own and writes the file from what 
   assert.match(spoolSource, /export async function writeSpoolR3/);
   assert.doesNotMatch(spoolSource, /^import (?!type )[^\n]*from 'claude-code'/m);
   assert.doesNotMatch(spoolSource, /\$\.state\./);
-  assert.match(source, /import \{ writeSpoolR3 \} from '\.\/spool_r3\.js'/);
+  assert.match(source, /import \{ spoolPlace, writeSpoolR3, type SpoolWrite \} from '\.\/spool_r3\.js'/);
 });
 
 test('R3-3 control: a global regular expression is refused, a plain one is not', () => {

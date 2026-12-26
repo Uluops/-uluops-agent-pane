@@ -21,9 +21,9 @@ export declare const ASKS_CAP = 4096;
 export declare function stable(value: unknown, depth?: number): string;
 /** The digest a call is joined by: its tool and its input, as `PermissionRequest` and `tool.call` both carry. */
 export declare function askKey(tool: string, input: unknown): Promise<string>;
-/** `asks` with one more, for an agent (`who`) or the main thread (null). Past the cap it is counted, not held.
- *  What else the caller keeps beside the asks rides through. */
-export declare function withAsk<A extends Asks>(asks: A, who: string | null, t: number, tool: string, key: string): A;
+/** `asks` with one more, for an agent (`who`) or the main thread (null). At the cap the ended ones are let go, and
+ *  with none ended it is counted, not held. What else the caller keeps beside the asks rides through. */
+export declare function withAsk<A extends Asks>(held: A, who: string | null, t: number, tool: string, key: string): A;
 /** What ended an agent's ask: its own call (by digest), or any new request. */
 export type Settle = {
     readonly kind: 'call';
