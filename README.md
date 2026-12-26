@@ -1028,7 +1028,7 @@ Node, so the plugin carries a copy of the core, built from `src/`:
 npm run build:plugin                 # build, then copy the import closure of frame.js, adapter_a.js, catch_up.js, pane_r3.js and press.js to plugin/hooks/core/
 claude plugin validate .             # the marketplace file only: passes with plugin/hooks/core missing
 claude plugin validate plugin        # the plugin: what the engine would refuse; "Validation passed" (an icon warning is expected)
-claude plugin test plugin            # plugin/tests, run in the hooks runtime; "N pass, 0 fail"
+claude plugin test plugin            # plugin/tests, run in the hooks runtime; "N pass, 0 fail" (`prepublishOnly` runs it too)
 claude --plugin-dir "$PWD/plugin"    # a session with it loaded; then /agent-pane
 ```
 

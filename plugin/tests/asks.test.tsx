@@ -30,6 +30,8 @@ type Setup = {
   hold?: Promise<void>
   /** HOME as the engine answers it. */
   home?: string
+  /** Holds the first file write until released: `reached` is called as it starts. */
+  slow?: { readonly reached: () => void; readonly held: Promise<void> }
   /** The clock refuses this many reads, then answers: the first is the one an ask is held at. */
   clockFails?: number
 }
@@ -72,7 +74,14 @@ function engine(on: On, setup: Setup = {}) {
     if (node === undefined) throw new Error(`ENOENT: ${e.path}`)
     return { value: { kind: node.kind, size: 0, mtimeMs: 1, isLink: node.isLink === true, ...(e.resolve ? { realPath: node.realPath ?? e.path } : {}) } }
   })
-  on('fs.write', (_, e) => {
+  let slow = setup.slow
+  on('fs.write', async (_, e) => {
+    const first = slow
+    slow = undefined
+    if (first !== undefined) {
+      first.reached()
+      await first.held
+    }
     files.set(e.path, e.text)
     return { value: undefined }
   })
@@ -254,4 +263,54 @@ test('a HOME with .. in it is refused', async ($, on) => {
   await ask($, AGENT)
   expect(w.files.size).toBe(0)
   expect(w.asks()?.spool).toBe('refused')
+})
+
+/** A session whose first spool write is held: `started` resolves as it begins, `release` lets it land. */
+function slowly(on: On) {
+  const started = gate()
+  const landing = gate()
+  const w = engine(on, { slow: { reached: started.open, held: landing.held } })
+  return { w, started: started.held, release: landing.open }
+}
+
+test('run #63: an ask raised while an older write is on its way stands in the file, though the older write lands last', async ($, on) => {
+  const { w, started, release } = slowly(on)
+  await $.agent.spawn(SPAWN)
+  w.at(100)
+  const older = ask($, AGENT, 'make')
+  await started
+  w.at(150)
+  await ask($, undefined, 'git push')
+  expect(w.lines()).toHaveLength(2)
+  release()
+  await older
+  // Control, the writer that never looked again: the older text, one line, was left.
+  expect(w.lines().map(l => l.payload['agent_id'] ?? null)).toEqual([AGENT, null])
+})
+
+test('run #63: an ask answered while an older write is on its way stays out of the file', async ($, on) => {
+  const { w, started, release } = slowly(on)
+  await $.agent.spawn(SPAWN)
+  w.at(100)
+  const older = ask($, AGENT, 'make')
+  await started
+  w.at(300)
+  await bash($, 'make')
+  expect(w.lines()).toEqual([])
+  release()
+  await older
+  expect(w.lines()).toEqual([])
+  expect(w.asks()?.spool).toBe('written')
+})
+
+test('run #63: the session\'s end written while an older write is on its way stays in the file', async ($, on) => {
+  const { w, started, release } = slowly(on)
+  w.at(100)
+  const older = ask($, undefined, 'make')
+  await started
+  w.at(900)
+  await $.session.end({ sessionId: SID, reason: 'other', resume: { id: SID } } as Parameters<Engine['session']['end']>[0])
+  release()
+  await older
+  expect(w.lines().map(l => l.event)).toEqual(['PermissionRequest', 'SessionEnd'])
 })

@@ -18,7 +18,8 @@ const MAX_COLUMNS = 64;
  * What a report's tables may add to it, in characters, all of them together. A report is any agent's text, up to
  * 1 MiB, and is laid out on every draw. A row's cells are the report's own text, but each row also repeats its
  * heading: as a record it prints every field name, and a short row is padded to every column. So a table costs its
- * rows times its heading line's length, and one that would pass what is left prints as written. A limit on each
+ * rows times its heading line's length, and one that would pass what is left prints as written. The spaces that align
+ * columns are not counted: they are at most the pane's width a line. A limit on each
  * table's cells let many small tables, or one long heading, draw millions of lines and stop `q` (runs #58, #62).
  */
 const MAX_REPEATED = 100_000;

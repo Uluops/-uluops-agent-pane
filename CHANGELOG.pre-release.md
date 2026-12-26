@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **Fixes from the ship run and the text review (tracker runs #58 and #59, 2026-12-25).**
+- **Fixes from the ship run and the text review (tracker runs #58 to #63, 2026-12-25).**
   - A question recorded by both the hooks and the plugin is one prompt: the same asker and tool, one line in each spool, at
     most 1 s apart (`ASK_TWIN_MS`). It was two, and a Yes closed only one, so `BLOCKED` stood until the command returned.
     Tool names are compared cut to 120 characters, as the plugin's spool keeps them (`toolKey`, run #60).
@@ -22,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     cells a table, let many small tables take 12 s a draw (run #62). A refused table is
     skipped whole. A 128 KB report of table heads held the pane for 40 s; 24 shapes tried at 1 MiB
     now take under 0.4 s a draw.
+  - The plugin's spool stands right when two hooks write it at once: each writer looks again once its write has landed, and
+    writes again if what is held has moved on. An older text landing last lost the newer question, or put back an answered
+    one, until the next change (run #63; seen with a stub host, never in a session).
+  - `prepublishOnly` runs `claude plugin test plugin`; `verify` still does not, since CI has no Claude Code (run #63).
   - A report of more than about 120,000 lines draws; its lines were passed as one call's arguments, which threw, and the
     pane read `pane failed`. Every list the data sizes is appended in a loop (`append`, run #61).
   - From a deleted folder, commands say so (`cwd_gone`) instead of failing with an internal error; `hooks install` refuses,

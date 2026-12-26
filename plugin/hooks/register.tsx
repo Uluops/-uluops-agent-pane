@@ -197,15 +197,37 @@ async function keepReport($: EngineInterface, id: string, text: string): Promise
  * Rewrites `spool-r3.jsonl` whole from what is held (D317): every ask and the session's end. Each line is the
  * settings hook's own record, made from the held values as if R3 had not written them (D318). How it went is
  * kept, so the pane can say so. A fault is counted, never thrown.
+ *
+ * Two hooks can be in here at once, and the engine orders neither's write: an older text that lands last would lose
+ * the newer ask, or put back an answered one, until the next change (run #63). So each looks again once its write
+ * has landed, and writes again while what is held has moved on. Whichever write lands last is then followed by a
+ * look, and stands only if it was right. The look is an `update`, never a `read`, which inside a hook can answer
+ * the value from before another's change (see `settle`).
  */
 async function writeSpool($: EngineInterface): Promise<void> {
   try {
-    const [held, log, session] = await Promise.all([read($, asks), read($, memberOf(agentLog, { requestId: SESSION })).catch(() => null), $.session.id()])
-    const end = (log?.events ?? []).filter(e => e.type === 'session_ended').at(-1)
-    const ended: Ended | null = end === undefined ? null : { t: end.t_ms, reason: typeof end.data['reason'] === 'string' ? end.data['reason'] : 'unknown' }
-    const { text, refused } = spoolText(held, ended, session, new Map())
-    const spool = await writeSpoolR3($, session, text)
-    await update($, asks, (a: HeldAsks): HeldAsks => (a.spool === spool && a.unwritten === refused ? a : { ...a, spool, unwritten: refused }))
+    const session = await $.session.id()
+    const textOf = (held: HeldAsks, log: AgentLog | null) => {
+      const end = (log?.events ?? []).filter(e => e.type === 'session_ended').at(-1)
+      const ended: Ended | null = end === undefined ? null : { t: end.t_ms, reason: typeof end.data['reason'] === 'string' ? end.data['reason'] : 'unknown' }
+      return spoolText(held, ended, session, new Map())
+    }
+    const own = memberOf(agentLog, { requestId: SESSION })
+    const [held, log] = await Promise.all([read($, asks), read($, own).catch(() => null)])
+    let next = textOf(held, log)
+    for (;;) {
+      const { text, refused } = next
+      const spool = await writeSpoolR3($, session, text)
+      let nowLog: AgentLog | null = null
+      await update($, own, (l: AgentLog): AgentLog => (nowLog = l))
+      let nowHeld: HeldAsks = held
+      await update($, asks, (a: HeldAsks): HeldAsks => {
+        nowHeld = a
+        return a.spool === spool && a.unwritten === refused ? a : { ...a, spool, unwritten: refused }
+      })
+      next = textOf(nowHeld, nowLog)
+      if (spool !== 'written' || next.text === text) return
+    }
   } catch {
     await fault($)
   }
@@ -455,8 +477,6 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // ↑ ↓ and the page keys (D321): taken here, never left to the engine, which would move a window over a tree
-  // the size of the body. Folded as R1 folds them; the write redraws the pane.
   // ↑ ↓ and the page keys (D321): taken here and folded by `interact`; the engine's window never moves (`{}`),
   // since the frame scrolls itself. `contentRows − bodyRows` is the scroll room the render padded the tree by.
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e) => {
