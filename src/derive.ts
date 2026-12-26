@@ -336,7 +336,7 @@ export function derive(agent: AgentFacts, now: number): Signals {
     active,
     age_s: quiet >= AGE_SHOWN_MS && !stopped ? Math.floor(quiet / 1000) : null,
     tool_s: oldestTool !== null && !stopped ? Math.floor((now - oldestTool) / 1000) : null,
-    block_s: blocked ? Math.floor((now - Math.min(...openBlocks)) / 1000) : null,
+    block_s: blocked ? Math.floor((now - openBlocks.reduce((least, t) => Math.min(least, t))) / 1000) : null,
   };
 }
 

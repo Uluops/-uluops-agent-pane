@@ -6,6 +6,7 @@ import { DEFAULT_LAYOUT } from '../src/default_layout.js';
 import { foldAll, NO_FACTS, type AgentFacts, type Facts } from '../src/fold.js';
 import { frame, lookOf, type Looks, type Status } from '../src/frame.js';
 import { PLAIN_LOOK } from '../src/paint.js';
+import { cleanBody } from '../src/sanitize.js';
 import type { PaneEvent } from '../src/normalize.js';
 import type { ViewHealth } from '../src/project.js';
 import type { Theme } from '../src/resolve.js';
@@ -265,5 +266,24 @@ test('D331: frame tells the open pane it is open, so it alone draws the 24×24 i
     // Inside the border, one row under the view line, as the open pane's above.
     const head = grid.rows.slice(p.y + 2, p.y + 2 + 6).map((row) => row.slice(p.x + 1, p.x + 1 + 14));
     assert.deepEqual(head, Array.from({ length: 6 }, () => `${'█'.repeat(12)}  `), `${p.id}: the 12×12, then the gap\n${head.join('\n')}`);
+  }
+});
+
+test('run #61: a report of any shape under the 1 MiB cap draws, with its last line reachable (control: `pane failed`)', () => {
+  const MIB = 1024 * 1024;
+  const id = [...facts.instances.values()].find((a) => a.life.done_t !== null)?.id as string;
+  const shapes: Readonly<Record<string, string>> = {
+    'short lines': 'ok\n'.repeat(MIB / 4),
+    'empty lines': '\n'.repeat(MIB - 100),
+    'one word': 'x'.repeat(MIB - 100),
+    'a table too long to lay out': `a|b\n-|-\n${'1|2\n'.repeat(MIB / 5)}`,
+  };
+  for (const [name, text] of Object.entries(shapes)) {
+    const body = { label: 'handback', lines: cleanBody(`${text}\nTHE LAST LINE`) };
+    for (const cols of [100, 12]) {
+      const f = frame(facts, HEALTH, end, { cols, rows: 24 }, { selected: id, scroll: Number.MAX_SAFE_INTEGER }, STATUS, LOOKS, new Map([[id, body]]));
+      assert.ok(!f.rows.some((row) => row.includes('failed')), `${name} at ${cols}: ${f.rows.slice(0, 4).join(' / ')}`);
+      if (cols === 100) assert.ok(f.rows.some((row) => row.includes('THE LAST LINE')), `${name}: ${f.rows.slice(-6).join(' / ')}`);
+    }
   }
 });

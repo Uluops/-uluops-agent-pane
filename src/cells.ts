@@ -3,6 +3,7 @@
 // (D336), with its vendored East Asian Wide table, so the validator measures a theme's words as the pane draws
 // them. `clean` replaces what a terminal would not draw, and `compose` cleans every string it puts, so a hidden
 // character is measured as the one-cell `�` it is drawn as (recorder spec d13(b)).
+import { append } from './append.js';
 import { cells, width } from '@uluops/agent-pane-theme/width';
 import { CUT } from '@uluops/agent-pane-theme/words';
 
@@ -89,7 +90,7 @@ export function wrap(text: string, width: number): string[] {
       const head = first === '' ? line : line === '' ? first : `${line} ${first}`;
       const tail = pieces(chars.slice(taken).join(''), room);
       if (head !== '') out.push(indent + head);
-      out.push(...tail.slice(0, -1).map((piece) => indent + piece));
+      append(out, tail.slice(0, -1).map((piece) => indent + piece));
       line = tail.at(-1) ?? '';
       used = cells(line);
     } else if (line !== '' && used + 1 + size > room) {

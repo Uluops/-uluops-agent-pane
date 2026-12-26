@@ -16,6 +16,16 @@ export function clean(text: string, limit = 512): string {
   return replaceHidden(cut).replace(STACKED, '$1');
 }
 
+/** event-0.3's cap on a block's subject, and the most of a tool name any comparison reads. */
+export const SUBJECT_CAP = 120;
+
+/**
+ * A tool's name as it is compared. The pane's own spool holds it cut at `SUBJECT_CAP`, a settings hook's at
+ * `NAME_CELLS` (`spool_record.ts`), and a transcript whole, so two of them are the same tool when these are equal, never the names
+ * themselves: a name of 121 characters or more read as two tools, and `BLOCKED` stood after a Yes (run #60).
+ */
+export const toolKey = (tool: string): string => clean(tool, SUBJECT_CAP);
+
 /** For plain JSON. Keys pass as they are, and a Map or class instance would come back flattened. */
 export function cleanAll<T>(value: T): T;
 export function cleanAll(value: unknown): unknown {
@@ -33,16 +43,16 @@ const TAB = '  ';
  *  paragraph separator. `clean` then takes what an allowlist can't see, such as a hidden letter. */
 const UNPRINTABLE = /[^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/gu;
 
-/**
- * A report body as lines for the screen (§7.4). Newlines split it and tabs become spaces, the two
- * layout characters it keeps; every other character passes only if it is printable, and then `clean`.
- * Past `cap` bytes the body is cut, and a last line says how much was.
- */
 /** The line a body cut at `cap` of `total` bytes ends with. */
 export function truncatedNote(cap: number, total: number): string {
   return `— truncated: ${cap} of ${total} B shown —`;
 }
 
+/**
+ * A report body as lines for the screen (§7.4). Newlines split it and tabs become spaces, the two
+ * layout characters it keeps; every other character passes only if it is printable, and then `clean`.
+ * Past `cap` bytes the body is cut, and a last line says how much was.
+ */
 export function cleanBody(text: string, cap = BODY_CAP): string[] {
   const encoded = new TextEncoder().encode(text);
   const shown = encoded.length > cap ? new TextDecoder().decode(encoded.subarray(0, cap)) : text;

@@ -1,6 +1,7 @@
 // The dashboard's rows (dashboard spec §3, §5.1). This part holds what a row reads off its pipeline once caught
 // up: its needs, counts, spend and door facts, taken at the dashboard's clock as values with times, so a row
 // that gives its pipeline up keeps them as its last known state (§0) and its ages keep advancing.
+import { append } from './append.js';
 import { readdirSync, readSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { spawnOrder } from './arrange.js';
@@ -331,7 +332,7 @@ export class Discovery {
         }
       }
       // Each spool's screen stops at its own last `SessionEnd`, so an end ends its own file's prompts and no other's.
-      if (cached !== undefined) prompts.push(...cached.prompts);
+      if (cached !== undefined) append(prompts, cached.prompts);
     }
     return prompts.filter((p) => now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p))).sort((a, b) => a.t - b.t);
   }
@@ -908,7 +909,7 @@ export interface RowFaults {
 }
 
 const blockAge = (now: number, t: number) => age(Math.max(0, Math.floor((now - t) / 1000))) as string;
-const oldest = (times: readonly number[]) => (times.length === 0 ? null : Math.min(...times));
+const oldest = (times: readonly number[]) => times.reduce<number | null>((least, t) => (least === null || t < least ? t : least), null);
 
 /**
  * A row as the list draws it, at `now`, the dashboard's clock (§0): its state by its settled facts, or by recency

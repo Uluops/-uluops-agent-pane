@@ -144,7 +144,7 @@ function recorder(agent: AgentFacts, signals: Signals): RecorderView | null {
   const open = asked !== null && (answered === null || asked > answered);
   return {
     trace,
-    open: opens.length > 0 ? Math.min(...opens) : null,
+    open: opens.length > 0 ? opens.reduce((least, t) => Math.min(least, t)) : null,
     spans: blockSpans(agent).map(({ from, to, end }) => ({ from, to, end })),
     born: life.born_t ?? life.line_t, // Every event sets `born_t`, a line's included, so this is `born_t`.
     stop: finished(life) ? stoppedAt(life) : null,

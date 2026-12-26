@@ -435,13 +435,13 @@ test('the same record on the same carry gives the same events, so a restart give
 });
 
 test('the stages stay pure: no clock, no process, no I/O', () => {
-  for (const file of ['normalize', 'sanitize']) {
+  for (const file of ['append', 'normalize', 'sanitize']) {
     const source = readFileSync(new URL(`../../src/${file}.ts`, import.meta.url), 'utf8');
     const built = readFileSync(new URL(`../src/${file}.js`, import.meta.url), 'utf8');
     assert.equal(/\b(Date\.now|new Date|performance|process\.|Math\.random|setTimeout)\b/.test(source), false, file);
     const imports = [...built.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
     // D339: the theme package's hidden-character table is the one package import (D340).
-    assert.deepEqual(imports.filter((name) => !['./gate.js', './sanitize.js', '@uluops/agent-pane-theme/hidden'].includes(name ?? '')), [], file);
+    assert.deepEqual(imports.filter((name) => !['./append.js', './gate.js', './sanitize.js', '@uluops/agent-pane-theme/hidden'].includes(name ?? '')), [], file);
   }
   const gate = readFileSync(new URL('../src/gate.js', import.meta.url), 'utf8');
   assert.equal(/^import /m.test(gate), false, 'gate is the one module a stage shares with the shell');

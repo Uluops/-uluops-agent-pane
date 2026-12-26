@@ -158,3 +158,7 @@ test('ship run #58: no 1 MiB report holds the pane: each shape that froze it lay
     assert.equal(r.status, 0, `${name}: ${r.signal ?? r.stderr.slice(0, 300)}`);
   }
 });
+
+test('run #61: a 1 MiB word wraps at any width (control: its pieces as one call\'s arguments, a RangeError)', () => {
+  assert.equal(layoutBody(['x'.repeat(1024 * 1024)], 4).join('').length, 1024 * 1024);
+});

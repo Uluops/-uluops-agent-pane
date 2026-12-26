@@ -1,3 +1,15 @@
+// Stage 8: a tree and a width in, lines of text out, for `row` and `tile` (layout spec §4). Status is
+// placed first and the title gets what is left, so a long title can never hide state. A number or a
+// word that carries a floor prints whole or not at all: `5…` isn't a total, and `2 rep…` has lost the
+// mark that says who claims it. What gives way is decided by width, never by a title's length (D83), so
+// rows in one strip show the same facts. Height decides the one other thing: with a row to spare, the
+// latest action takes a line of its own under the tally (D130). The expanded forms, for `card`,
+// `standard` and `focus`, are text (D138–D140); the card's and the open pane's are composed in
+// `open_pane.ts` (recorder spec §6.3, §6.8). Colour isn't text: each line carries a span marking its
+// state cell, which the painter colours from the fixed table (§8.8, U13b), and spans marking the words
+// that take a role (recorder spec §7.2, §7.6); `compose` gives every other cell its pane's role (§7.3),
+// so `paint` imports types only.
+import { append } from './append.js';
 import { cells } from './agent-pane-theme/width.js';
 import { CARD_TIER, cardHead, H_TIER, lookRule, openHead, reportPart, STANDARD_TIER, standardHead, underBand } from './open_pane.js';
 import { ACTION_FLOOR, caption, countersFull, doing, findingsLines, fitLine, GAP, headLines, join, ledgerLines, marked, meterLines, plain, recorderLines, state, stated, tallyText, TITLE_FLOOR, who, } from './regions.js';
@@ -174,7 +186,7 @@ export function paintPane(tree, surface, look = PLAIN_LOOK) {
                 // `report` belongs to `focus` only (`layoutRules`), and a `focus` pane with a full header draws it
                 // under the band (`underBand`). Here only for a layout whose `focus` header is not full, which no
                 // layout read in 0.x has (D87); with no verdict, which `underBand` alone draws before the findings.
-                lines.push(...reportPart(region, cap, tree.voice, look, surface.report, width));
+                append(lines, reportPart(region, cap, tree.voice, look, surface.report, width));
                 break;
             case 'recorder':
                 // The band where `frame` passes a span: under the header, not pinned (recorder spec §4, §5.2).
@@ -185,7 +197,7 @@ export function paintPane(tree, surface, look = PLAIN_LOOK) {
     }
     // D293: the open pane's last line says which theme drew it and how it was bound.
     if (open !== null)
-        lines.push(...underBand(tree, surface, look, open), lookRule(header.look, width));
+        append(lines, [...underBand(tree, surface, look, open), lookRule(header.look, width)]);
     if (drawn === null || band === undefined)
         return { lines: lines.map((line) => fitLine(line, width)) };
     if (band.mode === 'inline') {

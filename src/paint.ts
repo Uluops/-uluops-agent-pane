@@ -9,6 +9,7 @@
 // state cell, which the painter colours from the fixed table (§8.8, U13b), and spans marking the words
 // that take a role (recorder spec §7.2, §7.6); `compose` gives every other cell its pane's role (§7.3),
 // so `paint` imports types only.
+import { append } from './append.js';
 import type { CountersNode, FindingsNode, HeaderNode, PaneTree, RecorderNode, RegionNode, TokenNode } from './apply_layout.js';
 import { cells } from '@uluops/agent-pane-theme/width';
 import { CARD_TIER, cardHead, H_TIER, lookRule, openHead, reportPart, STANDARD_TIER, standardHead, underBand } from './open_pane.js';
@@ -246,7 +247,7 @@ export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_L
         // `report` belongs to `focus` only (`layoutRules`), and a `focus` pane with a full header draws it
         // under the band (`underBand`). Here only for a layout whose `focus` header is not full, which no
         // layout read in 0.x has (D87); with no verdict, which `underBand` alone draws before the findings.
-        lines.push(...reportPart(region, cap, tree.voice, look, surface.report, width));
+        append(lines, reportPart(region, cap, tree.voice, look, surface.report, width));
         break;
       case 'recorder':
         // The band where `frame` passes a span: under the header, not pinned (recorder spec §4, §5.2).
@@ -255,7 +256,7 @@ export function paintPane(tree: PaneTree, surface: Surface, look: Look = PLAIN_L
     }
   }
   // D293: the open pane's last line says which theme drew it and how it was bound.
-  if (open !== null) lines.push(...underBand(tree, surface, look, open), lookRule(header.look, width));
+  if (open !== null) append(lines, [...underBand(tree, surface, look, open), lookRule(header.look, width)]);
   if (drawn === null || band === undefined) return { lines: lines.map((line) => fitLine(line, width)) };
   if (band.mode === 'inline') {
     // Where a row is left; a 3-row tile, or a partial agent's 4-row one, has none.

@@ -16,6 +16,7 @@
 //     from its transcript says so in its task, so no agent's text can read as the pane's own mark.
 //   - Colour. A cell's style is `styleOf` at `truecolor`, passed as hex: the host reduces hex to its own depth
 //     (R3-0) and a named colour would be the host theme's, so §8.8's state table survives as written.
+import { append } from './append.js';
 import { ARCHETYPES } from './archetypes.js';
 import { SHIPPED_THEMES } from './shipped.js';
 import { askEvents } from './asks.js';
@@ -105,7 +106,7 @@ export function heldEvents(held) {
         const shown = Object.fromEntries(Object.entries(asks.agents).filter(([id]) => drawn.has(id)));
         out.push(...askEvents({ ...asks, agents: shown }, ''));
     }
-    out.push(...(held.logs.get(SESSION_MEMBER)?.events ?? []));
+    append(out, held.logs.get(SESSION_MEMBER)?.events ?? []);
     return out.map((event, at) => ({ event, at })).sort((a, b) => a.event.t_ms - b.event.t_ms || a.at - b.at).map(({ event }) => event);
 }
 /** What the view line says that the frame cannot: counted and not shown. */

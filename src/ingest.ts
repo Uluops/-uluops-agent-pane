@@ -13,10 +13,9 @@ import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate,
 import { forkStep, isStart, marked, messageOf, type ForkRead } from './lines.js';
 import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
-import { clean } from './sanitize.js';
+import { clean, toolKey } from './sanitize.js';
 import { AGENT_FILE, realpathOrSelf, SESSION_ID } from './sessions.js';
 import { HOOK_EVENTS } from './spool.js';
-import { toolKey } from './spool_record.js';
 import { LINE_CAP, READ_BUDGET, Tail, type TailRead } from './tail.js';
 
 export interface Joined {

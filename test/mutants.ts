@@ -153,8 +153,8 @@ export const MUTANTS: readonly Mutant[] = [
   {
     file: NORMALIZE,
     name: `blocked gives a reason`,
-    from: `{ block_id: block, subject: clean(`,
-    to: `{ block_id: block, reason: 'permission', subject: clean(`,
+    from: `{ block_id: block, subject: toolKey(`,
+    to: `{ block_id: block, reason: 'permission', subject: toolKey(`,
   },
   {
     file: NORMALIZE,
@@ -486,7 +486,7 @@ function put`,
   {
     file: NORMALIZE,
     name: `a subject overruns its cap`,
-    from: `clean(said(payload['tool_name'], ''), 120)`,
+    from: `toolKey(said(payload['tool_name'], ''))`,
     to: `said(payload['tool_name'], '')`,
   },
   {
@@ -1091,14 +1091,14 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `block age lost`,
-    from: `block_s: blocked ? Math.floor((now - Math.min(...openBlocks)) / 1000) : null,`,
+    from: `block_s: blocked ? Math.floor((now - openBlocks.reduce((least, t) => Math.min(least, t))) / 1000) : null,`,
     to: `block_s: null,`,
   },
   {
     file: DERIVE,
     name: `block age from the newest`,
-    from: `Math.floor((now - Math.min(...openBlocks)) / 1000)`,
-    to: `Math.floor((now - Math.max(...openBlocks)) / 1000)`,
+    from: `Math.floor((now - openBlocks.reduce((least, t) => Math.min(least, t))) / 1000)`,
+    to: `Math.floor((now - openBlocks.reduce((least, t) => Math.max(least, t))) / 1000)`,
   },
   {
     file: DERIVE,
@@ -6479,8 +6479,8 @@ function count(value: number): string {
   {
     file: PROJECT,
     name: `the latest open call, not the earliest`,
-    from: `open: opens.length > 0 ? Math.min(...opens) : null,`,
-    to: `open: opens.length > 0 ? Math.max(...opens) : null,`,
+    from: `opens.reduce((least, t) => Math.min(least, t))`,
+    to: `opens.reduce((least, t) => Math.max(least, t))`,
   },
   {
     file: PROJECT,
@@ -8260,7 +8260,7 @@ function count(value: number): string {
   { file: VIEW, name: `DA-4: narrowing drops the finished count before spend`, from: `{ spend: true, finished: true, age: true },\n    { spend: false, finished: true, age: true },`, to: `{ spend: true, finished: true, age: true },\n    { spend: true, finished: false, age: true },` },
   { file: ROWS, name: `DA-4: a failed row can ask (§5.6)`, from: `else if (needs !== undefined && !faults.failed) {`, to: `else if (needs !== undefined) {` },
   { file: ROWS, name: `DA-4: a last known state is not stale (DB-58)`, from: `stale: settled !== undefined && !row.caughtUp,`, to: `stale: false,` },
-  { file: ROWS, name: `DA-4: a prompt's age is from the newest`, from: `const oldest = (times: readonly number[]) => (times.length === 0 ? null : Math.min(...times));`, to: `const oldest = (times: readonly number[]) => (times.length === 0 ? null : Math.max(...times));` },
+  { file: ROWS, name: `DA-4: a prompt's age is from the newest`, from: `least === null || t < least ? t : least`, to: `least === null || t > least ? t : least` },
   { file: ROWS, name: `DA-4: an error makes a row ask`, from: `    if (asking(needs)) state = 'asking';`, to: `    if (asking(needs) || settled?.error === true) state = 'asking';` },
   { file: STYLE, name: `DA-4 (DB-104): muted is grey at 16 colours`, from: `mark.emphasis === 'muted' && depth !== 'ansi16' ? { fg: GREY } : {}`, to: `mark.emphasis === 'muted' ? { fg: GREY } : {}` },
   { file: STYLE, name: `DA-4 (DB-104): muted draws plain`, from: `mark.emphasis === 'muted' && depth !== 'ansi16' ? { fg: GREY } : {}`, to: `{}` },
@@ -8519,8 +8519,8 @@ function count(value: number): string {
   { file: PANE_R3, name: `R3-5 D317: a refused spool is not said`, from: `...(Object.hasOwn(spool, asks.spool) ? [{ kind: 'drift', text: spool[asks.spool] as string }] : []),`, to: `` },
   { file: INGEST, name: `R3-5: only the first spool is read`, from: `.map((path) => new Tail(path, { rewrites: true }));`, to: `.slice(0, 1).map((path) => new Tail(path, { rewrites: true }));` },
   { file: INGEST, name: `R3-5: a restart leaves the other spools where they were`, from: `this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : new Tail(spool.path, { rewrites: true })));`, to: `` },
-  { file: ROWS, name: `R3-5 run #48: a spool with no standing prompt wipes the other's`, from: `      if (cached !== undefined) prompts.push(...cached.prompts);
-`, to: `      if (cached !== undefined) prompts.push(...cached.prompts);
+  { file: ROWS, name: `R3-5 run #48: a spool with no standing prompt wipes the other's`, from: `      if (cached !== undefined) append(prompts, cached.prompts);
+`, to: `      if (cached !== undefined) append(prompts, cached.prompts);
       if (cached !== undefined && cached.prompts.length === 0) prompts.length = 0;
 ` },
   { file: SPOOL, name: `R3-5 D317: R3's spool is not among a session's`, from: `return hooks === undefined || r3 === undefined ? [] : [hooks, r3];`, to: `return hooks === undefined || r3 === undefined ? [] : [hooks];` },
@@ -8559,7 +8559,7 @@ function count(value: number): string {
   { file: OPEN_PANE, name: `U20a-2: waiting does not alternate`, from: "const drawn = sprite(body, header.emblem, header.sprite.mood, header.sprite.second);", to: "const drawn = sprite(body, header.emblem, header.sprite.mood, 0);" },
   { file: OPEN_PANE, name: `U20a-2 D293: the source is never dropped`, from: `[[id, \`by \${look.rung}\`, ...(look.source === null ? [] : [SOURCE_WORDS[look.source]])], [id, \`by \${look.rung}\`], [id]]`, to: `[[id, \`by \${look.rung}\`, ...(look.source === null ? [] : [SOURCE_WORDS[look.source]])], [id]]` },
   { file: OPEN_PANE, name: `U20a-2 D293: the id is cut to the width`, from: `?? id, 'muted');`, to: `?? id.slice(0, width), 'muted');` },
-  { file: PAINT, name: `U20a-2 D293: the open pane has no look rule`, from: `lines.push(...underBand(tree, surface, look, open), lookRule(header.look, width));`, to: `lines.push(...underBand(tree, surface, look, open));` },
+  { file: PAINT, name: `U20a-2 D293: the open pane has no look rule`, from: `[...underBand(tree, surface, look, open), lookRule(header.look, width)]`, to: `[...underBand(tree, surface, look, open)]` },
   { file: RESOLVE, name: `U20a-2 D293: a typed archetype reads as no match`, from: `if (typed !== undefined) return { theme: typed, rung: 'archetype', source: 'shipped' };`, to: `if (typed !== undefined) return { theme: typed, rung: null, source: null };` },
   { file: STYLE_TS, name: `U20a-2: a split cell's lower half is not drawn behind it`, from: "const back = char === '\u2580' && bottom !== null ? bottom : ground;", to: "const back = ground;" },
   { file: STYLE_TS, name: `U20a-2: a sprite on the terminal takes the dropped accent`, from: "return palette !== null && palette.kept[depth] ? palette.accent : SPRITE_INK;", to: "return palette !== null ? palette.accent : SPRITE_INK;" },
@@ -8696,4 +8696,6 @@ function count(value: number): string {
   { file: TABLE, name: `#58: a table of any width is laid out`, from: `let fits = head.length <= MAX_COLUMNS;`, to: `let fits = true;` },
   { file: INGEST, name: `#60: the spools' tool names are compared as cut`, from: `? toolKey(payload['tool_name']) : null`, to: `? payload['tool_name'] : null` },
   { file: INGEST, name: `#60: a start's tool name is compared whole`, from: `name: toolKey(name), t });`, to: `name, t });` },
+  { file: PAINT, name: `#61: the open pane's report is spread into one call`, from: `append(lines, [...underBand(tree, surface, look, open), lookRule(header.look, width)]);`, to: `lines.push(...underBand(tree, surface, look, open), lookRule(header.look, width));` },
+  { file: CELLS, name: `#61: a long word's pieces are spread into one call`, from: `append(out, tail.slice(0, -1).map((piece) => indent + piece));`, to: `out.push(...tail.slice(0, -1).map((piece) => indent + piece));` },
 ];

@@ -6,8 +6,9 @@
 // What reaches here has passed the gate (D118): a tool block has its id and name, and a line's
 // `usage` is either whole or gone. A file replaced mid-session isn't signalled here: the same bytes
 // repeat to no effect, and no writer is known to replace them with different ones (§5.3).
+import { append } from './append.js';
 import { blocksOf, isDoc, lineTime } from './gate.js';
-import { clean, cleanAll } from './sanitize.js';
+import { clean, cleanAll, toolKey } from './sanitize.js';
 /** The tools whose input names a path. Everything else is counted as a call, never guessed at (D55). */
 export const FILE_TOOLS = {
     Read: 'read',
@@ -217,7 +218,7 @@ function assistantEvents(record, t, state) {
         if (block['name'] === HANDBACK) {
             next = { ...next, handbacks: next.handbacks.set(block['id'], true) };
         }
-        made.push(...toolEvents(line, block, agent, t));
+        append(made, toolEvents(line, block, agent, t));
     }
     return { state: next, made };
 }
@@ -284,7 +285,7 @@ function hookEvents(record) {
     }
     if (record.event === 'PermissionRequest' && agent !== '') {
         const block = `perm:${t}`;
-        const data = { block_id: block, subject: clean(said(payload['tool_name'], ''), 120) };
+        const data = { block_id: block, subject: toolKey(said(payload['tool_name'], '')) };
         return [{ type: 'blocked', agent, key: block, data, t }];
     }
     if (record.event === 'SessionEnd') {

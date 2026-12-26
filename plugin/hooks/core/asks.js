@@ -25,7 +25,8 @@
 // rewrite can then change the file's start, so the follower reads this file with a Tail that checks its offset's
 // last bytes (`tail.ts`, `rewrites`).
 import { digestOf } from './body.js';
-import { spoolRecord, toolKey } from './spool_record.js';
+import { toolKey } from './sanitize.js';
+import { spoolRecord } from './spool_record.js';
 export const NO_ASKS = { agents: {}, main: [], dropped: 0 };
 /** The most asks a session holds, main thread included: each is a spool line, rewritten whole on every ask. */
 export const ASKS_CAP = 4096;

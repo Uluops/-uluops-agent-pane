@@ -26,7 +26,8 @@
 // last bytes (`tail.ts`, `rewrites`).
 import { digestOf } from './body.js';
 import type { PaneEvent } from './normalize.js';
-import { spoolRecord, toolKey } from './spool_record.js';
+import { toolKey } from './sanitize.js';
+import { spoolRecord } from './spool_record.js';
 
 /** One person-asked prompt: when, about which tool, the digest of the call it asked about, and when it ended. */
 export interface Ask {

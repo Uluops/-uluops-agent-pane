@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     Tool names are compared cut to 120 characters, as the plugin's spool keeps them (`toolKey`, run #60).
   - A report's table is laid out up to 64 columns and 20,000 cells, and printed as written past that. A refused table is
     skipped whole. A 128 KB report of table heads held the pane for 40 s; the shapes tried at 1 MiB now take under 0.2 s.
+  - A report of more than about 120,000 lines draws; its lines were passed as one call's arguments, which threw, and the
+    pane read `pane failed`. Every list the data sizes is appended in a loop (`append`, run #61).
   - From a deleted folder, commands say so (`cwd_gone`) instead of failing with an internal error; `hooks install` refuses,
     since the work-tree fence cannot be checked.
   - `Tail.read` returns a refusal when a witness read fails; it threw, which ended the view.

@@ -3,6 +3,7 @@
 // out of `Follower`, which keeps only what a view knows, so one session's facts can be owned by whoever
 // lists it — a dashboard row — and handed to a view over it without a second read. It imports the pipeline
 // cluster and never `tty.ts`.
+import { append } from './append.js';
 import type { Binding, Notice } from './binding.js';
 import { atEnd, finished, stoppedAt, type MainFacts } from './derive.js';
 import { blockOf, reportEvents } from './findings.js';
@@ -59,7 +60,7 @@ export class Pipeline {
       try {
         const next = normalize(record, this.carry);
         this.carry = next.carry;
-        events.push(...next.events);
+        append(events, next.events);
       } catch {
         // The record is what failed, so nothing in it can be trusted to name its agent.
         const named: unknown = 'agent' in record ? record.agent : (record.payload as { agent_id?: unknown } | null)?.agent_id;
