@@ -2,8 +2,9 @@
 // that fit the width; every other line wraps to it as before (D174). A table that fits is padded into
 // columns under a rule. One that doesn't wraps its widest columns inside themselves, and one whose
 // columns would then be too narrow to read becomes a record per row. Anything that isn't plainly a
-// table, and anything inside a code fence, prints as written: no text is lost to a layout. Pure: the
-// body's lines, already cleaned (§7.4), and a width in; lines out.
+// table, and anything inside a code fence, prints as written. No word is lost to a layout but one: a
+// record's title stands without its column's name. Pure: the body's lines, already cleaned (§7.4), and a
+// width in; lines out.
 import { cells } from '@uluops/agent-pane-theme/width';
 import { wrap } from './cells.js';
 
@@ -149,8 +150,11 @@ function columns(table: Table, widths: readonly number[]): string[] {
   return [...draw(table.head), rule, ...table.rows.flatMap((row, n) => [...(wraps && n > 0 ? [''] : []), ...draw(row)])];
 }
 
-/** A record per row: the first cell as its title, then each other cell under or beside its field name. */
+/** A record per row: the first cell as its title, then each other cell under or beside its field name. With no rows
+ *  there is no record to hold the names, so they print alone: a table of findings with none in it still says what it
+ *  lists (run #64). */
 function records(table: Table, width: number): string[] {
+  if (table.rows.length === 0) return table.head.flatMap((name) => wrap(name, width));
   const names = table.head.slice(1);
   const name = Math.max(0, ...names.map((text) => cells(text)));
   const label = INDENT.length + name + GAP.length;

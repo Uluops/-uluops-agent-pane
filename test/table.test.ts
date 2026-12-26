@@ -187,3 +187,33 @@ test('run #62: what a report\'s tables add is bounded over the whole report, how
   const both = layoutBody([...half, ...half], 80);
   assert.deepEqual([both[0], both[20_003]], ['a  b', 'a|b']);
 });
+
+test('run #64: a table with a heading and no rows prints its heading at every width', () => {
+  const lines = ['| Critical findings outstanding | none_at_all_whatsoever_here |', '|---|---|'];
+  // Control, records of no rows: nothing at all.
+  assert.deepEqual(layoutBody(lines, 40), ['Critical findings outstanding', 'none_at_all_whatsoever_here']);
+  assert.equal(layoutBody(lines, 80)[0], 'Critical findings outstanding  none_at_all_whatsoever_here');
+});
+
+test('no word of a table is lost at any width, but the name over a record\'s title', () => {
+  let seed = 7;
+  const pick = (most: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % most;
+  };
+  for (let n = 0; n < 400; n += 1) {
+    let made = 0;
+    const cell = () => Array.from({ length: pick(5) }, () => `w${n}x${(made += 1)}${'y'.repeat(pick(8))}`).join(' ');
+    const width = 2 + pick(5);
+    const head = Array.from({ length: width }, cell);
+    const rows = Array.from({ length: pick(4) }, () => Array.from({ length: 1 + pick(width) }, cell));
+    const line = (row: readonly string[]) => `| ${row.join(' | ')} |`;
+    const lines = [line(head), line(head.map(() => '---')), ...rows.map(line)];
+    for (const cols of [20, 34, 60, 120]) {
+      const drawn = new Set(layoutBody(lines, cols).join(' ').split(/\s+/));
+      const title = new Set((head[0] as string).split(' '));
+      const lost = [...head, ...rows.flat()].flatMap((text) => text.split(' ')).filter((word) => word !== '' && !drawn.has(word));
+      assert.deepEqual(rows.length === 0 ? lost : lost.filter((word) => !title.has(word)), [], `${cols} columns: ${lines.join('\n')}`);
+    }
+  }
+});

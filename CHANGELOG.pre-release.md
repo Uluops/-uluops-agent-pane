@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **Fixes from the ship run and the text review (tracker runs #58 to #63, 2026-12-25).**
+- **Fixes from the ship run and the text review (tracker runs #58 to #64, 2026-12-25).**
   - A question recorded by both the hooks and the plugin is one prompt: the same asker and tool, one line in each spool, at
     most 1 s apart (`ASK_TWIN_MS`). It was two, and a Yes closed only one, so `BLOCKED` stood until the command returned.
     Tool names are compared cut to 120 characters, as the plugin's spool keeps them (`toolKey`, run #60).
@@ -25,6 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - The plugin's spool stands right when two hooks write it at once: each writer looks again once its write has landed, and
     writes again if what is held has moved on. An older text landing last lost the newer question, or put back an answered
     one, until the next change (run #63; seen with a stub host, never in a session).
+  - The plugin dates a question when it is raised, before the hooks beneath run. Another permission hook over 1 s long set
+    the two copies too far apart to pair, and one question read as two (run #64).
+  - A table with a heading and no rows prints its heading in a narrow pane; it drew nothing (run #64).
   - `prepublishOnly` runs `claude plugin test plugin`; `verify` still does not, since CI has no Claude Code (run #63).
   - A report of more than about 120,000 lines draws; its lines were passed as one call's arguments, which threw, and the
     pane read `pane failed`. Every list the data sizes is appended in a loop (`append`, run #61).

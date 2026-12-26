@@ -1125,7 +1125,8 @@ folder and the file must not be links and must resolve to their own paths; a ref
 is said on the view line. The file itself gets your default mode, inside the `0700` folder. Retention and
 uninstall remove it with the session's other spool. With both the hooks and the plugin installed, each
 prompt is recorded twice, a few milliseconds apart. The terminal reads the two as one: the same asker and tool, one
-in each file, at most a second apart.
+in each file, at most a second apart. On a machine so loaded that the hook takes longer than that to start, they
+read as two, and `BLOCKED` can stand after a Yes until the approved command ends.
 
 ### When scrolling lags
 

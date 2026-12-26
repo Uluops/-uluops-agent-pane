@@ -314,3 +314,16 @@ test('run #63: the session\'s end written while an older write is on its way sta
   await older
   expect(w.lines().map(l => l.event)).toEqual(['PermissionRequest', 'SessionEnd'])
 })
+
+test('run #64: an ask is dated when it is raised, not when a slow hook beneath has run', async ($, on) => {
+  const w = engine(on, {
+    decide: () => {
+      w.at(5000) // Another permission hook takes 4.9 s and decides nothing.
+      return {}
+    },
+  })
+  await $.agent.spawn(SPAWN)
+  w.at(100)
+  await ask($, AGENT, 'make')
+  expect(w.asks()?.agents[AGENT]?.map(a => a.t)).toEqual([T0 + 100])
+})

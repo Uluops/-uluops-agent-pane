@@ -233,10 +233,15 @@ async function writeSpool($: EngineInterface): Promise<void> {
   }
 }
 
-/** A person was asked (`classic.PermissionRequest`): held for the agent, or the main thread, and written. */
-async function noteAsk($: EngineInterface, who: string | null, tool: string, input: unknown): Promise<void> {
+/** A person was asked at `t` (`classic.PermissionRequest`): held for the agent, or the main thread, and written. With
+ *  no time (the clock failed) it cannot be held, and is counted lost. */
+async function noteAsk($: EngineInterface, who: string | null, t: number | null, tool: string, input: unknown): Promise<void> {
+  if (t === null) {
+    await lostAsk($)
+    return
+  }
   try {
-    const [t, key] = await Promise.all([$.clock.now(), askKey(tool, input)])
+    const key = await askKey(tool, input)
     await update($, asks, (a: HeldAsks) => withAsk(a, who, t, tool, key))
   } catch {
     await lostAsk($)
@@ -458,12 +463,15 @@ export const register: Register = on => {
   // A person is about to be asked (R3-0: the event fires only then; an auto-mode call the classifier allows raises
   // none). The chain beneath runs first: a settings hook there may decide the ask itself, and then nobody is asked,
   // so nothing is held (run #48, F7/B4; Alex 2026-12-15). With no decision, the engine shows its prompt once this
-  // hook returns, so the ask is held before the person sees it.
+  // hook returns, so the ask is held before the person sees it. Its time is taken before that chain runs, as the
+  // settings hook takes its own: taken after, another plugin's or person's slow hook set the two copies of one
+  // question more than `ASK_TWIN_MS` apart, and the terminal read two (run #64).
   on('classic.PermissionRequest', async ($, e, next) => {
+    const t = await $.clock.now().catch(() => null)
     const result = await next(e)
     if (result.decision === undefined) {
       const who = typeof e.agent_id === 'string' && e.agent_id !== '' ? e.agent_id : null
-      await noteAsk($, who, e.tool_name, e.tool_input)
+      await noteAsk($, who, t, e.tool_name, e.tool_input)
     }
 
     return result
