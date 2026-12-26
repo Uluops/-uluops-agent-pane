@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **Fixes from the ship run and the text review (tracker runs #58 to #65, 2026-12-25).**
+- **Fixes from the ship run and the text review (tracker runs #58 to #66, 2026-12-25).**
   - A question recorded by both the hooks and the plugin is one prompt: the same asker and tool, one line in each spool, at
     most 1 s apart (`ASK_TWIN_MS`). It was two, and a Yes closed only one, so `BLOCKED` stood until the command returned.
     Tool names are compared cut to 120 characters, as the plugin's spool keeps them (`toolKey`, run #60).
@@ -26,7 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     read before looking at what is held (`$.fs.write`'s `ifVersion`); a writer another one beat looks again. An older text
     landing last lost the newer question, or put back an answered one (run #63). On 2.1.354 plain writes do land out of
     order: of six at once, the first landed last. A write that throws can leave the file empty; it is tried again, up to 16
-    times, and then the pane says `spool-r3 not written: the write failed` (run #65).
+    times, and then the pane says `spool-r3 not written: the write failed` (run #65). A session log that cannot be read is
+    tried again too, never taken as empty, which could leave the session's end out of a file noted as written (run #66;
+    from the code, never seen).
   - The follower compares the whole of the plugin's spool with what it read, not the last 64 bytes. A second question of
     equal length, raised after the first was answered with no read between, was never read, and the dashboard said nothing
     was waiting (run #65).

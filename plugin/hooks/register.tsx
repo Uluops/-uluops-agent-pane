@@ -206,7 +206,9 @@ async function keepReport($: EngineInterface, id: string, text: string): Promise
  * value from before another's change (see `settle`).
  *
  * A write that throws can leave the file empty or cut short, the open asks gone from it, so it is tried again. After
- * `SPOOL_TRIES` the pane says the write failed (run #65: it said only that an event was not recorded).
+ * `SPOOL_TRIES` the pane says the write failed (run #65: it said only that an event was not recorded). So is a look
+ * that throws: a session log that could not be read counted as an empty one until run #66, so the session's end could
+ * be left out of a file noted as written (from the code; a read that fails was never seen).
  */
 async function writeSpool($: EngineInterface): Promise<void> {
   try {
@@ -214,9 +216,10 @@ async function writeSpool($: EngineInterface): Promise<void> {
     for (let left = SPOOL_TRIES; left > 0; left -= 1) {
       const place = await spoolPlace($, session)
       if (typeof place === 'string') return await noteSpool($, place)
-      const { text, refused } = await heldText($, session)
-      const done = await writeSpoolR3($, place, text).catch(() => 'threw' as const)
-      if (done === 'written' || done === 'over') return await noteSpool($, done, refused)
+      const held = await heldText($, session).catch(() => null)
+      if (held === null) continue
+      const done = await writeSpoolR3($, place, held.text).catch(() => 'threw' as const)
+      if (done === 'written' || done === 'over') return await noteSpool($, done, held.refused)
     }
     await noteSpool($, 'failed')
   } catch {
@@ -227,10 +230,10 @@ async function writeSpool($: EngineInterface): Promise<void> {
 /** How often one change tries to write the spool. Each try another writer beats, that writer's went through. */
 const SPOOL_TRIES = 16
 
-/** The spool's text from what is held now. */
+/** The spool's text from what is held now. Throws when either half cannot be read. */
 async function heldText($: EngineInterface, session: string): Promise<{ readonly text: string; readonly refused: number }> {
   let log: AgentLog = { carry: null, events: [] }
-  await update($, memberOf(agentLog, { requestId: SESSION }), (l: AgentLog): AgentLog => (log = l)).catch(() => undefined)
+  await update($, memberOf(agentLog, { requestId: SESSION }), (l: AgentLog): AgentLog => (log = l))
   let held: HeldAsks | null = null
   await update($, asks, (a: HeldAsks): HeldAsks => (held = a))
   const end = log.events.filter(e => e.type === 'session_ended').at(-1)

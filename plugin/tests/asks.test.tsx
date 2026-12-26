@@ -35,6 +35,9 @@ type Setup = {
   session?: string
   /** This many file writes reject, each leaving the file empty. */
   writeFails?: number
+  /** Once the session's end is held, this many further state writes of the session's log miss, as
+   *  if another had got there first: `update` tries a miss again, and rejects when they keep coming. */
+  logFails?: number
   /** Holds the first file write until released: `reached` is called as it starts. */
   slow?: { readonly reached: () => void; readonly held: Promise<void> }
   /** The clock refuses this many reads, then answers: the first is the one an ask is held at. */
@@ -49,7 +52,13 @@ function engine(on: On, setup: Setup = {}) {
   const files = new Map<string, string>()
   const versions = new Map<string, number>()
   let writes = 0
+  let logRefusals = setup.logFails ?? 0
   on('state.set', (_, e, next) => {
+    const ended = JSON.stringify(written.get(`${e.key}:${e.id ?? ''}`) ?? '').includes('session_ended')
+    if (ended && logRefusals > 0) {
+      logRefusals -= 1
+      return { value: { isSet: false, version: -1 } }
+    }
     written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
     return next(e)
   })
@@ -397,4 +406,20 @@ test('run #65: a spool past its cap is not written, and a write another one beat
   expect(await writeSpoolR3(host, place, 'x'.repeat(SPOOL_R3_CAP))).toBe('written')
   expect(await writeSpoolR3(host, place, 'older')).toBe('beaten')
   expect(wrote).toEqual([SPOOL_R3_CAP])
+})
+
+const endSession = ($: Engine) => $.session.end({ sessionId: SID, reason: 'other', resume: { id: SID } } as Parameters<Engine['session']['end']>[0])
+
+test('run #66: a session log that cannot be looked at at first is tried again, and the end stands in the file', async ($, on) => {
+  const w = engine(on, { logFails: 1000 })
+  await endSession($)
+  expect(w.lines()).toHaveLength(1)
+  expect(w.asks()?.spool).toBe('written')
+})
+
+test('run #66: while the session log cannot be looked at, nothing is written, and the pane says so', async ($, on) => {
+  const w = engine(on, { logFails: Infinity })
+  await endSession($)
+  expect(w.writes()).toBe(0)
+  expect(w.asks()?.spool).toBe('failed')
 })
