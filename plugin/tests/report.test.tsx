@@ -19,8 +19,9 @@ const REPORT = ['The fold is sound.', '```json', JSON.stringify({ decision: 'PAS
 type Node = { kind: 'file' | 'dir'; text?: string; size?: number; mtimeMs?: number }
 
 /** The engine beneath the plugin: a planted disk for catch-up, and what the plugin writes to `$.state`. */
-function engine(on: On, disk: Record<string, Node> = {}) {
+function engine(on: On, disk: Record<string, Node> = {}, refuseReport = false) {
   const written = new Map<string, unknown>()
+  on('state.get', (_, e, next) => (refuseReport && e.key === 'report' ? { deny: 'state refused' } : next(e)))
   on('state.set', (_, e, next) => {
     written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
     return next(e)
@@ -40,7 +41,7 @@ function engine(on: On, disk: Record<string, Node> = {}) {
   const size = (n: Node) => n.size ?? n.text?.length ?? 0
   on('fs.stat', (_, e) => {
     const node = all[e.path]
-    if (node === undefined) throw new Error(`ENOENT: ${e.path}`)
+    if (node === undefined) return { deny: 'stat failed: ENOENT' }
     return { value: { kind: node.kind, size: size(node), mtimeMs: node.mtimeMs ?? 1, isLink: false, ...(e.resolve ? { realPath: e.path } : {}) } }
   })
   on('fs.list', (_, e) => ({
@@ -128,4 +129,15 @@ test('a caught-up agent whose transcript is over 4 MiB: the open pane says so an
   // stalled, and with no events it reads STALLED from its file's time (R3-4).
   const texts = await opened($)
   expect(says(texts, 'transcript over 4 MiB: agent-pane in a shell reads it')).toBe(true)
+})
+
+test('ship run #72: a report that is held and cannot be read says so, never that there is none', async ($, on) => {
+  engine(on, {}, true)
+  await $.agent.spawn(SPAWN)
+  await complete($, REPORT)
+  await open($)
+
+  const texts = await opened($)
+  expect(says(texts, 'the report could not be read')).toBe(true)
+  expect(says(texts, 'no report text')).toBe(false)
 })

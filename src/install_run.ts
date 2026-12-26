@@ -61,6 +61,7 @@ export const PACKAGE_REFUSED =
 
 export const SETTINGS_REFUSED = {
   unparseable: "Claude Code's settings.json is not valid JSON; nothing was changed. Fix the file, then try again",
+  empty: "Claude Code's settings.json is empty; nothing was changed. Put {} in it, then try again",
   not_object: "Claude Code's settings.json is not a JSON object; nothing was changed. It should hold { … }; fix it, then try again",
   unreadable: "Claude Code's settings.json cannot be read; nothing was changed. Check that it is a file you can read, then try again",
   dangling_link: "Claude Code's settings.json is a link to a missing file; nothing was changed. Fix or remove the link, then try again",
@@ -73,6 +74,10 @@ export const NO_SETTINGS_FOLDER = 'hooks not installed: Claude Code has no setti
 export const NO_SETTINGS_FOLDER_LINE = 'hooks not installed: run claude once, then press h again';
 
 export const SETTINGS_CHANGED = 'settings.json changed while this ran, so nothing was written; run it again';
+
+/** Rewriting the file would change a value that is none of ours (`survives`). */
+export const SETTINGS_LOSSY =
+  "Claude Code's settings.json has a repeated key, or a number too long or too large to rewrite exactly; nothing was changed. Fix it, then try again";
 
 /** Where an install runs from and writes to: the running `node`, this package, the working folder, `settings.json`. */
 export interface Where {
@@ -106,7 +111,8 @@ export function installHooks(where: Where): Installed {
     signature = install.signatureOf(checked.target, install.ownerGuard);
   } catch (error) {
     if (error instanceof install.OwnerRefused) return { ok: false, text: `not installed: ${notInstalled(error)}` };
-    if (error instanceof install.Refused) return { ok: false, text: `not installed: ${PACKAGE_REFUSED}` };
+    // ENOENT: a file of the package went after `provenance` saw it, or was never there. The same fix.
+    if (error instanceof install.Refused || (error as NodeJS.ErrnoException).code === 'ENOENT') return { ok: false, text: `not installed: ${PACKAGE_REFUSED}` };
     throw error;
   }
   const command = install.commandOf(checked.target, signature);
@@ -116,6 +122,7 @@ export function installHooks(where: Where): Installed {
   if (install.repinRefused(read.value, signature)) return { ok: false, text: `not installed: ${REPIN_REFUSED}` };
   const change = install.writeSettings(read, install.withOurs(read.value, command));
   if (change === 'conflict') return { ok: false, text: SETTINGS_CHANGED };
+  if (change === 'lossy') return { ok: false, text: SETTINGS_LOSSY };
   return { ok: true, written: change === 'written', script: checked.target.script, disabled: install.hooksDisabled(read.value) };
 }
 

@@ -204,6 +204,8 @@ test('a later label fills an unnamed start, and an unnamed agent stays `unknown`
   assert.equal(agentOf([start(1), start(2)]).identity['name'], 'unknown');
   assert.equal(agentOf([tokens(1)]).identity['name'], '?', 'no start at all is not the same as no name');
   assert.equal(agentOf([start(1, { name: 'a' }), start(2, { name: 'b' })]).identity['name'], 'b');
+  assert.equal(agentOf([start(1, { name: 'a' }), start(2, {})]).identity['name'], 'a', 'a start that names nobody erases no name');
+  assert.equal(agentOf([start(1, {})]).identity['name'], '?', 'and never leaves one undefined (ship run #72)');
 });
 
 test('tokens add up by class, and the accuracy is the run\'s latest word, not a latch', () => {

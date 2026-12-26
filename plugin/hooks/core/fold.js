@@ -292,7 +292,7 @@ function spawnedFacts(agent, data) {
     const { name, ...rest } = docOf(data, 'agent');
     const known = agent.identity['name'] !== '?';
     const task = Object.hasOwn(data, 'task_summary') ? { task_summary: data['task_summary'] } : {};
-    const identity = { ...agent.identity, ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task };
+    const identity = { ...agent.identity, ...rest, ...(typeof name !== 'string' || (name === 'unknown' && known) ? {} : { name }), ...task };
     return { ...agent, identity: withProfile(identity) };
 }
 /** D328: the identity with `agent_type` and `profile` filled from `profiles.json` for its name, each only where the

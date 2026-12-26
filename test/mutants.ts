@@ -873,14 +873,14 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a placeholder name sticks`,
-    from: `...(name === 'unknown' && known ? {} : { name })`,
+    from: `...(typeof name !== 'string' || (name === 'unknown' && known) ? {} : { name })`,
     to: `...((name === 'unknown' && known) || agent.identity['name'] === 'unknown' ? {} : { name })`,
   },
-  { file: FOLD, name: `first label wins`, from: "const identity: Doc = { ...agent.identity, ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task };", to: "const identity: Doc = { ...rest, ...(name === 'unknown' && known ? {} : { name }), ...task, ...agent.identity };" },
+  { file: FOLD, name: `first label wins`, from: "const identity: Doc = { ...agent.identity, ...rest, ...(typeof name !== 'string' || (name === 'unknown' && known) ? {} : { name }), ...task };", to: "const identity: Doc = { ...rest, ...(typeof name !== 'string' || (name === 'unknown' && known) ? {} : { name }), ...task, ...agent.identity };" },
   {
     file: FOLD,
     name: `unknown erases a name`,
-    from: `...(name === 'unknown' && known ? {} : { name })`,
+    from: `...(typeof name !== 'string' || (name === 'unknown' && known) ? {} : { name })`,
     to: `...{ name }`,
   },
   {
@@ -5645,7 +5645,7 @@ function count(value: number): string {
     return { loads,` },
   { file: INIT, name: `a failed write leaves its file`, from: `    unlinkSync(path);
 `, to: `` },
-  { file: INIT, name: `a short write is taken as whole`, from: `for (let at = 0; at < bytes.length; ) at += writeSync(fd, bytes, at);`, to: `writeSync(fd, bytes);` },
+  { file: INIT, name: `a short write is taken as whole`, from: `      if (took <= 0) throw new Error('a write took no bytes'); // Looping on it would never end.\n      at += took;`, to: `      at = bytes.length;` },
   { file: INIT, name: `a failed close throws`, from: `  try {
     closeSync(fd);
   } catch {`, to: `  closeSync(fd);
@@ -7828,7 +7828,7 @@ function count(value: number): string {
   { file: RECORDER, name: `no end label once the span has ended (d10, d3)`, from: `const last = live ? 'now' : ended ? duration(e - s) : '';`, to: `const last = live ? 'now' : '';` },
   { file: RECORDER, name: `the card's axis carries the end label (d10)`, from: `axis: axisOf(strip, n, m, at), key: parts`, to: `axis: axisOf(strip, n, m, at, true), key: parts` },
   { file: RECORDER, name: `the end label at the axis's last cell, not the span's (d10)`, from: `const nowAt = last === '' ? n + 1 : Math.max(0, m - cells(last));`, to: `const nowAt = last === '' ? n + 1 : live ? Math.max(0, m - 3) : n - cells(last);` },
-  { file: NORMALIZE, name: `normalize without the collapse (d13(c), D230)`, from: `const collapse = (text: string) => text.replace(/\\s+/gu, ' ');`, to: `const collapse = (text: string) => text;` },
+  { file: NORMALIZE, name: `normalize without the collapse (d13(c), D230)`, from: `const collapse = (text: string): string => text.replace(/\\s+/gu, ' ');`, to: `const collapse = (text: string) => text;` },
   { file: NORMALIZE, name: `the task collapsed after it is cleaned (d13(c))`, from: `clean(collapse(summary), 200)`, to: `collapse(clean(summary, 200))` },
   { file: OPEN_PANE, name: `the meter's bar under the band while it is beside (d1)`, from: `(open.barBeside ? [] : meterLines(meter, cap(meter), width).slice(1))`, to: `meterLines(meter, cap(meter), width).slice(1)` },
   { file: THEMES, name: `a fence problem skips the theme (D233)`, from: `const broken = problems.find(({ rule }) => rule !== 'fence');`, to: `const [broken] = problems;` },
@@ -8670,7 +8670,16 @@ function count(value: number): string {
   { file: INGEST, name: `#60: a start's tool name is compared whole`, from: `name: toolKey(name), t });`, to: `name, t });` },
   { file: PAINT, name: `#61: the open pane's report is spread into one call`, from: `append(lines, [...underBand(tree, surface, look, open), lookRule(header.look, width)]);`, to: `lines.push(...underBand(tree, surface, look, open), lookRule(header.look, width));` },
   { file: CELLS, name: `#61: a long word's pieces are spread into one call`, from: `append(out, tail.slice(0, -1).map((piece) => indent + piece));`, to: `out.push(...tail.slice(0, -1).map((piece) => indent + piece));` },
-  { file: RUN, name: `#69: a refused package folder is an internal error`, from: `    if (error instanceof install.Refused) return`, to: `    if (false) return` },
+  { file: RUN, name: `#69: a refused package folder is an internal error`, from: `if (error instanceof install.Refused || (error as NodeJS.ErrnoException).code === 'ENOENT') return`, to: `if (false) return` },
   { file: ASKS, name: `#69: turning the plugin off leaves its asks open`, from: `(ask.cleared === null ? { ...ask, cleared: Math.max(t, ask.t) } : ask)`, to: `ask` },
   { file: PANE_R3, name: `#69: asks past the cap are not said`, from: `(asks.lost ?? 0) + asks.dropped`, to: `(asks.lost ?? 0)` },
+  { file: SPOOL, name: `#72: a record is glued to a line cut short`, from: `torn ? \`\\n\${line}\` : line`, to: `line` },
+  { file: SPOOL, name: `#72: every record is led by a blank line`, from: `last[0] !== 0x0a`, to: `last[0] === 0x0a` },
+  { file: INSTALL, name: `#72: a value that would change is rewritten`, from: `!survives(read.text)`, to: `false` },
+  { file: INSTALL, name: `#72: a repeated key survives`, from: `if (keys?.has(key) === true) return false;`, to: `` },
+  { file: INSTALL, name: `#72: an empty settings file is malformed`, from: `text.trim() === '' ? 'empty' : 'unparseable'`, to: `'unparseable'` },
+  { file: RUN, name: `#72: another owner reads as group-writable`, from: `owned by another user\``, to: `writable by its group or others\`` },
+  { file: PANE_R3, name: `#72: an agent that can't be read is not said`, from: `...(unread > 0 ?`, to: `...(false ?` },
+  { file: PANE_R3, name: `#72: a session's end that can't be read is not said`, from: `held.unread?.includes(SESSION_MEMBER) === true`, to: `false` },
+  { file: FOLD, name: `#72: a spawn with no name erases the one held`, from: `typeof name !== 'string' || `, to: `` },
 ];

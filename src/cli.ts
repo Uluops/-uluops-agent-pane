@@ -181,7 +181,7 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     return 2;
   }
   const [install, run] = await Promise.all([import('./install.js'), import('./install_run.js')]);
-  const { SETTINGS_REFUSED, SETTINGS_CHANGED } = run;
+  const { SETTINGS_REFUSED, SETTINGS_CHANGED, SETTINGS_LOSSY } = run;
   const path = install.settingsPath(process.env, homedir());
   const refuseRead = (read: ReturnType<typeof install.readSettings>): number => {
     if (!read.ok) process.stderr.write(`agent-pane: ${SETTINGS_REFUSED[read.reason]}\n`);
@@ -193,6 +193,10 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     const change = install.writeSettings(read, install.withoutOurs(read.value));
     if (change === 'conflict') {
       process.stderr.write(`agent-pane: ${SETTINGS_CHANGED}\n`);
+      return 2;
+    }
+    if (change === 'lossy') {
+      process.stderr.write(`agent-pane: ${SETTINGS_LOSSY}\n`);
       return 2;
     }
     const [{ clearPanes, panesRoot, sweepSpools }, { uninstallSaid }] = await Promise.all([import('./spool.js'), import('./command.js')]);
@@ -477,13 +481,14 @@ function command(args: readonly string[]): number | Promise<number> {
 
 // `agent-pane sessions | head` closes the pipe early, which is not a failure.
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
-  if (error.code !== 'EPIPE') throw error;
-  process.exit(0);
+  if (error.code === 'EPIPE') process.exit(0);
+  // A full disk, a closed descriptor: one line, never a stack (ship run #72).
+  process.stderr.write(`agent-pane: the output could not be written (${error.code ?? 'unknown'})\n`);
+  process.exit(1);
 });
-// Nor is a closed stderr (`2>&1 | head`): what it carries is a note or a refusal, whose exit code stands.
-process.stderr.on('error', (error: NodeJS.ErrnoException) => {
-  if (error.code !== 'EPIPE') throw error;
-});
+// Nor is a stderr that can't be written (`2>&1 | head`, a full disk): what it carries is a note or a refusal, whose
+// exit code stands, and there is nowhere left to say more.
+process.stderr.on('error', () => {});
 
 function finish(code: number): void {
   process.exitCode = code;

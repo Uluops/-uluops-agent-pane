@@ -36,13 +36,15 @@ export interface Held {
     } | null;
     /** By agent id, and `session` for the session's own events. */
     readonly logs: ReadonlyMap<string, HeldLog>;
+    /** The members of `logs` that could not be read, so what they hold is missing from the frame. */
+    readonly unread?: readonly string[];
     readonly transcripts: {
         readonly agents: Readonly<Record<string, HeldCaught>>;
         readonly refused: number;
         readonly unread: number;
     } | null;
-    /** The bodies held, by agent: only ever the open pane's is read (R3-5). Absent, none was read. */
-    readonly bodies?: ReadonlyMap<string, HeldBody>;
+    /** The bodies held, by agent: only ever the open pane's is read (R3-5). Absent, none was read. Null: not readable. */
+    readonly bodies?: ReadonlyMap<string, HeldBody> | null;
     /** The person-asked prompts (R3-5, D319), and how many could not be held. Null: not readable. */
     readonly asks?: (Asks & {
         readonly lost?: number;
@@ -76,6 +78,8 @@ export declare function heldNotices(held: Held): ViewNotice[];
 export declare function heldHealth(held: Held): ViewHealth;
 /** The open pane's body when nothing is held for it: a live agent's turn ended with no text. */
 export declare const NO_TEXT = "no report text";
+/** The open pane's body when the value holding it could not be read: never `no report text`, which is a claim. */
+export declare const UNREAD_BODY = "the report could not be read";
 /** The open pane's body when its transcript is over the cap: R1 reads it, R3 cannot (`$.fs.read`, 4 MiB). */
 export declare const OVER_CAP_BODY = "transcript over 4 MiB: agent-pane in a shell reads it";
 /**

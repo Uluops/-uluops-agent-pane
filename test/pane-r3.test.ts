@@ -238,6 +238,10 @@ test('a caught-up agent says so in its task; an over-cap one is drawn ~ with a n
   );
   const f = r3Frame(96, {}, held);
   assert.ok(f.order.includes('ag_x'));
+  assert.deepEqual(
+    heldNotices({ ...held, unread: ['ag_n', 'ag_s', 'session'] }).map((n) => n.text).slice(0, 2),
+    ['2 agents could not be read', "the session's end could not be read"],
+  );
   assert.deepEqual(heldNotices({ ...held, roster: null }), [{ kind: 'source', text: 'agents could not be read' }]);
 });
 

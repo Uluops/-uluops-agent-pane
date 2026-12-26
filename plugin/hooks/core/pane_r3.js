@@ -115,7 +115,10 @@ export function heldNotices(held) {
         return [{ kind: 'source', text: 'agents could not be read' }];
     const t = held.transcripts;
     const over = Object.values(t.agents).filter((c) => c.over).length;
+    const unread = (held.unread ?? []).filter((id) => id !== SESSION_MEMBER).length;
     return [
+        ...(unread > 0 ? [{ kind: 'source', text: `${unread} agent${unread === 1 ? '' : 's'} could not be read` }] : []),
+        ...(held.unread?.includes(SESSION_MEMBER) === true ? [{ kind: 'source', text: "the session's end could not be read" }] : []),
         ...(over > 0 ? [{ kind: 'source', text: `${over} over 4 MiB: agent-pane in a shell reads them` }] : []),
         ...(t.refused > 0 ? [{ kind: 'source', text: `${t.refused} transcript file${t.refused === 1 ? '' : 's'} refused` }] : []),
         ...(held.roster.faults > 0 ? [{ kind: 'drift', text: `${held.roster.faults} event${held.roster.faults === 1 ? '' : 's'} not recorded` }] : []),
@@ -143,6 +146,8 @@ export function heldHealth(held) {
 }
 /** The open pane's body when nothing is held for it: a live agent's turn ended with no text. */
 export const NO_TEXT = 'no report text';
+/** The open pane's body when the value holding it could not be read: never `no report text`, which is a claim. */
+export const UNREAD_BODY = 'the report could not be read';
 /** The open pane's body when its transcript is over the cap: R1 reads it, R3 cannot (`$.fs.read`, 4 MiB). */
 export const OVER_CAP_BODY = 'transcript over 4 MiB: agent-pane in a shell reads it';
 /**
@@ -163,6 +168,8 @@ export function heldBodies(held, facts, open, now) {
     const caught = held.transcripts?.agents[open];
     if (!listed && caught?.over === true)
         return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${OVER_CAP_BODY}`, lines: [] }]]);
+    if (held.bodies === null)
+        return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${UNREAD_BODY}`, lines: [] }]]);
     const body = held.bodies?.get(open);
     if (body === undefined)
         return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${NO_TEXT}`, lines: [] }]]);

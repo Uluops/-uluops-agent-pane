@@ -35,9 +35,9 @@ import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { hookOffer, installHooks, NO_SETTINGS_FOLDER, NO_SETTINGS_FOLDER_LINE, PACKAGE_REFUSED } from '../src/install_run.js';
+import { hookOffer, installHooks, NO_SETTINGS_FOLDER, NO_SETTINGS_FOLDER_LINE, PACKAGE_REFUSED, refusalWords } from '../src/install_run.js';
 import { hook, readAll, takePayload } from '../src/hook.js';
-import { CHECK, CHECK_V2, commandOf, ownerGuard, OwnerRefused, repinRefused, upgradeDue, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, pinOfV2, provenance, readSettings, Refused, serialize, THEME_DIR, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
+import { CHECK, CHECK_V2, commandOf, ownerGuard, OwnerRefused, repinRefused, upgradeDue, signatureOf, survives, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, pinOfV2, provenance, readSettings, Refused, serialize, THEME_DIR, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
 import { appendSpool, clearPanes, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
 import { cells } from '@uluops/agent-pane-theme/width';
 
@@ -1378,6 +1378,8 @@ test('readSettings and writeSettings go through a link, keep its mode, and write
   assert.deepEqual(readSettings(join(root, 'bad.json')), { ok: false, reason: 'not_object' });
   writeFileSync(join(root, 'worse.json'), '{');
   assert.deepEqual(readSettings(join(root, 'worse.json')), { ok: false, reason: 'unparseable' });
+  writeFileSync(join(root, 'empty.json'), '\n');
+  assert.deepEqual(readSettings(join(root, 'empty.json')), { ok: false, reason: 'empty' });
 });
 
 test('a node whose digest is not the one recorded is drift', () => {
@@ -2466,4 +2468,60 @@ test('ship run #70: installHooks says so when settings.json changes while it run
     syncBuiltinESMExports();
   }
   assert.equal(readFileSync(w.settings, 'utf8'), theirs);
+});
+
+test('ship run #72: a record after a line cut short starts its own line, so neither takes the other', () => {
+  const home = tmp('torn');
+  const panes = panesRoot(home);
+  const line = spoolRecord(permission(), 1) as string;
+  assert.equal(appendSpool(panes, SID, line), true);
+  const path = spoolPath(panes, SID) as string;
+  assert.equal(readFileSync(path, 'utf8'), line, 'no blank line in a spool that is whole');
+  writeFileSync(path, `${line}${line.slice(0, 40)}`); // What a full disk leaves.
+  assert.equal(appendSpool(panes, SID, line), true);
+  assert.equal(readFileSync(path, 'utf8'), `${line}${line.slice(0, 40)}\n${line}`);
+});
+
+test('ship run #72: a stdin that fails mid-read leaves the machine marker', async () => {
+  const home = tmp('hookfail');
+  const broken = (async function* (): AsyncGenerator<string> {
+    throw new Error('EIO');
+  })();
+  assert.equal(await hook(broken, () => 1, () => home), 0);
+  assert.ok(existsSync(markerPath(panesRoot(home))));
+});
+
+test('ship run #72: survives says whether JSON means the same once rewritten', () => {
+  for (const same of ['{}', '{"a":1,"b":{"a":1},"c":[{"a":1},{"a":2}]}', '{"a":1.50,"b":15e-1,"c":0.1,"d":-0.0,"e":1e21,"f":100}', '{"a":"12345678901234567890 \\" {\\"a\\":1,","b":"a"}', '{"a":true,"b":null}'])
+    assert.equal(survives(same), true, same);
+  for (const lost of ['{"a":12345678901234567890}', '{"a":1e400}', '{"a":1e-400}', '{"a":1,"a":2}', '{"a":1,"\\u0061":2}', '{"o":[{"k":1,"k":1}]}']) assert.equal(survives(lost), false, lost);
+});
+
+test('ship run #72: install and uninstall leave a settings file they could not rewrite exactly', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  for (const [what, extra] of [['uninstall', '"big": 12345678901234567890'], ['install', '"twice": 1, "twice": 2']] as const) {
+    const ours = what === 'uninstall' ? readFileSync(w.settings, 'utf8') : '{}';
+    const text = ours.replace('{', ours === '{}' ? `{${extra}` : `{${extra},`);
+    writeFileSync(w.settings, text);
+    const r = w.run(['hooks', what]);
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /repeated key, or a number too long or too large to rewrite exactly; nothing was changed/);
+    assert.equal(readFileSync(w.settings, 'utf8'), text);
+  }
+});
+
+test('ship run #72: every refusal has its own words on the view line', () => {
+  const said = (refusal: Parameters<typeof refusalWords>[0]['refusal'], member?: 'node' | 'package') => refusalWords(member === undefined ? { refusal } : { refusal, member });
+  assert.deepEqual(
+    [
+      said('shared_writable', 'node'), said('shared_writable', 'package'), said('foreign_owner', 'node'), said('foreign_owner', 'package'),
+      said('cwd_gone'), said('cwd_work_tree'), said('in_work_tree'), said('unsafe_path'), said('node_unresolved'), said('node_layout'), said('not_global'), said('prefix_mismatch'),
+    ],
+    [
+      'node writable by its group or others', 'package writable by its group or others', 'node owned by another user', 'package owned by another user',
+      'the folder this was started from is deleted', 'this was started inside its git work tree', 'installed inside a git work tree', 'install path not safe to run',
+      'node not where install expects it', 'node not where install expects it', 'not a global install', 'not a global install',
+    ],
+  );
 });

@@ -4,8 +4,15 @@
 //
 //   node scripts/lag/draw_cost.mjs <package dir> [cols] [rows] [row index]
 import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 const D = process.argv[2];
-const imp = (m) => import(`${D}/dist/${m}.js`);
+const numbers = process.argv.slice(3);
+if (D === undefined || numbers.length > 3 || !numbers.every((n) => /^\d+$/.test(n))) {
+  console.error('usage: node scripts/lag/draw_cost.mjs <package dir> [cols] [rows] [row index]');
+  process.exit(2);
+}
+const imp = (m) => import(pathToFileURL(resolve(D, 'dist', `${m}.js`)).href);
 const [{ Dashboard }, { Discovery }, { Pipeline }, spool, { resolveRoots, parseSince }, { dashboardCall, dashboardSetup }, { watchHooks }, versions] = await Promise.all(
   ['dashboard', 'dashboard_rows', 'pipeline', 'spool', 'sessions', 'command', 'install', 'versions'].map(imp));
 const panes = spool.panesRoot(homedir());

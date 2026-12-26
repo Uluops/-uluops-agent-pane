@@ -53,7 +53,13 @@ const UNDECLARED = /^Cannot find name '/;
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(name);
-  return i === -1 ? fallback : process.argv[i + 1];
+  if (i === -1) return fallback;
+  const value = process.argv[i + 1];
+  if (value === undefined || value.startsWith('--')) {
+    console.error(`build-plugin: ${name} takes a value`);
+    process.exit(2);
+  }
+  return value;
 }
 
 /** Every module specifier a file names, static or dynamic, with whether it was a dynamic `import()`. */

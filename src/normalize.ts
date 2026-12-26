@@ -189,7 +189,7 @@ export function interrupted(blocks: readonly Doc[]): boolean {
 /** A run of whitespace, tabs, newlines and NBSP among them, as one space (recorder spec D230): before
  *  `clean`, which would draw a tab or a newline as `�`, and before the cap, so a padded name keeps its
  *  words. A row's width then reads the words, not how the harness spaced them. */
-export const collapse = (text: string) => text.replace(/\s+/gu, ' ');
+export const collapse = (text: string): string => text.replace(/\s+/gu, ' ');
 
 function spawned(record: LineRecord): Doc {
   const { agent, task_summary: summary } = record.joined ?? {};

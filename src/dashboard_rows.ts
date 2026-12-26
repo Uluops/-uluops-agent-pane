@@ -403,7 +403,12 @@ function screen(path: string, now: number): Prompt[] | undefined {
     while (end > 0) {
       const start = Math.max(0, end - SCREEN_CHUNK);
       const buffer = Buffer.alloc(end - start);
-      readSync(fd, buffer, 0, buffer.length, start);
+      // A read may take fewer bytes than asked; a file cut since the stat never gives them, and what it held is unknown.
+      for (let at = 0; at < buffer.length; ) {
+        const took = readSync(fd, buffer, at, buffer.length - at, start + at);
+        if (took === 0) return undefined;
+        at += took;
+      }
       const lines = (buffer.toString('utf8') + carry).split('\n');
       // The first piece may be the tail of a line the next read (further back) completes.
       carry = start > 0 ? (lines.shift() as string) : '';

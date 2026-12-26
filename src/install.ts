@@ -575,7 +575,7 @@ export function withOurs(settings: Json, command: string): Json {
 
 export type SettingsRead =
   | { readonly ok: true; readonly path: string; readonly value: Json; readonly text: string | undefined; readonly mode: number | undefined }
-  | { readonly ok: false; readonly reason: 'unparseable' | 'not_object' | 'unreadable' | 'dangling_link' };
+  | { readonly ok: false; readonly reason: 'unparseable' | 'empty' | 'not_object' | 'unreadable' | 'dangling_link' };
 
 export function settingsPath(env: NodeJS.ProcessEnv, home: string): string {
   return join(env['CLAUDE_CONFIG_DIR'] || join(home, '.claude'), 'settings.json');
@@ -607,7 +607,7 @@ export function readSettings(path: string, afterRead?: () => void): SettingsRead
   try {
     value = JSON.parse(text);
   } catch {
-    return { ok: false, reason: 'unparseable' };
+    return { ok: false, reason: text.trim() === '' ? 'empty' : 'unparseable' };
   }
   if (!isObject(value)) return { ok: false, reason: 'not_object' };
   return { ok: true, path: target, value, text, mode: mode(opened.stat) };
@@ -663,7 +663,39 @@ export function writeAtomic(path: string, text: string, fileMode: number, write:
 }
 
 /** `conflict`: the file is not what `read` saw, so nothing was written. */
-export type Change = 'written' | 'unchanged' | 'conflict';
+export type Change = 'written' | 'unchanged' | 'conflict' | 'lossy';
+
+/** A decimal literal by value, its digits and its power of ten: `1.50`, `1.5` and `15e-1` are one. */
+function decimal(literal: string): string {
+  const [, whole = '', fraction = '', power = '0'] = /^-?(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(literal) ?? [];
+  const all = `${whole}${fraction}`.replace(/^0+/, '');
+  const digits = all.replace(/0+$/, '');
+  return digits === '' ? '0' : `${digits}e${Number(power) - fraction.length + all.length - digits.length}`;
+}
+
+/**
+ * Whether `text`, which is valid JSON, means the same once parsed and serialized: no key given twice in one object
+ * (the first would go) and no number a double can't hold (`12345678901234567890` is rounded, `1e400` becomes `null`).
+ * The file is the person's, and uninstall could not put such a value back (ship run #72).
+ */
+export function survives(text: string): boolean {
+  const open: (Set<string> | null)[] = [];
+  let last = '';
+  for (const [token] of text.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"|-?\d[\d.eE+-]*|[{}[\]:]/g)) {
+    const first = token[0] as string;
+    if (first === '{') open.push(new Set());
+    else if (first === '[') open.push(null);
+    else if (first === '}' || first === ']') open.pop();
+    else if (first === '"') last = token;
+    else if (first === ':') {
+      const keys = open.at(-1);
+      const key = JSON.parse(last) as string;
+      if (keys?.has(key) === true) return false;
+      keys?.add(key);
+    } else if (!Number.isFinite(Number(token)) || decimal(token) !== decimal(String(Number(token)))) return false;
+  }
+  return true;
+}
 
 /** The file's bytes now, undefined when it is absent; `null` when it can't be read as a regular file. */
 function currentText(path: string): string | undefined | null {
@@ -688,6 +720,7 @@ function currentText(path: string): string | undefined | null {
 export function writeSettings(read: Extract<SettingsRead, { ok: true }>, next: Json): Change {
   const text = serialize(next);
   if (read.value === next || read.text === text) return 'unchanged';
+  if (read.text !== undefined && !survives(read.text)) return 'lossy';
   if (currentText(read.path) !== read.text) return 'conflict';
   writeAtomic(read.path, text, read.mode ?? 0o600);
   return 'written';

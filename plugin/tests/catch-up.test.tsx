@@ -70,6 +70,12 @@ type Setup = {
   root?: string
   cwd?: string
   beforeRead?: (path: string) => Promise<void>
+  /** Reads and writes of `$.state` to refuse, by `key:id`; asked at each one. A refusal is a `deny`: a test hook
+   *  that throws is skipped, and the read beneath it answers. */
+  refuseRead?: (name: string) => boolean
+  refuseWrite?: (name: string) => boolean
+  /** Paths `$.fs.stat` fails for, with the code. A path not on the disk is ENOENT. */
+  statFails?: Record<string, string>
 }
 
 /** Answers `$.fs` and `$.env` from `disk`, records each file read, and keeps what the plugin writes to `$.state`. */
@@ -77,7 +83,9 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
   const reads: string[] = []
   const written = new Map<string, unknown>()
   const env = setup.env ?? { HOME: '/home/u' }
+  on('state.get', (_, e, next) => (setup.refuseRead?.(`${e.key}:${e.id ?? ''}`) === true ? { deny: 'state refused' } : next(e)))
   on('state.set', (_, e, next) => {
+    if (setup.refuseWrite?.(`${e.key}:${e.id ?? ''}`) === true) return { deny: 'state refused' }
     written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
     return next(e)
   })
@@ -96,7 +104,8 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
   on('clock.now', () => ({ value: 1_800_000_000_000 }))
   on('fs.stat', (_, e) => {
     const node = disk[e.path]
-    if (node === undefined) throw new Error(`ENOENT: ${e.path}`)
+    const code = setup.statFails?.[e.path] ?? (node === undefined ? 'ENOENT' : undefined)
+    if (node === undefined || code !== undefined) return { deny: `stat failed: ${code}` }
     const realPath = node.realPath ?? e.path
     return { value: { kind: node.kind, size: sizeOf(node), mtimeMs: node.mtimeMs ?? 1, isLink: node.isLink === true, ...(e.resolve ? { realPath } : {}) } }
   })
@@ -451,4 +460,95 @@ test('the pane says what it counted and could not show: faults', async ($, on) =
   await open($) // the catch-up faults on the session id, and is counted
 
   expect(says(await paneText($), '⚠ 1 event not recorded')).toBe(true)
+})
+
+/** Refuses the next `times` reads of `name` in `$.state`. */
+function refusing(name: string) {
+  const refused = { times: 0, refuseRead: (asked: string) => asked === name && refused.times > 0 && refused.times-- > 0 }
+  return refused
+}
+
+test('ship run #72: an agent\'s end and report are kept when the first read of its log at its end is refused', async ($, on) => {
+  const refused = refusing('agent:aaaaaaaa01')
+  const w = engine(on, baseDisk(), refused)
+  await $.agent.spawn(SPAWN)
+
+  refused.times = 1
+  await $.turn.complete({ answer: 'All sound.', durationMs: 1, isAborted: false, turnId: 'T1', agentId: 'aaaaaaaa01', reason: 'answer' })
+
+  expect(refused.times).toBe(0) // The control: the read was refused.
+  expect((w.log('aaaaaaaa01')?.events ?? []).map(e => e.type)).toEqual(['agent_spawned', 'agent_done', 'report_ready'])
+})
+
+test('ship run #72: an unheld agent is still caught up when the read of its log at its end is refused', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(5) }
+  const refused = refusing('agent:aaaaaaaa01')
+  refused.times = 1
+  const w = engine(on, disk, refused)
+
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'T1', agentId: 'aaaaaaaa01', reason: 'answer' })
+
+  expect(refused.times).toBe(0)
+  expect(facts(w, 'aaaaaaaa01')?.tokens.output).toBe(5)
+  expect((w.log('aaaaaaaa01')?.events ?? []).some(e => e.type === 'report_ready')).toBe(false)
+})
+
+test('ship run #72: an agent whose log cannot be read is said, never left out in silence', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(5) }
+  disk[`${FOLDER}/agent-bbbbbbbb02.jsonl`] = { kind: 'file', text: transcript(7) }
+  const refused = refusing('agent:aaaaaaaa01')
+  engine(on, disk, refused)
+  await open($)
+  expect(says(await paneText($), 'could not be read')).toBe(false) // The control.
+
+  refused.times = Infinity
+  expect(says(await paneText($), '⚠ 1 agent could not be read')).toBe(true)
+})
+
+test('ship run #72: a file that is there and cannot be looked at is refused by count; a missing one is not', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(5) }
+  disk[`${FOLDER}/agent-bbbbbbbb02.jsonl`] = { kind: 'file', text: transcript(7) }
+  disk[`${FOLDER}/agent-cccccccc03.jsonl`] = { kind: 'file', text: transcript(9) }
+  const w = engine(on, disk, { statFails: { [`${FOLDER}/agent-aaaaaaaa01.jsonl`]: 'EACCES', [`${FOLDER}/agent-bbbbbbbb02.jsonl`]: 'ENOENT' } })
+  await open($)
+
+  expect(Object.keys(w.caught()?.agents ?? {})).toEqual(['cccccccc03'])
+  expect(w.caught()?.refused).toBe(1)
+})
+
+test('ship run #72: a session folder that cannot be looked at is refused by count, and a projects root is a fault', async ($, on) => {
+  const setup: Setup = { statFails: { [FOLDER]: 'EIO' } }
+  const w = engine(on, baseDisk(), setup)
+  await open($)
+  expect([w.caught()?.refused, w.roster()?.faults]).toEqual([1, undefined])
+  setup.statFails = { [ROOT]: 'EIO' }
+  await open($)
+  expect(w.roster()?.faults).toBe(1)
+})
+
+test('ship run #72: a pass that fails partway lists the agents it read, and counts the rest unread', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(5), mtimeMs: 30 }
+  disk[`${FOLDER}/agent-bbbbbbbb02.jsonl`] = { kind: 'file', text: transcript(7), mtimeMs: 20 }
+  disk[`${FOLDER}/agent-cccccccc03.jsonl`] = { kind: 'file', text: transcript(9), mtimeMs: 10 }
+  const w = engine(on, disk, { refuseWrite: name => name === 'agent:bbbbbbbb02' })
+  await open($)
+
+  expect(Object.keys(w.caught()?.agents ?? {})).toEqual(['aaaaaaaa01'])
+  expect([w.caught()?.unread, w.roster()?.faults]).toEqual([2, 1])
+})
+
+test('ship run #72: a usage short of a counter is not read at all', async ($, on) => {
+  const w = engine(on, baseDisk())
+  await $.agent.spawn(SPAWN)
+  const spent = () => (w.log('aaaaaaaa01')?.events ?? []).filter(e => e.type === 'token_delta').length
+  const end = (turnId: string, usage: unknown) => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId, agentId: 'aaaaaaaa01', reason: 'answer', usage } as Parameters<Engine['turn']['complete']>[0])
+
+  await end('T1', { input_tokens: 3 })
+  expect(spent()).toBe(0)
+  await end('T2', { input_tokens: 3, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
+  expect(spent()).toBe(1) // The control: a whole one is.
 })

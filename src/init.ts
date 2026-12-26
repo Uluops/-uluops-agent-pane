@@ -67,7 +67,11 @@ export function initTheme(folder: string, name: string): InitResult {
   try {
     const bytes = Buffer.from(`${JSON.stringify(starterTheme(name), null, 2)}\n`);
     // A write may take fewer bytes than offered; a starter cut short would be a file that doesn't load.
-    for (let at = 0; at < bytes.length; ) at += writeSync(fd, bytes, at);
+    for (let at = 0; at < bytes.length; ) {
+      const took = writeSync(fd, bytes, at);
+      if (took <= 0) throw new Error('a write took no bytes'); // Looping on it would never end.
+      at += took;
+    }
     written = true;
   } catch {
     // Reported below.

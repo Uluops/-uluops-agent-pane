@@ -71,6 +71,14 @@ test('a pipe closed early is not a failure', async () => {
   assert.ok(!stderr.includes('EPIPE'), stderr);
 });
 
+test('ship run #72: output that cannot be written is one line and exit 1, never a stack', () => {
+  // Stdout opened for reading only: every write to it fails with EBADF.
+  const r = spawnSync('/bin/sh', ['-c', '"$0" "$1" --help 1</dev/null', process.execPath, cli], { encoding: 'utf8' });
+  assert.deepEqual([r.status, r.stderr], [1, 'agent-pane: the output could not be written (EBADF)\n']);
+  // The same of stderr: what it carried is lost, and the exit code stands.
+  assert.equal(spawnSync('/bin/sh', ['-c', '"$0" "$1" nonsense 2</dev/null', process.execPath, cli]).status, 2);
+});
+
 test('a damaged manifest prints unknown, not a stack or undefined', () => {
   const root = tempDir('agent-pane-cli-');
   mkdirSync(join(root, 'dist'));

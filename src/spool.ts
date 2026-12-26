@@ -3,7 +3,7 @@
 // `0700` and files `0600`; an existing symlink at the data root, the session folder or the file is
 // refused (D98: `O_NOFOLLOW` guards the leaf, and each directory is lstat'd before it's used). The
 // panes root itself is resolved once, so a dotfile-managed `~/.uluops/panes` works (D91).
-import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, lutimesSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, lutimesSync, mkdirSync, openSync, readdirSync, readSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { closeQuietly, safeOpen } from './safe_open.js';
 import { realpathOrSelf, SESSION_ID } from './sessions.js';
@@ -14,7 +14,7 @@ export { HOOK_EVENTS, NAME_BYTES, NAME_CELLS, spoolRecord } from './spool_record
 export const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const SPOOL_FILE = 'spool.jsonl';
-const APPEND = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+const APPEND = constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
 /** `~/.uluops/panes`, resolved once. Its `data` folder is never followed. */
 export function panesRoot(home: string): string {
@@ -66,14 +66,19 @@ export function appendSpool(panes: string, sessionId: string, line: string): boo
   try {
     fd = openSync(path, APPEND, 0o600);
   } catch {
-    return false; // ELOOP on a symlinked spool, ENXIO on a FIFO with no reader.
+    return false; // ELOOP on a symlinked spool. A FIFO opens, and is refused below.
   }
   let written: boolean;
   try {
     // One name, ours: a hard link planted at the spool name would take the append into the linked file.
     const stat = fstatSync(fd);
     const ours = stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid?.();
-    const bytes = Buffer.from(line, 'utf8');
+    // A write cut short (a full disk) leaves a line with no newline, and this one glued to it would be lost with it,
+    // reported as recorded (ship run #72): so it starts a line of its own. Never truncated back: another hook may
+    // have written since.
+    const last = Buffer.alloc(1);
+    const torn = ours && stat.size > 0 && (readSync(fd, last, 0, 1, stat.size - 1) !== 1 || last[0] !== 0x0a);
+    const bytes = Buffer.from(torn ? `\n${line}` : line, 'utf8');
     written = ours && writeSync(fd, bytes) === bytes.length; // One write, so O_APPEND keeps the line whole.
   } catch {
     written = false;

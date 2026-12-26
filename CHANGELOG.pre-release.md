@@ -13,6 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **What can't be read is said, and an agent's end is never lost to one refused read** (ship run #72).
+  - The plugin took a failed read of its own state at an agent's end for "not mine" and dropped the end and the report,
+    uncounted, so a finished agent read as working. Now a refused read is told apart from "not held", and both ways of
+    recording the end are tried.
+  - An agent whose record can't be read is said (`1 agent could not be read`), as is a session's end, and an open report
+    reads `the report could not be read` instead of `no report text`.
+  - A transcript file or folder that is there and can't be looked at counts as refused; only `ENOENT` and `ENOTDIR` mean
+    missing. A pass that fails partway lists the agents it read and counts the rest as not read yet.
+  - A hook record after a line cut short by a full disk starts its own line. It was glued to the torn one, lost with it,
+    and reported as recorded. The spool is opened for reading too, to see its last byte.
+  - `hooks install` and `uninstall` leave a `settings.json` that a rewrite would change: a repeated key, or a number a
+    double can't hold. An empty file is called empty, not malformed.
+  - Output that can't be written is one line and exit 1, not a stack.
 - **The plugin writes no files; its prompts show only in its own pane** (Alex 2026-12-26, after ship run #69).
   - R3-5's second spool, `<session>.spool-r3.jsonl` (D317, D318), let the terminal show a plugin-only session's `⏸` and
     end. It was rewritten whole at each change, by hooks that can run at once, and read by a follower built for files that

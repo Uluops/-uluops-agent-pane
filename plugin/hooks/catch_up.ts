@@ -20,6 +20,7 @@
 // What is refused, and counted (`refused`), never read:
 //   - an agent file that lists as a link or as anything but a regular file (a FIFO lists as `other`);
 //   - a file whose resolved path is not its own spelling under the projects root (a link above it);
+//   - a file, or the session folder, that is there and can't be looked at;
 //   - the session folder, when it resolves anywhere but its own spelling under the projects root.
 // A file over `TRANSCRIPT_CAP` is not read at all (`$.fs.read` would reject it): it is kept as `over`, drawn
 // `~` with a notice, never a partial read. Stated limit: the checks and the read are separate calls, so a link
@@ -44,6 +45,13 @@ export const PASS_BYTES = 32 * 1024 * 1024
 /** A meta.json is a few hundred bytes; the follower refuses one over its line cap, so does this. */
 const META_CAP = 4 * 1024 * 1024
 
+/** Null for a missing path and the error thrown for any other: `$.fs` ends the message ` failed: ENOENT` for a missing
+ *  path and never for a refusal, and a path that can't be looked at is not one that isn't there (ship run #72). */
+function missing(error: unknown): null {
+  if (/ failed: (?:ENOENT|ENOTDIR)$/.test(String((error as { message?: unknown } | null)?.message))) return null
+  throw error
+}
+
 const slugOf = (path: string): string => path.replace(/[^A-Za-z0-9]/g, '-')
 
 /** The projects root, resolved (a linked `~/.claude` works, D91), or null when there is none. */
@@ -52,14 +60,15 @@ async function projectsRoot($: EngineInterface): Promise<string | null> {
   const home = await $.env.get('HOME')
   const base = config !== undefined && config !== '' ? config : home !== undefined && home !== '' ? `${home}/.claude` : null
   if (base === null) return null
-  const stat = await $.fs.stat(`${base}/projects`, { resolve: true }).catch(() => undefined)
+  const stat = await $.fs.stat(`${base}/projects`, { resolve: true }).catch(missing)
   return stat?.kind === 'dir' && stat.realPath !== undefined ? stat.realPath : null
 }
 
 /** The folder, if it is a folder that resolves to its own spelling: nothing on its way is a link. */
 async function ownFolder($: EngineInterface, path: string): Promise<'ok' | 'missing' | 'refused'> {
-  const stat = await $.fs.stat(path, { resolve: true }).catch(() => undefined)
-  if (stat === undefined) return 'missing'
+  const stat = await $.fs.stat(path, { resolve: true }).catch(missing).catch(() => 'refused' as const)
+  if (stat === null) return 'missing'
+  if (stat === 'refused') return stat
   return stat.kind === 'dir' && !stat.isLink && stat.realPath === path ? 'ok' : 'refused'
 }
 
@@ -80,7 +89,7 @@ async function findFolder($: EngineInterface, projects: string, session: string,
     if (await attempt(path)) return { folder: path, refused }
   }
   if (known !== null && known.startsWith(`${projects}/`) && known.endsWith(`/${tail}`) && (await attempt(known))) return { folder: known, refused }
-  const entries = await $.fs.list(projects).catch(() => [])
+  const entries = await $.fs.list(projects)
   for (const entry of entries) {
     if (entry.kind !== 'dir' || entry.isLink || !SLUG.test(entry.name)) continue
     const path = `${projects}/${entry.name}/${tail}`
@@ -91,8 +100,9 @@ async function findFolder($: EngineInterface, projects: string, session: string,
 
 /** A file read whole, if it is a regular file, not a link, at its own spelling and within `cap`. */
 async function readOwn($: EngineInterface, path: string, cap: number): Promise<{ text: string; mtimeMs: number } | 'missing' | 'over' | 'refused'> {
-  const stat = await $.fs.stat(path, { resolve: true }).catch(() => undefined)
-  if (stat === undefined) return 'missing'
+  const stat = await $.fs.stat(path, { resolve: true }).catch(missing).catch(() => 'refused' as const)
+  if (stat === null) return 'missing'
+  if (stat === 'refused') return stat
   if (stat.kind !== 'file' || stat.isLink || stat.realPath !== path) return 'refused'
   if (stat.size > cap) return 'over'
   try {
@@ -187,31 +197,41 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
   let files = 0
   let bytes = 0
   let unread = 0
-  for (const entry of waiting) {
-    const over = entry.size > TRANSCRIPT_CAP
-    if (files >= PASS_FILES || (!over && bytes + entry.size > PASS_BYTES)) {
-      unread += 1
-      continue
+  // A throw partway still lists the agents already read, and counts the rest as unread, before it is the caller's.
+  let left = 0
+  let failure: { readonly error: unknown } | null = null
+  try {
+    for (const [at, entry] of waiting.entries()) {
+      left = waiting.length - at
+      const over = entry.size > TRANSCRIPT_CAP
+      if (files >= PASS_FILES || (!over && bytes + entry.size > PASS_BYTES)) {
+        unread += 1
+        continue
+      }
+      files += 1
+      const got = await readOwn($, `${folder}/${entry.name}`, TRANSCRIPT_CAP)
+      if (got === 'missing') continue
+      if (got === 'refused') {
+        refused.add(entry.id)
+        continue
+      }
+      const { meta, metaMtimeMs } = await metaOf($, folder, entry.id)
+      if (got === 'over') {
+        await keeper.keep(entry.id, [], null)
+        caught[entry.id] = { name: nameOf(meta), size: entry.size, mtimeMs: entry.mtimeMs, over: true }
+        continue
+      }
+      bytes += entry.size
+      const result = catchUp({ session, agent: entry.id, text: got.text, ...(meta === undefined ? {} : { meta }), ...(metaMtimeMs === undefined ? {} : { metaMtimeMs }) })
+      // A stopped agent's report, as the follower makes it from the same bytes (R3-5).
+      const report = result.done && result.body !== null && result.bodyText !== null ? await reportReady(session, entry.id, result.body.source, result.bodyText, result.reportAt) : []
+      await keeper.keep(entry.id, [...result.events, ...report], result.body)
+      caught[entry.id] = { name: result.name, size: entry.size, mtimeMs: entry.mtimeMs, over: false }
     }
-    files += 1
-    const got = await readOwn($, `${folder}/${entry.name}`, TRANSCRIPT_CAP)
-    if (got === 'missing') continue
-    if (got === 'refused') {
-      refused.add(entry.id)
-      continue
-    }
-    const { meta, metaMtimeMs } = await metaOf($, folder, entry.id)
-    if (got === 'over') {
-      caught[entry.id] = { name: nameOf(meta), size: entry.size, mtimeMs: entry.mtimeMs, over: true }
-      await keeper.keep(entry.id, [], null)
-      continue
-    }
-    bytes += entry.size
-    const result = catchUp({ session, agent: entry.id, text: got.text, ...(meta === undefined ? {} : { meta }), ...(metaMtimeMs === undefined ? {} : { metaMtimeMs }) })
-    caught[entry.id] = { name: result.name, size: entry.size, mtimeMs: entry.mtimeMs, over: false }
-    // A stopped agent's report, as the follower makes it from the same bytes (R3-5).
-    const report = result.done && result.body !== null && result.bodyText !== null ? await reportReady(session, entry.id, result.body.source, result.bodyText, result.reportAt) : []
-    await keeper.keep(entry.id, [...result.events, ...report], result.body)
+    left = 0
+  } catch (error) {
+    failure = { error }
   }
-  await keeper.done({ folder, caught, refused: refused.size, unread })
+  await keeper.done({ folder, caught, refused: refused.size, unread: unread + left })
+  if (failure !== null) throw failure.error
 }

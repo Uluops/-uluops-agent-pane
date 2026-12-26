@@ -247,17 +247,21 @@ async function heldOf($: EngineInterface, open: string | null | undefined): Prom
   const [r, t] = await Promise.all([read($, roster).catch(() => null), read($, transcripts).catch(() => null)])
   const ids = [...(r?.ids ?? []), ...Object.keys(t?.agents ?? {}), SESSION_MEMBER]
   const logs = new Map<string, HeldLog>()
+  const unread: string[] = []
   await Promise.all(
     ids.map(async id => {
-      const log = await read($, memberOf(agentLog, { requestId: id })).catch(() => null)
-      if (log !== null) logs.set(id, log)
+      try {
+        logs.set(id, await read($, memberOf(agentLog, { requestId: id })))
+      } catch {
+        unread.push(id)
+      }
     }),
   )
   // Only the open pane's body is read: a body is up to 1 MiB, and no other pane shows one.
-  const body = open === undefined || open === null ? null : await read($, memberOf(reportBody, { requestId: open })).catch(() => null)
-  const bodies = new Map(body?.body == null || open == null ? [] : [[open, body.body] as const])
+  const body = open === undefined || open === null ? { body: null } : await read($, memberOf(reportBody, { requestId: open })).catch(() => null)
+  const bodies = body === null ? null : new Map(body.body === null || open == null ? [] : [[open, body.body] as const])
   const a = await read($, asks).catch(() => null)
-  return { roster: r, logs, transcripts: t, bodies, asks: a }
+  return { roster: r, logs, unread, transcripts: t, bodies, asks: a }
 }
 
 /** The frame at the size given, over what is held now; null when it cannot be made. */
@@ -399,16 +403,20 @@ export const register: Register = on => {
     } finally {
       if (id !== undefined) await settle($, id, REQUEST)
     }
-    const held = id === undefined ? null : await read($, memberOf(agentLog, { requestId: id })).catch(() => null)
-    if (id !== undefined && held?.carry == null) {
-      // Not Adapter A's: an agent caught up, or one from before the load. Its transcript now holds its end.
-      await catchUpQuietly($)
-    } else if (id !== undefined) {
+    if (id === undefined) return result
+    // `unread`: the state refused the question, which is not "not Adapter A's" (ship run #72: taken for that, the
+    // agent's end and report were lost, uncounted, and it read as working). Then both ways are tried: `take` and
+    // `keepReport` read again, leave an agent that isn't Adapter A's alone and count their own faults, and catch-up
+    // skips one that is.
+    const held = await read($, memberOf(agentLog, { requestId: id })).catch((): 'unread' => 'unread')
+    if (held === 'unread' || held.carry !== null) {
       const usage = usageOf(e.usage) ?? usageOf(result.usage)
       await take($, id, async () => ({ kind: 'complete', t: await $.clock.now(), agentId: id, turnId: e.turnId, reason: e.reason, ...(usage === null ? {} : { usage }) }))
       // The subagent's report is its result `text` (R3-0: the field is `answer` on the input, `text` here).
       if (typeof result.text === 'string' && result.text !== '') await keepReport($, id, result.text)
     }
+    // Not Adapter A's: an agent caught up, or one from before the load. Its transcript now holds its end.
+    if (held === 'unread' || held.carry === null) await catchUpQuietly($)
 
     return result
   })
