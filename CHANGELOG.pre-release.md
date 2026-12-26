@@ -44,6 +44,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - CI has read-only access to the repository, and the checkout keeps no credentials.
   - Left open: the cost of 20,000 unanswered calls in one session, no notice if Claude Code renames its turn-end line, and
     long functions.
+- **Fixes from ship run #71 (2026-12-26).** Its test gate failed: some tests reached into private members.
+  - `h` acts on a header notice that ends exactly at the screen's edge. At that one width the notice was whole on screen and
+    counted as cut, so `h` did nothing.
+  - Tests set state up through what a caller has: the fake store's own discovery and health, the slot order (`crowdOut`),
+    and a reader handed to `Pipeline` (a third, optional parameter), for a record no file can hold.
+  - `Refused` carries a typed `reason`. Which failures of a hook check are tried again was decided by its message.
+  - A row's pipeline must say whether its spool was refused, and an entered view what it drew; both could be left out
+    unnoticed.
+  - The README names what `hooks changed` compares: `node`'s digest and mode, and the owner and mode of the hooks' `cli.js`.
+  - Left open: `drew` takes any list of strings, and CI does not run the plugin's tests (it has no Claude Code).
 - **Fixes from the ship run and the text review (tracker runs #58 to #68, 2026-12-25).**
   - Tool names are compared cut to 120 characters (`toolKey`, run #60).
   - A report's table is laid out up to 64 columns, and while the report's tables, each its rows times its heading line's

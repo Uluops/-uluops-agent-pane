@@ -274,10 +274,17 @@ export function provenance(execPath: string, packageDir: string, cwd: string | u
 
 /** A path a recorded entry names that is not what install saw: a link, a FIFO, a device, a folder, or
  *  a package too large to walk. The watch reads it as drift, so it is visible and never hangs (§5.3, D80). */
-export class Refused extends Error {}
+export class Refused extends Error {
+  constructor(
+    readonly reason: RefusedReason,
+    options?: ErrorOptions,
+  ) {
+    super(reason, options);
+  }
+}
 
-/** `safeOpen`'s refusal when the open itself failed: of no file handle, or no permission, not of what is there. */
-const UNREADABLE: OpenRefusal = 'unreadable';
+/** Every reason but `unreadable` is a verdict on what the files hold; that one is of the read, and is tried again (`verify`). */
+type RefusedReason = 'too_many_entries' | 'dist_entry' | 'package_json' | 'version' | 'package_dir' | Exclude<OpenRefusal, 'missing'>;
 
 /** An fd on a regular file, through `safeOpen` (no link, no FIFO hang). A missing path throws as ENOENT. */
 function openRegular(path: string): number {
@@ -691,7 +698,7 @@ export type HookState =
   | 'none'
   | 'ok'
   | 'dead'
-  | 'drift' // `node`'s digest, owner or mode moved, or a file the entry names is refused by `safeOpen`
+  | 'drift' // `node`'s digest or mode, or the pinned `cli.js`'s owner or mode, moved, or `safeOpen` refuses a file the entry names
   | 'outdated' // an entry in the `/1` format (D154), or a `/2` whose own check still passes (D338, amended)
   | 'refused' // the package's pin no longer matches: under D150 the entry doesn't run (D151)
   | 'unreadable' // `settings.json` is there and can't be read, so nothing is known of the hooks (PC-7)
@@ -836,7 +843,7 @@ function verify(entry: Parsed, packageDir: string): { readonly state: HookState;
     if (!sameSignature(now, entry.signature)) return { state: 'drift', sure: true };
     return { state: entry.v2 === true ? 'outdated' : 'ok', sure: true };
   } catch (error) {
-    return { state: error instanceof Refused ? 'drift' : 'dead', sure: error instanceof Refused && error.message !== UNREADABLE };
+    return { state: error instanceof Refused ? 'drift' : 'dead', sure: error instanceof Refused && error.reason !== 'unreadable' };
   }
 }
 

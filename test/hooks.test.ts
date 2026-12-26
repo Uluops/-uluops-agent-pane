@@ -2108,6 +2108,18 @@ test('retention takes an old stand-in, keeps a fresh one and the bound session\'
   assert.equal(existsSync(standInPath(panes, OTHER) as string), false, 'uninstall takes every one');
 });
 
+test('ship run #71: a stand-in goes at the retention age, not after it', () => {
+  const home = tmp('hookfail');
+  const panes = panesRoot(home);
+  assert.equal(markHookFailed(panes, { standIn: SID }), true);
+  const standIn = standInPath(panes, SID) as string;
+  utimesSync(standIn, 1_700_000_000, 1_700_000_000);
+  sweepSpools(panes, 1_700_000_000_000 + RETENTION_MS - 1);
+  assert.equal(existsSync(standIn), true, 'a millisecond short');
+  sweepSpools(panes, 1_700_000_000_000 + RETENTION_MS);
+  assert.equal(existsSync(standIn), false);
+});
+
 test('a live session keeps its stand-in however old the stand-in is; once both are old, both go (ship run #27)', () => {
   const home = tmp('hookfail');
   const panes = panesRoot(home);
@@ -2368,6 +2380,30 @@ test('PC-8: a marker or data that is a link is left alone; a folder that will no
   }
 });
 
+/** Runs `act` with `path` opening as usual and every read of it failing, as a bad disk does; no stat moves. */
+function badDisk<T>(path: string, act: () => T): T {
+  const { openSync, readFileSync: read } = fs;
+  const bad = new Set<unknown>();
+  fs.openSync = ((...args: Parameters<typeof openSync>) => {
+    const fd = openSync(...args);
+    if (args[0] === path) bad.add(fd);
+    else bad.delete(fd); // A closed file's number, given out again.
+    return fd;
+  }) as typeof openSync;
+  fs.readFileSync = ((...args: Parameters<typeof read>) => {
+    if (bad.has(args[0])) throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' });
+    return read(...args);
+  }) as typeof read;
+  syncBuiltinESMExports();
+  try {
+    return act();
+  } finally {
+    fs.openSync = openSync;
+    fs.readFileSync = read;
+    syncBuiltinESMExports();
+  }
+}
+
 /** Runs `act` with every open of `path` failing as a process out of file handles does; no stat moves. */
 function noHandles<T>(path: string, act: () => T): T {
   const real = fs.openSync;
@@ -2391,10 +2427,23 @@ test('ship run #70: a read of the hooks that fails once is tried again, not kept
   const first = new HookWatch(settings);
   assert.equal(noHandles(settings, () => first.state()), 'unreadable', 'control: the read failed');
   assert.equal(first.state(), 'ok');
+});
+
+test('ship run #70: a check of the hooks that cannot open a file is tried again', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const hooks = new HookWatch(realpathSync(w.settings));
+  assert.equal(noHandles(join(realpathSync(w.pkg), 'dist', 'hook.js'), () => hooks.state()), 'drift', 'control: the check failed');
+  assert.equal(hooks.state(), 'ok');
+});
+
+test('ship run #71: a check of the hooks whose read fails after the open is tried again', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
   const dist = join(realpathSync(w.pkg), 'dist', 'hook.js');
-  const second = new HookWatch(settings);
-  assert.equal(noHandles(dist, () => second.state()), 'drift', 'control: the check failed');
-  assert.equal(second.state(), 'ok');
+  const hooks = new HookWatch(realpathSync(w.settings));
+  assert.equal(badDisk(dist, () => hooks.state()), 'dead', 'control: the check failed');
+  assert.equal(hooks.state(), 'ok');
 });
 
 test('ship run #70: installHooks says so when settings.json changes while it runs, and writes nothing', () => {

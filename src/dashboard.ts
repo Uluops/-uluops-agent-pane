@@ -30,8 +30,8 @@ const causeText = (error: unknown) => clean(error instanceof Error ? `${error.na
 export interface EnteredView extends View {
   readonly closable: boolean;
   readonly selection: Ui;
-  /** The notices its last frame drew whole (`Surround.drew`). Absent, none. */
-  readonly said?: readonly string[];
+  /** The notices its last frame drew whole (`Surround.drew`). */
+  readonly said: readonly string[];
 }
 
 export interface DashboardOptions extends FollowOptions {
@@ -197,7 +197,7 @@ export class Dashboard implements View {
 
   draw(viewport: Viewport, wallMs: number): readonly string[] {
     const rows = this.drawNow(viewport, wallMs);
-    this.surround.drew(this.entered === null ? (this.last?.said ?? []) : (this.entered.view.said ?? []), LIST_HOOKS_OFFER); // The list or the session entered, whichever is on screen: `h` does only what it said.
+    this.surround.drew(this.entered === null ? (this.last?.said ?? []) : this.entered.view.said, LIST_HOOKS_OFFER); // The list or the session entered, whichever is on screen: `h` does only what it said.
     return rows;
   }
 

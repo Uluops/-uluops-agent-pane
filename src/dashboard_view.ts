@@ -663,8 +663,8 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
     pieces.forEach((group, i) => {
       if (i > 0) text += ' · ';
       group.forEach(add);
-      // Whole when it ends short of the edge: a line past the edge is cut with a mark in its last cell.
-      if (i === noticeAt && shown !== undefined && cells(text) < cols) said = shown.text;
+      // Whole when it ends by the edge: a step with more after it is taken only when all of it fits.
+      if (i === noticeAt && shown !== undefined && cells(text) <= cols) said = shown.text;
     });
     if (o.strip > 0 && strip.length > 0) {
       text += '  ';

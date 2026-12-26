@@ -14,7 +14,6 @@ import { locatorPath, measure, readBody } from './report.js';
 import { READ_BUDGET } from './tail.js';
 
 export class Pipeline {
-  private readonly ingest: Ingest;
   private carry: Carry = EMPTY_CARRY;
   private folded: Facts = NO_FACTS;
   /** Records `normalize` threw on, per agent: skipped and counted, never fatal (D81). */
@@ -27,8 +26,9 @@ export class Pipeline {
   constructor(
     readonly binding: Binding,
     spool?: string,
+    /** The reader of its files: a parameter so a test can hand over a record no file produces. */
+    private readonly ingest: Ingest = new Ingest(binding, spool),
   ) {
-    this.ingest = new Ingest(binding, spool);
     this.folder = binding.transcript.slice(0, -'.jsonl'.length);
   }
 

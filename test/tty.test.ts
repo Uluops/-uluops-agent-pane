@@ -12,6 +12,7 @@ import { compose, type PaintedPane } from '../src/compose.js';
 import { loadThemes, noticesOf } from '../src/themes.js';
 import { agentsRoot, spawnsPath, SpawnVersions } from '../src/versions.js';
 import type { Facts } from '../src/fold.js';
+import { Ingest, type IngestRead } from '../src/ingest.js';
 import { mainActiveAt } from '../src/derive.js';
 import type { HookFailures } from '../src/spool.js';
 import { Pipeline } from '../src/pipeline.js';
@@ -40,6 +41,13 @@ function session(lines: object[] = []): string {
   ];
   writeFileSync(join(folder, SID, 'subagents', `agent-${AGENT}.jsonl`), body.map((l) => `${JSON.stringify(l)}\n`).join(''));
   return home;
+}
+
+/** The session at `home`, bound as `follow` binds it. */
+function bound(home: string) {
+  const result = bind({ roots: resolveRoots({ CLAUDE_CONFIG_DIR: home }, home), cwd: '/nowhere', session: SID });
+  assert.ok(result.ok, JSON.stringify(result));
+  return result;
 }
 
 /** A view over a pipeline of the session at `home`, as `follow` builds one: the spool goes to the pipeline. */
@@ -110,26 +118,50 @@ test('a label replaces the slug, cleaned (plain is observable from U13)', () => 
   assert.ok(!line.includes('\u001b'));
 });
 
+/** A reader that gives the records it is handed once, after its own files are read: a kind no file can hold. */
+class HandedIngest extends Ingest {
+  handed: readonly unknown[] = [];
+  override poll(budget?: number): IngestRead {
+    const read = super.poll(budget);
+    if (this.handed.length === 0) return read;
+    const records = this.handed as IngestRead['records'];
+    this.handed = [];
+    return { ...read, records };
+  }
+}
+
+/** A pipeline whose fold skipped 2 records of the agent's, besides what the reader and `normalize` skip. */
+class FoldSkips extends Pipeline {
+  override get facts(): Facts {
+    return { ...super.facts, skipped: new Map([[AGENT, 2]]) };
+  }
+}
+
 test('a record normalize throws on is skipped and counted, never fatal, even one that names no agent', () => {
-  const f = follower(session());
+  const result = bound(session());
+  const reader = new HandedIngest(result.binding);
+  const f = new Follower(new Pipeline(result.binding, undefined, reader), bindingNotices(result));
   for (let n = 0; n < 10 && f.replaying; n += 1) f.step();
-  const bad = [
+  reader.handed = [
     { event: 'line', agent: AGENT, session_id: SID, line: null },
     { event: 'Finished', t_recv: 1, payload: null },
   ];
-  // The records come from the reader, so the reader is what hands them over.
-  const real = (f.pipeline as unknown as { ingest: { poll: () => unknown } }).ingest;
-  real.poll = () => ({ records: bad, more: false });
   assert.doesNotThrow(() => f.step());
   const { skipped } = f.health();
   assert.equal(skipped.get(AGENT), 1);
   assert.equal(skipped.get('unknown'), 1);
-  // A fold skip for the same agent adds to it: one total, every layer in it (D81).
-  const inner = f.pipeline as unknown as { folded: Facts };
-  inner.folded = { ...inner.folded, skipped: new Map([[AGENT, 2]]) };
-  assert.equal(f.health().skipped.get(AGENT), 3);
   assert.ok(f.notices(0, 0).some((n) => n.text === '2 records failed to read'));
   assert.ok(f.draw({ cols: 80, rows: 6 }, 0).length === 6, 'and the view still draws');
+});
+
+test('a record the fold skips adds to the ones that failed to read: one total for the agent (D81)', () => {
+  const result = bound(session());
+  const reader = new HandedIngest(result.binding);
+  const f = new Follower(new FoldSkips(result.binding, undefined, reader), bindingNotices(result));
+  f.step();
+  reader.handed = [{ event: 'line', agent: AGENT, session_id: SID, line: null }];
+  f.step();
+  assert.equal(f.health().skipped.get(AGENT), 3);
 });
 
 /** A terminal, a keyboard and a clock that a test moves by hand. */
@@ -2183,11 +2215,15 @@ function readPipeline(home: string, spool?: string): { pipeline: Pipeline; notic
 }
 
 test('DA-1: a Follower over a pipeline read before it existed draws and counts what that pipeline read, with no step of its own', () => {
-  const { pipeline, notices } = readPipeline(session());
-  // A record that fails to normalize, read by the pipeline before any view is built over it.
-  const real = (pipeline as unknown as { ingest: { poll: () => unknown } }).ingest;
-  real.poll = () => ({ records: [{ event: 'line', agent: AGENT, session_id: SID, line: null }], more: false });
+  const result = bound(session());
+  const reader = new HandedIngest(result.binding);
+  const pipeline = new Pipeline(result.binding, undefined, reader);
+  const notices = bindingNotices(result);
   pipeline.step();
+  // A record that fails to normalize, read by the pipeline before any view is built over it.
+  reader.handed = [{ event: 'line', agent: AGENT, session_id: SID, line: null }];
+  pipeline.step();
+  assert.equal(pipeline.caughtUp, true, 'the precondition: read to its end');
   assert.equal(pipeline.failed.get(AGENT), 1, 'the precondition: the pipeline counted it');
   const f = new Follower(pipeline, notices, { plain: true });
   // No step: what the view shows is what the pipeline handed over.

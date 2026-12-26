@@ -757,4 +757,29 @@ test('ship run #70: the header says a notice was drawn only when it is on the li
   // A fault stays in the header however narrow it is, so there the line is cut across it.
   assert.ok(cells(at(40).lines[0] as string) > 40, 'control: past the edge');
   assert.deepEqual(at(40).said, []);
+  // At every width it says so exactly when the notice is on the line whole, once the screen has cut the line.
+  for (let cols = 20; cols <= 120; cols += 1) {
+    const f = at(cols);
+    const line = textOf(composeList(f.lines, f.spans, { cols, rows: 1 }))[0] as string;
+    assert.deepEqual(f.said, line.includes(text) ? [text] : [], `${cols}: ${line}`);
+  }
+  const none = listFrame({ ...view([row()]), notices: [{ kind: 'drift', text }] }, 160, 0);
+  assert.deepEqual(none.said, [], 'a screen of no rows drew nothing');
+});
+
+test('ship run #71: the empty list says its offer was drawn only when it is on its line whole', () => {
+  const offer = 'h installs the hooks that show a session asking you';
+  const at = (cols: number) => frame(view([], { empty: { older: false, windowMs: 3_600_000, offer: true } }), cols).said;
+  assert.deepEqual(at(80), [offer]);
+  assert.deepEqual(at(40), [], 'cut: h would act on words nobody could read');
+});
+
+test('ship run #71: only an open interactive session known not to be a terminal one cannot show your turn', () => {
+  const unseen = (over: Partial<Found>, turn: TurnFacts = NO_TURN) => listRowOf(new Row(foundOf(over)), settledOf(needs({ turn })), NOW, OK).turnUnseen;
+  assert.equal(unseen({ entrypoint: 'claude-desktop' }), true);
+  assert.equal(unseen({ entrypoint: 'cli' }), false, 'a terminal session writes its turn ends');
+  assert.equal(unseen({ entrypoint: null }), false, 'not found: nothing is claimed of it');
+  assert.equal(unseen({ entrypoint: undefined }), false, 'not read yet');
+  assert.equal(unseen({ entrypoint: 'sdk-cli', headless: true }), false, 'a headless one has nobody whose turn it is');
+  assert.equal(unseen({ entrypoint: 'claude-desktop' }, { ...NO_TURN, endedAt: NOW - 60_000 }), false, 'it did write one');
 });

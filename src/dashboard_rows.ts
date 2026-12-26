@@ -456,7 +456,7 @@ export const RETRY_MS = 60_000;
 export interface RowPipeline extends Readable {
   readonly caughtUp: boolean;
   /** Its last step could not read the spool, so having no prompt is no answer (ship run #70). */
-  readonly spoolRefused?: boolean;
+  readonly spoolRefused: boolean;
   step(budget: number): { readonly more: boolean; readonly changed: boolean; readonly bytes: number };
   /** D151's witness, where the pipeline has one: a person answered a prompt the spool holds none for (DB-34). */
   silent?(nowMs: number, since?: number): boolean;
@@ -824,7 +824,7 @@ export class Rows {
       row.memo = undefined;
       if (!result.more) {
         // A spool that could not be read shows no prompt, which would read as one answered (ship run #70).
-        row.readToEnd = row.pipeline.spoolRefused !== true;
+        row.readToEnd = !row.pipeline.spoolRefused;
         row.readSize = before;
       }
       if (row.pipeline.caughtUp) row.grown = false;

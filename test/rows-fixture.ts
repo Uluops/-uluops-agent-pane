@@ -1,6 +1,6 @@
 // The fake store the rows and dashboard tests share (DA-3, DA-5): discovery and pipelines stood in for, so the slot
 // table can run at 50 and more rows. A pipeline has a byte backlog and a scripted state, and can be made to throw.
-import { DEEP_MS, Row, Rows, type Found, type Prompt, type RowPipeline } from '../src/dashboard_rows.js';
+import { DEEP_MS, DEEP_ROWS, Row, Rows, type Found, type Prompt, type RowPipeline } from '../src/dashboard_rows.js';
 import { NO_FACTS, type Facts } from '../src/fold.js';
 import type { TurnFacts } from '../src/ingest.js';
 import type { ViewHealth } from '../src/project.js';
@@ -38,6 +38,7 @@ export class FakePipe implements RowPipeline {
   during: (() => void) | undefined;
   /** D151's witness, as a session's own `Pipeline` gives it (DB-34). */
   isSilent = false;
+  spoolRefused = false;
   silent(): boolean {
     return this.isSilent;
   }
@@ -133,3 +134,14 @@ export function world() {
 export const id = (n: number) => `s${String(n).padStart(3, '0')}`;
 export const held = (w: ReturnType<typeof world>, t: number) => w.rows.rows(t).filter((r) => r.pipeline !== undefined).length;
 
+
+/**
+ * Every row that needs nobody gives its slot up, as on a busy machine: `DEEP_ROWS` sessions with a prompt outrank it at
+ * the one discovery `pass` runs, and are gone from the store after it.
+ */
+export function crowdOut(w: ReturnType<typeof world>, pass: () => void): void {
+  const crowd = Array.from({ length: DEEP_ROWS }, (_, n) => `crowd${n}`);
+  for (const one of crowd) w.add(found(one, NOW, { prompts: [{ t: NOW - MIN, agent: null }] }), 'asking');
+  pass();
+  for (const one of crowd) w.list.delete(one);
+}

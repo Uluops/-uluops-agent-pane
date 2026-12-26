@@ -24,7 +24,7 @@ function swept(w: ReturnType<typeof world>, sweep?: (now: number, keep: Readonly
     rows: w.options,
     health: () => HEALTHY,
     // A view that reads nothing: these tests enter a row only to hold it.
-    enter: () => ({ replaying: false, closable: false, selection: {}, step: () => ({ more: false, changed: false }), draw: () => ['inside'], press: () => {} }),
+    enter: () => ({ replaying: false, closable: false, selection: {}, said: [], step: () => ({ more: false, changed: false }), draw: () => ['inside'], press: () => {} }),
     sweep:
       sweep ??
       ((now, keep) => {

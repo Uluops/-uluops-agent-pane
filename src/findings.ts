@@ -171,7 +171,7 @@ export function reportEvents(m: ReportRead, found: unknown): PaneEvent[] {
     ...(items !== null && items.length > FINDINGS_CAP ? { items_cut: true } : {}),
     ...(verdict === '' ? {} : { verdict_summary: clean(verdict, VERDICT_CAP) }),
   };
-  const event = {
+  const event: PaneEvent = {
     spec: 'agent-pane-event/0.3',
     event_id: `report:${m.report_id}`,
     t_ms: m.t_ms,
@@ -180,5 +180,5 @@ export function reportEvents(m: ReportRead, found: unknown): PaneEvent[] {
     type: 'report_ready',
     data,
   };
-  return [cleanAll(event) as PaneEvent];
+  return [cleanAll(event)];
 }

@@ -60,6 +60,12 @@ test('a pane that fails to draw says so, alone, and the others draw', () => {
   assert.equal(rows.length, 40);
 });
 
+test('ship run #71: a screen of no rows drew no notice', () => {
+  const more = { notices: [{ kind: 'hooks', text: 'hooks: off · h installs them' }] };
+  assert.equal(draw({ cols: 120, rows: 5 }, more).said, 'hooks: off · h installs them', 'control: drawn on one with rows');
+  assert.equal(draw({ cols: 120, rows: 0 }, more).said, null);
+});
+
 test('PC-5: a session with no subagents says so under its line; the screen used to be blank', () => {
   const { rows, plan } = draw({ cols: 80, rows: 24 }, {}, NO_FACTS);
   assert.equal(plan.placements.length, 0);

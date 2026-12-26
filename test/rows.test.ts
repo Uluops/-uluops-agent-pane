@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { DEEP_MS, DEEP_ROWS, MIN_HOLD_MS, POLL_MS, Row, WARM_STEP, type Prompt } from '../src/dashboard_rows.js';
 import { BG_TASK_HOLD_MS, asking, yourTurn } from '../src/derive.js';
 import { READ_BUDGET } from '../src/tail.js';
-import { FakePipe, found, held, id, MIN, NOW, world } from './rows-fixture.js';
+import { crowdOut, FakePipe, found, held, id, MIN, NOW, world } from './rows-fixture.js';
 
 // --- slots, release, last known state -------------------------------------------------------------
 
@@ -229,10 +229,10 @@ test('DA-3: a clock that steps back makes discovery and the deep pass due at onc
   // Control (mutant "a clock step back waits out the step"): discovery would not run for the hour.
   const w = world();
   let runs = 0;
-  const run = w.rows['options'].discovery.run;
-  (w.rows['options'] as { discovery: { run: typeof run } }).discovery.run = (now, windowMs) => {
+  const { run } = w.options.discovery;
+  w.options.discovery.run = () => {
     runs += 1;
-    return run(now, windowMs);
+    return run();
   };
   w.add(found('a', NOW - MIN));
   w.rows.pass(NOW);
@@ -247,10 +247,10 @@ test('DA-3: a row is kept as it was while its folder cannot be listed', () => {
   let t = w.run(NOW, 1);
   const pipe = w.pipes.get('a');
   w.list.delete('a');
-  (w.rows['options'].discovery as { failed: ReadonlySet<string> }).failed = new Set(['-w']);
+  w.options.discovery.failed = new Set(['-w']);
   t = w.run(t, 1);
   assert.equal(w.row('a', t)?.pipeline, pipe, 'kept, same pipeline');
-  (w.rows['options'].discovery as { failed: ReadonlySet<string> }).failed = new Set();
+  w.options.discovery.failed = new Set();
   t = w.run(t, 1);
   assert.equal(w.rows.rows(t).find((r) => r.found.id === 'a'), undefined, 'listed and absent: gone');
 });
@@ -259,10 +259,10 @@ test('DA-3: settled facts are taken once per clock, however often a sort compare
   // Control (mutant "settled facts are taken at every comparison"): health is read per comparison.
   let reads = 0;
   const w = world();
-  const health = w.rows['options'].health;
-  (w.rows['options'] as { health: typeof health }).health = (p) => {
+  const { health } = w.options;
+  w.options.health = () => {
     reads += 1;
-    return health(p);
+    return health();
   };
   for (let n = 0; n < 30; n += 1) w.add(found(id(n), NOW - n * 1000));
   const t = w.run(NOW, 1);
@@ -298,7 +298,8 @@ test('DA-3: a row given up before it caught up keeps its grown mark; one given u
   const row = w.row('a', t);
   assert.ok(row.pipeline !== undefined && !row.caughtUp);
   row.grown = true;
-  (w.rows as unknown as { release(r: Row, now: number): void }).release(row, t);
+  crowdOut(w, () => w.rows.pass(t));
+  assert.equal(row.pipeline, undefined, 'given up');
   assert.equal(row.grown, true, 'half-read: still grown');
   const v = world();
   v.add(found('b', NOW - MIN), 'open', 10);
@@ -309,7 +310,8 @@ test('DA-3: a row given up before it caught up keeps its grown mark; one given u
   pipe.backlog = 64 * READ_BUDGET;
   v.run(u, 1);
   assert.equal(b.more, true);
-  (v.rows as unknown as { release(r: Row, now: number): void }).release(b, u + DEEP_MS);
+  crowdOut(v, () => v.rows.pass(u + DEEP_MS));
+  assert.equal(b.pipeline, undefined, 'given up');
   assert.equal(b.grown, true, 'released with a backlog it had not read');
 });
 
@@ -431,19 +433,21 @@ test('DA-3: a row released in a fill is not re-opened in the same fill', () => {
 });
 
 test('DA-3: a hold candidate never read comes before a read one in its group', () => {
-  // Control (mutant "candidates ignore the read key").
+  // Control (mutant "candidates ignore the read key"): the newer one would come first, read or not.
   const w = world();
-  w.add(found('open', NOW - MIN));
+  w.add(found('read', NOW - MIN));
   const t = w.run(NOW, 1);
-  const known = w.rows.settled(w.row('open', t), t);
-  assert.ok(known !== undefined);
-  const prompt: Prompt = { t: NOW - 3 * 60 * MIN, agent: null };
-  const read = new Row(found('read', NOW - 3 * 60 * MIN, { inWindow: false, prompts: [prompt] }));
-  read.last = known; // released, read, its prompt still a candidate by the asker test
-  const cold = new Row(found('cold', NOW - 4 * 60 * MIN, { inWindow: false, prompts: [prompt] }));
-  const rank = (r: Row) => (w.rows as unknown as { rank(r: Row, now: number): readonly number[] }).rank(r, t);
-  assert.deepEqual([rank(cold)[0], rank(read)[0]], [1, 1], 'both hold candidates');
-  assert.ok((rank(cold)[2] as number) < (rank(read)[2] as number), 'never read first');
+  assert.ok(w.row('read', t).caughtUp);
+  const prompts: Prompt[] = [{ t: NOW - 3 * 60 * MIN, agent: null }];
+  crowdOut(w, () => w.rows.pass(t));
+  assert.equal(w.row('read', t).pipeline, undefined, 'read once, then given up');
+  // Both are past the window with a prompt that may stand, and sessions that ask hold every slot, so neither is read.
+  for (let n = 0; n < DEEP_ROWS; n += 1) w.add(found(`crowd${n}`, NOW, { prompts: [{ t: NOW - MIN, agent: null }] }), 'asking');
+  w.add(found('read', NOW - 3 * 60 * MIN, { inWindow: false, prompts }));
+  w.add(found('cold', NOW - 4 * 60 * MIN, { inWindow: false, prompts }));
+  w.rows.pass(t + DEEP_MS);
+  const waiting = w.rows.rows(t + DEEP_MS).filter((r) => r.pipeline === undefined);
+  assert.deepEqual(waiting.map((r) => r.found.id), ['cold', 'read'], 'never read first, though older');
 });
 
 test('DA-3: a row under a folder that stays unreadable goes once older than the window and the hold', () => {
@@ -452,7 +456,7 @@ test('DA-3: a row under a folder that stays unreadable goes once older than the 
   w.add(found('a', NOW - MIN));
   let t = w.run(NOW, 1);
   w.list.delete('a');
-  (w.rows['options'].discovery as { failed: ReadonlySet<string> }).failed = new Set(['-w']);
+  w.options.discovery.failed = new Set(['-w']);
   t = w.run(t, 1);
   assert.notEqual(w.rows.rows(t).find((r) => r.found.id === 'a'), undefined, 'kept while young');
   t = w.run(NOW + 60 * MIN + 24 * 60 * MIN, 1);
@@ -466,7 +470,7 @@ test('DA-3: a session discovery could not read is kept as it was', () => {
   let t = w.run(NOW, 1);
   const pipe = w.pipes.get('a');
   w.list.delete('a');
-  (w.rows['options'].discovery as { unknown: ReadonlySet<string> }).unknown = new Set(['a']);
+  w.options.discovery.unknown = new Set(['a']);
   t = w.run(t, 1);
   assert.equal(w.row('a', t)?.pipeline, pipe);
 });

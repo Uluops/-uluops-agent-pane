@@ -17,7 +17,7 @@ import { READ_BUDGET } from '../src/tail.js';
 import { ARCHETYPES, Follower, type EnteredContext, type FollowerSeed, type HookOffer, type HookWatch } from '../src/tty.js';
 import { viewLine } from '../src/view_line.js';
 import { DEFAULT_LAYOUT } from '../src/default_layout.js';
-import { found, HEALTHY, held, id, MIN, NOW, world, type FakePipe } from './rows-fixture.js';
+import { crowdOut, found, HEALTHY, held, id, MIN, NOW, world, type FakePipe } from './rows-fixture.js';
 import { tempDir } from './tmp.js';
 
 const VIEW = { cols: 120, rows: 40 };
@@ -217,11 +217,10 @@ test('DA-5: a throwing row is marked and the pass reads on; it is rebuilt only p
   s.tick(Math.ceil((2 * RETRY_MS) / DEEP_MS));
   assert.equal(w.opened.length, opened, 'not rebuilt while its files hold what they held');
   assert.notEqual(row?.failed, undefined);
-  // Grown, but too soon after a throw: wait the minute out.
-  s.at(s.t + 1000);
+  // Fails again, then grows, but too soon after: wait the minute out.
+  s.d.rows.fail(row as never, s.t);
   w.add(found('a', NOW - MIN), 'open', 0);
   w.sizes.set('a', 200);
-  (s.d.rows as unknown as { byId: Map<string, { failed: unknown }> }).byId.get('a')!.failed = { size: 100, at: s.t };
   s.tick(1);
   assert.equal(w.opened.length, opened, 'within a minute of the throw: not yet');
   s.at(s.t + RETRY_MS);
@@ -426,10 +425,9 @@ test('DA-5: a failed candidate’s prompts are never dismissed on facts that wou
   const pipe = w.pipes.get('c') as FakePipe;
   // The facts break during the read, so the verdict's own settle is the first to meet them.
   pipe.during = () => Object.defineProperty(pipe, 'facts', { get: () => { throw new Error('bad facts'); }, configurable: true });
-  const dismissed = (w as unknown as { dismissed: { id: string }[] }).dismissed;
   s.tick(3);
   assert.notEqual(s.d.rows.row('c')?.failed, undefined, 'failed');
-  assert.deepEqual(dismissed, [], 'nothing dismissed');
+  assert.deepEqual(w.dismissed, [], 'nothing dismissed');
   assert.deepEqual(s.d.rows.row('c')?.found.prompts, prompts, 'its prompts stand');
   s.at(s.t + 2 * RETRY_MS);
   s.tick(2);
@@ -444,7 +442,8 @@ test('DA-5: a failed row past the window stays listed while a prompt of its list
   const s = dash(w);
   s.tick(1);
   const row = s.d.rows.row('r');
-  (s.d.rows as unknown as { release(r: unknown, now: number): void }).release(row, s.t);
+  crowdOut(w, () => s.tick(1));
+  assert.equal(row?.pipeline, undefined, 'given up');
   assert.notEqual(row?.last, undefined, 'a last known state that does not ask');
   w.add(found('r', NOW - 3 * 60 * MIN, { inWindow: false, prompts: [{ t: NOW - 4 * 60 * MIN, agent: null }], candidates: [] }));
   s.d.rows.fail(row as never, s.t);
@@ -467,7 +466,8 @@ test('DA-5: leaving does not count bytes written after the view’s last read as
   w.sizes.set('a', 160);
   s.keys('close');
   assert.equal(row?.readSize, before, 'what it had read is left to the next deep step');
-  (s.d.rows as unknown as { release(r: unknown, now: number): void }).release(row, s.t);
+  crowdOut(w, () => s.tick(1));
+  assert.equal(row?.pipeline, undefined, 'given up');
   assert.equal(row?.grown, true, 'released, it reads as grown');
 });
 
@@ -512,11 +512,15 @@ test('DA-5: a row read while entered leaves as read: caught up, it is not ranked
   const s = dash(w);
   s.tick(1);
   const row = s.d.rows.row('a');
-  (s.d.rows as unknown as { release(r: unknown, now: number): void }).release(row, s.t);
-  if (row !== undefined) row.grown = true;
+  crowdOut(w, () => s.tick(1));
+  assert.equal(row?.pipeline, undefined, 'given up');
+  // Its files grew by more than one pass reads, so it is entered grown, and only the view reads it to the end.
+  w.sizes.set('a', 100);
+  w.add(found('a', NOW - MIN), 'open', 8 * READ_BUDGET);
+  s.tick(1);
   s.keys('open');
-  s.tick(2);
-  assert.equal(row?.caughtUp, true);
+  for (let k = 0; k < 10 && row?.caughtUp !== true; k += 1) s.tick(1);
+  assert.deepEqual([s.d.inside, row?.caughtUp, row?.grown], ['a', true, true], 'the precondition: read, its mark standing');
   s.keys('close');
   assert.equal(row?.grown, false);
 });
@@ -752,8 +756,9 @@ test('DA-5: the entered view counts other sessions asking, leaving itself and fa
   s.tick(1);
   // `z` asks by its last known state, then fails: a failed row needs you never (§5.6), whatever it last showed.
   const z = s.d.rows.row('z');
-  (s.d.rows as unknown as { release(r: unknown, now: number): void }).release(z, s.t);
-  assert.equal(z?.last?.needs.mainPrompts.length, 1, 'last known: asking');
+  assert.ok(z !== undefined);
+  z.last = s.d.rows.settled(z, s.t);
+  assert.equal(z.last?.needs.mainPrompts.length, 1, 'last known: asking');
   s.d.rows.fail(z as never, s.t);
   s.tick(1);
   assert.notEqual(z?.failed, undefined);
@@ -807,17 +812,20 @@ test('DA-5: the entered view is handed the row’s last known counts while its p
   s.tick(2);
   const row = s.d.rows.row('a');
   assert.notEqual(row?.pipeline, undefined);
-  // Released, with a last known state, then entered: a cold pipeline beyond the 50.
-  (s.d.rows as unknown as { release(r: unknown, now: number): void }).release(row, s.t);
+  // Given up with a last known state, then read again from the start, and entered while it is.
+  crowdOut(w, () => s.tick(1));
+  assert.equal(row?.pipeline, undefined, 'given up');
   assert.notEqual(row?.last, undefined);
-  w.add(found('a', NOW - MIN), 'open', 4 * READ_BUDGET);
+  w.add(found('a', NOW - MIN), 'open', 8 * READ_BUDGET);
+  s.tick(1);
+  assert.equal(row?.caughtUp, false, 'the precondition: a slot again, not yet read');
   cursorTo(s, 'a');
   s.keys('open');
   if (row?.last !== undefined) row.last = { ...row.last, running: 2, finished: 5 };
   s.d.step(); // the line is told what a tick took
   const view = s.views[0] as FakeView;
   assert.deepEqual(view.context(s.t).known, { running: 2, finished: 5 });
-  for (let k = 0; k < 6 && view.replaying; k += 1) s.tick(1);
+  for (let k = 0; k < 10 && view.replaying; k += 1) s.tick(1);
   assert.equal(view.replaying, false);
   assert.equal(view.context(s.t).known, null, 'caught up: its own');
 });

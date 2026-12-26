@@ -1,7 +1,7 @@
 // DA-3 against a real store (run #71, anxiety-reader F3): the real `Discovery`, `Pipeline` and `Rows` together, so
 // the seam between the spool screen and a pipeline's verdict is under test, not encoded in a fake.
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, mkdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
@@ -55,6 +55,7 @@ test('DA-3: a main prompt held past the window survives the main file being writ
   s.touch(s.main, old - MIN);
   writeFileSync(s.spool, jsonl({ event: 'PermissionRequest', t_recv: old / 1000, payload: { session_id: SID, tool_name: 'AskUserQuestion' } }));
   s.touch(s.spool, old);
+  // Three discoveries, DEEP_MS (2 s) apart: found and opened, read to its end, judged.
   let t = NOW;
   for (let k = 0; k < 3; k += 1, t += 2000) s.rows.pass(t);
   const [row] = s.rows.rows(t);
@@ -75,9 +76,8 @@ test('DA-3: the grown rule counts the spool’s bytes with the transcripts’', 
   writeFileSync(s.main, jsonl({ type: 'user', uuid: 'u1', timestamp: new Date(NOW - MIN).toISOString(), message: { content: 'go' } }));
   writeFileSync(join(s.main, '..', SID, 'subagents', 'agent-a1111111111111111.jsonl'), '{}\n');
   writeFileSync(s.spool, jsonl({ event: 'PermissionRequest', t_recv: (NOW - MIN) / 1000, payload: { session_id: SID } }));
-  const [found] = s.discovery.run(NOW, HOUR);
-  assert.ok(found !== undefined);
-  const size = (s.rows as unknown as { sizeOf(f: Found): number }).sizeOf(found);
+  s.rows.pass(NOW);
+  const size = s.rows.rows(NOW)[0]?.readSize;
   const files = [s.main, join(s.main, '..', SID, 'subagents', 'agent-a1111111111111111.jsonl'), s.spool];
   assert.equal(size, files.reduce((sum, f) => sum + statSync(f).size, 0));
 });
@@ -91,6 +91,18 @@ test('DA-3: a poll and a step report the bytes they read, the spool’s included
   const total = statSync(s.main).size + statSync(s.spool).size;
   assert.equal(new Ingest(binding, s.spool).poll().bytes, total);
   assert.equal(new Pipeline(binding, s.spool).step().bytes, total);
+});
+
+test('ship run #71: a spool that is not there yet is no refusal; one that is a link is', () => {
+  // Control (mutant "a missing spool is a refused one"): a session no hook has written for would never be judged read.
+  const s = store();
+  writeFileSync(s.main, jsonl({ type: 'user', uuid: 'u1', timestamp: new Date(NOW - MIN).toISOString(), message: { content: 'go' } }));
+  const pipeline = new Pipeline({ source: 'flag', sessionId: SID, label: '-w', transcript: s.main, present: true }, s.spool);
+  pipeline.step();
+  assert.equal(pipeline.spoolRefused, false);
+  symlinkSync(s.main, s.spool);
+  pipeline.step();
+  assert.equal(pipeline.spoolRefused, true, 'control: a link is refused');
 });
 
 test('DA-3: after a restart, a session never read is a candidate on any standing screened prompt (DB-123)', () => {

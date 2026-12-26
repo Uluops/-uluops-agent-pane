@@ -239,7 +239,8 @@ what the pane shows, never what the session does.
 | `q`, ctrl-c | quit |
 
 **What waits on you.** `WAITING ON YOU` holds the sessions asking and those whose turn it is; with
-none, its rule stays and says `nothing waiting`, so the list below does not jump. When no hook can record a
+none, its rule stays and says `nothing waiting`, so the list below does not jump. With a
+session listed that can't show your turn, it says `nobody asking` and why (see below). When no hook can record a
 prompt (not installed, not running, or `disableAllHooks` set in your settings) it says `can't see who is asking: hooks
 are off` instead, unless every session listed has ended. The dashboard does
 not see the prompts the [in-session pane](#the-in-session-pane) shows. `EVERYTHING ELSE`
@@ -264,7 +265,7 @@ The header counts asking only. These marks read silence and the transcript, so t
   `›` off, so a server started in the background delays it by up to 10 minutes.
 - Claude Code Desktop, VS Code and Remote Control sessions write no turn-end line: they never show `›`,
   and after each turn read `●` for 10 minutes, then open. With one listed and nothing waiting, the list says
-  `nobody asking · some sessions here can't show your turn`.
+  `nobody asking · some sessions here can't show your turn` (with hooks off, it says they are off instead).
 - A reply you stop with `esc` may write no turn-end line either, so that session may not show `›`.
 - A quiet header also reads quiet when prompts are approved unread or permissions are widened: it
   counts prompts standing, not risk taken. An agent looping on a failing command keeps writing and
@@ -541,7 +542,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `n themes overridden` | see [Themes](#themes) |
 | `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
 | `⚠ hooks refused: code changed · if that was you, run agent-pane hooks install` | the code the hooks were pinned to is not the code there now, and it isn't an upgrade of this copy, so the hooks do nothing and no re-pin is offered. Find out what changed it before you run the command. For this copy at the same version it refuses, and says how to go on; for hooks another install wrote (a second `node`, or seen through `npx`) it moves them to the copy you run, which trusts that copy's code (see [Upgrade](#upgrade)) |
-| `⚠ hooks changed · if that was you, run agent-pane hooks install` | `node`'s digest, owner or mode moved, the entry was edited, or a file it needs is not a plain file. With only `node` changed, the hooks still run it on every prompt until you act; in the other cases they may record nothing, so a `BLOCKED` can be missing. After `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
+| `⚠ hooks changed · if that was you, run agent-pane hooks install` | `node`'s digest or mode moved, the owner or mode of the hooks' own `cli.js` moved, the entry was edited, or a file it needs is not a plain file. With only `node` changed, the hooks still run it on every prompt until you act; in the other cases they may record nothing, so a `BLOCKED` can be missing. After `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
 | `⚠ hooks unknown: can't read Claude Code's settings.json` | the file is there and can't be read, or is not a plain file, so whether the hooks are installed is not known. Check that it is a file you can read |
 | `⚠ hooks silent: a question you answered wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
 | `⚠ hooks failed to record 3m ago: a BLOCKED or the end may be missing` | a hook could not write a line it was due, this long ago (see [Hooks](#hooks)). This session's failures show whatever their age; one that named no session shows only when newer than the view |

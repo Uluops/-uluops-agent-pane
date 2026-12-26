@@ -86,7 +86,6 @@ const HOOKS_NOT_REPINNED: ViewNotice = { kind: 'drift', text: 'hooks not re-pinn
 const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run agent-pane hooks install' };
 /** The hook states in which no hook of ours runs. */
 const UNSEEN: readonly HookState[] = ['none', 'dead', 'refused', 'disabled'];
-/** Colour codes, taken out of a drawn row before its words are looked for. */
 /** How long the notice slot holds one notice before it turns to the next (D131). */
 export const TURN_MS = 4000;
 
