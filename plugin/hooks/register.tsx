@@ -35,14 +35,13 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AgentLog, Caught, HeldAsks, PaneUi, PaneView, ReportBody, Roster, Transcripts } from '../types'
 import { catchUpSession, type Keeper } from './catch_up.js'
 import { adapt, type AdapterCarry, type EngineEvent, type EngineUsage } from './core/adapter_a.js'
-import { allSettled, askKey, hasOpen, PANE_OFF, settled, spoolText, withAsk, type Ended, type Settle, type SpoolOutcome } from './core/asks.js'
+import { allSettled, askKey, hasOpen, settled, withAsk, type Settle } from './core/asks.js'
 import { capped, reportReady, type HeldBody } from './core/body.js'
 import { fit } from './core/cells.js'
 import type { Frame } from './core/frame.js'
 import type { Action } from './core/interact.js'
 import { buttonsFor, labelOf, pageOf, paneFrame, runCells, runsOf, scrollRoom, scrollUi, SESSION_MEMBER, shownRows, type Held, type HeldLog } from './core/pane_r3.js'
 import { pressOn } from './core/press.js'
-import { spoolPlace, writeSpoolR3 } from './spool_r3.js'
 
 const PANE = 'agent-pane'
 const TITLE = 'Agents'
@@ -77,9 +76,8 @@ const agentLog = atom({ plugin: 'agent-pane', key: 'agent' } as const, { carry: 
 const transcripts = atom({ plugin: 'agent-pane', key: 'transcripts' } as const, { agents: {}, folder: null, refused: 0, unread: 0 }, { shape: 'transcripts-2' })
 /** One member per agent: its report body (R3-5), read only for the open pane. */
 const reportBody = atom({ plugin: 'agent-pane', key: 'report' } as const, { body: null }, { shape: 'report-1' })
-/** Every person-asked prompt of the session, held apart from the agents' events (R3-5, D319), and how the last
- *  write of `spool-r3.jsonl` went (D317). */
-const asks = atom({ plugin: 'agent-pane', key: 'asks' } as const, { agents: {}, main: [], dropped: 0, lost: 0, spool: 'none', unwritten: 0, off: null }, { shape: 'asks-3' })
+/** Every prompt a person was asked for a subagent, held apart from the agents' events (R3-5, D319). */
+const asks = atom({ plugin: 'agent-pane', key: 'asks' } as const, { agents: {}, dropped: 0, lost: 0 }, { shape: 'asks-4' })
 /** What the cursor is on, the open pane and its scroll (R3-4, D321). */
 const paneView = atom({ plugin: 'agent-pane', key: 'view' } as const, { ui: {} }, { shape: 'view-1' })
 
@@ -193,79 +191,19 @@ async function keepReport($: EngineInterface, id: string, text: string): Promise
   }
 }
 
-/**
- * Rewrites `spool-r3.jsonl` whole from what is held (D317): every ask and the session's end. Each line is the
- * settings hook's own record, made from the held values as if R3 had not written them (D318). How it went is
- * kept, so the pane can say so. A fault is counted, never thrown.
- *
- * Two hooks can be in here at once, and a plain write lands in any order (measured on 2.1.354: of six at once, the
- * first landed last). An older text landing last would lose the newer ask, or put back an answered one (run #63). So
- * the file's version is read first, then what is held, and the write goes through only while the file still stands at
- * that version: a writer another one beat looks again. Whatever changes what is held writes after it, so the last
- * write that goes through holds it all. The look is an `update`, never a `read`, which inside a hook can answer the
- * value from before another's change (see `settle`).
- *
- * A write that throws can leave the file empty or cut short, the open asks gone from it, so it is tried again. After
- * `SPOOL_TRIES` the pane says the write failed (run #65: it said only that an event was not recorded). So is a look
- * that throws: a session log that could not be read counted as an empty one until run #66, so the session's end could
- * be left out of a file noted as written (from the code; a read that fails was never seen). And so is a look at the
- * file that fails for any reason but a missing one (run #68).
- */
-async function writeSpool($: EngineInterface): Promise<void> {
-  try {
-    const session = await $.session.id()
-    for (let left = SPOOL_TRIES; left > 0; left -= 1) {
-      const place = await spoolPlace($, session).catch(() => null)
-      if (place === null) continue
-      if (typeof place === 'string') return await noteSpool($, place)
-      const held = await heldText($, session).catch(() => null)
-      if (held === null) continue
-      // After `/clear` what is held is the next session's, under the next id: this file has had its last write, the end's.
-      if ((await $.session.id()) !== session) return
-      const done = await writeSpoolR3($, place, held.text).catch(() => 'threw' as const)
-      if (done === 'written' || done === 'over') return await noteSpool($, done, held.refused)
-    }
-    await noteSpool($, 'failed')
-  } catch {
-    await fault($)
-  }
-}
-
-/** How often one change tries to write the spool. Each try another writer beats, that writer's went through. */
-const SPOOL_TRIES = 16
-
-/** The spool's text from what is held now. Throws when either half cannot be read. */
-async function heldText($: EngineInterface, session: string): Promise<{ readonly text: string; readonly refused: number }> {
-  let log: AgentLog = { carry: null, events: [] }
-  await update($, memberOf(agentLog, { requestId: SESSION }), (l: AgentLog): AgentLog => (log = l))
-  let held = null as HeldAsks | null
-  await update($, asks, (a: HeldAsks): HeldAsks => (held = a))
-  if (held === null) throw new Error('the asks were not read')
-  const end = log.events.filter(e => e.type === 'session_ended').at(-1)
-  const ended: Ended | null = end === undefined ? null : { t: end.t_ms, reason: typeof end.data['reason'] === 'string' ? end.data['reason'] : 'unknown' }
-  return spoolText(held, held.off === null ? ended : { t: held.off, reason: PANE_OFF }, session, new Map())
-}
-
-/** Keeps how the write went, for the pane to say. */
-async function noteSpool($: EngineInterface, spool: SpoolOutcome, unwritten?: number): Promise<void> {
-  await update($, asks, (a: HeldAsks): HeldAsks => ({ ...a, spool, unwritten: unwritten ?? a.unwritten }))
-}
-
-/** A person was asked at `t` (`classic.PermissionRequest`): held for the agent, or the main thread, and written. With
- *  no time (the clock failed) it cannot be held, and is counted lost. */
-async function noteAsk($: EngineInterface, who: string | null, t: number | null, tool: string, input: unknown): Promise<void> {
+/** A person was asked at `t` (`classic.PermissionRequest`), for the agent `who`: held. With no time (the clock failed)
+ *  it cannot be, and is counted lost. */
+async function noteAsk($: EngineInterface, who: string, t: number | null, tool: string, input: unknown): Promise<void> {
   if (t === null) {
     await lostAsk($)
     return
   }
   try {
     const key = await askKey(tool, input)
-    await update($, asks, (a: HeldAsks) => withAsk({ ...a, off: null }, who, t, tool, key))
+    await update($, asks, (a: HeldAsks) => withAsk(a, who, t, tool, key))
   } catch {
     await lostAsk($)
-    return
   }
-  await writeSpool($)
 }
 
 /**
@@ -286,8 +224,7 @@ async function lostAsk($: EngineInterface): Promise<void> {
  * write; a call's end (`within`) costs its digest and a write each time. Any agent, whatever source holds it: an ask comes from
  * `PermissionRequest`, never from the agent's events. A fault is counted, never thrown.
  */
-async function settle($: EngineInterface, who: string | null, how: () => Promise<Settle>, at?: number, within = false): Promise<void> {
-  let ended = false
+async function settle($: EngineInterface, who: string, how: () => Promise<Settle>, at?: number, within = false): Promise<void> {
   try {
     // `within`: the ask may have been raised inside the hook settling it (a call's prompt runs inside `tool.call`).
     // There `read` answered the value from before the ask, and the ask never ended (found by review run #48's fix
@@ -295,17 +232,10 @@ async function settle($: EngineInterface, who: string | null, how: () => Promise
     // no ask inside itself, so it keeps the cheap check that costs no write.
     if (!within && !hasOpen(await read($, asks), who)) return
     const [answer, t] = await Promise.all([how(), at === undefined ? $.clock.now() : Promise.resolve(at)])
-    await update($, asks, (a: HeldAsks) => {
-      const next = settled(a, who, t, answer)
-      ended = next !== a
-      return next
-    })
+    await update($, asks, (a: HeldAsks) => settled(a, who, t, answer))
   } catch {
     await fault($)
-    return
   }
-  // An ended ask leaves the spool (`spoolText` writes open asks only), so the dashboard stops holding its row (P6).
-  if (ended) await writeSpool($)
 }
 
 /** A new request: the prompt is over (D319). */
@@ -400,9 +330,10 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     const id = e.agentId
-    if (id !== undefined) await take($, id, async () => ({ kind: 'turn_start', t: await $.clock.now(), agentId: id, turnId: e.turnId }))
-    // A new request ends a prompt before it, the main thread's too (null): its asks are written, not drawn.
-    await settle($, id ?? null, REQUEST)
+    if (id !== undefined) {
+      await take($, id, async () => ({ kind: 'turn_start', t: await $.clock.now(), agentId: id, turnId: e.turnId }))
+      await settle($, id, REQUEST) // A new request ends a prompt before it (D319).
+    }
 
     return next(e)
   })
@@ -410,13 +341,8 @@ export const register: Register = on => {
   on('turn.step', async function* ($, e, next) {
     const stream = next(e)
     const id = e.agentId
+    if (id === undefined) return yield* stream // The main thread's request makes no event here.
     const from = await now($)
-    if (id === undefined) {
-      // The main thread's request: it ends the main thread's earlier asks, and makes no event here.
-      const result = yield* stream
-      await settle($, null, REQUEST, from ?? undefined)
-      return result
-    }
     let first: number | null = null
     for await (const chunk of stream) {
       if (first === null) first = await now($)
@@ -435,18 +361,19 @@ export const register: Register = on => {
 
   on('tool.call', async ($, e, next) => {
     const id = e.agentId
+    if (id === undefined) return next(e) // The main thread's call: no event, and none of its asks is held.
     const call = e.tool_use_id
     const { tool, tool_use_id: _call, agentId: _id, requestMeta: _meta, ...input } = e as typeof e & { requestMeta?: unknown }
     // The asked call itself ends its ask, found by its tool and input (D319, R3-5's join), at its end: the engine runs
     // the permission prompt inside this call (`next(e)`), so its start always comes before its ask (run #48, F5).
     // Never another call's end with another input: a parallel result lands during a prompt.
     const asked = async (): Promise<Settle> => ({ kind: 'call', key: await askKey(tool, input) })
-    if (id === undefined || call === undefined || call === '') {
-      // The main thread's call (or one with no id): no event here, but it ends the ask it raised.
+    if (call === undefined || call === '') {
+      // A call with no id: no event here, but it ends the ask it raised.
       try {
         return await next(e)
       } finally {
-        await settle($, id ?? null, asked, undefined, true)
+        await settle($, id, asked, undefined, true)
       }
     }
     // Recorded beside the call, not before it: the tool runs at once, and the end is taken after the start.
@@ -463,7 +390,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     const id = e.agentId
-    await settle($, id ?? null, REQUEST)
+    if (id !== undefined) await settle($, id, REQUEST)
     const held = id === undefined ? null : await read($, memberOf(agentLog, { requestId: id })).catch(() => null)
     if (id !== undefined && held?.carry == null) {
       // Not Adapter A's: an agent caught up, or one from before the load. Its transcript now holds its end.
@@ -481,14 +408,14 @@ export const register: Register = on => {
   // A person is about to be asked (R3-0: the event fires only then; an auto-mode call the classifier allows raises
   // none). The chain beneath runs first: a settings hook there may decide the ask itself, and then nobody is asked,
   // so nothing is held (run #48, F7/B4; Alex 2026-12-15). With no decision, the engine shows its prompt once this
-  // hook returns, so the ask is held before the person sees it. Its time is taken before that chain runs, as the
-  // settings hook takes its own: taken after, another plugin's or person's slow hook set the two copies of one
-  // question more than `ASK_TWIN_MS` apart, and the terminal read two (run #64).
+  // hook returns, so the ask is held before the person sees it. Its time is taken before that chain runs, so a slow
+  // hook there does not date it late (run #64). The main thread's is not drawn, so it is not held.
   on('classic.PermissionRequest', async ($, e, next) => {
-    const t = await $.clock.now().catch(() => null)
+    const who = e.agent_id
+    if (typeof who !== 'string' || who === '') return next(e)
+    const t = await now($)
     const result = await next(e)
     if (result.decision === undefined) {
-      const who = typeof e.agent_id === 'string' && e.agent_id !== '' ? e.agent_id : null
       await noteAsk($, who, t, e.tool_name, e.tool_input)
     }
 
@@ -496,22 +423,18 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
-    // `unload`: this plugin alone was turned off, and the session goes on (the engine's own word). An end here showed a
-    // live session, and the question it stood on, as ended (run #68). Nothing will end its asks now, so they leave the
-    // file, and its one line says the pane records no more. Turned on again, the next ask takes that line away.
+    // `unload`: this plugin alone was turned off, and the session goes on (the engine's own word), so it is no end
+    // (run #68). Nothing will end the open asks while it is off, so they end here.
     if (e.reason === 'unload') {
       try {
         const t = await $.clock.now()
-        await update($, asks, (a: HeldAsks): HeldAsks => ({ ...allSettled(a, t), off: t }))
+        await update($, asks, (a: HeldAsks): HeldAsks => allSettled(a, t))
       } catch {
         await fault($)
       }
-      await writeSpool($)
       return next(e)
     }
     await take($, SESSION, async () => ({ kind: 'session_end', t: await $.clock.now(), reason: e.reason }))
-    // The session's end reaches the R1 dashboard through R3's spool, as a settings hook's would (D317).
-    await writeSpool($)
 
     return next(e)
   })

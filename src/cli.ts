@@ -265,8 +265,7 @@ async function follow(args: readonly string[]): Promise<number> {
   } catch (error) {
     sweepFailed = (await import('./dashboard.js')).errorCode(error);
   }
-  // Both spools: the settings hooks' and the in-session pane's (R3-5, D317).
-  const spoolPath = spool.spoolPaths(panes, result.binding.sessionId);
+  const spoolPath = spool.spoolPath(panes, result.binding.sessionId);
   const options: import('./tty.js').FollowOptions = { ...(label === undefined ? {} : { label }), ...(await looks(panes, given.has('--plain'))) };
   // One pipeline, one view over it (dashboard spec §3): the view's start and its hooks are its own.
   const follower = new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options);
@@ -399,7 +398,7 @@ async function sessions(args: readonly string[]): Promise<number> {
     process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once; a value can't start with --\n");
     return 2;
   }
-  const [{ byActivity, configDirGone, folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN, workingFolder }, { panesRoot, spoolPaths }] = await Promise.all([import('./sessions.js'), import('./spool.js')]);
+  const [{ byActivity, configDirGone, folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN, workingFolder }, { panesRoot, spoolPath }] = await Promise.all([import('./sessions.js'), import('./spool.js')]);
   const since = given.get('--since');
   const sinceMs = since === undefined ? undefined : parseSince(since);
   if (since !== undefined && sinceMs === undefined) {
@@ -421,7 +420,7 @@ async function sessions(args: readonly string[]): Promise<number> {
   const nowMs = Date.now();
   const faults: import('./sessions.js').ReadFault[] = [];
   const panes = panesRoot(homedir());
-  const listed = byActivity(listSessions(resolveRoots(process.env, homedir()), faults), (id) => spoolPaths(panes, id));
+  const listed = byActivity(listSessions(resolveRoots(process.env, homedir()), faults), (id) => spoolPath(panes, id));
   const { shown, older } = selectSessions(listed, nowMs, {
     ...(slug === undefined ? {} : { slug }),
     ...(sinceMs === undefined ? {} : { sinceMs }),

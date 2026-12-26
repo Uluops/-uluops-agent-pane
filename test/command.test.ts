@@ -81,13 +81,13 @@ test('DA-6: the dashboard is built with the call’s window, the sweep it is giv
   const call = dashboardCall(['--since', '3d'], true, parseSince);
   assert.equal(call.kind, 'open');
   if (call.kind !== 'open') return;
-  const built: { binding: Binding; spools: readonly string[] }[] = [];
+  const built: { binding: Binding; spool: string | undefined }[] = [];
   const sweep = () => undefined;
   const discovery = { run: () => [], dismiss: () => undefined, failed: new Set<string>(), unknown: new Set<string>() };
   const setup = dashboardSetup(call, {
     discovery,
-    pipeline: (binding, spools) => {
-      built.push({ binding, spools });
+    pipeline: (binding, spool) => {
+      built.push({ binding, spool });
       return {} as never;
     },
     sweep,
@@ -96,11 +96,11 @@ test('DA-6: the dashboard is built with the call’s window, the sweep it is giv
   assert.equal(setup.rows.windowMs, parseSince('3d'), 'the call’s window, not the default');
   assert.equal(setup.rows.discovery, discovery);
   assert.equal(setup.sweep, sweep, 'retention is wired');
-  setup.rows.open(found('cccccccc-0000-4000-8000-000000000001', 0, { slug: '-Users-x', transcript: '/p/-Users-x/c.jsonl', spools: ['/panes/data/c/spool.jsonl', '/panes/data/c/spool-r3.jsonl'] }));
+  setup.rows.open(found('cccccccc-0000-4000-8000-000000000001', 0, { slug: '-Users-x', transcript: '/p/-Users-x/c.jsonl', spool: '/panes/data/c/spool.jsonl' }));
   assert.deepEqual(built, [
     {
       binding: { source: 'flag', sessionId: 'cccccccc-0000-4000-8000-000000000001', label: '-Users-x', transcript: '/p/-Users-x/c.jsonl', present: true },
-      spools: ['/panes/data/c/spool.jsonl', '/panes/data/c/spool-r3.jsonl'],
+      spool: '/panes/data/c/spool.jsonl',
     },
   ]);
   assert.deepEqual(bindingOf(found('a', 0)).source, 'flag', '§5.5');

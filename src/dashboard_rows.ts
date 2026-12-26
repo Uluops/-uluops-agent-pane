@@ -16,7 +16,7 @@ import { isDoc, lineTime } from './gate.js';
 import { closeQuietly, safeOpen, statOf } from './safe_open.js';
 import { clean } from './sanitize.js';
 import { AGENT_FILE, SESSION_ID, SLUG, sessionAge, type Session } from './sessions.js';
-import { spoolPaths } from './spool.js';
+import { spoolPath } from './spool.js';
 import { READ_BUDGET } from './tail.js';
 
 /** The door facts' value types live with the stage that words them (`dashboard_view.ts`), since a stage imports only stages. */
@@ -173,11 +173,8 @@ export interface Found {
    *  Candidacy only: the hold itself rests on the pipeline's verdict, since the main file can be written while
    *  its prompt stands (a background report, run #71). */
   readonly candidates: readonly Prompt[];
-  /** The session's spools, the settings hooks' and the in-session pane's (R3-5, D317), whose bytes count
-   *  toward the grown rule (DB-56). Each may not exist. */
-  readonly spools: readonly string[];
-  /** The in-session pane has recorded this session's prompts, so they are seen with no settings hook. */
-  readonly paneSpool?: boolean;
+  /** The session's spool, whose bytes count toward the grown rule (DB-56). It may not exist. */
+  readonly spool: string | undefined;
 }
 
 interface Shallow {
@@ -187,9 +184,10 @@ interface Shallow {
   readSize: number;
 }
 
-interface Screened extends Screen {
+interface Screened {
   readonly size: number;
   readonly mtimeMs: number;
+  readonly prompts: readonly Prompt[];
 }
 
 const key = (p: Prompt) => `${p.recv ?? p.t}:${p.agent ?? ''}`;
@@ -264,9 +262,9 @@ export class Discovery {
   private discover(session: Session, now: number, windowMs: number): Found | undefined {
     const { id, slug, transcript, mtimeMs: main } = session;
     const folder = transcript.slice(0, -'.jsonl'.length);
-    const spools = spoolPaths(this.panes, id);
-    const stats = spools.map((path) => ({ path, stat: statOf(path) }));
-    const prompts = this.standing(id, stats, now);
+    const spool = spoolPath(this.panes, id);
+    const stat = spool === undefined ? undefined : statOf(spool);
+    const prompts = spool === undefined || stat === undefined ? [] : this.standing(id, spool, stat, now);
     let recency = main;
     let agents = 0;
     // A held session past the slack is listed too, so its agents and spool count for it as for any (run #71).
@@ -279,7 +277,7 @@ export class Discovery {
         const stat = statOf(join(folder, 'subagents', entry.name));
         if (stat !== undefined && stat.mtimeMs > recency) recency = stat.mtimeMs;
       }
-      for (const { stat } of stats) if (stat !== undefined && stat.mtimeMs > recency) recency = stat.mtimeMs;
+      if (stat !== undefined && stat.mtimeMs > recency) recency = stat.mtimeMs;
     }
     const inWindow = now - recency < windowMs;
     if (!inWindow && prompts.length === 0) return undefined;
@@ -301,40 +299,28 @@ export class Discovery {
       firstLineAt: shallow.firstLineAt,
       prompts,
       candidates,
-      spools,
-      // `spoolPaths` gives the settings hooks' first, then the in-session pane's. A file whose last line is an end was
-      // left by a pane that is gone: turned off, or not there when the session was resumed (run #68).
-      paneSpool: stats[1]?.stat !== undefined && this.screened.get(stats[1].path)?.closed !== true,
+      spool,
     };
   }
 
-  /** The screen's prompts judged now: within the hold and not dismissed, across every spool the session has
-   *  (R3-5: the settings hooks' and the in-session pane's). A `SessionEnd` ends the prompts before it in its own
-   *  spool only: the in-session pane's file is written without the settings hooks' mode and owner checks, so it
-   *  may not end what `spool.jsonl` holds (security review run #48, A3/B14; Alex 2026-12-15). The pane leaves
-   *  answered prompts out of its file, so its own stand no longer than they wait (P6). A spool untouched for the
-   *  hold is not screened. A screen that failed is not cached. */
-  private standing(id: string, spools: readonly { path: string; stat: { size: number; mtimeMs: number } | undefined }[], now: number): Prompt[] {
-    const dismissed = this.dismissed.get(id);
-    const prompts: Prompt[] = [];
-    for (const { path, stat } of spools) {
-      if (stat === undefined || now - stat.mtimeMs >= BLOCKED_HOLD_MS) continue;
-      let cached = this.screened.get(path);
-      if (cached === undefined || cached.size !== stat.size || cached.mtimeMs !== stat.mtimeMs) {
-        const read = screen(path, now);
-        if (read === undefined) {
-          // Not cached, so the next run screens it again; meanwhile what was known stands, and with nothing known the
-          // session is unknown this run, not gone (run #72).
-          if (cached === undefined) this.unknownNow.add(id);
-        } else {
-          cached = { size: stat.size, mtimeMs: stat.mtimeMs, ...read };
-          this.screened.set(path, cached);
-        }
+  /** The screen's prompts judged now: within the hold, with no `SessionEnd` after, and not dismissed. A spool untouched
+   *  for the hold is not screened. A screen that failed is not cached. */
+  private standing(id: string, spool: string, stat: { readonly size: number; readonly mtimeMs: number }, now: number): Prompt[] {
+    if (now - stat.mtimeMs >= BLOCKED_HOLD_MS) return [];
+    let cached = this.screened.get(id);
+    if (cached === undefined || cached.size !== stat.size || cached.mtimeMs !== stat.mtimeMs) {
+      const read = screen(spool, now);
+      if (read === undefined) {
+        // Not cached, so the next run screens it again; meanwhile what was known stands, and with nothing known the
+        // session is unknown this run, not gone (run #72).
+        if (cached === undefined) this.unknownNow.add(id);
+      } else {
+        cached = { size: stat.size, mtimeMs: stat.mtimeMs, prompts: read };
+        this.screened.set(id, cached);
       }
-      // Each spool's screen stops at its own last `SessionEnd`, so an end ends its own file's prompts and no other's.
-      if (cached !== undefined) append(prompts, cached.prompts);
     }
-    return prompts.filter((p) => now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p))).sort((a, b) => a.t - b.t);
+    const dismissed = this.dismissed.get(id);
+    return (cached?.prompts ?? []).filter((p) => now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p)));
   }
 
   private shallowOf(id: string, transcript: string): Shallow {
@@ -403,26 +389,19 @@ function readShallow(path: string): Shallow {
   return { entrypoint: undefined, firstLineAt, readSize: stat.size };
 }
 
-/** A spool's standing prompts, and whether its last line is a `SessionEnd`: its writer has recorded nothing since. */
-interface Screen {
-  readonly prompts: readonly Prompt[];
-  readonly closed: boolean;
-}
-
 /**
  * The spool read back from its tail (§5.1): every `PermissionRequest` after the last `SessionEnd`, stopping
  * there or at the first prompt older than `BLOCKED_HOLD_MS`, whichever comes first. Oldest first.
  */
-function screen(path: string, now: number): Screen | undefined {
+function screen(path: string, now: number): Prompt[] | undefined {
   const opened = safeOpen(path);
-  if (!opened.ok) return opened.refusal === 'missing' ? { prompts: [], closed: false } : undefined;
+  if (!opened.ok) return opened.refusal === 'missing' ? [] : undefined;
   const { fd, stat } = opened;
   const prompts: Prompt[] = [];
-  let last: string | undefined;
   try {
     let end = stat.size;
     let carry = '';
-    read: while (end > 0) {
+    while (end > 0) {
       const start = Math.max(0, end - SCREEN_CHUNK);
       const buffer = Buffer.alloc(end - start);
       readSync(fd, buffer, 0, buffer.length, start);
@@ -440,10 +419,9 @@ function screen(path: string, now: number): Screen | undefined {
         if (!isDoc(doc) || typeof doc['t_recv'] !== 'number' || !Number.isFinite(doc['t_recv'])) continue;
         // No hook line is later than its file: a time ahead of the spool's mtime (a clock set back since) is clamped.
         const t = Math.min(doc['t_recv'] * 1000, stat.mtimeMs);
-        if (typeof doc['event'] === 'string') last ??= doc['event'];
-        if (doc['event'] === 'SessionEnd') break read;
+        if (doc['event'] === 'SessionEnd') return prompts.reverse();
         if (doc['event'] !== 'PermissionRequest') continue;
-        if (now - t >= BLOCKED_HOLD_MS) break read;
+        if (now - t >= BLOCKED_HOLD_MS) return prompts.reverse();
         const payload = isDoc(doc['payload']) ? doc['payload'] : {};
         const agent = typeof payload['agent_id'] === 'string' && SESSION_ID.test(payload['agent_id']) ? payload['agent_id'] : null;
         prompts.push({ t, agent, recv: doc['t_recv'] * 1000 });
@@ -455,7 +433,7 @@ function screen(path: string, now: number): Screen | undefined {
   } finally {
     closeQuietly(fd);
   }
-  return { prompts: prompts.reverse(), closed: last === 'SessionEnd' };
+  return prompts.reverse();
 }
 
 // --- Rows (dashboard §3.1, §5.1: pipelines, slot order, release, the deep pass) ----------------------------
@@ -472,8 +450,6 @@ export const DEEP_MS = 2000;
 export const POLL_MS = 250;
 /** A caught-up holder that has held its slot less than this gives it up only to a higher group (DB-118). */
 export const MIN_HOLD_MS = 30_000;
-/** How long a session must be read as not asking before the prompts its spool lists are dismissed (run #68). */
-export const DISMISS_AFTER_MS = 1000;
 /** A row whose pipeline threw is rebuilt at most this often, once its files have grown past their size at the throw (§5.6). */
 export const RETRY_MS = 60_000;
 
@@ -513,9 +489,6 @@ export class Row {
   more = false;
   /** A step has read to the end since the last discovery: a candidate is judged only then (DB-43). */
   readToEnd = false;
-  /** When a read to the end first found that it does not ask, though the screen lists prompts. A dismissal waits
-   *  `DISMISS_AFTER_MS` on it. */
-  unasked: number | undefined;
   /** Settled facts taken at one clock, so a sort or a pass reads them once (run #71). */
   memo: { readonly now: number; readonly settled: Settled | undefined } | undefined;
   /** Its pipeline threw (§5.6): its files' bytes then, and when. Rebuilt once they have grown, at most every
@@ -756,7 +729,6 @@ export class Rows {
     if (found.prompts.length === 0) return false;
     // A failed row cannot confirm or dismiss its prompts: held while they stand, counted in `n unknown` (§5.6, run #75).
     if (row.failed !== undefined) return true;
-    if (row.unasked !== undefined) return true; // Not dismissed yet: `judge` is waiting on a second read.
     const settled = this.settled(row, now);
     if (row.failed !== undefined) return true;
     return settled !== undefined && asking(settled.needs);
@@ -767,7 +739,7 @@ export class Rows {
     const folder = found.transcript.slice(0, -'.jsonl'.length);
     let total = statOf(found.transcript)?.size ?? 0;
     for (const entry of entries(join(folder, 'subagents'))) if (AGENT_FILE.test(entry.name)) total += statOf(join(folder, 'subagents', entry.name))?.size ?? 0;
-    for (const spool of found.spools) total += statOf(spool)?.size ?? 0;
+    if (found.spool !== undefined) total += statOf(found.spool)?.size ?? 0;
     return total;
   }
 
@@ -873,20 +845,11 @@ export class Rows {
    * its prompts dismissed (DB-43, DB-49): a session whose facts do not ask has none standing.
    */
   private judge(row: Row, now: number): boolean {
-    if (row.found.prompts.length === 0) row.unasked = undefined;
     if (row.found.prompts.length === 0 || !row.caughtUp || !row.readToEnd) return false;
     const settled = this.settled(row, now);
     // Facts that would not settle are no verdict: a failed row's prompts are never dismissed on them (run #75).
     if (row.failed !== undefined) return false;
-    if (settled !== undefined && asking(settled.needs)) {
-      row.unasked = undefined;
-      return false; // Confirmed: held while a prompt of its list stands.
-    }
-    // A dismissal lasts for good, and the pane's spool can be caught empty while it is being rewritten, so one read is
-    // no verdict: the row must still not ask at a read this much later (run #68). A clock set back starts it over.
-    if (row.unasked === undefined || now < row.unasked) row.unasked = now;
-    if (now - row.unasked < DISMISS_AFTER_MS) return false;
-    row.unasked = undefined;
+    if (settled !== undefined && asking(settled.needs)) return false; // Confirmed: held while a prompt of its list stands.
     // A dismissal that cannot be stored is no fault of the session's read (run #74): its prompts stay, judged again.
     try {
       this.options.discovery.dismiss(row.found.id, row.found.prompts);

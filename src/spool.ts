@@ -14,13 +14,6 @@ export { HOOK_EVENTS, NAME_BYTES, NAME_CELLS, spoolRecord } from './spool_record
 export const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const SPOOL_FILE = 'spool.jsonl';
-/** The in-session pane's own spool (main spec §11.1, R3-5; D317): read as a second source, with the same line
- *  checks and no more trust (D318). It sits in the data root as `<session>.spool-r3.jsonl`, never in a session
- *  folder: the pane cannot set a mode, so any folder it made would take the umask, and under 002 a group-writable
- *  `data/` or session folder makes `ensureDir` refuse every settings-hook line after it (security review run #48,
- *  F2; Alex 2026-12-15). The pane writes it only into a data root `ensureDir` made. Until then (7397c83) it sat in
- *  the session folder as `spool-r3.jsonl`, and retention still clears that name there. */
-export const SPOOL_R3_FILE = 'spool-r3.jsonl';
 const APPEND = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
 /** `~/.uluops/panes`, resolved once. Its `data` folder is never followed. */
@@ -35,32 +28,6 @@ export function dataRoot(panes: string): string {
 /** Undefined for an id that fails the pattern: nothing is ever built from one. */
 export function spoolPath(panes: string, sessionId: string): string | undefined {
   return SESSION_ID.test(sessionId) ? join(dataRoot(panes), sessionId, SPOOL_FILE) : undefined;
-}
-
-/** The in-session pane's spool for a session: a file in the data root (`SPOOL_R3_FILE`). Undefined for a bad id. */
-export function spoolR3Path(panes: string, sessionId: string): string | undefined {
-  return SESSION_ID.test(sessionId) ? join(dataRoot(panes), `${sessionId}.${SPOOL_R3_FILE}`) : undefined;
-}
-
-/** Every spool a session may have, the settings hooks' first: what the follower and the dashboard read. */
-export function spoolPaths(panes: string, sessionId: string): string[] {
-  const hooks = spoolPath(panes, sessionId);
-  const r3 = spoolR3Path(panes, sessionId);
-  return hooks === undefined || r3 === undefined ? [] : [hooks, r3];
-}
-
-/**
- * The data root, made `0700` (and the panes root above it) when it is not there, refused as `ensureDir` refuses.
- * `follow` and the dashboard make it at their start (`retainSpools`), so the in-session pane, which never makes a folder, has one to
- * write its spool into on a machine with no settings hooks (R3-5, run #48 F2). True when it is ours to use.
- */
-export function ensureDataRoot(panes: string): boolean {
-  try {
-    mkdirSync(panes, { recursive: true, mode: 0o700 });
-  } catch {
-    return false;
-  }
-  return ensureDir(dataRoot(panes));
 }
 
 /**
@@ -257,8 +224,7 @@ function noteFault(fault: SweepFault | undefined, error: unknown): void {
 /** Removes one session's spool folder: the spool and its marker if each is a regular file, then the folder if empty. */
 function removeSpool(dir: string, fault?: SweepFault): boolean {
   try {
-    // `SPOOL_R3_FILE` here is the in-session pane's file as 7397c83 wrote it, inside the folder (run #48, F3).
-    for (const name of [SPOOL_FILE, HOOK_FAILED_FILE, SPOOL_R3_FILE]) {
+    for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {
       const file = join(dir, name);
       if (lstatSync(file, { throwIfNoEntry: false })?.isFile() === true) unlinkSync(file);
     }
@@ -273,7 +239,7 @@ function removeSpool(dir: string, fault?: SweepFault): boolean {
 /** The newest time anything in a spool folder was touched: the folder, its spool, its marker. */
 function touched(dir: string): number {
   const times = [lstatSync(dir).mtimeMs];
-  for (const name of [SPOOL_FILE, HOOK_FAILED_FILE, SPOOL_R3_FILE]) {
+  for (const name of [SPOOL_FILE, HOOK_FAILED_FILE]) {
     const file = lstatSync(join(dir, name), { throwIfNoEntry: false });
     if (file !== undefined) times.push(file.mtimeMs);
   }
@@ -283,13 +249,6 @@ function touched(dir: string): number {
 /** A stand-in's mtime when it is a regular file: a link or anything else is no stand-in. */
 function standInTime(panes: string, sessionId: string): number | undefined {
   const path = standInPath(panes, sessionId);
-  const stat = path === undefined ? undefined : lstatSync(path, { throwIfNoEntry: false });
-  return stat?.isFile() === true ? stat.mtimeMs : undefined;
-}
-
-/** The in-session pane's spool's mtime when it is a regular file in the data root. */
-function r3Time(panes: string, sessionId: string): number | undefined {
-  const path = spoolR3Path(panes, sessionId);
   const stat = path === undefined ? undefined : lstatSync(path, { throwIfNoEntry: false });
   return stat?.isFile() === true ? stat.mtimeMs : undefined;
 }
@@ -311,7 +270,7 @@ function folderTime(panes: string, sessionId: string): number | undefined {
  * the stand-in going on its own age alone: another session's follower erased a live session's notice.
  */
 function sessionTime(panes: string, sessionId: string): number | undefined {
-  const times = [folderTime(panes, sessionId), standInTime(panes, sessionId), r3Time(panes, sessionId)].filter((t): t is number => t !== undefined);
+  const times = [folderTime(panes, sessionId), standInTime(panes, sessionId)].filter((t): t is number => t !== undefined);
   return times.length === 0 ? undefined : Math.max(...times);
 }
 
@@ -333,7 +292,7 @@ export function sweepSpools(
 ): number {
   const removed = sweepFolders(panes, nowMs, olderThanMs, keep, fault);
   sweepStandIns(panes, nowMs, olderThanMs, keep, fault);
-  return removed + sweepR3(panes, nowMs, olderThanMs, keep, fault);
+  return removed;
 }
 
 /**
@@ -343,9 +302,7 @@ export function sweepSpools(
  * spool of an old session a `follow` elsewhere was reading, and a `follow` starting took a wide dashboard's listed
  * spools. Only the folder is set, never the spool file: discovery dates a session by the file (recency, the prompt
  * screen), so setting the file would make an old session look new. Real directories only, a link never followed
- * (`lutimesSync`). A session whose only record is the in-session pane's file has no folder, so its folder is made,
- * empty and `0700`, to carry the time (review run #55: another reader's sweep took that file from under an open view).
- * With neither, nothing is created: there is no spool to keep.
+ * (`lutimesSync`). A session with none gets none: there is no spool to keep.
  */
 export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number, fault?: SweepFault): void {
   const root = dataRoot(panes);
@@ -360,7 +317,6 @@ export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number
     if (!SESSION_ID.test(id)) continue;
     const dir = join(root, id);
     try {
-      if (lstatSync(dir, { throwIfNoEntry: false }) === undefined && r3Time(panes, id) !== undefined) mkdirSync(dir, { mode: 0o700 });
       if (lstatSync(dir).isDirectory()) lutimesSync(dir, at, at);
     } catch (error) {
       // Retention then judges it by what it has, so another reader's sweep can take a session that is open here
@@ -370,15 +326,12 @@ export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number
   }
 }
 
-/** Retention for a reader (§5.5): the data root made if missing, the sessions it reads kept fresh, then everything older than `RETENTION_MS` swept,
+/** Retention for a reader (§5.5): the sessions it reads kept fresh, then everything older than `RETENTION_MS` swept,
  *  those sessions kept. `follow` runs it at its start; the dashboard after its first discovery, then hourly. The
  *  sweep runs to its end; if anything due could not be cleared, it then throws an error carrying the first failure's
  *  code, which each reader keeps for its line on quit (DB-132, review run #77). `keepFresh` reports the
  *  same way: a session it could not mark can be swept by another reader while it is open here (ship run #58). */
 export function retainSpools(panes: string, nowMs: number, keep: ReadonlySet<string>): number {
-  // A reader's start makes the data root, 0700, when there is none: the in-session pane writes its spool only into
-  // one and never makes a folder itself (R3-5, run #48 F2). Housekeeping like the rest: its failure stops nothing.
-  ensureDataRoot(panes);
   const fault: SweepFault = { code: null };
   keepFresh(panes, keep, nowMs, fault);
   const removed = sweepSpools(panes, nowMs, RETENTION_MS, keep, fault);
@@ -402,45 +355,12 @@ function sweepFolders(panes: string, nowMs: number, olderThanMs: number | 'all',
     if (keep.has(entry.name)) continue; // A session being read stays, however old its spool.
     const dir = join(root, entry.name);
     try {
-      if (olderThanMs !== 'all' && nowMs - Math.max(touched(dir), standInTime(panes, entry.name) ?? -Infinity, r3Time(panes, entry.name) ?? -Infinity) < olderThanMs) continue;
+      if (olderThanMs !== 'all' && nowMs - Math.max(touched(dir), standInTime(panes, entry.name) ?? -Infinity) < olderThanMs) continue;
     } catch (error) {
       noteFault(fault, error);
       continue;
     }
     if (removeSpool(dir, fault)) removed += 1;
-  }
-  return removed;
-}
-
-/** `<session>.spool-r3.jsonl` in the data root. */
-const R3_FILE = new RegExp(`^(.+)\\.${SPOOL_R3_FILE.replace('.', '\\.')}$`);
-
-/**
- * The in-session pane's spools' share of retention (run #48, F3): regular files named for a valid id in a data root
- * that is a real directory, aged by `sessionTime`, so a session's spools go together. Each counts as a spool removed:
- * a session whose only record is the pane's has one spool, and it went.
- */
-function sweepR3(panes: string, nowMs: number, olderThanMs: number | 'all', keep: ReadonlySet<string>, fault?: SweepFault): number {
-  const root = dataRoot(panes);
-  let entries;
-  try {
-    if (!lstatSync(root).isDirectory()) return 0;
-    entries = readdirSync(root, { withFileTypes: true });
-  } catch (error) {
-    noteFault(fault, error);
-    return 0;
-  }
-  let removed = 0;
-  for (const entry of entries) {
-    const id = R3_FILE.exec(entry.name)?.[1];
-    if (!entry.isFile() || id === undefined || !SESSION_ID.test(id) || keep.has(id)) continue;
-    try {
-      if (olderThanMs !== 'all' && nowMs - (sessionTime(panes, id) ?? lstatSync(join(root, entry.name)).mtimeMs) < olderThanMs) continue;
-      unlinkSync(join(root, entry.name));
-      removed += 1;
-    } catch (error) {
-      noteFault(fault, error);
-    }
   }
   return removed;
 }

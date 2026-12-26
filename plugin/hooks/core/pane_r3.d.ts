@@ -1,4 +1,4 @@
-import { type Asks, type SpoolOutcome } from './asks.js';
+import { type Asks } from './asks.js';
 import { type HeldBody } from './body.js';
 import type { Viewport } from './compose.js';
 import { type Facts } from './fold.js';
@@ -43,10 +43,8 @@ export interface Held {
     } | null;
     /** The bodies held, by agent: only ever the open pane's is read (R3-5). Absent, none was read. */
     readonly bodies?: ReadonlyMap<string, HeldBody>;
-    /** The person-asked prompts (R3-5, D319), and how `spool-r3.jsonl`'s last write went. Null: not readable. */
+    /** The person-asked prompts (R3-5, D319), and how many could not be held. Null: not readable. */
     readonly asks?: (Asks & {
-        readonly spool: SpoolOutcome | 'none';
-        readonly unwritten: number;
         readonly lost?: number;
     }) | null;
 }

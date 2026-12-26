@@ -30,11 +30,11 @@ export declare function sessionsIn(roots: Roots, slug: string, faults?: ReadFaul
 export declare function listSessions(roots: Roots, faults?: ReadFault[]): Session[];
 /**
  * The same sessions dated as the dashboard dates them (`Discovery`, dashboard spec §5.1): the newest of the
- * transcript, its agents' files and its spools. A main thread waiting on its agents writes nothing, so by its
+ * transcript, its agents' files and its spool. A main thread waiting on its agents writes nothing, so by its
  * transcript alone a busy session read as old, and `--since` left it out (review run #55). Every session's agent
  * files are looked at: which one is newest is not known before. `follow`'s guess still goes by the transcript.
  */
-export declare function byActivity(sessions: readonly Session[], spoolsOf: (id: string) => readonly string[]): Session[];
+export declare function byActivity(sessions: readonly Session[], spoolOf: (id: string) => string | undefined): Session[];
 /**
  * The folder name Claude Code files a session under: the launch cwd with every character that isn't
  * an ASCII letter or digit turned to `-` (298 of 298 sessions, spec §5.2). `follow`'s guess and

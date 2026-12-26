@@ -35,7 +35,7 @@ import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
-import { hookOffer, installHooks, NO_SETTINGS_FOLDER, NO_SETTINGS_FOLDER_LINE } from '../src/install_run.js';
+import { hookOffer, installHooks, NO_SETTINGS_FOLDER, NO_SETTINGS_FOLDER_LINE, PACKAGE_REFUSED } from '../src/install_run.js';
 import { hook, readAll, takePayload } from '../src/hook.js';
 import { CHECK, CHECK_V2, commandOf, ownerGuard, OwnerRefused, repinRefused, upgradeDue, signatureOf, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, pinOfV2, provenance, readSettings, Refused, serialize, THEME_DIR, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
 import { appendSpool, clearPanes, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
@@ -991,6 +991,18 @@ test('run #65: hooks install signs with the owner guard, so a file changed after
     chmodSync(cli, 0o644);
   }
   assert.equal(installHooks({ execPath: w.node, packageDir: w.pkg, cwd: w.home, settings: w.settings }).ok, true, 'control: unchanged, it installs');
+});
+
+test('run #69: hooks install says in words what it refuses in the package folder (control: it threw, and printed `internal error`)', () => {
+  const w = world();
+  const install = () => installHooks({ execPath: w.node, packageDir: w.pkg, cwd: w.home, settings: w.settings });
+  const planted = join(w.pkg, 'dist', 'node_modules');
+  mkdirSync(planted);
+  const done = install();
+  assert.deepEqual([done.ok, done.ok ? '' : done.text], [false, `not installed: ${PACKAGE_REFUSED}`]);
+  assert.equal(existsSync(w.settings), false);
+  rmSync(planted, { recursive: true });
+  assert.equal(install().ok, true, 'control: without it, it installs');
 });
 
 test('hooks install refuses a group-writable node with a chmod route covering its folder too (D295, run #78 A4)', () => {

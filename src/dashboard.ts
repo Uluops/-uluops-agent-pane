@@ -372,9 +372,8 @@ export class Dashboard implements View {
   private drawList(viewport: Viewport, now: number): readonly string[] {
     const listed = this.rows.rows(now);
     const rows = listed.map((row) => listRowOf(row, this.rows.settled(row, now), now, this.faults(row, now)));
-    // A session that has ended asks nothing, and one the in-session pane records is seen without the settings hooks. One
-    // running the pane that has asked nothing yet has no file to tell it by, so it counts as unseen.
-    const unseen = rows.length === 0 || rows.some((row, at) => row.state !== 'ended' && listed[at]?.found.paneSpool !== true);
+    // A session that has ended asks nothing.
+    const unseen = rows.length === 0 || rows.some((row) => row.state !== 'ended');
     const promptsUnseen = this.surround.promptsUnseen && unseen;
     // A theme that didn't load is the machine's fault, as a hook's is, so the header says it too (PC-7, amending DB-34).
     // Faults only: what a loaded theme dropped or overrode is `follow`'s and `validate`'s to say.

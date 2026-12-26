@@ -1,6 +1,5 @@
-// One spool line from a hook's payload (spec §5.3, U17): the allow-list both writers share. A settings hook
-// appends it to `spool.jsonl` (`spool.ts`); the in-session pane writes it to `spool-r3.jsonl` (main spec §11.1,
-// R3-5; D317, D318). Pure, with no Node in it, so `build:plugin` copies it and the two writers cannot disagree.
+// One spool line from a hook's payload (spec §5.3, U17): the allow-list a settings hook's line is held to before it is
+// appended to `spool.jsonl` (`spool.ts`). Pure, with no Node in it.
 import { cells } from '@uluops/agent-pane-theme/width';
 import { SESSION_ID } from './ids.js';
 

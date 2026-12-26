@@ -23,7 +23,7 @@
 //   - the session folder, when it resolves anywhere but its own spelling under the projects root.
 // A file over `TRANSCRIPT_CAP` is not read at all (`$.fs.read` would reject it): it is kept as `over`, drawn
 // `~` with a notice, never a partial read. Stated limit: the checks and the read are separate calls, so a link
-// swapped in between them is not caught (§11.1's limit for D317, the same API).
+// swapped in between them is not caught.
 // Paths are joined with `/`: Windows is not handled (no `HOME`, and `\` spellings).
 // This file touches no `$.state`: the engine reads every state reference off the file that writes it, so the
 // hooks module keeps the values and hands this reader the questions and writes it needs (`Keeper`).

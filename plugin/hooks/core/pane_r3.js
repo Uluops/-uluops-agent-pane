@@ -124,30 +124,15 @@ export function heldNotices(held) {
     ];
 }
 /** What the asks cannot show. A lost ask, the fault D319 ranks worst, is said in its own words (`N asks lost`),
- *  never folded into `events not recorded` (run #48, P4). A spool not written means the R1 dashboard cannot see
- *  this session's prompts (D317). With no data root that is no fault: a person may have the plugin alone, so it is said
- *  as information, with what makes one (runs #48 F2, #65). A value that could not be read
- *  says so. */
+ *  never folded into `events not recorded` (run #48, P4). A value that could not be read says so. */
 function askNotices(held) {
     const asks = held.asks;
     if (asks === undefined)
         return [];
     if (asks === null)
         return [{ kind: 'source', text: 'asks could not be read' }];
-    const spool = {
-        refused: 'agent-pane in a shell may miss these prompts: spool-r3 refused',
-        over: 'agent-pane in a shell may miss these prompts: spool-r3 full',
-        'no-home': 'agent-pane in a shell may miss these prompts: no home',
-        failed: 'agent-pane in a shell may miss these prompts: the write failed',
-        'no-data': 'prompts show here only, until agent-pane runs in a shell',
-    };
-    const lost = asks.lost ?? 0;
-    const unrecorded = asks.dropped + asks.unwritten;
-    return [
-        ...(lost > 0 ? [{ kind: 'source', text: `${lost} ask${lost === 1 ? '' : 's'} lost` }] : []),
-        ...(asks.spool === 'none' || asks.spool === 'written' ? [] : [{ kind: asks.spool === 'no-data' ? 'hooks' : 'drift', text: spool[asks.spool] }]),
-        ...(unrecorded > 0 ? [{ kind: 'drift', text: `${unrecorded} ask${unrecorded === 1 ? '' : 's'} not recorded` }] : []),
-    ];
+    const lost = (asks.lost ?? 0) + asks.dropped;
+    return lost > 0 ? [{ kind: 'source', text: `${lost} ask${lost === 1 ? '' : 's'} lost` }] : [];
 }
 /** The shell's word on its sources. `hooks` true (R3-5): a person-asked prompt is recorded by the pane's own
  *  `PermissionRequest` hook, so `waited` is a measure it can vouch for (D124). An over-cap agent's tokens are

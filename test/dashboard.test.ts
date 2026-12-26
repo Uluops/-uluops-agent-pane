@@ -427,8 +427,6 @@ test('DA-5: a failed candidate’s prompts are never dismissed on facts that wou
   assert.notEqual(s.d.rows.row('c')?.failed, undefined, 'failed');
   assert.deepEqual(dismissed, [], 'nothing dismissed');
   assert.deepEqual(s.d.rows.row('c')?.found.prompts, prompts, 'its prompts stand');
-  // Nor does the failure start the wait a dismissal takes, which the next good read would then find run out (run #68).
-  assert.equal(s.d.rows.row('c')?.unasked, undefined, 'and no wait begun');
   s.at(s.t + 2 * RETRY_MS);
   s.tick(2);
   assert.notEqual(s.d.rows.row('c'), undefined, 'still listed');
@@ -931,7 +929,7 @@ test('PC-5: the empty dashboard tells no sessions yet from none in the window, a
   assert.ok(!lines(false, { kind: 'global' }).includes(alerts));
 });
 
-test('run #57, A2: with no hook to record a prompt the waiting zone says so; a session the in-session pane records, or an ended one, is no reason to', () => {
+test('run #57, A2: with no hook to record a prompt the waiting zone says so; an ended session is no reason to', () => {
   const zone = (state: 'none' | 'ok', ...extra: Partial<Found>[]) => {
     const w = world();
     extra.forEach((e, at) => w.add({ ...found(`s${at}`, NOW - MIN), ...e }));
@@ -943,8 +941,6 @@ test('run #57, A2: with no hook to record a prompt the waiting zone says so; a s
   const on = zone('ok', {});
   assert.ok(on.includes('nothing waiting') && !on.includes(unseen), 'control: hooks on');
   assert.ok(zone('none').includes(unseen), 'an empty list');
-  assert.ok(zone('none', { paneSpool: true }).includes('nothing waiting'), 'the in-session pane records it');
-  assert.ok(zone('none', { paneSpool: true }, {}).includes(unseen), 'one of two is still unseen');
   const w = world();
   w.add(found('e', NOW - MIN), 'ended');
   const over = dash(w, { state: () => 'none' }).tick(2).join('\n');

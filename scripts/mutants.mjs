@@ -27,7 +27,7 @@ import ts from 'typescript';
 const here = process.cwd();
 // README.md: `test/readme.test.ts` holds its usage block to the built `--help` (DA-7).
 // The two plugin scripts: `test/plugin-closure.test.ts` runs the core copy (R3-1).
-// `plugin/hooks/register.tsx`, `catch_up.ts` and `spool_r3.ts`: `test/plugin-state.test.ts` reads them (R3-2, R3-3, R3-5).
+// `plugin/hooks/register.tsx` and `catch_up.ts`: `test/plugin-state.test.ts` reads them (R3-2, R3-3).
 // The shipped data and its three scripts: `test/shipped.test.ts` holds them (U20a-1).
 const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json', 'README.md', 'scripts/build-plugin.mjs', 'scripts/engine-types.mjs', 'scripts/plugin-version.mjs', 'engine-types', '.claude-plugin', 'LICENSE', 'plugin',
   // U20a-1 (D326, D327): the shipped data and the scripts `test/shipped.test.ts` runs.

@@ -26,7 +26,7 @@ export class Pipeline {
 
   constructor(
     readonly binding: Binding,
-    spool?: string | readonly string[],
+    spool?: string,
   ) {
     this.ingest = new Ingest(binding, spool);
     this.folder = binding.transcript.slice(0, -'.jsonl'.length);

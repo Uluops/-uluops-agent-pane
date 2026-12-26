@@ -235,7 +235,7 @@ test('`sessions --folder ""` is refused, so an unset variable is not this folder
 test('run #55: byActivity dates a session by its newest agent file or spool, as the dashboard does', () => {
   const { claude, roots } = fixture();
   const agent = join(roots.projects, '-one', A, 'subagents', 'agent-a16c5fbf.jsonl');
-  const ages = (spools: readonly string[] = []) => byActivity(listSessions(roots), (id) => (id === A ? spools : [])).map((s) => [s.id, s.mtimeMs]);
+  const ages = (spool?: string) => byActivity(listSessions(roots), (id) => (id === A ? spool : undefined)).map((s) => [s.id, s.mtimeMs]);
   utimesSync(agent, 300, 300);
   assert.deepEqual(ages(), [[A, 300_000], [B, 200_000]]);
   utimesSync(agent, 50, 50); // Older than its transcript: the transcript's time stands.
@@ -243,7 +243,8 @@ test('run #55: byActivity dates a session by its newest agent file or spool, as 
   const spool = join(claude, 'spool.jsonl');
   writeFileSync(spool, '');
   utimesSync(spool, 400, 400);
-  assert.deepEqual(ages([join(claude, 'absent'), spool]), [[A, 400_000], [B, 200_000]]);
+  assert.deepEqual(ages(join(claude, 'absent')), [[B, 200_000], [A, 100_000]], 'a spool not there');
+  assert.deepEqual(ages(spool), [[A, 400_000], [B, 200_000]]);
   // The command: `--since` keeps a session whose agent wrote just now.
   utimesSync(agent, new Date(), new Date());
   const r = spawnSync(process.execPath, [cli, 'sessions', '--since', '5m'], { encoding: 'utf8', env: { ...process.env, HOME: claude, CLAUDE_CONFIG_DIR: claude } });

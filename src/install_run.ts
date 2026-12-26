@@ -54,6 +54,11 @@ export function notInstalled(refused: { readonly refusal: ProvenanceRefusal; rea
 export const REPIN_REFUSED =
   "the installed code was changed after hooks were installed, and it is not a new version. If you didn't change it, reinstall: npm install -g @uluops/agent-pane. If you did, run agent-pane hooks uninstall (this also deletes recorded hook data), then agent-pane hooks install";
 
+/** Signing refused what the package folder holds (`Refused`): a file our build never writes, or one missing its shape. The
+ *  code alone printed as `internal error` (ship run #69). */
+export const PACKAGE_REFUSED =
+  "this copy's files are not as they were published: something was added to its dist folder, or its version can't be read. Install the package again with npm install -g @uluops/agent-pane, then run agent-pane hooks install";
+
 export const SETTINGS_REFUSED = {
   unparseable: "Claude Code's settings.json is not valid JSON; nothing was changed. Fix the file, then try again",
   not_object: "Claude Code's settings.json is not a JSON object; nothing was changed. It should hold { … }; fix it, then try again",
@@ -100,8 +105,9 @@ export function installHooks(where: Where): Installed {
   try {
     signature = install.signatureOf(checked.target, install.ownerGuard);
   } catch (error) {
-    if (!(error instanceof install.OwnerRefused)) throw error;
-    return { ok: false, text: `not installed: ${notInstalled(error)}` };
+    if (error instanceof install.OwnerRefused) return { ok: false, text: `not installed: ${notInstalled(error)}` };
+    if (error instanceof install.Refused) return { ok: false, text: `not installed: ${PACKAGE_REFUSED}` };
+    throw error;
   }
   const command = install.commandOf(checked.target, signature);
   const read = install.readSettings(where.settings);

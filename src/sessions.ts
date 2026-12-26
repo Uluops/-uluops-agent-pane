@@ -90,14 +90,15 @@ export function listSessions(roots: Roots, faults?: ReadFault[]): Session[] {
 
 /**
  * The same sessions dated as the dashboard dates them (`Discovery`, dashboard spec §5.1): the newest of the
- * transcript, its agents' files and its spools. A main thread waiting on its agents writes nothing, so by its
+ * transcript, its agents' files and its spool. A main thread waiting on its agents writes nothing, so by its
  * transcript alone a busy session read as old, and `--since` left it out (review run #55). Every session's agent
  * files are looked at: which one is newest is not known before. `follow`'s guess still goes by the transcript.
  */
-export function byActivity(sessions: readonly Session[], spoolsOf: (id: string) => readonly string[]): Session[] {
+export function byActivity(sessions: readonly Session[], spoolOf: (id: string) => string | undefined): Session[] {
   return sessions
     .map((session) => {
-      const times = [...agentFiles(session), ...spoolsOf(session.id)].map((path) => statOf(path)?.mtimeMs ?? 0);
+      const spool = spoolOf(session.id);
+      const times = [...agentFiles(session), ...(spool === undefined ? [] : [spool])].map((path) => statOf(path)?.mtimeMs ?? 0);
       return { ...session, mtimeMs: times.reduce((latest, t) => Math.max(latest, t), session.mtimeMs) };
     })
     .sort(newestFirst);

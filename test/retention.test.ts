@@ -1,7 +1,7 @@
 // DA-6 (dashboard spec Â§5.5): the dashboard's spool retention. It sweeps once its first discovery has listed sessions,
 // then hourly, keeping every listed session, so a `--since` past `RETENTION_MS` never takes a listed session's spool.
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
@@ -245,7 +245,7 @@ test('DA-6: with --since past RETENTION_MS, a listed session older than it keeps
     since: '10d',
     rows: {
       discovery: new Discovery(s.projects, s.panes),
-      open: (f: Found) => new Pipeline({ source: 'flag', sessionId: f.id, label: f.slug, transcript: f.transcript, present: true }, f.spools),
+      open: (f: Found) => new Pipeline({ source: 'flag', sessionId: f.id, label: f.slug, transcript: f.transcript, present: true }, f.spool),
       windowMs,
     },
     health: () => HEALTHY,
@@ -304,17 +304,17 @@ test('DA-6: the same store swept before any discovery loses the listed sessionâ€
 test('ship run #58: a session that could not be kept fresh is reported, since another reader can then sweep it (control: swallowed, as before)', () => {
   const panes = realpathSync(tempDir('agent-pane-retention-'));
   const sid = 'dddddddd-0000-4000-8000-00000000000d';
-  const old = (Date.now() - 8 * DAY) / 1000;
-  mkdirSync(join(panes, 'data'), { recursive: true });
-  const spool = join(panes, 'data', `${sid}.spool-r3.jsonl`);
-  writeFileSync(spool, '');
-  utimesSync(spool, old, old);
-  chmodSync(join(panes, 'data'), 0o500); // the mark is a folder, which can't be made: EACCES
+  const dir = join(panes, 'data', sid);
+  mkdirSync(dir, { recursive: true });
+  const root = join(panes, 'data');
+  chmodSync(root, 0o600); // the folder can be seen, not reached, so it can't be marked: EACCES
   try {
     assert.throws(() => retainSpools(panes, Date.now(), new Set([sid])), (error: unknown) => errorCode(error) === 'EACCES');
   } finally {
-    chmodSync(join(panes, 'data'), 0o700);
+    chmodSync(root, 0o700);
   }
   assert.doesNotThrow(() => retainSpools(panes, Date.now(), new Set([sid])));
-  assert.equal(sweepSpools(panes, Date.now()), 0, 'marked, so a reader that does not list it leaves it');
+  // A session with no record gets no folder.
+  retainSpools(panes, Date.now(), new Set(['eeeeeeee-0000-4000-8000-00000000000e']));
+  assert.deepEqual(readdirSync(root), [sid]);
 });

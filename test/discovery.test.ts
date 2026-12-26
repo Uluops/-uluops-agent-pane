@@ -384,14 +384,3 @@ test('PC-5: any is false only when every folder was read and none held a session
     chmodSync(slug, 0o700);
   }
 });
-
-test('run #57: discovery says whether the in-session pane has recorded a session, and the settings hooks\' file is not that', () => {
-  const s = store();
-  s.session(SID, NOW - MIN);
-  s.session(OTHER, NOW - 2 * MIN);
-  s.spool(OTHER, [{ event: 'PermissionRequest', t: NOW - 2 * MIN }]);
-  const said = () => new Map(s.discovery().run(NOW, WINDOW).map((f) => [f.id, f.paneSpool]));
-  assert.deepEqual([said().get(SID), said().get(OTHER)], [false, false]);
-  writeFileSync(join(s.spoolPath(SID), '..', '..', `${SID}.spool-r3.jsonl`), '');
-  assert.deepEqual([said().get(SID), said().get(OTHER)], [true, false], 'an answered prompt leaves an empty file, still a record');
-});

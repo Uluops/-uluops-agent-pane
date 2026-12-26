@@ -68,9 +68,6 @@ export interface Health {
     /** Every stopped source, so each value can print `—`, not only the meter (§5.5). */
     readonly stopped: ReadonlySet<Source>;
 }
-/** How far apart the two spools' copies of one question may be. Ten times the slowest hook start measured, 101 ms
- *  (PROBE-RESULTS §19, T-4, T-5): the plugin records in process, the hook once its `node` is up. */
-export declare const ASK_TWIN_MS = 1000;
 export declare class Ingest {
     private readonly binding;
     private readonly agents;
@@ -95,10 +92,6 @@ export declare class Ingest {
     /** D147: the main thread's prompts and what ends them. Rebuilt when a file restarts. */
     private mainBlocks;
     private mainEnded;
-    /** The in-session pane's `SessionEnd`, held until the settings hooks' spool is read to its end (run #68). */
-    private paneEnd;
-    /** The settings hooks' spool holds a prompt with no `SessionEnd` after it: its own hooks will record the end. */
-    private hooksAsked;
     private mainCalls;
     private mainStarts;
     /** Each main prompt's tool, by its time (DB-138). */
@@ -131,12 +124,9 @@ export declare class Ingest {
     private readonly tasks;
     /** The last typed prompt's time (DB-102, DB-110). */
     private promptAt;
-    /** Each question the spools recorded, by asker, tool and second, so one that both recorded is one prompt. */
-    private readonly asks;
-    /** The spools for this session (U17): the settings hooks' and the in-session pane's (R3-5, D317), each read
-     *  with the same line checks (D318). Empty, nothing is read: no hooks, or a test. */
-    private spools;
-    constructor(binding: Binding, spoolPath?: string | readonly string[]);
+    /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
+    private readonly spool;
+    constructor(binding: Binding, spoolPath?: string);
     /** Until every file has been read to its end once: the view line says `catching up` (§5.3). */
     get replaying(): boolean;
     /** How far an agent's file has been read, so a report can be read again when it grows (§5.2.5).
@@ -228,17 +218,6 @@ export declare class Ingest {
      * counted: a `BLOCKED` may be lost with it.
      */
     private takeSpoolLine;
-    /**
-     * The time a recorded prompt stands under, or null when the other spool's copy of it is already taken. With the
-     * hooks and the plugin both installed each question is recorded in both, a few milliseconds apart; read as two
-     * prompts, a Yes closed one and `BLOCKED` stood on the other for as long as the approved command ran (ship run
-     * #58). Two lines are one question when they come from different spools, name the same asker and tool, and are at
-     * most `ASK_TWIN_MS` apart, the nearest first. Two lines of one spool are always two.
-     *
-     * The pairing outlives a restart: the plugin rewrites its file at every prompt and answer, and a question that
-     * took the other copy's time on the second reading would be a second block to `fold`, which knows it by its time.
-     */
-    private askedAt;
     private sendLateStart;
     private record;
     private countBlocks;

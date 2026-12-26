@@ -60,18 +60,12 @@ export type ReportBody = { body: HeldBody | null }
 /** `Ask` (src/asks.ts): one person-asked prompt, and when it ended (null: open). */
 export type Ask = { readonly id: string; readonly t: number; readonly tool: string; readonly key: string; readonly cleared: number | null }
 
-/** Every ask of the session (`Asks`, src/asks.ts), held apart from the agents' events (R3-5, D319); the asks that
- *  could not be held (`lost`, run #48 P4); and how the last write of the R3 spool went (`SpoolOutcome`,
- *  src/asks.ts; `none` before any) with the held records its allow-list refused. `asks-3`:
- *  `off` is when the plugin was turned off, until the next ask (run #68). */
+/** Every subagent's asks of the session (`Asks`, src/asks.ts), held apart from the agents' events (R3-5, D319), and the
+ *  asks that could not be held (`lost`, run #48 P4). `asks-4`. */
 export type HeldAsks = {
   agents: Record<string, readonly Ask[]>
-  main: readonly Ask[]
   dropped: number
   lost: number
-  spool: 'none' | 'written' | 'refused' | 'over' | 'no-home' | 'no-data' | 'failed'
-  unwritten: number
-  off: number | null
 }
 
 /** `Ui` (src/interact.ts): what the cursor is on, the open pane and its scroll, and whether the grid's key shows. */

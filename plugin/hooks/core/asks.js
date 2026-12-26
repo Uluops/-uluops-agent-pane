@@ -1,6 +1,6 @@
-// `⏸` in the in-session pane (main spec §11.1, R3-5; D319) and the lines R3 writes to its own spool (D317,
-// D318). Pure, with no Node in it: `build:plugin` copies it into the plugin, and the terminal's tests hold it to
-// what the follower makes of a settings hook's lines.
+// `⏸` in the in-session pane (main spec §11.1, R3-5; D319). Pure, with no Node in it: `build:plugin` copies it into
+// the plugin, and the terminal's tests hold it to what the follower makes of a settings hook's lines. Subagents' asks
+// only: the pane does not draw the main thread's.
 //
 // An ask comes from `classic.PermissionRequest`, which fires only when a person is asked (R3-0: an auto-mode call
 // the classifier allows raises none), with the agent's id whatever source holds the agent. It is held apart from
@@ -18,21 +18,10 @@
 // `tool_call` end at the end (event-0.3: "a person answered this call's prompt"), so `blockSpans` pairs them as
 // it pairs R1's, and `waited` counts the span. Both time an answer by the call's result, so both waits hold the
 // tool's run as well as the person's (until run #48 this said R3's were the shorter; they never were).
-//
-// What the spool carries (`spoolText`): the open asks only, and the session's end. An ask that ended is left out of
-// the next rewrite, so the dashboard, which keeps a prompt standing until its asker writes again or the hold runs
-// out (`dashboard_rows.ts`), does not hold a row for an answered prompt (run #48, P6; Alex 2026-12-15). Each
-// rewrite can then change the file's start, so the follower reads this file whole at each look (`whole.ts`).
 import { digestOf } from './body.js';
 import { toolKey } from './sanitize.js';
-import { spoolRecord } from './spool_record.js';
-export const NO_ASKS = { agents: {}, main: [], dropped: 0 };
-/** The most the pane's spool may hold: past it the pane writes nothing more and says so, and the follower refuses it. */
-export const SPOOL_R3_CAP = 1024 * 1024;
-/** The reason on the spool's `SessionEnd` when the plugin alone was turned off: the session goes on, so the reader
- *  ends nothing by it, and takes it that the pane records this session no longer (run #68). */
-export const PANE_OFF = 'unload';
-/** The most asks a session holds, main thread included: each is a spool line, rewritten whole on every ask. */
+export const NO_ASKS = { agents: {}, dropped: 0 };
+/** The most asks a session holds: they are one value, written whole on every ask. */
 export const ASKS_CAP = 4096;
 /** How deep `stable` walks an input before it stops: a call's input is flat, and a cycle cannot reach here. */
 const DEPTH = 8;
@@ -42,7 +31,7 @@ function listOf(asks, who) {
     return Object.hasOwn(asks.agents, who) ? asks.agents[who] : undefined;
 }
 function count(asks) {
-    return asks.main.length + Object.values(asks.agents).reduce((n, list) => n + list.length, 0);
+    return Object.values(asks.agents).reduce((n, list) => n + list.length, 0);
 }
 /** JSON with each object's keys sorted, so two spellings of one input give one digest. */
 export function stable(value, depth = 0) {
@@ -67,26 +56,24 @@ export async function askKey(tool, input) {
 /** `asks` without the ended ones: a prompt that stands is worth more than the wait a past one counted. */
 function standing(asks) {
     const open = (list) => list.filter((ask) => ask.cleared === null);
-    return { ...asks, main: open(asks.main), agents: Object.fromEntries(Object.entries(asks.agents).map(([who, list]) => [who, open(list)])) };
+    return { ...asks, agents: Object.fromEntries(Object.entries(asks.agents).map(([who, list]) => [who, open(list)])) };
 }
-/** `asks` with one more, for an agent (`who`) or the main thread (null). At the cap the ended ones are let go, and
+/** `asks` with one more, for an agent (`who`). At the cap the ended ones are let go, and
  *  with none ended it is counted, not held. What else the caller keeps beside the asks rides through. */
 export function withAsk(held, who, t, tool, key) {
     const asks = count(held) >= ASKS_CAP ? standing(held) : held;
     if (count(asks) >= ASKS_CAP)
         return { ...asks, dropped: asks.dropped + 1 };
-    const ask = { id: `r3-ask:${who ?? 'main'}:${t}:${count(asks)}`, t, tool: toolKey(tool), key, cleared: null };
-    if (who === null)
-        return { ...asks, main: [...asks.main, ask] };
+    const ask = { id: `r3-ask:${who}:${t}:${count(asks)}`, t, tool: toolKey(tool), key, cleared: null };
     return { ...asks, agents: { ...asks.agents, [who]: [...(listOf(asks, who) ?? []), ask] } };
 }
 /**
- * `asks` with `who`'s open asks (null: the main thread's) ended at `t` by `how`: a call ends the oldest open ask it matches, asked no later
+ * `asks` with `who`'s open asks ended at `t` by `how`: a call ends the oldest open ask it matches, asked no later
  * than `t`; a request ends every open ask asked no later than `t`. The same object back when nothing ended, so
  * the caller writes nothing.
  */
 export function settled(asks, who, t, how) {
-    const list = who === null ? asks.main : listOf(asks, who);
+    const list = listOf(asks, who);
     if (list === undefined)
         return asks;
     let ended = false;
@@ -100,16 +87,16 @@ export function settled(asks, who, t, how) {
     });
     if (!ended)
         return asks;
-    return who === null ? { ...asks, main: next } : { ...asks, agents: { ...asks.agents, [who]: next } };
+    return { ...asks, agents: { ...asks.agents, [who]: next } };
 }
 /** `asks` with every open one ended at `t`: the plugin is going, and nothing will be there to end them. */
 export function allSettled(asks, t) {
     const ended = (list) => list.map((ask) => (ask.cleared === null ? { ...ask, cleared: Math.max(t, ask.t) } : ask));
-    return { ...asks, main: ended(asks.main), agents: Object.fromEntries(Object.entries(asks.agents).map(([who, list]) => [who, ended(list)])) };
+    return { ...asks, agents: Object.fromEntries(Object.entries(asks.agents).map(([who, list]) => [who, ended(list)])) };
 }
 /** Whether `who` has an ask open: the hooks read this before an `update`, so an agent with none costs no write. */
 export function hasOpen(asks, who) {
-    return ((who === null ? asks.main : listOf(asks, who)) ?? []).some((ask) => ask.cleared === null);
+    return (listOf(asks, who) ?? []).some((ask) => ask.cleared === null);
 }
 /** The events the view folds for the held asks: a `blocked` at each, an answered call end at each one ended. */
 export function askEvents(asks, session) {
@@ -125,38 +112,4 @@ export function askEvents(asks, session) {
         }
     }
     return out;
-}
-/**
- * `spool-r3.jsonl`'s whole text, rebuilt from what is held (D317: one writer, so no lost lines): a
- * `PermissionRequest` per ask, the main thread's included, and the `SessionEnd`, in time order. Each line is made
- * by `spoolRecord`, the settings hook's own allow-list, from the held values as if R3 had not written them (D318):
- * a value it refuses is left out and counted. `agentTypes` names each agent's type where it is known.
- */
-export function spoolText(asks, ended, session, agentTypes) {
-    const payloads = [];
-    const ask = (who, a) => {
-        const type = who === null ? undefined : agentTypes.get(who);
-        payloads.push({ t: a.t, payload: { hook_event_name: 'PermissionRequest', session_id: session, ...(who === null ? {} : { agent_id: who }), tool_name: a.tool, ...(type === undefined ? {} : { agent_type: type }) } });
-    };
-    // Open asks only (see the header): an answered prompt left in the file would stand on the dashboard.
-    for (const a of asks.main)
-        if (a.cleared === null)
-            ask(null, a);
-    for (const [who, list] of Object.entries(asks.agents))
-        for (const a of list)
-            if (a.cleared === null)
-                ask(who, a);
-    if (ended !== null)
-        payloads.push({ t: ended.t, payload: { hook_event_name: 'SessionEnd', session_id: session, reason: ended.reason } });
-    payloads.sort((a, b) => a.t - b.t);
-    let refused = 0;
-    let text = '';
-    for (const { t, payload } of payloads) {
-        const line = Number.isFinite(t) && t > 0 ? spoolRecord(payload, t) : undefined;
-        if (line === undefined)
-            refused += 1;
-        else
-            text += line;
-    }
-    return { text, refused };
 }

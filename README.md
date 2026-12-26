@@ -154,11 +154,8 @@ running it (see [The in-session pane](#the-in-session-pane)).
 **Using it.** Click the pane, or press ctrl+x tab, to give it the keyboard: `n` / `p` move between agents,
 `o` opens one, `c` closes it, `k` shows the grid's key, and `↑` `↓` PgUp PgDn scroll the open agent; Escape
 gives the keyboard back. `⏸` shows when one of the session's agents is waiting on your answer, with no hooks
-installed. The plugin writes one file, which questions stand (who asked, for which tool and when, never what you type) and the
-session's end, to
-`~/.uluops/panes/data/<session>.spool-r3.jsonl`, so the terminal dashboard can show them too; it writes it
-only once that folder exists, which running `agent-pane` once creates. More under
-[The in-session pane](#the-in-session-pane).
+installed. The plugin writes no files, so the terminal dashboard and `follow` can't see its prompts: for `⏸`
+there, install the [hooks](#hooks). More under [The in-session pane](#the-in-session-pane).
 
 **Update and remove.** `claude plugin marketplace update uluops-agent-pane`, then
 `claude plugin update agent-pane@uluops-agent-pane`, then restart the session. Remove the plugin with
@@ -245,9 +242,8 @@ what the pane shows, never what the session does.
 **What waits on you.** `WAITING ON YOU` holds the sessions asking and those whose turn it is; with
 none, its rule stays and says `nothing waiting`, so the list below does not jump. When no hook can record a
 prompt (not installed, not running, or `disableAllHooks` set in your settings) it says `can't see who is asking: hooks
-are off` instead, unless every session still going has had a prompt recorded by the
-[in-session pane](#the-in-session-pane). One running that pane that has asked nothing yet can't be told from one
-without it, so it counts as unseen. `EVERYTHING ELSE`
+are off` instead, unless every session listed has ended. The dashboard does
+not see the prompts the [in-session pane](#the-in-session-pane) shows. `EVERYTHING ELSE`
 holds the rest, ended sessions folded into one line at its foot. A row's first cell is its mark:
 
 | Mark | The session |
@@ -630,10 +626,7 @@ power, runs no hook, so nothing records its end: the view can't tell it from a s
 and if a prompt stood when it died, its `BLOCKED` stays up, its age growing, since nothing in the view
 checks that the session is still alive. Each is `async`, prints nothing, exits 0, and
 appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
-name, the agent type, `SessionEnd`'s reason, and the time. The dashboard and `follow` also read
-`~/.uluops/panes/data/<session>.spool-r3.jsonl`, which the in-session pane writes in the same shape (see
-[The in-session pane](#the-in-session-pane)), with the same checks; its `SessionEnd`
-never ends a question the hooks recorded, and the line it leaves when you turn the plugin off ends nothing. Nothing you type is recorded, and no tool input and no path. `hooks install`
+name, the agent type, `SessionEnd`'s reason, and the time. Nothing you type is recorded, and no tool input and no path. `hooks install`
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
 account or API key is needed. A session
@@ -655,7 +648,7 @@ neither does anything else in the views; nor does `sessions`.
 Spools untouched for seven days are removed by whatever reads them: by `follow` when it starts, and
 by the dashboard once it has listed the sessions, then hourly. A reader first marks what it shows as
 fresh (`follow` its session, the dashboard every session it lists), so a session open in one view is
-not cleared by another, whether the hooks or the in-session pane recorded it. If something due could not be removed, or a session could not be marked, the view says so once on stderr when
+not cleared by another. If something due could not be removed, or a session could not be marked, the view says so once on stderr when
 it quits, `hook records in ~/.uluops/panes/data could not all be kept or cleared (EACCES); what was shown was
 not affected`; a folder holding files that are not the pane's is left alone and is not a failure.
 
@@ -1116,23 +1109,8 @@ request; another call finishing does not clear it. So `waited` is counted, from 
 result, as the terminal counts it, the tool's run included. Main-thread prompts are not drawn here. A prompt
 the plugin failed to record is said on its own, `N asks lost`.
 
-The plugin also writes the prompts that stand and the session's end to its own spool,
-`~/.uluops/panes/data/<session>.spool-r3.jsonl`, rebuilt whole at each prompt, each answer, the end, and when it
-is turned off,
-so the terminal dashboard and `follow` show the session's `⏸` with no hooks installed; an answered prompt
-leaves the file. It writes only what the hooks write (the ids, the tool name, the time, `SessionEnd`'s
-reason). It never makes a folder: the plugin cannot set a mode, and a folder made at your umask can stop
-the hooks writing theirs. It writes only into a data folder that is there, which the hooks, `agent-pane`
-and `agent-pane follow` make (at `0700`); with none, the view line says `prompts show here only, until
-agent-pane runs in a shell`, which is no fault if the plugin is all you use. The data
-folder and the file must not be links and must resolve to their own paths; a refusal, or a file past 1 MiB,
-is said on the view line. The file itself gets your default mode, inside a folder the terminal commands make `0700`
-(the plugin does not check its mode). A session killed while the plugin was on, then resumed without it or the hooks,
-shows no `hooks: off` until its file goes, since a pane that died looks like one that is quiet. Retention and
-uninstall remove it with the session's other spool. With both the hooks and the plugin installed, each
-prompt is recorded twice, a few milliseconds apart. The terminal reads the two as one: the same asker and tool, one
-in each file, at most a second apart. On a machine so loaded that the hook takes longer than that to start, they
-read as two, and `BLOCKED` can stand after a Yes until the approved command ends.
+The plugin writes no files. The terminal dashboard and `follow` show a session's `⏸`, and an end no transcript
+records, only from the [hooks](#hooks), with or without the plugin.
 
 ### When scrolling lags
 

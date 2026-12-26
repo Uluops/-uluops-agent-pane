@@ -114,8 +114,6 @@ test('DA-3: a candidate whose pipeline finds no BLOCKED is dismissed; one that a
   w.add(found('asks', NOW - 3 * 60 * MIN, { inWindow: false, prompts: [prompt] }), 'asking');
   w.add(found('kept', NOW - MIN, { prompts: [prompt] }), 'open');
   let t = w.run(NOW, 1);
-  assert.equal(w.dismissed.length, 0, 'one read is no verdict (run #68)');
-  t = w.run(t, 1);
   assert.deepEqual(w.dismissed.map((d) => d.id).sort(), ['kept'], 'gone has not read to its end yet');
   t = w.run(t, 4);
   assert.deepEqual(w.dismissed.map((d) => d.id).sort(), ['gone', 'kept']);
@@ -223,7 +221,7 @@ test('DA-3: a confirmed asking row past the window stays listed while its prompt
   t = w.run(t, 2);
   assert.notEqual(w.rows.rows(t).find((r) => r.found.id === 'held'), undefined, 'held by its verdict and its standing prompt');
   (w.pipes.get('held') as FakePipe).set('open');
-  t = w.run(t, 3);
+  t = w.run(t, 2);
   assert.equal(w.rows.rows(t).find((r) => r.found.id === 'held'), undefined, 'answered: no longer held');
 });
 
@@ -368,30 +366,8 @@ test('DA-3: a caught-up candidate with a backlog is judged only once it reads to
   t = w.run(t, 1);
   assert.equal(w.dismissed.length, 0, 'mid-backlog: not judged');
   pipe.backlog = 0;
-  t = w.run(t, 2);
-  assert.deepEqual(w.dismissed.map((d) => d.id), ['cand']);
-});
-
-test('run #68: a prompt still standing outlives a read that caught its spool empty, in the window or past it', () => {
-  // Controls: dismissed at the first read that does not ask, both prompts would be gone for good; not kept listed while
-  // that read waits on a second, the row past the window would be.
-  const w = world();
-  const prompt: Prompt = { t: NOW - 3 * 60 * MIN, agent: null };
-  w.add(found('near', NOW - MIN, { prompts: [prompt] }), 'asking');
-  w.add(found('far', NOW - 3 * 60 * MIN, { inWindow: false, prompts: [prompt] }), 'asking');
-  let t = w.run(NOW, 2);
-  // The main file has been written since the prompt: held by its verdict, no longer a candidate.
-  w.add(found('far', NOW - 2 * 60 * MIN, { inWindow: false, prompts: [prompt], candidates: [] }), 'asking');
   t = w.run(t, 1);
-  for (let torn = 0; torn < 2; torn += 1) {
-    for (const name of ['near', 'far']) (w.pipes.get(name) as FakePipe).next = 'open';
-    t = w.run(t, 1);
-    for (const name of ['near', 'far']) (w.pipes.get(name) as FakePipe).next = 'asking';
-    t = w.run(t, 1);
-  }
-  assert.equal(w.dismissed.length, 0);
-  assert.deepEqual(w.rows.rows(t).map((r) => r.found.id).sort(), ['far', 'near']);
-  assert.deepEqual(w.opened.sort(), ['far', 'near'], 'and neither was built again');
+  assert.deepEqual(w.dismissed.map((d) => d.id), ['cand']);
 });
 
 test('DA-3: among rows that need you, interactive comes before headless', () => {
@@ -409,7 +385,6 @@ test('DA-3: pass reports a change when a candidate is dismissed and when discove
   w.add(found('a', NOW - MIN, { prompts: [{ t: NOW - MIN, agent: null }] }), 'asking');
   let t = w.run(NOW, 1);
   (w.pipes.get('a') as FakePipe).set('open');
-  t = w.run(t, 1);
   assert.equal(w.rows.pass(t).changed, true, 'answered: the candidate is dismissed, with no byte read');
   t += DEEP_MS;
   w.add(found('a', t), 'open');
