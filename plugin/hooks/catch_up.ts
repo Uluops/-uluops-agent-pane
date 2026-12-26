@@ -180,8 +180,10 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
   }
   const folder = found.folder
   const refused = new Set<string>()
-  const waiting: { id: string; name: string; size: number; mtimeMs: number }[] = []
-  for (const entry of await $.fs.list(folder)) {
+  const waiting: { id: string; name: string; size: number; mtimeMs: number; metaMs: number | null }[] = []
+  const entries = await $.fs.list(folder)
+  const metas = new Map(entries.filter(entry => entry.name.endsWith('.meta.json')).map(entry => [entry.name, entry.mtimeMs]))
+  for (const entry of entries) {
     const id = AGENT_FILE.exec(entry.name)?.[1]
     if (id === undefined || held.adapters.has(id)) continue // Adapter A's (D316).
     if (entry.kind !== 'file' || entry.isLink) {
@@ -189,8 +191,10 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
       continue
     }
     const prior = Object.hasOwn(held.prior, id) ? held.prior[id] : undefined
-    if (prior !== undefined && prior.size === entry.size && prior.mtimeMs === entry.mtimeMs) continue
-    waiting.push({ id, name: entry.name, size: entry.size, mtimeMs: entry.mtimeMs })
+    // meta.json too: an agent's end may be told there alone, after its last transcript line (ship run #73).
+    const metaMs = metas.get(`agent-${id}.meta.json`) ?? null
+    if (prior !== undefined && prior.size === entry.size && prior.mtimeMs === entry.mtimeMs && prior.metaMs === metaMs) continue
+    waiting.push({ id, name: entry.name, size: entry.size, mtimeMs: entry.mtimeMs, metaMs })
   }
   waiting.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.id < b.id ? -1 : 1))
   const caught: Record<string, Caught> = {}
@@ -218,7 +222,7 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
       const { meta, metaMtimeMs } = await metaOf($, folder, entry.id)
       if (got === 'over') {
         await keeper.keep(entry.id, [], null)
-        caught[entry.id] = { name: nameOf(meta), size: entry.size, mtimeMs: entry.mtimeMs, over: true }
+        caught[entry.id] = { name: nameOf(meta), size: entry.size, mtimeMs: entry.mtimeMs, metaMs: entry.metaMs, over: true }
         continue
       }
       bytes += entry.size
@@ -226,7 +230,7 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
       // A stopped agent's report, as the follower makes it from the same bytes (R3-5).
       const report = result.done && result.body !== null && result.bodyText !== null ? await reportReady(session, entry.id, result.body.source, result.bodyText, result.reportAt) : []
       await keeper.keep(entry.id, [...result.events, ...report], result.body)
-      caught[entry.id] = { name: result.name, size: entry.size, mtimeMs: entry.mtimeMs, over: false }
+      caught[entry.id] = { name: result.name, size: entry.size, mtimeMs: entry.mtimeMs, metaMs: entry.metaMs, over: false }
     }
     left = 0
   } catch (error) {

@@ -35,14 +35,15 @@ export type AgentLog = { carry: AgentCarry | null; events: PaneEvent[] }
 /** The agents Adapter A has seen spawn, in spawn order, and how many engine events it failed to take. */
 export type Roster = { ids: string[]; faults: number }
 
-/** One agent caught up from its transcript (R3-3, D316), at the size and time it was read. `over`: the file
+/** One agent caught up from its transcript (R3-3, D316), at the size and time it was read, and its meta.json's
+ *  time then (null: none), since that file alone may tell its end. `over`: the file
  *  was over 4 MiB and was not read, so its facts are unknown and it is drawn `~` with a notice. */
-export type Caught = { name: string | null; size: number; mtimeMs: number; over: boolean }
+export type Caught = { name: string | null; size: number; mtimeMs: number; metaMs: number | null; over: boolean }
 
 /** The agents caught up from transcripts, by id; the session's `subagents` folder they were read from; at the
  *  last pass, how many were refused (agent files that are a link, not a regular file or not at their own
  *  path, plus 1 when the session folder itself was refused); and how many agent files the pass's bounds left
- *  for a later pass. `transcripts-2` (`unread` added, run #47). */
+ *  for a later pass. `transcripts-3` (`unread` added, run #47; `metaMs`, run #73). */
 export type Transcripts = { agents: Record<string, Caught>; folder: string | null; refused: number; unread: number }
 
 /** `HeldBody` (src/body.ts): a report's body as held, cut to 1 MiB on a character's edge, with its whole size. */
@@ -54,8 +55,9 @@ export type HeldBody = {
 }
 
 /** One agent's report body (R3-5): a live agent's from its `turn.complete` text, a caught-up agent's from its
- *  transcript. Read only for the open pane. `report-1`. */
-export type ReportBody = { body: HeldBody | null }
+ *  transcript. Read only for the open pane. `report`: the id of the report the body is, null when no report was told of.
+ *  `report-2`. */
+export type ReportBody = { body: HeldBody | null; report: string | null }
 
 /** `Ask` (src/asks.ts): one person-asked prompt, and when it ended (null: open). */
 export type Ask = { readonly id: string; readonly t: number; readonly tool: string; readonly key: string; readonly cleared: number | null }

@@ -73,7 +73,7 @@ type Setup = {
   /** Reads and writes of `$.state` to refuse, by `key:id`; asked at each one. A refusal is a `deny`: a test hook
    *  that throws is skipped, and the read beneath it answers. */
   refuseRead?: (name: string) => boolean
-  refuseWrite?: (name: string) => boolean
+  refuseWrite?: (name: string, value: unknown) => boolean
   /** Paths `$.fs.stat` fails for, with the code. A path not on the disk is ENOENT. */
   statFails?: Record<string, string>
 }
@@ -81,12 +81,14 @@ type Setup = {
 /** Answers `$.fs` and `$.env` from `disk`, records each file read, and keeps what the plugin writes to `$.state`. */
 function engine(on: On, disk: Disk, setup: Setup = {}) {
   const reads: string[] = []
+  const toasts: string[] = []
   const written = new Map<string, unknown>()
   const env = setup.env ?? { HOME: '/home/u' }
   on('state.get', (_, e, next) => (setup.refuseRead?.(`${e.key}:${e.id ?? ''}`) === true ? { deny: 'state refused' } : next(e)))
   on('state.set', (_, e, next) => {
-    if (setup.refuseWrite?.(`${e.key}:${e.id ?? ''}`) === true) return { deny: 'state refused' }
-    written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
+    const value = (e.value as { value: unknown }).value
+    if (setup.refuseWrite?.(`${e.key}:${e.id ?? ''}`, value) === true) return { deny: 'state refused' }
+    written.set(`${e.key}:${e.id ?? ''}`, value)
     return next(e)
   })
   on('env.get', (_, e) => ({ value: env[e.name] }))
@@ -97,6 +99,11 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
   on('session.root', () => ({ value: setup.root ?? '/repo' }))
   on('session.cwd', () => ({ value: setup.cwd ?? '/repo' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text ?? '')
+    return { value: undefined }
+  })
+  on('tool.call', () => ({ result: {} }))
   on('command.register', () => ({ value: { command: 'agent-pane' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'aaaaaaaa01' }))
@@ -128,6 +135,7 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
   })
   return {
     reads,
+    toasts,
     roster: () => written.get('roster:') as Roster | undefined,
     caught: () => written.get('transcripts:') as Transcripts | undefined,
     log: (id: string) => written.get(`agent:${id}`) as AgentLog | undefined,
@@ -305,6 +313,14 @@ test('$CLAUDE_CONFIG_DIR is the store when set, and a linked projects root is re
 
   expect(w.reads).toEqual([`${real}/-repo/${SID}/subagents/agent-aaaaaaaa01.jsonl`])
   expect(w.caught()?.folder).toBe(`${real}/-repo/${SID}/subagents`)
+})
+
+test('an empty $CLAUDE_CONFIG_DIR is no folder: the home one is read', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(3) }
+  const w = engine(on, disk, { env: { HOME: '/home/u', CLAUDE_CONFIG_DIR: '' } })
+  await open($)
+  expect(w.caught()?.folder).toBe(FOLDER)
 })
 
 test('a project entry whose name fails the slug pattern is never searched', async ($, on) => {
@@ -551,4 +567,122 @@ test('ship run #72: a usage short of a counter is not read at all', async ($, on
   expect(spent()).toBe(0)
   await end('T2', { input_tokens: 3, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
   expect(spent()).toBe(1) // The control: a whole one is.
+})
+
+/** Refuses the writes `which` picks, `times` of them. */
+function refusingWrites(times: number, which: (name: string, value: unknown) => boolean) {
+  const refused = { times, refuseWrite: (name: string, value: unknown) => refused.times > 0 && which(name, value) && refused.times-- > 0 }
+  return refused
+}
+const end = ($: Engine, answer: string, turnId = 'T1') => $.turn.complete({ answer, durationMs: 1, isAborted: false, turnId, agentId: 'aaaaaaaa01', reason: 'answer' })
+/** The pane's rows with its one agent open: `press` opens it, and it stays open. */
+async function openedText($: Engine, press = false): Promise<string[]> {
+  const ui = await $.ui.mount({ plugin: 'agent-pane', component: 'Pane', requestId: 'agent-pane', props: { title: 'Agents', isFocused: false, bodyColumns: 96, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} }, surface: 'terminal' })
+  if (press) await ui.press({ key: 'open' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  await ui.unmount()
+  return texts
+}
+const kinds = (w: ReturnType<typeof engine>) => (w.log('aaaaaaaa01')?.events ?? []).map(e => e.type)
+
+test('ship run #73: one refused write costs nothing: the call is made again', async ($, on) => {
+  const refused = refusingWrites(1, name => name === 'agent:aaaaaaaa01')
+  const w = engine(on, baseDisk(), refused)
+  await $.agent.spawn(SPAWN)
+  refused.times = 1
+  await end($, 'All sound.')
+  expect(refused.times).toBe(0) // The control: both were refused once.
+  expect(kinds(w)).toEqual(['agent_spawned', 'agent_done', 'report_ready'])
+  expect(w.roster()?.faults).toBe(0)
+})
+
+test('ship run #73: an agent whose spawn could not be kept is its transcript\'s, never listed and empty', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(5) }
+  const refused = refusingWrites(Infinity, name => name === 'agent:aaaaaaaa01')
+  const w = engine(on, disk, refused)
+  await $.agent.spawn(SPAWN)
+  expect([w.log('aaaaaaaa01'), w.roster()?.ids, w.roster()?.faults]).toEqual([undefined, [], 1])
+
+  refused.times = 0
+  await open($)
+  expect(facts(w, 'aaaaaaaa01')?.tokens.output).toBe(5)
+  expect(says(await paneText($), 'no subagents yet')).toBe(false)
+})
+
+test('ship run #73: an agent kept but not listed is listed by its next event', async ($, on) => {
+  const refused = refusingWrites(Infinity, (name, value) => name === 'roster:' && (value as Roster).ids.length > 0)
+  const w = engine(on, baseDisk(), refused)
+  await $.agent.spawn(SPAWN)
+  expect(w.roster()?.ids).toEqual([])
+  refused.times = 0
+  await end($, 'All sound.')
+  expect(w.roster()?.ids).toEqual(['aaaaaaaa01'])
+})
+
+test('ship run #73: an end that cannot be kept leaves no report without it, and is counted', async ($, on) => {
+  const refused = refusingWrites(Infinity, (name, value) => name === 'agent:aaaaaaaa01' && (value as AgentLog).events.some(e => e.type === 'agent_done'))
+  const w = engine(on, baseDisk(), refused)
+  await $.agent.spawn(SPAWN)
+  await end($, 'All sound.')
+  expect(kinds(w)).toEqual(['agent_spawned'])
+  expect(says(await paneText($), '1 event not recorded')).toBe(true)
+})
+
+test('ship run #73: a report whose text could not be kept says so, never an earlier one or none', async ($, on) => {
+  const refused = refusingWrites(0, name => name === 'report:aaaaaaaa01')
+  engine(on, baseDisk(), refused)
+  await $.agent.spawn(SPAWN)
+  refused.times = Infinity
+  await end($, 'The first report.')
+  const none = await openedText($, true)
+  expect([says(none, 'the report could not be read'), says(none, 'no report text')]).toEqual([true, false])
+
+  refused.times = 0
+  await end($, 'The second report.', 'T2')
+  expect(says(await openedText($), 'The second report.')).toBe(true) // The control.
+  refused.times = Infinity
+  await end($, 'The third report.', 'T3')
+  const stale = await openedText($)
+  expect([says(stale, 'the report could not be read'), says(stale, 'The second report.')]).toEqual([true, false])
+})
+
+test('ship run #73: an end whose first question stays refused is kept with its report', async ($, on) => {
+  const refused = refusing('agent:aaaaaaaa01')
+  const w = engine(on, baseDisk(), refused)
+  await $.agent.spawn(SPAWN)
+  refused.times = 8 // Every try of the first question.
+  await end($, 'All sound.')
+  expect(refused.times).toBe(0)
+  expect(kinds(w)).toEqual(['agent_spawned', 'agent_done', 'report_ready'])
+})
+
+test('ship run #73: a burst of parallel calls by one agent loses none', { timeoutMs: 60_000 }, async ($, on) => {
+  const w = engine(on, baseDisk())
+  await $.agent.spawn(SPAWN)
+  await Promise.all(Array.from({ length: 70 }, (_, n) => $.tool.call({ tool: 'Read', file_path: `/repo/${n}`, agentId: 'aaaaaaaa01', tool_use_id: `c${n}` } as unknown as Parameters<Engine['tool']['call']>[0])))
+  const phases = (w.log('aaaaaaaa01')?.events ?? []).filter(e => e.type === 'tool_call').map(e => (e.data as Record<string, unknown>)['phase'])
+  expect([phases.filter(p => p === 'start').length, phases.filter(p => p === 'end').length, w.roster()?.faults]).toEqual([70, 70, 0])
+})
+
+test('ship run #73: when not even the count can be kept, it is said by the prompt', async ($, on) => {
+  const refused = refusingWrites(Infinity, () => true)
+  const w = engine(on, baseDisk(), refused)
+  await $.agent.spawn(SPAWN)
+  expect(w.toasts).toEqual(['agent-pane could not record an event: its pane may be out of date'])
+})
+
+test('ship run #73: a caught-up agent whose meta.json alone tells its end is read again', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(5), mtimeMs: 10 }
+  disk[`${FOLDER}/agent-aaaaaaaa01.meta.json`] = { ...meta('code-auditor'), mtimeMs: 10 }
+  const w = engine(on, disk)
+  await open($)
+  expect(kinds(w).includes('agent_done')).toBe(false)
+  const read = w.reads.length
+  await open($)
+  expect(w.reads.length).toBe(read) // The control: nothing changed, nothing read.
+  disk[`${FOLDER}/agent-aaaaaaaa01.meta.json`] = { ...meta('code-auditor', { finished: true }), mtimeMs: Date.parse('2027-01-01T00:00:00Z') }
+  await open($)
+  expect(kinds(w).includes('agent_done')).toBe(true)
 })

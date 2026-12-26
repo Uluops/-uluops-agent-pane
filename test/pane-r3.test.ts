@@ -366,3 +366,16 @@ test('a cursor the last frame did not draw stands in for the frame\'s own, as R1
   const has = (id: string) => f.order.includes(id);
   assert.deepEqual(pressOn({ cursor: 'gone' }, 'next', f, has), pressOn({ cursor: 'ag_n' }, 'next', f, has));
 });
+
+test('ship run #73: a body that is not the told report, or is missing under one, reads as unread', () => {
+  const held = heldOfEvents(EVENTS);
+  const told = foldAll(NO_FACTS, EVENTS).instances.get('ag_s')?.report?.ref;
+  assert.equal(typeof told, 'string'); // Not inert: the fixture tells of a report.
+  const text = (bodies: NonNullable<Held['bodies']>) => runsOf(paneFrame({ ...held, bodies }, { session: 'fleet', label: 'repo', now: NOW, viewport: { cols: 96, rows: 80 }, ui: { selected: 'ag_s' } }).canvas).map((runs) => runs.map((run) => run.text).join('')).join('\n');
+  const has = (bodies: NonNullable<Held['bodies']>, words: string) => text(bodies).includes(words);
+  assert.ok(has(new Map([['ag_s', { ...REPORT, report: told ?? '' }]]), 'ag_s reports:'));
+  assert.ok(has(new Map([['ag_s', { ...REPORT, report: null }]]), 'ag_s reports:'));
+  assert.ok(!has(new Map([['ag_s', { ...REPORT, report: 'another' }]]), 'ag_s reports:'));
+  assert.ok(has(new Map([['ag_s', { ...REPORT, report: 'another' }]]), 'could not be read'));
+  assert.ok(has(new Map(), 'could not be read'));
+});

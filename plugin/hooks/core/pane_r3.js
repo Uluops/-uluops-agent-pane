@@ -171,6 +171,11 @@ export function heldBodies(held, facts, open, now) {
     if (held.bodies === null)
         return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${UNREAD_BODY}`, lines: [] }]]);
     const body = held.bodies?.get(open);
+    // The body names the report it is: another's, or none where a report was told of, means this one could not be kept.
+    const told = agent.report?.ref;
+    if (told !== undefined && (body === undefined || (typeof body.report === 'string' && body.report !== told))) {
+        return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${UNREAD_BODY}`, lines: [] }]]);
+    }
     if (body === undefined)
         return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${NO_TEXT}`, lines: [] }]]);
     // A stopped agent's fact names its verdict's source, and the body is that source's or says it is not held.

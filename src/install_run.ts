@@ -61,6 +61,7 @@ export const PACKAGE_REFUSED =
 
 export const SETTINGS_REFUSED = {
   unparseable: "Claude Code's settings.json is not valid JSON; nothing was changed. Fix the file, then try again",
+  not_utf8: "Claude Code's settings.json is not UTF-8 text; nothing was changed. Save it as UTF-8, then try again",
   empty: "Claude Code's settings.json is empty; nothing was changed. Put {} in it, then try again",
   not_object: "Claude Code's settings.json is not a JSON object; nothing was changed. It should hold { … }; fix it, then try again",
   unreadable: "Claude Code's settings.json cannot be read; nothing was changed. Check that it is a file you can read, then try again",

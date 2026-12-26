@@ -612,7 +612,9 @@ agent-pane hooks uninstall   # removes them, every spool, and ~/.uluops/panes on
 ```
 
 `uninstall` names what it could not delete, and exits 2. `install` changes nothing when `settings.json` can't be
-read, isn't JSON, or has a `hooks` entry in the wrong shape, and says which.
+read, isn't JSON, or has a `hooks` entry in the wrong shape, and says which. Both change nothing, the spools
+included, when rewriting the file would alter something else in it: a key given twice, a number too long or too large
+to keep exactly, or text that isn't UTF-8. Fix the file, then run the command again.
 
 Two hooks, both optional: everything else comes from transcripts. They show `BLOCKED` and the
 session's end, and they make `waited` mean something: from the question to the asked call's result, so an approved

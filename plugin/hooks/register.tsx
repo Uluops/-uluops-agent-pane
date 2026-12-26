@@ -36,8 +36,9 @@ import type { AgentLog, Caught, HeldAsks, PaneUi, PaneView, ReportBody, Roster, 
 import { catchUpSession, type Keeper } from './catch_up.js'
 import { adapt, type AdapterCarry, type EngineEvent, type EngineUsage } from './core/adapter_a.js'
 import { allSettled, askKey, hasOpen, settled, withAsk, type Settle } from './core/asks.js'
-import { capped, reportReady, type HeldBody } from './core/body.js'
+import { capped, reportReady } from './core/body.js'
 import { fit } from './core/cells.js'
+import type { PaneEvent } from './core/normalize.js'
 import type { Frame } from './core/frame.js'
 import type { Action } from './core/interact.js'
 import { buttonsFor, labelOf, pageOf, paneFrame, runCells, runsOf, scrollRoom, scrollUi, SESSION_MEMBER, shownRows, type Held, type HeldLog } from './core/pane_r3.js'
@@ -73,9 +74,9 @@ const roster = atom({ plugin: 'agent-pane', key: 'roster' } as const, { ids: [],
 /** One member per agent, keyed by its id (`memberOf` keys a family by `requestId`; here, the agent's). */
 const agentLog = atom({ plugin: 'agent-pane', key: 'agent' } as const, { carry: null, events: [] }, { shape: 'agent-log-1' })
 /** The agents caught up from transcripts (R3-3), the folder they were read from, and refusals. */
-const transcripts = atom({ plugin: 'agent-pane', key: 'transcripts' } as const, { agents: {}, folder: null, refused: 0, unread: 0 }, { shape: 'transcripts-2' })
+const transcripts = atom({ plugin: 'agent-pane', key: 'transcripts' } as const, { agents: {}, folder: null, refused: 0, unread: 0 }, { shape: 'transcripts-3' })
 /** One member per agent: its report body (R3-5), read only for the open pane. */
-const reportBody = atom({ plugin: 'agent-pane', key: 'report' } as const, { body: null }, { shape: 'report-1' })
+const reportBody = atom({ plugin: 'agent-pane', key: 'report' } as const, { body: null, report: null }, { shape: 'report-2' })
 /** Every prompt a person was asked for a subagent, held apart from the agents' events (R3-5, D319). */
 const asks = atom({ plugin: 'agent-pane', key: 'asks' } as const, { agents: {}, dropped: 0, lost: 0 }, { shape: 'asks-4' })
 /** What the cursor is on, the open pane and its scroll (R3-4, D321). */
@@ -87,32 +88,48 @@ function dropped<V>(agents: Record<string, V>, id: string): Record<string, V> {
   return rest
 }
 
+/** How many times a refused state call is made in all. */
+const TRIES = 8
+
+/** A state call, made again when it is refused: `update` gives up after a bound of its own, which one agent's burst of
+ *  parallel tool calls can pass (ship run #73: 36 of 100 starts lost). Every change handed to it is pure, so making it
+ *  again is safe. The last refusal is the caller's. */
+async function again<T>(call: () => Promise<T>): Promise<T> {
+  for (let tried = 1; ; tried += 1) {
+    try {
+      return await call()
+    } catch (error) {
+      if (tried >= TRIES) throw error
+    }
+  }
+}
+
 /** The catch-up reader's view of the values kept here (`catch_up.ts` touches no `$.state` itself). */
 function keeper($: EngineInterface): Keeper {
   return {
     held: async () => {
-      const [r, t] = await Promise.all([read($, roster), read($, transcripts)])
+      const [r, t] = await Promise.all([again(() => read($, roster)), again(() => read($, transcripts))])
       return { folder: t.folder, adapters: new Set(r.ids), prior: t.agents }
     },
     keep: async (id, events, body) => {
       // Adapter A may have seen it spawn during the read: then it is Adapter A's, and nothing here is kept.
       let kept = false
-      await update($, memberOf(agentLog, { requestId: id }), (log: AgentLog): AgentLog => {
+      await again(() => update($, memberOf(agentLog, { requestId: id }), (log: AgentLog): AgentLog => {
         kept = log.carry === null
         return kept ? { carry: null, events } : log
-      })
-      if (kept) await update($, memberOf(reportBody, { requestId: id }), (): ReportBody => ({ body }))
+      }))
+      if (kept) await again(() => update($, memberOf(reportBody, { requestId: id }), (): ReportBody => ({ body, report: reportOf(events) })))
     },
     done: async result => {
       // One write per pass. An agent Adapter A took during the pass is left out, and dropped if held before.
-      const listed = new Set((await read($, roster)).ids)
-      await update($, transcripts, (t: Transcripts): Transcripts => {
+      const listed = new Set((await again(() => read($, roster))).ids)
+      await again(() => update($, transcripts, (t: Transcripts): Transcripts => {
         const agents: Record<string, Caught> = {}
         for (const [id, caught] of [...Object.entries(t.agents), ...Object.entries(result.caught)]) {
           if (!listed.has(id)) agents[id] = caught
         }
         return { agents, folder: result.folder ?? t.folder, refused: result.refused, unread: result.unread }
-      })
+      }))
     },
   }
 }
@@ -126,69 +143,77 @@ async function catchUpQuietly($: EngineInterface): Promise<void> {
   }
 }
 
-/** A fault counted, never thrown: the state itself refusing leaves nothing to tell. */
+/** A fault counted, never thrown. When the count can't be kept either the pane would look quiet, so it is said by the
+ *  prompt, which needs no state (ship run #73). */
 async function fault($: EngineInterface): Promise<void> {
   try {
-    await update($, roster, (r: Roster) => ({ ...r, faults: r.faults + 1 }))
+    await again(() => update($, roster, (r: Roster) => ({ ...r, faults: r.faults + 1 })))
   } catch {
-    // Nothing left to tell.
+    try {
+      $.ui.toast('agent-pane could not record an event: its pane may be out of date', { place: 'bar', key: PANE })
+    } catch {
+      // No screen to say it on.
+    }
   }
 }
 
 /**
- * Takes one engine event: the roster first, so a reload between the two writes leaves an empty agent listed,
- * never a held agent unlisted. Each agent's carry and events are one value, written together, so a reload
- * never keeps one without the other (a step counted in the carry and lost from the events would be spend
- * the turn's end then holds back). `update` retries on a concurrent write, and `adapt` is pure, so a retry
- * is safe. A fault is counted and swallowed, the event's own making (`$.clock`, `$.session`) included: the
- * pane must never fail a spawn, a tool call, a step or a turn.
+ * Takes one engine event. An agent's carry and events are one value, written together, so a reload never keeps one
+ * without the other (a step counted in the carry and lost from the events would be spend the turn's end then holds
+ * back). It is Adapter A's from the write that gives it a carry, and that comes first: refused, nothing is held and
+ * the agent is its transcript's; listed first, a refusal or a reload between the two left an agent that nothing drew
+ * and nothing caught up (ship run #73). Every later event lists it if it is not. `adapt` is pure, so a retry is safe.
+ * `after`: makes the events kept in the same write as this one, asked only for an agent that is Adapter A's. A fault is counted and swallowed, the event's own
+ * making (`$.clock`, `$.session`) included: the pane must never fail a spawn, a tool call, a step or a turn.
  */
-async function take($: EngineInterface, id: string, make: () => Promise<EngineEvent>): Promise<void> {
+async function take($: EngineInterface, id: string, make: () => Promise<EngineEvent>, after?: (t: number) => Promise<readonly PaneEvent[]>): Promise<void> {
   try {
-    const held = await read($, memberOf(agentLog, { requestId: id }))
+    const held = await again(() => read($, memberOf(agentLog, { requestId: id })))
     const event = await make()
     // One source per agent (D316): an agent whose spawn was not seen is the transcript's (R3-3), so it costs
     // no more than this read.
     if (held.carry === null && event.kind !== 'spawn' && id !== SESSION) return
     const session = await $.session.id()
-    const spawned = event.kind === 'spawn' && held.carry === null
-    if (spawned) {
-      await update($, roster, r => (r.ids.includes(id) ? r : { ...r, ids: [...r.ids, id] }))
-    }
-    await update($, memberOf(agentLog, { requestId: id }), (current: AgentLog): AgentLog => {
+    const beside = after === undefined ? [] : await after(event.t)
+    await again(() => update($, memberOf(agentLog, { requestId: id }), (current: AgentLog): AgentLog => {
       const carry: AdapterCarry = { agents: current.carry === null ? {} : { [id]: current.carry } }
       const made = adapt(carry, event, session)
       // A spawn starts the agent's events over: anything held before it was caught up from the transcript
       // (R3-3), and two sources for one agent would count its tokens twice (D316).
       const before = event.kind === 'spawn' && current.carry === null ? [] : current.events
-      return { carry: made.carry.agents[id] ?? current.carry, events: [...before, ...made.events] }
-    })
-    if (spawned) await update($, transcripts, (t: Transcripts) => (Object.hasOwn(t.agents, id) ? { ...t, agents: dropped(t.agents, id) } : t))
+      return { carry: made.carry.agents[id] ?? current.carry, events: [...before, ...made.events, ...beside] }
+    }))
+    if (id === SESSION || (await again(() => read($, roster))).ids.includes(id)) return
+    await again(() => update($, roster, r => (r.ids.includes(id) ? r : { ...r, ids: [...r.ids, id] })))
+    await again(() => update($, transcripts, (t: Transcripts) => (Object.hasOwn(t.agents, id) ? { ...t, agents: dropped(t.agents, id) } : t)))
   } catch {
     await fault($)
   }
 }
 
 /**
- * A live agent's report (R3-5): its turn's result text, held cut to `BODY_CAP` for the open pane, and the
- * `report_ready` the follower would make from the same text, added to the agent's events. Only for an agent
- * Adapter A holds: a caught-up agent's report is its transcript's. A later turn's report replaces the earlier
- * one, as `fold` replaces it. A fault is counted, never thrown.
+ * A live agent's report (R3-5): its turn's result text, held cut to `BODY_CAP` for the open pane under its report's id,
+ * and the `report_ready` the follower would make from the same text, handed back for the write that ends the turn. The
+ * body is written first and names its report, so a body that was refused is drawn as unreadable, never as an earlier
+ * turn's text under this turn's report (ship run #73). Only for an agent Adapter A holds: `take` has asked. A later
+ * turn's report replaces the earlier one, as `fold` replaces it. A fault is counted, never thrown.
  */
-async function keepReport($: EngineInterface, id: string, text: string): Promise<void> {
+async function keepReport($: EngineInterface, id: string, text: string, t: number): Promise<readonly PaneEvent[]> {
+  let events: readonly PaneEvent[] = []
   try {
-    const [session, t] = await Promise.all([$.session.id(), $.clock.now()])
-    const events = await reportReady(session, id, 'final_text', text, t)
-    const body: HeldBody = { source: 'final_text', ...capped(text), lastMs: t }
-    let kept = false
-    await update($, memberOf(agentLog, { requestId: id }), (log: AgentLog): AgentLog => {
-      kept = log.carry !== null
-      return kept ? { ...log, events: [...log.events, ...events] } : log
-    })
-    if (kept) await update($, memberOf(reportBody, { requestId: id }), (): ReportBody => ({ body }))
+    events = await reportReady(await $.session.id(), id, 'final_text', text, t)
+    const held: ReportBody = { body: { source: 'final_text', ...capped(text), lastMs: t }, report: reportOf(events) }
+    await again(() => update($, memberOf(reportBody, { requestId: id }), (): ReportBody => held))
   } catch {
     await fault($)
   }
+  return events
+}
+
+/** The id of the last report `events` tells of, or null. */
+function reportOf(events: readonly PaneEvent[]): string | null {
+  const id = events.findLast(e => e.type === 'report_ready')?.data['report_id']
+  return typeof id === 'string' ? id : null
 }
 
 /** A person was asked at `t` (`classic.PermissionRequest`), for the agent `who`: held. With no time (the clock failed)
@@ -200,7 +225,7 @@ async function noteAsk($: EngineInterface, who: string, t: number | null, tool: 
   }
   try {
     const key = await askKey(tool, input)
-    await update($, asks, (a: HeldAsks) => withAsk(a, who, t, tool, key))
+    await again(() => update($, asks, (a: HeldAsks) => withAsk(a, who, t, tool, key)))
   } catch {
     await lostAsk($)
   }
@@ -213,7 +238,7 @@ async function noteAsk($: EngineInterface, who: string, t: number | null, tool: 
  */
 async function lostAsk($: EngineInterface): Promise<void> {
   try {
-    await update($, asks, (a: HeldAsks): HeldAsks => ({ ...a, lost: (a.lost ?? 0) + 1 }))
+    await again(() => update($, asks, (a: HeldAsks): HeldAsks => ({ ...a, lost: (a.lost ?? 0) + 1 })))
   } catch {
     await fault($)
   }
@@ -232,7 +257,7 @@ async function settle($: EngineInterface, who: string, how: () => Promise<Settle
     // no ask inside itself, so it keeps the cheap check that costs no write.
     if (!within && !hasOpen(await read($, asks), who)) return
     const [answer, t] = await Promise.all([how(), at === undefined ? $.clock.now() : Promise.resolve(at)])
-    await update($, asks, (a: HeldAsks) => settled(a, who, t, answer))
+    await again(() => update($, asks, (a: HeldAsks) => settled(a, who, t, answer)))
   } catch {
     await fault($)
   }
@@ -258,8 +283,8 @@ async function heldOf($: EngineInterface, open: string | null | undefined): Prom
     }),
   )
   // Only the open pane's body is read: a body is up to 1 MiB, and no other pane shows one.
-  const body = open === undefined || open === null ? { body: null } : await read($, memberOf(reportBody, { requestId: open })).catch(() => null)
-  const bodies = body === null ? null : new Map(body.body === null || open == null ? [] : [[open, body.body] as const])
+  const body = open === undefined || open === null ? { body: null, report: null } : await read($, memberOf(reportBody, { requestId: open })).catch(() => null)
+  const bodies = body === null ? null : new Map(body.body === null || open == null ? [] : [[open, { ...body.body, report: body.report }] as const])
   const a = await read($, asks).catch(() => null)
   return { roster: r, logs, unread, transcripts: t, bodies, asks: a }
 }
@@ -279,7 +304,7 @@ async function frameAt($: EngineInterface, ui: PaneUi, cols: number, rows: numbe
  *  fail the pane. */
 async function move($: EngineInterface, fn: (ui: PaneUi) => PaneUi): Promise<void> {
   try {
-    await update($, paneView, (v: PaneView): PaneView => ({ ...v, ui: fn(v.ui) }))
+    await again(() => update($, paneView, (v: PaneView): PaneView => ({ ...v, ui: fn(v.ui) })))
   } catch {
     await fault($)
   }
@@ -405,15 +430,20 @@ export const register: Register = on => {
     }
     if (id === undefined) return result
     // `unread`: the state refused the question, which is not "not Adapter A's" (ship run #72: taken for that, the
-    // agent's end and report were lost, uncounted, and it read as working). Then both ways are tried: `take` and
-    // `keepReport` read again, leave an agent that isn't Adapter A's alone and count their own faults, and catch-up
-    // skips one that is.
-    const held = await read($, memberOf(agentLog, { requestId: id })).catch((): 'unread' => 'unread')
+    // agent's end was lost, uncounted). `take` asks again and counts its own fault, and catch-up skips an agent that
+    // is Adapter A's.
+    const held = await again(() => read($, memberOf(agentLog, { requestId: id }))).catch((): 'unread' => 'unread')
     if (held === 'unread' || held.carry !== null) {
       const usage = usageOf(e.usage) ?? usageOf(result.usage)
-      await take($, id, async () => ({ kind: 'complete', t: await $.clock.now(), agentId: id, turnId: e.turnId, reason: e.reason, ...(usage === null ? {} : { usage }) }))
-      // The subagent's report is its result `text` (R3-0: the field is `answer` on the input, `text` here).
-      if (typeof result.text === 'string' && result.text !== '') await keepReport($, id, result.text)
+      // The subagent's report is its result `text` (R3-0: the field is `answer` on the input, `text` here). The end and
+      // its report are one write, so the report never stands without the end (ship run #73).
+      const text = typeof result.text === 'string' ? result.text : ''
+      await take(
+        $,
+        id,
+        async () => ({ kind: 'complete', t: await $.clock.now(), agentId: id, turnId: e.turnId, reason: e.reason, ...(usage === null ? {} : { usage }) }),
+        async t => (text === '' ? [] : keepReport($, id, text, t)),
+      )
     }
     // Not Adapter A's: an agent caught up, or one from before the load. Its transcript now holds its end.
     if (held === 'unread' || held.carry === null) await catchUpQuietly($)
@@ -444,7 +474,7 @@ export const register: Register = on => {
     if (e.reason === 'unload') {
       try {
         const t = await $.clock.now()
-        await update($, asks, (a: HeldAsks): HeldAsks => allSettled(a, t))
+        await again(() => update($, asks, (a: HeldAsks): HeldAsks => allSettled(a, t)))
       } catch {
         await fault($)
       }

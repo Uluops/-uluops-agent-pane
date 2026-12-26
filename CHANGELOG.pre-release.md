@@ -13,6 +13,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A refused write costs one event at most, and never leaves half an agent** (ship run #73).
+  - The plugin wrote an agent's list entry, its events, and its report as separate writes, so one refusal between them left
+    an agent nothing drew, a finished one as working under `REPORT ready`, or an earlier turn's text under this turn's
+    report. Now an agent is the plugin's from the write that gives it its record, an end and its report are one write, and
+    the report's text is written first and names its report (`report-2`): text that isn't the told report's reads
+    `the report could not be read`.
+  - Every state call is made up to eight times. The engine's own `update` gives up after a bound, which a burst of more
+    than 64 parallel calls by one agent passed: 36 of 100 starts were lost.
+  - When not even the count of lost events can be kept, a line by the prompt says so.
+  - A caught-up agent is read again when only its `meta.json` changed (`transcripts-3`): its end may be told there alone.
+  - `hooks install` and `uninstall` refuse a `settings.json` that isn't UTF-8. They read it loosely and wrote the
+    replacement characters back.
+  - The mutant runner works again: its copy lacked `scripts/read-json.mjs` since 2026-12-25, so no mutant ran. A test now
+    holds the copy to what its scripts import. Three timing tests take the best of several runs, so a busy machine
+    can't fail them.
 - **What can't be read is said, and an agent's end is never lost to one refused read** (ship run #72).
   - The plugin took a failed read of its own state at an agent's end for "not mine" and dropped the end and the report,
     uncounted, so a finished agent read as working. Now a refused read is told apart from "not held", and both ways of

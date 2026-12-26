@@ -75,7 +75,7 @@ export interface Held {
   readonly unread?: readonly string[];
   readonly transcripts: { readonly agents: Readonly<Record<string, HeldCaught>>; readonly refused: number; readonly unread: number } | null;
   /** The bodies held, by agent: only ever the open pane's is read (R3-5). Absent, none was read. Null: not readable. */
-  readonly bodies?: ReadonlyMap<string, HeldBody> | null;
+  readonly bodies?: ReadonlyMap<string, HeldBody & { /** The report the body is, by id; null or absent, not known. */ readonly report?: string | null }> | null;
   /** The person-asked prompts (R3-5, D319), and how many could not be held. Null: not readable. */
   readonly asks?: (Asks & { readonly lost?: number }) | null;
 }
@@ -218,6 +218,11 @@ export function heldBodies(held: Held, facts: Facts, open: string | null | undef
   if (!listed && caught?.over === true) return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${OVER_CAP_BODY}`, lines: [] }]]);
   if (held.bodies === null) return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${UNREAD_BODY}`, lines: [] }]]);
   const body = held.bodies?.get(open);
+  // The body names the report it is: another's, or none where a report was told of, means this one could not be kept.
+  const told = agent.report?.ref;
+  if (told !== undefined && (body === undefined || (typeof body.report === 'string' && body.report !== told))) {
+    return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${UNREAD_BODY}`, lines: [] }]]);
+  }
   if (body === undefined) return new Map([[open, { label: `${BODY_HEADS.unavailable}: ${NO_TEXT}`, lines: [] }]]);
   // A stopped agent's fact names its verdict's source, and the body is that source's or says it is not held.
   const asked = stopped ? (agent.report?.source ?? undefined) : undefined;

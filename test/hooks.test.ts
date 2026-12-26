@@ -130,9 +130,13 @@ test('a name of combining marks is cut by bytes, and the cut is linear (P2)', ()
   // Zero cells are under the cell limit, so only the byte cap bounds this one.
   const quadratic = `a${MARK.repeat(20_000)}${'b'.repeat(200)}`; // Over the cell limit after the marks.
   for (const [label, text] of [['marks only', marks], ['marks then text', quadratic]] as const) {
-    const started = performance.now();
-    const line = spoolRecord(permission({ tool_name: text }), 1) as string;
-    const took = performance.now() - started;
+    let line = '';
+    let took = Infinity; // The best of up to eight: a busy machine only ever adds time.
+    for (let round = 0; round < 8 && took >= 100; round += 1) {
+      const started = performance.now();
+      line = spoolRecord(permission({ tool_name: text }), 1) as string;
+      took = Math.min(took, performance.now() - started);
+    }
     const { payload } = JSON.parse(line);
     assert.ok(Buffer.byteLength(payload.tool_name) <= NAME_BYTES, `${label}: ${Buffer.byteLength(payload.tool_name)} bytes`);
     assert.ok(payload.tool_name.startsWith(`a${MARK}`), label);
@@ -1380,6 +1384,8 @@ test('readSettings and writeSettings go through a link, keep its mode, and write
   assert.deepEqual(readSettings(join(root, 'worse.json')), { ok: false, reason: 'unparseable' });
   writeFileSync(join(root, 'empty.json'), '\n');
   assert.deepEqual(readSettings(join(root, 'empty.json')), { ok: false, reason: 'empty' });
+  writeFileSync(join(root, 'latin1.json'), Buffer.from('{"env":{"A":"caf\xe9"}}', 'latin1'));
+  assert.deepEqual(readSettings(join(root, 'latin1.json')), { ok: false, reason: 'not_utf8' });
 });
 
 test('a node whose digest is not the one recorded is drift', () => {
@@ -2524,4 +2530,17 @@ test('ship run #72: every refusal has its own words on the view line', () => {
       'node not where install expects it', 'node not where install expects it', 'not a global install', 'not a global install',
     ],
   );
+});
+
+test('ship run #73: install and uninstall leave a settings file that is not UTF-8 byte for byte', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const bytes = Buffer.concat([Buffer.from('{"env":{"A":"caf'), Buffer.from([0xe9]), Buffer.from('"},'), readFileSync(w.settings).subarray(1)]);
+  for (const what of ['install', 'uninstall']) {
+    writeFileSync(w.settings, bytes);
+    const r = w.run(['hooks', what]);
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /not UTF-8 text; nothing was changed/);
+    assert.deepEqual(readFileSync(w.settings), bytes);
+  }
 });

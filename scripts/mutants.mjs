@@ -29,7 +29,7 @@ const here = process.cwd();
 // The two plugin scripts: `test/plugin-closure.test.ts` runs the core copy (R3-1).
 // `plugin/hooks/register.tsx` and `catch_up.ts`: `test/plugin-state.test.ts` reads them (R3-2, R3-3).
 // The shipped data and its three scripts: `test/shipped.test.ts` holds them (U20a-1).
-const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json', 'README.md', 'scripts/build-plugin.mjs', 'scripts/engine-types.mjs', 'scripts/plugin-version.mjs', 'engine-types', '.claude-plugin', 'LICENSE', 'plugin',
+const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsconfig.test.json', 'README.md', 'scripts/build-plugin.mjs', 'scripts/engine-types.mjs', 'scripts/plugin-version.mjs', 'scripts/read-json.mjs', 'engine-types', '.claude-plugin', 'LICENSE', 'plugin',
   // U20a-1 (D326, D327): the shipped data and the scripts `test/shipped.test.ts` runs.
   'themes', 'archetypes', 'profiles.json', 'handoff-manifest.json', 'scripts/take-handoff.mjs', 'scripts/gen-shipped.mjs', 'scripts/gen-profiles.mjs'];
 // `plugin/` without its built core: a mutated build would differ from any copy, so the tests that compare against

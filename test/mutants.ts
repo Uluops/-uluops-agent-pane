@@ -8682,4 +8682,7 @@ function count(value: number): string {
   { file: PANE_R3, name: `#72: an agent that can't be read is not said`, from: `...(unread > 0 ?`, to: `...(false ?` },
   { file: PANE_R3, name: `#72: a session's end that can't be read is not said`, from: `held.unread?.includes(SESSION_MEMBER) === true`, to: `false` },
   { file: FOLD, name: `#72: a spawn with no name erases the one held`, from: `typeof name !== 'string' || `, to: `` },
+  { file: PANE_R3, name: `#73: an earlier report's text stands under a later one`, from: `body.report !== told`, to: `false` },
+  { file: PANE_R3, name: `#73: a told report with no text reads as none`, from: `(body === undefined || (typeof`, to: `(body !== undefined && (typeof` },
+  { file: INSTALL, name: `#73: a settings file that is not UTF-8 is read loosely`, from: `new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })`, to: `new TextDecoder('utf-8', { ignoreBOM: true })` },
 ];

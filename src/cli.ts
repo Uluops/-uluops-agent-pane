@@ -399,7 +399,7 @@ async function sessions(args: readonly string[]): Promise<number> {
   const { flags, sessionsSaid, SINCE_REFUSED } = await import('./command.js');
   const given = flags(args, ['--since', '--folder'], ['--all']);
   if (given === undefined) {
-    process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once; a value can't start with --\n");
+    process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once, the value after a space; a value can't start with --\n");
     return 2;
   }
   const [{ byActivity, configDirGone, folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN, workingFolder }, { panesRoot, spoolPath }] = await Promise.all([import('./sessions.js'), import('./spool.js')]);

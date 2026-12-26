@@ -21,3 +21,13 @@ test('every mutant anchor occurs exactly once in its file', () => {
   assert.ok(MUTANTS.length > 2000, `${MUTANTS.length} mutants read`);
   assert.deepEqual(bad, []);
 });
+
+test('every script the mutant copy holds brings the scripts it imports (ship run #73)', () => {
+  const root = new URL('../../', import.meta.url);
+  const list = /const COPIED = \[([\s\S]*?)\];/.exec(readFileSync(new URL('scripts/mutants.mjs', root), 'utf8'))?.[1] ?? '';
+  const copied = new Set([...list.matchAll(/'([^']+)'/g)].map((m) => m[1] as string));
+  const scripts = [...copied].filter((name) => name.startsWith('scripts/'));
+  assert.ok(scripts.length > 3, 'the list was read');
+  const missing = scripts.flatMap((name) => [...readFileSync(new URL(name, root), 'utf8').matchAll(/^import [^\n]*from '\.\/([^']+\.mjs)'/gm)].map((m) => `scripts/${m[1] as string}`).filter((needed) => !copied.has(needed)));
+  assert.deepEqual(missing, []);
+});

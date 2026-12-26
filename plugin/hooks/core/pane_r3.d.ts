@@ -44,7 +44,9 @@ export interface Held {
         readonly unread: number;
     } | null;
     /** The bodies held, by agent: only ever the open pane's is read (R3-5). Absent, none was read. Null: not readable. */
-    readonly bodies?: ReadonlyMap<string, HeldBody> | null;
+    readonly bodies?: ReadonlyMap<string, HeldBody & {
+        readonly report?: string | null;
+    }> | null;
     /** The person-asked prompts (R3-5, D319), and how many could not be held. Null: not readable. */
     readonly asks?: (Asks & {
         readonly lost?: number;

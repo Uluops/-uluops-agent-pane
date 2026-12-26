@@ -101,9 +101,13 @@ test('a hostile body is read in linear time', () => {
   for (const [name, piece] of hostile) {
     for (const bytes of [8 * 1024, 256 * 1024]) {
       const body = piece.repeat(Math.ceil(bytes / piece.length));
-      const start = performance.now();
-      assert.equal(blockOf(body), undefined, name);
-      const ms = performance.now() - start;
+      let ms = Infinity; // The best of up to eight: a busy machine only ever adds time.
+      for (let round = 0; round < 8 && ms >= 100; round += 1) {
+        const start = performance.now();
+        assert.equal(blockOf(body), undefined, name);
+        ms = Math.min(ms, performance.now() - start);
+        if (ms > 2000) break; // Quadratic, not busy.
+      }
       assert.ok(ms < 100, `${name}, ${body.length} chars: ${ms.toFixed(1)} ms`);
     }
   }

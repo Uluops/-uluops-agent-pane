@@ -119,8 +119,14 @@ function bestOf3(n: number): number {
 }
 
 test('an agent of N distinct message ids costs about N, not N squared (642a7df1)', () => {
-  const small = bestOf3(2000);
-  const large = bestOf3(16_000);
+  let small = bestOf3(2000);
+  let large = bestOf3(16_000);
+  // A busy machine slows one side and not the other. Measured again, linear code comes in under the bound; quadratic
+  // code never does (ship run #73: 9 of 12 runs red with six suites at once).
+  for (let round = 0; round < 8 && large / small >= 24; round += 1) {
+    small = bestOf3(2000);
+    large = bestOf3(16_000);
+  }
   const huge = bestOf3(35_000);
   console.log(`# carry scaling: 2k ${small.toFixed(1)} ms, 16k ${large.toFixed(1)} ms (x${(large / small).toFixed(1)}), 35k ${huge.toFixed(1)} ms`);
   assert.ok(large / small < 24, `16k/2k = ${(large / small).toFixed(1)}; linear is 8, quadratic 64`);

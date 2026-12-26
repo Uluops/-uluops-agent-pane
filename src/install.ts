@@ -575,7 +575,7 @@ export function withOurs(settings: Json, command: string): Json {
 
 export type SettingsRead =
   | { readonly ok: true; readonly path: string; readonly value: Json; readonly text: string | undefined; readonly mode: number | undefined }
-  | { readonly ok: false; readonly reason: 'unparseable' | 'empty' | 'not_object' | 'unreadable' | 'dangling_link' };
+  | { readonly ok: false; readonly reason: 'unparseable' | 'not_utf8' | 'empty' | 'not_object' | 'unreadable' | 'dangling_link' };
 
 export function settingsPath(env: NodeJS.ProcessEnv, home: string): string {
   return join(env['CLAUDE_CONFIG_DIR'] || join(home, '.claude'), 'settings.json');
@@ -594,15 +594,22 @@ export function readSettings(path: string, afterRead?: () => void): SettingsRead
     if (opened.refusal === 'missing') return { ok: true, path: target, value: {}, text: undefined, mode: undefined };
     return { ok: false, reason: 'unreadable' };
   }
-  let text: string;
+  let bytes: Buffer;
   try {
-    text = readFileSync(opened.fd, 'utf8');
+    bytes = readFileSync(opened.fd);
   } catch {
     return { ok: false, reason: 'unreadable' };
   } finally {
     closeQuietly(opened.fd);
   }
   afterRead?.();
+  // Strict: decoded loosely, a byte that isn't UTF-8 becomes `�`, and the write back would keep that (ship run #73).
+  let text: string;
+  try {
+    text = STRICT.decode(bytes);
+  } catch {
+    return { ok: false, reason: 'not_utf8' };
+  }
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -612,6 +619,9 @@ export function readSettings(path: string, afterRead?: () => void): SettingsRead
   if (!isObject(value)) return { ok: false, reason: 'not_object' };
   return { ok: true, path: target, value, text, mode: mode(opened.stat) };
 }
+
+/** UTF-8 or a throw; a byte order mark is kept, as `readFileSync` keeps it. */
+const STRICT = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** Claude Code's own layout: two spaces, a closing newline. */
 export function serialize(value: Json): string {
@@ -697,12 +707,12 @@ export function survives(text: string): boolean {
   return true;
 }
 
-/** The file's bytes now, undefined when it is absent; `null` when it can't be read as a regular file. */
+/** The file's text now, undefined when it is absent; `null` when it can't be read as a regular file of UTF-8. */
 function currentText(path: string): string | undefined | null {
   const opened = safeOpen(path);
   if (!opened.ok) return opened.refusal === 'missing' ? undefined : null;
   try {
-    return readFileSync(opened.fd, 'utf8');
+    return STRICT.decode(readFileSync(opened.fd));
   } catch {
     return null;
   } finally {
