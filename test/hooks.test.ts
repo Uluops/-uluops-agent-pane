@@ -1005,10 +1005,11 @@ test('the fence is the work tree holding cwd: not every git root below it (2026-
   const home = join(root, 'home');
   const g = globalInstall(join(home, '.nvm')); // nvm is itself a git clone.
   nvmClone(join(home, '.nvm'));
-  const refusal = (cwd: string) => {
+  const refusal = (cwd: string | undefined) => {
     const p = provenance(g.node, g.pkg, cwd);
     return p.ok ? 'ok' : p.refusal;
   };
+  assert.equal(refusal(undefined), 'cwd_gone', 'a deleted folder: the fence cannot be checked, so it holds (ship run #58)');
   assert.equal(refusal(home), 'ok', 'from ~, the nvm clone below is not the work tree');
   assert.equal(refusal(join(home, '.nvm')), 'cwd_work_tree');
   mkdirSync(join(home, '.nvm', 'deep', 'er'), { recursive: true });

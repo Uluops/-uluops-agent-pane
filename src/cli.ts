@@ -4,7 +4,7 @@
 // permission prompt, loads the spool and nothing else.
 import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const USAGE = `Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
@@ -24,7 +24,7 @@ const USAGE = `Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
        agent-pane init theme <name>
                               write a starter theme for the agent <name> into ~/.uluops/panes/
        agent-pane validate <file>
-                              check a theme; in a folder follow reads, name what it overrides
+                              check a theme; in a themes folder, name what it overrides
                               exits 0 when it loads, 2 when it doesn't
        agent-pane preview <file>
                               print one frame of a sample run drawn with the theme
@@ -197,7 +197,7 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     clearPanes(homedir(), fault);
     return say(uninstallSaid(change === 'written', removed, fault.code, Boolean(process.env['CLAUDE_CONFIG_DIR'])));
   }
-  const done = run.installHooks({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: process.cwd(), settings: path });
+  const done = run.installHooks({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: (await import('./sessions.js')).workingFolder(), settings: path });
   if (!done.ok) {
     process.stderr.write(`agent-pane: ${done.text}\n`);
     return 2;
@@ -227,7 +227,7 @@ async function follow(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: follow draws to a terminal; stdin and stdout must both be one\n');
     return 2;
   }
-  const [{ bind, bindingNotices, REFUSAL_TEXT }, { configDirGone, resolveRoots }, { Follower }, spool, { Pipeline }] = await Promise.all([
+  const [{ bind, bindingNotices, REFUSAL_TEXT }, { configDirGone, resolveRoots, workingFolder }, { Follower }, spool, { Pipeline }] = await Promise.all([
     import('./binding.js'),
     import('./sessions.js'),
     import('./tty.js'),
@@ -240,7 +240,7 @@ async function follow(args: readonly string[]): Promise<number> {
   const engineVouched = vouch ? (await import('./ancestry.js')).startedBySession() : false;
   const result = bind({
     roots: resolveRoots(process.env, homedir()),
-    cwd: process.cwd(),
+    cwd: workingFolder(),
     session: given.get('--session'),
     engineSession,
     engineVouched,
@@ -279,7 +279,7 @@ async function follow(args: readonly string[]): Promise<number> {
 /** What a view draws with, shared by `follow` and the dashboard (§3 Theme): themes load once, here (§8.4.2), the
  *  person's own, which must be theirs, then the package's; the colour depth; hook state; the spawn versions. */
 async function looks(panes: string, plain: boolean): Promise<import('./tty.js').FollowOptions> {
-  const [{ realpathOrSelf }, { depthOf }, { watchHooks }, themes, versions] = await Promise.all([
+  const [{ realpathOrSelf, workingFolder }, { depthOf }, { watchHooks }, themes, versions] = await Promise.all([
     import('./sessions.js'),
     import('./style.js'),
     import('./install.js'),
@@ -288,7 +288,7 @@ async function looks(panes: string, plain: boolean): Promise<import('./tty.js').
   ]);
   const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
   const { hookOffer: offerFor } = await import('./install_run.js');
-  const hookOffer = offerFor({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: process.cwd(), settings: (await import('./install.js')).settingsPath(process.env, homedir()) });
+  const hookOffer = offerFor({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: workingFolder(), settings: (await import('./install.js')).settingsPath(process.env, homedir()) });
   const shipped = themes.loadThemes(realpathOrSelf(SHIPPED_THEMES), { source: 'shipped' });
   return {
     ...(plain ? { plain: true } : {}),
@@ -399,7 +399,7 @@ async function sessions(args: readonly string[]): Promise<number> {
     process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once; a value can't start with --\n");
     return 2;
   }
-  const [{ byActivity, configDirGone, folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN }, { panesRoot, spoolPaths }] = await Promise.all([import('./sessions.js'), import('./spool.js')]);
+  const [{ byActivity, configDirGone, folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN, workingFolder }, { panesRoot, spoolPaths }] = await Promise.all([import('./sessions.js'), import('./spool.js')]);
   const since = given.get('--since');
   const sinceMs = since === undefined ? undefined : parseSince(since);
   if (since !== undefined && sinceMs === undefined) {
@@ -412,7 +412,12 @@ async function sessions(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: --folder takes a path; . is this folder\n');
     return 2;
   }
-  const slug = folder === undefined ? undefined : folderSlug(folder, process.cwd());
+  const here = workingFolder();
+  if (folder !== undefined && here === undefined && !isAbsolute(folder)) {
+    process.stderr.write('agent-pane: the folder you are running this from has been deleted, so --folder needs a full path\n');
+    return 2;
+  }
+  const slug = folder === undefined ? undefined : folderSlug(folder, here ?? '/');
   const nowMs = Date.now();
   const faults: import('./sessions.js').ReadFault[] = [];
   const panes = panesRoot(homedir());

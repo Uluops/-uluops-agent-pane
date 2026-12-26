@@ -202,6 +202,17 @@ interface Answer {
   readonly call: string | null;
 }
 
+/** How far apart the two spools' copies of one question may be. Ten times the slowest hook start measured, 101 ms
+ *  (PROBE-RESULTS §19, T-4, T-5): the plugin records in process, the hook once its `node` is up. */
+export const ASK_TWIN_MS = 1000;
+
+/** One question: the time it stands under, each spool's own time for it, and the spools read since the last restart. */
+interface Ask {
+  readonly t: number;
+  readonly at: Map<number, number>;
+  readonly read: Set<number>;
+}
+
 export class Ingest {
   private readonly agents = new Map<string, Agent>();
   private readonly folder: string;
@@ -257,6 +268,9 @@ export class Ingest {
   private readonly tasks = new Map<string, number>();
   /** The last typed prompt's time (DB-102, DB-110). */
   private promptAt: number | null = null;
+
+  /** Each question the spools recorded, by asker, tool and second, so one that both recorded is one prompt. */
+  private readonly asks = new Map<string, Ask[]>();
 
   /** The spools for this session (U17): the settings hooks' and the in-session pane's (R3-5, D317), each read
    *  with the same line checks (D318). Empty, nothing is read: no hooks, or a test. */
@@ -406,6 +420,7 @@ export class Ingest {
       this.mainTools = new Map();
       this.agentPrompts.clear();
       this.mainEnded = null;
+      for (const asks of this.asks.values()) for (const ask of asks) ask.read.clear(); // The same lines are about to come again.
       this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : new Tail(spool.path, { rewrites: true })));
       this.spools.forEach((spool, k) => {
         if (reads[k]?.restarted === true) return;
@@ -422,7 +437,7 @@ export class Ingest {
       this.noteRefusal(spool.path, read.refusal);
       this.seeFile(read.mtimeMs); // The spool from U17 (D111): no hook line is later than its file.
       if (read.skipped > 0) this.skippedLines.set(SPOOL_SKIPS, (this.skippedLines.get(SPOOL_SKIPS) ?? 0) + read.skipped);
-      for (const text of read.lines) this.takeSpoolLine(text, records);
+      for (const text of read.lines) this.takeSpoolLine(text, k, records);
     });
     this.caughtUp ||= !more;
     return { records, more, bytes: budget - left };
@@ -817,7 +832,7 @@ export class Ingest {
    * session's id. Ids are checked here, not only at the spool (§5.3). Anything else is skipped and
    * counted: a `BLOCKED` may be lost with it.
    */
-  private takeSpoolLine(text: string, records: SourceRecord[]): void {
+  private takeSpoolLine(text: string, spool: number, records: SourceRecord[]): void {
     const line = parse(text);
     const payload = line?.['payload'];
     const event = line?.['event'];
@@ -837,17 +852,55 @@ export class Ingest {
       return;
     }
     this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
-    if (event === 'PermissionRequest' && payload['agent_id'] === undefined) {
-      this.mainBlocks.push(t * 1000);
-      if (typeof payload['tool_name'] === 'string') this.mainTools.set(t * 1000, payload['tool_name']);
-    }
-    if (event === 'PermissionRequest' && typeof payload['agent_id'] === 'string') {
-      const times = this.agentPrompts.get(payload['agent_id']) ?? [];
-      times.push(t * 1000);
-      this.agentPrompts.set(payload['agent_id'], times);
+    if (event === 'PermissionRequest') {
+      const who = typeof payload['agent_id'] === 'string' ? payload['agent_id'] : null;
+      const tool = typeof payload['tool_name'] === 'string' ? payload['tool_name'] : null;
+      const asked = this.askedAt(spool, who, tool, t * 1000);
+      if (asked === null) return;
+      if (who === null) {
+        this.mainBlocks.push(asked);
+        if (tool !== null) this.mainTools.set(asked, tool);
+      } else {
+        const times = this.agentPrompts.get(who) ?? [];
+        times.push(asked);
+        this.agentPrompts.set(who, times);
+      }
+      records.push({ event, t_recv: asked / 1000, payload });
+      return;
     }
     if (event === 'SessionEnd') this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
     records.push({ event, t_recv: t, payload });
+  }
+
+  /**
+   * The time a recorded prompt stands under, or null when the other spool's copy of it is already taken. With the
+   * hooks and the plugin both installed each question is recorded in both, a few milliseconds apart; read as two
+   * prompts, a Yes closed one and `BLOCKED` stood on the other for as long as the approved command ran (ship run
+   * #58). Two lines are one question when they come from different spools, name the same asker and tool, and are at
+   * most `ASK_TWIN_MS` apart, the nearest first. Two lines of one spool are always two.
+   *
+   * The pairing outlives a restart: the plugin rewrites its file at every prompt and answer, and a question that
+   * took the other copy's time on the second reading would be a second block to `fold`, which knows it by its time.
+   */
+  private askedAt(spool: number, who: string | null, tool: string | null, t: number): number | null {
+    const slot = Math.floor(t / ASK_TWIN_MS);
+    const key = (n: number) => JSON.stringify([who, tool, n]);
+    const near = [slot - 1, slot, slot + 1].flatMap((n) => this.asks.get(key(n)) ?? []);
+    let ask = near.find((a) => a.at.get(spool) === t && !a.read.has(spool));
+    if (ask === undefined) {
+      for (const a of near) {
+        const apart = Math.abs(a.t - t);
+        if (!a.at.has(spool) && apart <= ASK_TWIN_MS && (ask === undefined || apart < Math.abs(ask.t - t))) ask = a;
+      }
+    }
+    if (ask === undefined) {
+      ask = { t, at: new Map(), read: new Set() };
+      this.asks.set(key(slot), [...(this.asks.get(key(slot)) ?? []), ask]);
+    }
+    const first = ask.read.size === 0;
+    ask.at.set(spool, t);
+    ask.read.add(spool);
+    return first ? ask.t : null;
   }
 
   private sendLateStart(agent: Agent, records: SourceRecord[]): void {

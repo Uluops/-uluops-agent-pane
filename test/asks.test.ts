@@ -14,7 +14,7 @@ import { BLOCKED_HOLD_MS, Discovery } from '../src/dashboard_rows.js';
 import { blockState, derive } from '../src/derive.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';
 import { mainBlock } from '../src/derive.js';
-import { Ingest } from '../src/ingest.js';
+import { ASK_TWIN_MS, Ingest } from '../src/ingest.js';
 import { EMPTY_CARRY, normalize, type PaneEvent } from '../src/normalize.js';
 import { ensureDataRoot, SPOOL_FILE, SPOOL_R3_FILE, spoolPaths, spoolRecord } from '../src/spool.js';
 
@@ -152,17 +152,68 @@ test('a call-started line in the main transcript closes the prompt it answers; e
 
 test('R3 rewriting its file whole (a new inode) restarts every spool: the settings hook\'s lines are read again, not lost', () => {
   const s = session();
-  appendFileSync(s.hooks, s.line(T0 + 100));
-  writeFileSync(s.r3, s.line(T0 + 200));
+  // Far enough apart to be three questions, not one recorded twice.
+  appendFileSync(s.hooks, s.line(T0 + 1000));
+  writeFileSync(s.r3, s.line(T0 + 5000));
   const ingest = new Ingest(s.binding, spoolPaths(s.panes, SID));
   ingest.poll();
-  assert.deepEqual(ingest.mainThread.blocks, [T0 + 100, T0 + 200]);
+  assert.deepEqual(ingest.mainThread.blocks, [T0 + 1000, T0 + 5000]);
   // R3's whole-file write, as a new file put in place.
   const next = join(s.dir, 'next.jsonl');
-  writeFileSync(next, s.line(T0 + 200) + s.line(T0 + 300));
+  writeFileSync(next, s.line(T0 + 5000) + s.line(T0 + 9000));
   renameSync(next, s.r3);
   ingest.poll();
-  assert.deepEqual([...ingest.mainThread.blocks].sort(), [T0 + 100, T0 + 200, T0 + 300]);
+  assert.deepEqual([...ingest.mainThread.blocks].sort(), [T0 + 1000, T0 + 5000, T0 + 9000]);
+});
+
+const asksOf = (ingest: Ingest) => ingest.poll().records.filter((r) => 'event' in r && r.event === 'PermissionRequest').map((r) => Math.round((r as { t_recv: number }).t_recv * 1000));
+
+test('ship run #58: with the hooks and the plugin both installed, a question both record is one prompt, so a Yes clears BLOCKED', () => {
+  const s = session();
+  appendFileSync(s.hooks, s.line(T0 + 108));
+  writeFileSync(s.r3, s.line(T0 + 100));
+  const ingest = new Ingest(s.binding, spoolPaths(s.panes, SID));
+  assert.deepEqual(asksOf(ingest), [T0 + 108]);
+  assert.deepEqual(ingest.mainThread.blocks, [T0 + 108]);
+  appendFileSync(s.binding.transcript, `${JSON.stringify({ type: 'call-started', sessionId: SID, timestamp: new Date(T0 + 5_000).toISOString(), toolUseId: 'toolu_1', name: 'Bash', input: {} })}\n`);
+  ingest.poll();
+  // Control, the code before: the start closed one copy and the other stood until the approved command returned.
+  assert.equal(mainBlock(ingest.mainThread), null);
+});
+
+test('ship run #58: what is not one question recorded twice stays two', () => {
+  const both = (hooks: string, r3: string) => {
+    const s = session();
+    writeFileSync(s.hooks, hooks);
+    writeFileSync(s.r3, r3);
+    return asksOf(new Ingest(s.binding, spoolPaths(s.panes, SID))).length;
+  };
+  const s = session();
+  const write = (t: number) => spoolRecord({ hook_event_name: 'PermissionRequest', session_id: SID, tool_name: 'Write' }, t) as string;
+  assert.equal(both(s.line(T0) + s.line(T0 + 5), ''), 2, 'two lines of one spool');
+  assert.equal(both(s.line(T0) + s.line(T0), ''), 2, 'even at one instant');
+  assert.equal(both(s.line(T0) + s.line(T0 + 5), s.line(T0 + 1) + s.line(T0 + 6)), 2, 'two questions, each recorded twice');
+  assert.equal(both(s.line(T0), s.line(T0 + ASK_TWIN_MS)), 1, 'at the limit');
+  assert.equal(both(s.line(T0), s.line(T0 + ASK_TWIN_MS + 1)), 2, 'past it');
+  assert.equal(both(s.line(T0), write(T0 + 5)), 2, 'another tool');
+  assert.equal(both(s.line(T0, AGENT), s.line(T0 + 5)), 2, 'another asker');
+});
+
+test('ship run #58: a question keeps the time it was first read under when the plugin rewrites its file, so a subagent never holds it twice', () => {
+  const s = session();
+  writeFileSync(s.r3, s.line(T0 + 100, AGENT));
+  const ingest = new Ingest(s.binding, spoolPaths(s.panes, SID));
+  assert.deepEqual(asksOf(ingest), [T0 + 100], 'the plugin\'s copy, read first');
+  appendFileSync(s.hooks, s.line(T0 + 108, AGENT));
+  assert.deepEqual(asksOf(ingest), [], 'the hook\'s copy adds nothing');
+  const next = join(s.dir, 'next.jsonl');
+  writeFileSync(next, s.line(T0 + 100, AGENT) + s.line(T0 + 9000, AGENT));
+  renameSync(next, s.r3);
+  assert.deepEqual(asksOf(ingest).sort(), [T0 + 100, T0 + 9000], 'read again, under the same time');
+  // Answered: the plugin leaves it out of its file, and the hook's copy still holds it.
+  writeFileSync(next, s.line(T0 + 9000, AGENT));
+  renameSync(next, s.r3);
+  assert.deepEqual(asksOf(ingest).sort(), [T0 + 100, T0 + 9000]);
 });
 
 test('the dashboard finds a plugin-only session\'s ⏸; a SessionEnd ends the prompts of its own spool only (run #48, A3/B14)', () => {

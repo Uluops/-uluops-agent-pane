@@ -106,9 +106,9 @@ test('a folder that cannot be listed is said once; the file is still checked, an
   chmodSync(user, 0o300);
   try {
     const report = checkTheme(join(user, 'scout.theme.json'), folders);
-    assert.deepEqual(report.lines, ['scout.theme.json: valid, but not loaded', own('scout'), "in your themes folder, which can't be read, so follow loads nothing from it"]);
+    assert.deepEqual(report.lines, ['scout.theme.json: valid, but not loaded', own('scout'), "in your themes folder, which can't be read, so nothing loads from it"]);
     assert.equal(report.loads, false, 'follow loads nothing from it, so neither does validate (D172)');
-    assert.equal(report.reason, "scout.theme.json: in your themes folder, which can't be read, so follow loads nothing from it");
+    assert.equal(report.reason, "scout.theme.json: in your themes folder, which can't be read, so nothing loads from it");
     const bad = checkTheme(join(user, 'bad.theme.json'), folders);
     assert.equal(bad.lines[0], 'bad.theme.json: does not load (schema)', 'the file is still checked');
     assert.equal(bad.reason, 'bad.theme.json: does not load (schema)', 'its own fault comes first');

@@ -5230,8 +5230,8 @@ function count(value: number): string {
     file: INGEST,
     name: `a hook line is no source time`,
     from: `    this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
-    if (event === 'PermissionRequest' && payload['agent_id'] === undefined)`,
-    to: `    if (event === 'PermissionRequest' && payload['agent_id'] === undefined)`,
+    if (event === 'PermissionRequest') {`,
+    to: `    if (event === 'PermissionRequest') {`,
   },
   {
     file: INGEST,
@@ -5359,7 +5359,7 @@ function count(value: number): string {
   { file: DERIVE, name: `starts in arrival order (DB-138)`, from: `const begun = [...starts].sort((a, b) => a.t - b.t);`, to: `const begun = [...starts];` },
   { file: INGEST, name: `a start line is not read (DB-138)`, from: ` || text.includes('"type":"call-started"');`, to: `;` },
   { file: INGEST, name: `a restarted transcript keeps its starts (DB-138)`, from: `    this.mainStarts = [];\n`, to: `` },
-  { file: INGEST, name: `a prompt's tool is not kept (DB-138)`, from: `if (typeof payload['tool_name'] === 'string') this.mainTools.set(t * 1000, payload['tool_name']);`, to: `` },
+  { file: INGEST, name: `a prompt's tool is not kept (DB-138)`, from: `if (tool !== null) this.mainTools.set(asked, tool);`, to: `` },
   // D299: the pairing slack.
   { file: DERIVE, name: `no pairing slack (43c81c5f)`, from: `(p) => p <= t + PAIRING_SLACK_MS)`, to: `(p) => p <= t)` },
   { file: DERIVE, name: `any later prompt accounts for an answer (43c81c5f)`, from: `(p) => p <= t + PAIRING_SLACK_MS)`, to: `() => true)` },
@@ -5409,9 +5409,9 @@ function count(value: number): string {
   { file: INGEST, name: `the interrupt marker is never kept`, from: `    if (interrupted(blocks)) this.mainInterrupts.push(t);
 `, to: `` },
   { file: INGEST, name: `the interrupt marker never passes the filter`, from: ` || text.includes('[Request interrupted')`, to: `` },
-  { file: INGEST, name: `a subagent prompt blocks the main thread`, from: `if (event === 'PermissionRequest' && payload['agent_id'] === undefined) {
-      this.mainBlocks.push`, to: `if (event === 'PermissionRequest') {
-      this.mainBlocks.push` },
+  { file: INGEST, name: `a subagent prompt blocks the main thread`, from: `if (who === null) {
+        this.mainBlocks.push`, to: `if (true) {
+        this.mainBlocks.push` },
   { file: INGEST, name: `the session end leaves the main prompt`, from: `    if (event === 'SessionEnd') this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
 `, to: `` },
   { file: INGEST, name: `a restarted main transcript keeps its answers`, from: `    if (main.restarted) this.resetMain();
@@ -5647,10 +5647,10 @@ function count(value: number): string {
   { file: CHECK, name: `a folder is matched by its spelling`, from: `same(here, idOf(folders.user)) ? 'user'`, to: `dirname(path) === folders.user ? 'user'` },
   { file: CHECK, name: `a file goes by the name given`, from: `const listed = listedName(folder, raw, path);`, to: `const listed = raw;` },
   { file: CHECK, name: `the listed name is never looked for`, from: `return names.find((entry) => same(idOf(join(folder, entry)), self)) ?? raw;`, to: `return raw;` },
-  { file: CHECK, name: `a file in an unlistable folder loads`, from: `so follow loads nothing from it\`;
+  { file: CHECK, name: `a file in an unlistable folder loads`, from: `so nothing loads from it\`;
     keptOut();
     lines.push(line);
-    return { loads: false,`, to: `so follow loads nothing from it\`;
+    return { loads: false,`, to: `so nothing loads from it\`;
     keptOut();
     lines.push(line);
     return { loads,` },
@@ -5885,13 +5885,13 @@ function count(value: number): string {
   {
     file: TABLE,
     name: `a delimiter of another count makes a table`,
-    from: `if (marks === undefined || marks.length !== head.length) return undefined;`,
-    to: `if (marks === undefined) return undefined;`,
+    from: ` || marks.length !== head.length || `,
+    to: ` || `,
   },
   {
     file: TABLE,
     name: `a cell with nowhere to go is dropped`,
-    from: `if (row.length > head.length) return undefined;`,
+    from: `row.length <= head.length && `,
     to: ``,
   },
   {
@@ -5903,14 +5903,14 @@ function count(value: number): string {
   {
     file: TABLE,
     name: `one column is a table`,
-    from: `const DELIMITER = /^\\s*\\|?\\s*:?-+:?\\s*(?:\\|\\s*:?-+:?\\s*)+\\|?\\s*$/;`,
-    to: `const DELIMITER = /^\\s*\\|?\\s*:?-+:?\\s*(?:\\|\\s*:?-+:?\\s*)*\\|?\\s*$/;`,
+    from: `marks.length < 2 || `,
+    to: ``,
   },
   {
     file: TABLE,
     name: `a table inside a fence is laid out`,
-    from: `const found = fenced ? undefined : tableAt(lines, at);`,
-    to: `const found = tableAt(lines, at);`,
+    from: `const found = fenced || at < asWritten ? undefined`,
+    to: `const found = at < asWritten ? undefined`,
   },
   {
     file: TABLE,
@@ -8063,9 +8063,9 @@ function count(value: number): string {
   { file: INGEST, name: `DA-2: a restarted main transcript keeps its end`, from: `    this.transcriptEnded = null;\n`, to: `` },
   { file: INGEST, name: `DA-2: a restarted main transcript keeps a pending end`, from: `    this.endsPending = 0;\n    this.latestTitle`, to: `    this.latestTitle` },
   { file: INGEST, name: `DA-2: a spool restart drops the transcript end`, from: `      this.mainEnded = null;
-      this.spools =`, to: `      this.mainEnded = null;
+      for (const asks`, to: `      this.mainEnded = null;
       this.transcriptEnded = null;
-      this.spools =` },
+      for (const asks` },
   { file: INGEST, name: `DA-2: the main thread's end ignores the transcript`, from: `const ended = spool === null ? transcript : transcript === null ? spool : Math.max(spool, transcript);`, to: `const ended = spool;` },
   { file: INGEST, name: `DA-2: the earlier of the two ends stands`, from: `transcript === null ? spool : Math.max(spool, transcript);`, to: `transcript === null ? spool : Math.min(spool, transcript);` },
   { file: DERIVE, name: `DA-2: a main spool prompt is no activity (DB-39)`, from: `return prompt === null ? active : active === null ? prompt : Math.max(prompt, active);`, to: `return active;` },
@@ -8300,8 +8300,8 @@ function count(value: number): string {
   { file: DASH, name: `DA-5: no last known counts`, from: `const known = row.caughtUp || row.last === undefined ? null : { running: row.last.running, finished: row.last.finished };`, to: `const known = null;` },
   { file: DASH, name: `DA-5: the list's key passes keys through`, from: `    if (this.key) {\n      this.key = false;\n      return;\n    }`, to: `    if (this.key) this.key = false;` },
   { file: TTY, name: `DA-5: closable without the agent`, from: `return key === true || (selected !== undefined && selected !== null && this.pipeline.facts.instances.has(selected));`, to: `return key === true || (selected !== undefined && selected !== null);` },
-  { file: VIEW_LINE, name: `DA-5: elsewhere is a notice`, from: "  if (view.elsewhere !== undefined && view.elsewhere > 0) parts.push(`⚠ ${view.elsewhere} elsewhere`);\n  const notes = [...view.notices].sort(", to: "  const notes = [...view.notices, ...(view.elsewhere !== undefined && view.elsewhere > 0 ? [{ kind: 'session', text: `${view.elsewhere} elsewhere` }] : [])].sort(" },
-  { file: VIEW_LINE, name: `DA-5: elsewhere is dropped from the view line`, from: "  if (view.elsewhere !== undefined && view.elsewhere > 0) parts.push(`⚠ ${view.elsewhere} elsewhere`);\n", to: "" },
+  { file: VIEW_LINE, name: `DA-5: elsewhere is a notice`, from: "  if (view.elsewhere !== undefined && view.elsewhere > 0) parts.push(`⚠ ${view.elsewhere} asking elsewhere`);\n  const notes = [...view.notices].sort(", to: "  const notes = [...view.notices, ...(view.elsewhere !== undefined && view.elsewhere > 0 ? [{ kind: 'session', text: `${view.elsewhere} elsewhere` }] : [])].sort(" },
+  { file: VIEW_LINE, name: `DA-5: elsewhere is dropped from the view line`, from: "  if (view.elsewhere !== undefined && view.elsewhere > 0) parts.push(`⚠ ${view.elsewhere} asking elsewhere`);\n", to: "" },
   { file: VIEW_LINE, name: `DA-5: a title keeps its tail`, from: `fit(title, budget)`, to: `fitTail(title, budget)` },
   { file: FRAME, name: `DA-5: the view line ignores the last known counts`, from: `const counts = status.replaying && status.known !== undefined && status.known !== null ? status.known : agentCounts(facts);`, to: `const counts = agentCounts(facts);` },
   { file: FRAME, name: `DA-5: Status.elsewhere is dropped`, from: `      elsewhere: status.elsewhere ?? 0,\n`, to: `` },
@@ -8374,7 +8374,7 @@ function count(value: number): string {
   { file: SPOOL, name: `run #77: removeSpool notes nothing`, from: `  } catch (error) {\n    noteFault(fault, error);\n    return false;`, to: `  } catch (error) {\n    return false;` },
   { file: SPOOL, name: `run #77: the throw stops the sweep at once`, from: `function noteFault(fault: SweepFault | undefined, error: unknown): void {\n  if (fault === undefined || fault.code !== null) return;`, to: `function noteFault(fault: SweepFault | undefined, error: unknown): void {\n  if (fault === undefined || fault.code !== null) return;\n  if (!['ENOENT', 'ENOTEMPTY'].includes(String((error as { code?: unknown }).code))) throw error;` },
   // Review run #76, Alex's ruling: a reader keeps the folders of the sessions it reads fresh.
-  { file: SPOOL, name: `run #76: retention keeps nothing fresh`, from: `  keepFresh(panes, keep, nowMs);\n`, to: `` },
+  { file: SPOOL, name: `run #76: retention keeps nothing fresh`, from: `  keepFresh(panes, keep, nowMs, fault);\n`, to: `` },
   { file: SPOOL, name: `run #76: keepFresh sets the spool file`, from: `      if (lstatSync(dir).isDirectory()) lutimesSync(dir, at, at);`, to: `      if (lstatSync(dir).isDirectory()) lutimesSync(join(dir, SPOOL_FILE), at, at);` },
   { file: DASH, name: `run #76: a failed sweep is not recorded`, from: `      this.sweepFault = errorCode(error);\n`, to: `` },
   { file: DASH, name: `run #76: a good sweep keeps the failure`, from: `      sweep(now, keep);\n      this.sweepFault = null;\n`, to: `      sweep(now, keep);\n` },
@@ -8529,7 +8529,7 @@ function count(value: number): string {
   { file: ASKS, name: `run #48 P6: answered asks stay in the spool`, from: `for (const a of list) if (a.cleared === null) ask(who, a);`, to: `for (const a of list) ask(who, a);` },
   { file: ASKS, name: `run #48: the main thread's asks never end`, from: `  const list = who === null ? asks.main : listOf(asks, who);`, to: `  const list = who === null ? undefined : listOf(asks, who);` },
   { file: ASKS, name: `run #48: an answer in the ask's millisecond is not moved on`, from: `t_ms: Math.max(ask.cleared, ask.t + 1)`, to: `t_ms: ask.cleared` },
-  { file: TAIL, name: `run #48 F4: the rewrite witness is never checked`, from: ` || this.rewritten(fd);`, to: `;` },
+  { file: TAIL, name: `run #48 F4: the rewrite witness is never checked`, from: ` || rewritten;`, to: `;` },
   { file: TAIL, name: `run #48 F4: the rewrite witness is never kept`, from: `      if (this.options.rewrites === true) this.witness = this.before(fd);\n`, to: `` },
   { file: INGEST, name: `run #48 F4: the follower reads its spools as append-only`, from: `.map((path) => new Tail(path, { rewrites: true }));`, to: `.map((path) => new Tail(path));` },
   { file: SPOOL, name: `run #48 F2: a reader's start makes no data root`, from: `  // one and never makes a folder itself (R3-5, run #48 F2). Housekeeping like the rest: its failure stops nothing.\n  ensureDataRoot(panes);\n`, to: `  // one and never makes a folder itself (R3-5, run #48 F2). Housekeeping like the rest: its failure stops nothing.\n` },
@@ -8678,4 +8678,20 @@ function count(value: number): string {
   { file: COMMAND, name: `PC-8: uninstall names the wrong settings.json`, from: `const settings = \`\${configDir ? '$CLAUDE_CONFIG_DIR' : '~/.claude'}/settings.json\`;`, to: `const settings = '~/.claude/settings.json';` },
   { file: VIEW, name: `PC-8: the empty list hides why`, from: `if (empty.configGone === true) return`, to: `if (false) return` },
   { file: DASH, name: `PC-8: the dashboard never asks for the folder`, from: `configGone: this.options.configGone?.() ?? false`, to: `configGone: false` },
+  // Ship run #58: one question in both spools, reads that throw, a freeze, a deleted folder.
+  { file: INGEST, name: `#58: both spools' copies are two prompts`, from: `if (!a.at.has(spool) && apart <= ASK_TWIN_MS`, to: `if (false && apart <= ASK_TWIN_MS` },
+  { file: INGEST, name: `#58: one spool's two prompts are one`, from: `if (!a.at.has(spool) && apart`, to: `if (apart` },
+  { file: INGEST, name: `#58: any two copies are one, however far apart`, from: `apart <= ASK_TWIN_MS && `, to: `` },
+  { file: INGEST, name: `#58: a restart forgets which copy stood`, from: `for (const ask of asks) ask.read.clear();`, to: `asks.length = 0;` },
+  { file: INGEST, name: `#58: a restart reads every prompt as taken`, from: `for (const ask of asks) ask.read.clear();`, to: `void asks;` },
+  { file: INGEST, name: `#58: another tool's prompt is a copy`, from: `JSON.stringify([who, tool, n])`, to: `JSON.stringify([who, n])` },
+  { file: INGEST, name: `#58: another agent's prompt is a copy`, from: `JSON.stringify([who, tool, n])`, to: `JSON.stringify([tool, n])` },
+  { file: TAIL, name: `#58: a witness that can't be read before the lines throws`, from: `        return { lines, skipped, bytes, more: false, restarted: false, mtimeMs: stat.mtimeMs, refusal: 'unreadable' };`, to: `        throw new Error('unreadable');` },
+  { file: SPOOL, name: `#58: a session not kept fresh is not said`, from: `      // (ship run #58). Gone is no fault.\n      noteFault(fault, error);`, to: `      void error;` },
+  { file: SESSIONS, name: `#58: a deleted folder throws`, from: `  try {\n    return process.cwd();\n  } catch {\n    return undefined;\n  }`, to: `  return process.cwd();` },
+  { file: BINDING, name: `#58: a deleted folder guesses`, from: `if (cwd === undefined) return refuse('cwd_gone');`, to: `if (cwd === undefined) return refuse('no_session');` },
+  { file: INSTALL, name: `#58: hooks install skips the work-tree fence in a deleted folder`, from: `if (cwd === undefined) return refuse('cwd_gone');\n  const tree = workTreeOf(cwd);`, to: `const tree = cwd === undefined ? undefined : workTreeOf(cwd);` },
+  { file: TABLE, name: `#58: each line of a refused table is tried as a start`, from: `if (found !== undefined) asWritten = found.end;`, to: `` },
+  { file: TABLE, name: `#58: a table of any size is laid out`, from: ` && (rows.length + 2) * head.length <= MAX_CELLS`, to: `` },
+  { file: TABLE, name: `#58: a table of any width is laid out`, from: `let fits = head.length <= MAX_COLUMNS;`, to: `let fits = true;` },
 ];

@@ -70,7 +70,7 @@ export function viewLine(view: ViewState, cols: number): string {
   // while it stands. A guess notice can run past a line on its own (D147).
   if (view.mainBlocked !== undefined && view.mainBlocked !== null) parts.push(`main ⏸ BLOCKED ${view.mainBlocked}`);
   // The session you are in comes first, then the others asking. The notice after it gives way first on a narrow line.
-  if (view.elsewhere !== undefined && view.elsewhere > 0) parts.push(`⚠ ${view.elsewhere} elsewhere`);
+  if (view.elsewhere !== undefined && view.elsewhere > 0) parts.push(`⚠ ${view.elsewhere} asking elsewhere`);
   const notes = [...view.notices].sort((a, b) => noticeRank(a) - noticeRank(b));
   const faults = notes.filter((note) => note.kind === undefined || !INFO.includes(note.kind));
   const turning = faults.length > 0 ? faults : notes;

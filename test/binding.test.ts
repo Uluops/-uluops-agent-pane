@@ -253,3 +253,11 @@ test('PC-5: a folder with no session says what to do, and asks for no id a new u
   assert.match(REFUSAL_TEXT.no_session, /start one here, or run agent-pane/);
   assert.doesNotMatch(REFUSAL_TEXT.no_session, /<id>/);
 });
+
+test('ship run #58: from a deleted folder a guess is refused by name; a session named by its id still binds', () => {
+  const s = store();
+  s.touch(SLUG, A, 100);
+  assert.deepEqual(bind({ roots: s.roots, cwd: undefined }), { ok: false, refusal: 'cwd_gone' });
+  assert.match(REFUSAL_TEXT.cwd_gone, /has been deleted.*--session <id>/);
+  assert.equal(bind({ roots: s.roots, cwd: undefined, session: A }).ok, true);
+});

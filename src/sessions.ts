@@ -129,6 +129,16 @@ export function parseSince(text: string): number | undefined {
   return (Number(match[1]) + 1) * (AGE_UNIT[match[2] as string] as number);
 }
 
+/** The working folder, or undefined when it has been deleted: `process.cwd()` throws there, which ended every command
+ *  run from a removed worktree, `follow --session` too, with an internal error (ship run #58). */
+export function workingFolder(): string | undefined {
+  try {
+    return process.cwd();
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * D178. The folder name Claude Code files a session launched from `path` under. It files by the
  * launch folder's real path in the case on disk, so the path goes through `realpathSync.native`,

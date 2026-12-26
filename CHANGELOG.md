@@ -22,6 +22,8 @@ Linux, with Node 22 or later.
 - `agent-pane hooks install` and `hooks uninstall`: two optional hooks that add `⏸ BLOCKED` and the session's end.
   They are pinned to the code they were installed with, so after an upgrade `h` in the view, or `hooks install`, pins
   them again.
+- A Claude Code plugin that draws the pane beside the chat (`/agent-pane`), with `⏸` and reports and no hooks to install.
+  It installs from the repository's marketplace, not from npm.
 - `agent-pane sessions`, `init theme`, `validate` and `preview`: list sessions, start a theme of your own, check it,
   and see a sample frame drawn with it.
 - Themes for 57 UluOps agents and families, and your own from `~/.uluops/panes/`. The theme 0.3 format is a draft and

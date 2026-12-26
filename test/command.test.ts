@@ -107,7 +107,7 @@ test('DA-6: the dashboard is built with the call’s window, the sweep it is giv
 });
 
 test('DA-6, review run #76: the line on quit names the folder, the code and what was not affected', () => {
-  assert.equal(sweepFailedText('EACCES'), 'old hook records in ~/.uluops/panes/data could not be cleared (EACCES); what was shown was not affected');
+  assert.equal(sweepFailedText('EACCES'), 'hook records in ~/.uluops/panes/data could not all be kept or cleared (EACCES); what was shown was not affected');
 });
 
 test('PC-5: a Node under the floor is refused by name, and the floor is package.json\'s', () => {

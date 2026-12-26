@@ -13,8 +13,13 @@ const INDENT = '  ';
 const MIN_COLUMN = 16;
 /** A record's field names sit beside their values up to this width; past it, each over its value. */
 const NAME_BESIDE = 16;
-/** A delimiter row: a cell of hyphens per column, each optionally with a colon at either end. */
-const DELIMITER = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/;
+/** Past either of these a table prints as written. A report is any agent's text, up to 1 MiB, and is laid out on
+ *  every draw: padding rows out to thousands of columns froze the pane, `q` included (ship run #58). */
+const MAX_COLUMNS = 64;
+const MAX_CELLS = 20_000;
+/** A delimiter row's cell: hyphens, optionally with a colon at either end. Cell by cell, not one expression over the
+ *  line: that one took quadratic time on a long line of spaces (ship run #58). */
+const DELIMITER_CELL = /^:?-+:?$/;
 const FENCE = /^\s*(```|~~~)/;
 
 type Align = 'left' | 'right' | 'center';
@@ -62,23 +67,26 @@ function alignOf(mark: string): Align {
   return mark.endsWith(':') ? 'right' : 'left';
 }
 
-/** The table starting at `at`, and the line after it, or undefined. A row with more cells than the
- *  header has nowhere to put one, so the whole table prints as written; a row with fewer is padded. */
-function tableAt(lines: readonly string[], at: number): { readonly table: Table; readonly end: number } | undefined {
+/** The table starting at `at`, and the line after it, or undefined for no table. A row with more cells than the
+ *  header has nowhere to put one, so the whole table prints as written, `table` null; a row with fewer is padded.
+ *  A refused table still says where it ends, so its lines aren't each tried as a table's start (ship run #58). */
+function tableAt(lines: readonly string[], at: number): { readonly table: Table | null; readonly end: number } | undefined {
   const head = split(lines[at] as string);
   const delimiter = lines[at + 1];
-  if (head === undefined || delimiter === undefined || !DELIMITER.test(delimiter)) return undefined;
+  if (head === undefined || delimiter === undefined) return undefined;
   const marks = split(delimiter);
-  if (marks === undefined || marks.length !== head.length) return undefined;
+  if (marks === undefined || marks.length < 2 || marks.length !== head.length || !marks.every((mark) => DELIMITER_CELL.test(mark))) return undefined;
   const rows: string[][] = [];
+  let fits = head.length <= MAX_COLUMNS;
   let end = at + 2;
   // A blank line has no pipe, so it ends the table too.
   for (; end < lines.length; end += 1) {
     const row = split(lines[end] as string);
     if (row === undefined) break;
-    if (row.length > head.length) return undefined;
-    rows.push([...row, ...Array<string>(head.length - row.length).fill('')]);
+    fits &&= row.length <= head.length && (rows.length + 2) * head.length <= MAX_CELLS;
+    if (fits) rows.push([...row, ...Array<string>(head.length - row.length).fill('')]);
   }
+  if (!fits) return { table: null, end };
   return { table: { head, align: marks.map(alignOf), rows }, end };
 }
 
@@ -95,8 +103,13 @@ export function share(natural: readonly number[], room: number): number[] | unde
   const want = natural.map((width) => Math.max(1, width));
   const sum = (widths: readonly number[]) => widths.reduce((total, width) => total + width, 0);
   if (sum(want) <= room) return want;
-  let cap = Math.max(...want);
-  while (cap > 0 && sum(want.map((width) => Math.min(width, cap))) > room) cap -= 1;
+  // The widest cap that fits, by halves: a step at a time took as many passes as the widest cell has columns.
+  let cap = 0;
+  for (let over = Math.max(...want); over - cap > 1; ) {
+    const middle = Math.floor((cap + over) / 2);
+    if (sum(want.map((width) => Math.min(width, middle))) > room) over = middle;
+    else cap = middle;
+  }
   if (cap < MIN_COLUMN) return undefined;
   const widths = want.map((width) => Math.min(width, cap));
   // Fewer cells are left over than columns were capped, since one more each would overrun.
@@ -147,8 +160,10 @@ function records(table: Table, width: number): string[] {
  *  narrower than its longest word would cut a path or a code span in two, so that is a record too. */
 export function layoutTable(table: Table, width: number): string[] {
   const all = [table.head, ...table.rows];
-  const natural = table.head.map((_, column) => Math.max(...all.map((row) => cells(row[column] as string))));
-  const word = table.head.map((_, column) => Math.max(0, ...all.flatMap((row) => (row[column] as string).split(' ').map((part) => cells(part)))));
+  // Folded, not spread into `Math.max`: a long enough cell has more words than a call takes arguments.
+  const widest = (texts: readonly string[]) => texts.reduce((most, text) => Math.max(most, cells(text)), 0);
+  const natural = table.head.map((_, column) => widest(all.map((row) => row[column] as string)));
+  const word = table.head.map((_, column) => all.reduce((most, row) => Math.max(most, widest((row[column] as string).split(' '))), 0));
   const widths = share(natural, width - GAP.length * (table.head.length - 1));
   return widths === undefined || widths.some((given, column) => given < (word[column] as number)) ? records(table, width) : columns(table, widths);
 }
@@ -156,17 +171,22 @@ export function layoutTable(table: Table, width: number): string[] {
 /** The body at the pane's width: tables laid out, code fences and the rest wrapped as they are. */
 export function layoutBody(lines: readonly string[], width: number): string[] {
   const out: string[] = [];
+  const print = (more: readonly string[]) => {
+    for (const line of more) out.push(line); // Not spread: one line wraps to more than a call takes arguments.
+  };
   let fenced = false;
+  let asWritten = 0; // Where a refused table ends.
   for (let at = 0; at < lines.length; ) {
     const line = lines[at] as string;
-    const found = fenced ? undefined : tableAt(lines, at);
-    if (found !== undefined) {
-      out.push(...layoutTable(found.table, width));
+    const found = fenced || at < asWritten ? undefined : tableAt(lines, at);
+    if (found !== undefined && found.table !== null) {
+      print(layoutTable(found.table, width));
       at = found.end;
       continue;
     }
+    if (found !== undefined) asWritten = found.end;
     if (FENCE.test(line)) fenced = !fenced;
-    out.push(...wrap(line, width));
+    print(wrap(line, width));
     at += 1;
   }
   return out;

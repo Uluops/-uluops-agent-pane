@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { cells } from '@uluops/agent-pane-theme/width';
 import { layoutBody, share, split } from '../src/table.js';
@@ -124,5 +125,36 @@ test('at any width no line overruns and no cell text is lost', () => {
     for (const line of out) assert.ok(cells(line) <= width, `${width}: ${line}`);
     const have = tally(out.join(''));
     for (const [char, count] of tally(rows)) assert.ok((have.get(char) ?? 0) >= count, `${width}: lost ${char}`);
+  }
+});
+
+test('ship run #58: a table past 64 columns or 20,000 cells prints as written, and a refused one is written whole', () => {
+  const row = (n: number) => Array.from({ length: n }, () => 'a').join('|');
+  const rule = (n: number) => Array.from({ length: n }, () => '-').join('|');
+  assert.notDeepEqual(layoutBody([row(64), rule(64), row(64)], 1000), [row(64), rule(64), row(64)]);
+  assert.deepEqual(layoutBody([row(65), rule(65), row(65)], 1000), [row(65), rule(65), row(65)]);
+  const long = (rows: number) => ['a|b', '-|-', ...Array<string>(rows).fill('1|2')];
+  assert.equal(layoutBody(long(9_999), 80)[0], 'a  b');
+  assert.equal(layoutBody(long(10_000), 80)[0], 'a|b');
+  const nested = ['a|b', '-|-', 'a|b', '-|-', 'a|b|c'];
+  assert.deepEqual(layoutBody(nested, 80), nested, 'no part of a refused table is a table');
+  assert.deepEqual(layoutBody([...nested, '', 'a|b', '-|-'], 80).slice(-2), ['a  b', '─  ─'], 'the next one is');
+});
+
+test('ship run #58: no 1 MiB report holds the pane: each shape that froze it lays out in seconds (control: minutes)', () => {
+  // In a child: a timer can't stop a synchronous loop, so only killing the process ends a hang.
+  const table = new URL('../src/table.js', import.meta.url).href;
+  const SIZE = 1024 * 1024;
+  const shapes: Readonly<Record<string, string>> = {
+    'repeated heads, the last row too wide': `[...Array.from({ length: ${SIZE / 8} }, () => ['a|b', '-|-']).flat(), 'a|b|c']`,
+    'a long line of spaces under a head': `['a|b', ' '.repeat(${SIZE}) + 'x']`,
+    'thousands of columns': `['a|'.repeat(${SIZE / 4}), '-|'.repeat(${SIZE / 4})]`,
+    'one long cell': `['a|b', '-|-', 'x'.repeat(${SIZE}) + '|y']`,
+    'one cell of many words': `['a|b', '-|-', 'x '.repeat(${SIZE / 2}) + '|y']`,
+    'many rows': `['a|b', '-|-', ...Array(${SIZE / 4}).fill('1|2')]`,
+  };
+  for (const [name, lines] of Object.entries(shapes)) {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { layoutBody } from ${JSON.stringify(table)}; const lines = ${lines}; const t = performance.now(); layoutBody(lines, 80); process.stdout.write(String(Math.round(performance.now() - t)));`], { encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL' });
+    assert.equal(r.status, 0, `${name}: ${r.signal ?? r.stderr.slice(0, 300)}`);
   }
 });

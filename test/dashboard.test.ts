@@ -596,7 +596,7 @@ test('DA-5: a Follower tells the view line what the dashboard says: elsewhere, t
   const context = (): EnteredContext => ({ elsewhere: 2, title: 'Fix the build', known: { running: 3, finished: 5 } });
   const view = new Follower(pipeline, [], {}, { context });
   const before = view.draw(VIEW, NOW)[0] ?? '';
-  assert.match(before, /^cccccccc Fix the build · ⚠ 2 elsewhere/);
+  assert.match(before, /^cccccccc Fix the build · ⚠ 2 asking elsewhere/);
   assert.match(before, /catching up · 3 running · 5 finished/, 'replaying: the row’s last known counts');
   view.step();
   assert.match(view.draw(VIEW, NOW)[0] ?? '', /0 running · 0 finished/, 'caught up: its own');
@@ -765,7 +765,7 @@ test('DA-5: ⚠ n elsewhere is a fixed part: after main ⏸ BLOCKED, ahead of th
     { session: 'cccccccc-0000', label: '-w', running: 1, finished: 2, hidden: 0, replaying: false, notices: [{ kind: 'ended', text: 'session ended: exit' }], mainBlocked: '20s', elsewhere: 2, keys: false },
     160,
   );
-  assert.match(line, /main ⏸ BLOCKED 20s · ⚠ 2 elsewhere · ⚠ session ended: exit/);
+  assert.match(line, /main ⏸ BLOCKED 20s · ⚠ 2 asking elsewhere · ⚠ session ended: exit/);
   const none = viewLine({ session: 'cccccccc-0000', label: '-w', running: 1, finished: 2, hidden: 0, replaying: false, notices: [], elsewhere: 0, keys: false }, 160);
   assert.doesNotMatch(none, /elsewhere/, 'shown only while it holds');
 });
@@ -860,7 +860,7 @@ test('DA-5: Status.elsewhere reaches the view line through frame', () => {
   const looks = { layout: DEFAULT_LAYOUT, themes: [], archetypes: ARCHETYPES };
   const f = frame(NO_FACTS, health, NOW, VIEW, {}, { session: 'cccccccc-0000', label: '-w', replaying: false, notices: [], keys: false, elsewhere: 3, title: 'Fix the build' }, looks, new Map());
   const line = f.rows[0] ?? '';
-  assert.match(line, /^cccccccc Fix the build · ⚠ 3 elsewhere/);
+  assert.match(line, /^cccccccc Fix the build · ⚠ 3 asking elsewhere/);
 });
 
 test('D314: the header offers h with no hooks; h installs from the list, under its key, and inside a row, never reaching the row', () => {
@@ -924,7 +924,7 @@ test('PC-5: the empty dashboard tells no sessions yet from none in the window, a
   assert.ok(lines(false).includes('no Claude Code sessions yet'));
   assert.ok(lines(true).includes('agent-pane --since 1d looks further back'));
   assert.ok(lines(undefined).includes('no sessions in the last 1h'), 'a discovery that does not say is not taken as none');
-  const alerts = 'h turns on alerts for sessions waiting on you';
+  const alerts = 'h installs the hooks that show a session asking you';
   assert.ok(lines(false, { kind: 'ready', install: () => ({ ok: true }) }).includes(alerts));
   assert.ok(!lines(false, { kind: 'global' }).includes(alerts));
 });
@@ -935,7 +935,7 @@ test('run #57, A2: with no hook to record a prompt the waiting zone says so; a s
     extra.forEach((e, at) => w.add({ ...found(`s${at}`, NOW - MIN), ...e }));
     return dash(w, { state: () => state }).tick(2).map((l) => l.replace(/\u001b\[[0-9;]*m/g, '').trim());
   };
-  const unseen = "can't see prompts: hooks are off";
+  const unseen = "can't see who is asking: hooks are off";
   const off = zone('none', {});
   assert.ok(off.includes(unseen) && !off.includes('nothing waiting'), off.join('\n'));
   const on = zone('ok', {});
@@ -955,7 +955,7 @@ test('run #55: with a fault in the header\'s slot, an empty list still offers h,
   const s = dash(w, { state: () => 'none' }, { kind: 'ready', install: () => ((installs += 1), { ok: false, text: 'x' }) }, [{ kind: 'theme', text: 'theme not used: a.theme.json (not JSON)' }]);
   const rows = s.tick(1);
   assert.doesNotMatch(rows[0] ?? '', /h installs them/);
-  assert.ok(rows.some((r) => r.includes('h turns on alerts')));
+  assert.ok(rows.some((r) => r.includes('h installs the hooks')));
   s.d.press('hooks');
   assert.equal(installs, 1);
 });

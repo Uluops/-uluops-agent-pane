@@ -13,6 +13,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Fixes from the ship run and the text review (tracker runs #58 and #59, 2026-12-25).**
+  - A question recorded by both the hooks and the plugin is one prompt: the same asker and tool, one line in each spool, at
+    most 1 s apart (`ASK_TWIN_MS`). It was two, and a Yes closed only one, so `BLOCKED` stood until the command returned.
+  - A report's table is laid out up to 64 columns and 20,000 cells, and printed as written past that. A refused table is
+    skipped whole. A 128 KB report of table heads held the pane for 40 s; the shapes tried at 1 MiB now take under 0.2 s.
+  - From a deleted folder, commands say so (`cwd_gone`) instead of failing with an internal error; `hooks install` refuses,
+    since the work-tree fence cannot be checked.
+  - `Tail.read` returns a refusal when a witness read fails; it threw, which ended the view.
+  - A session that could not be marked fresh is reported when the view quits; it was swallowed, and another reader could
+    then clear its spool.
+  - `hooks refused` no longer sends a person to `hooks install` to learn more: over another install's entries that
+    command accepts the changed code. The words put the condition first.
+  - Wording: `asking elsewhere`, `can't see who is asking`, `second lines`, and the uninstall and settings notices.
+
 - **The 0.1.0 release: texts, pins and the plugin's own suite.**
   - The README's install, upgrade and uninstall go through npm, with the login it needs (D303, checklist R.2 (b) and (d)).
   - `@uluops/agent-pane-theme` 0.2.0 (was 0.1.0): MIT, and a refused theme's details in words (PC-7 texts 21 and 22), so

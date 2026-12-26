@@ -196,7 +196,7 @@ export function checkTheme(path: string, folders: Folders): CheckReport {
   // F7 (run #16): `follow` loads nothing from a folder it can't list (D172), so neither does this, as a
   // file without the suffix doesn't load however valid. The file was still checked, above.
   if (load.unreadable !== undefined) {
-    const line = `in ${where}, which can't be read, so follow loads nothing from it`;
+    const line = `in ${where}, which can't be read, so nothing loads from it`;
     keptOut();
     lines.push(line);
     return { loads: false, lines, checked, reason: loads ? `${name}: ${line}` : (lines[0] as string) };

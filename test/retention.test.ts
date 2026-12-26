@@ -300,3 +300,21 @@ test('DA-6: the same store swept before any discovery loses the listed sessionâ€
   sweepSpools(s.panes, s.now, undefined, new Set());
   assert.equal(existsSync(s.spools.get(LISTED) as string), false);
 });
+
+test('ship run #58: a session that could not be kept fresh is reported, since another reader can then sweep it (control: swallowed, as before)', () => {
+  const panes = realpathSync(tempDir('agent-pane-retention-'));
+  const sid = 'dddddddd-0000-4000-8000-00000000000d';
+  const old = (Date.now() - 8 * DAY) / 1000;
+  mkdirSync(join(panes, 'data'), { recursive: true });
+  const spool = join(panes, 'data', `${sid}.spool-r3.jsonl`);
+  writeFileSync(spool, '');
+  utimesSync(spool, old, old);
+  chmodSync(join(panes, 'data'), 0o500); // the mark is a folder, which can't be made: EACCES
+  try {
+    assert.throws(() => retainSpools(panes, Date.now(), new Set([sid])), (error: unknown) => errorCode(error) === 'EACCES');
+  } finally {
+    chmodSync(join(panes, 'data'), 0o700);
+  }
+  assert.doesNotThrow(() => retainSpools(panes, Date.now(), new Set([sid])));
+  assert.equal(sweepSpools(panes, Date.now()), 0, 'marked, so a reader that does not list it leaves it');
+});

@@ -155,7 +155,7 @@ export function dashboardCall(args: readonly string[], terminal: boolean, parseS
  * on disk, so the line names the folder, gives the code, and says what was not affected.
  */
 export function sweepFailedText(code: string): string {
-  return `old hook records in ~/.uluops/panes/data could not be cleared (${code}); what was shown was not affected`;
+  return `hook records in ~/.uluops/panes/data could not all be kept or cleared (${code}); what was shown was not affected`;
 }
 
 /** Something that is or is not a terminal: `process.stdin`, `process.stdout`. */

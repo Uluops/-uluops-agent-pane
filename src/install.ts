@@ -25,7 +25,6 @@ import {
   renameSync,
   rmSync,
   statSync,
-  unlinkSync,
   writeSync,
   type Stats,
 } from 'node:fs';
@@ -60,6 +59,7 @@ export type ProvenanceRefusal =
   | 'node_layout' // node isn't `<prefix>/bin/node`
   | 'not_global' // the package isn't that node's own global install, by real path
   | 'prefix_mismatch' // under another prefix than node's, and without npm's own `bin/agent-pane` link to it (D356)
+  | 'cwd_gone' // the working folder was deleted, so whether it holds node or the package can't be told
   | 'cwd_work_tree' // node or package sits under the work tree holding cwd: no exemption (D144, D312 review)
   | 'in_work_tree' // node or package sits under any work tree but nvm's clone (D155) or Homebrew's prefix-clone (D312)
   | 'unsafe_path' // a path holds a shell metacharacter
@@ -229,7 +229,7 @@ function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly ref
  * are taken by real path, and the package must be exactly `<prefix>/lib/node_modules/@uluops/agent-pane`
  * where node is `<prefix>/bin/node`, or be linked from its own prefix's `bin` by npm (D356). Then D295: no other user can change what the hook will run.
  */
-export function provenance(execPath: string, packageDir: string, cwd: string, stat: OwnerStat = statSync): Provenance {
+export function provenance(execPath: string, packageDir: string, cwd: string | undefined, stat: OwnerStat = statSync): Provenance {
   const refuse = (refusal: ProvenanceRefusal): Provenance => ({ ok: false, refusal });
   const node = real(execPath);
   if (node === undefined) return refuse('node_unresolved');
@@ -252,6 +252,7 @@ export function provenance(execPath: string, packageDir: string, cwd: string, st
   }
   const brewPrefix = linked ? pkg.slice(0, -(sep + PACKAGE).length) : undefined;
   if (real(script) !== script) return refuse('not_global'); // A linked cli.js is not the package's own.
+  if (cwd === undefined) return refuse('cwd_gone');
   const tree = workTreeOf(cwd);
   if (tree !== undefined && (isUnder(node, tree) || isUnder(pkg, tree))) return refuse('cwd_work_tree');
   // D155: the target's own work tree, whatever `cwd` is: the fence above is cleared by `cd ~`. Exempt:

@@ -23,10 +23,10 @@ import { UNREAD, viewOf } from './body.js';
 
 export { viewOf } from './body.js';
 import { locatorPath, readBody } from './report.js';
-import { BODY_HEADS, SOURCE_WORDS, type Source } from '@uluops/agent-pane-theme/words';
-import type { Candidate, Theme } from './resolve.js';
+import { BODY_HEADS } from '@uluops/agent-pane-theme/words';
+import type { Candidate } from './resolve.js';
 import { statOf } from './safe_open.js';
-import { clean, cleanBody } from './sanitize.js';
+import { clean } from './sanitize.js';
 import { cells } from '@uluops/agent-pane-theme/width';
 import { RESET, screenRows, type Depth } from './style.js';
 import type { ViewNotice } from './view_line.js';
@@ -51,10 +51,13 @@ const HOOK_UNREADABLE: ViewNotice = { kind: 'drift', text: "hooks unknown: can't
 /** `disableAllHooks` is set in the person's own settings, so no hook runs, ours or anyone's (review run #56). Information,
  *  like `hooks: off`: they set it. `h` is not offered, since an install would change nothing. */
 const HOOKS_DISABLED: ViewNotice = { kind: 'hooks', text: 'hooks off: disableAllHooks is set in settings.json' };
-/** D150, D151: the package's pin no longer matches, so the entry doesn't run. A fault: `BLOCKED` is lost. */
-const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code changed · agent-pane hooks install says more' };
+/** D150, D151: the package's pin no longer matches, so the entry doesn't run. A fault: `BLOCKED` is lost. The words
+ *  put the condition before the command, as `HOOKS_REPIN`'s do: `hooks install` explains and refuses only when these
+ *  entries are this copy's at this version. Over another install's it writes the new pin, so "says more", which
+ *  this said, sent a person asking what changed the code to the command that accepts it (run #59). */
+const HOOK_REFUSED: ViewNotice = { kind: 'drift', text: 'hooks refused: code changed · if that was you, run agent-pane hooks install' };
 /** D151: a person answered a prompt and the spool holds none for it. A fault, like refused: a `BLOCKED` can be lost. */
-const HOOK_SILENT: ViewNotice = { kind: 'drift', text: "hooks silent: a prompt wasn't recorded" };
+const HOOK_SILENT: ViewNotice = { kind: 'drift', text: "hooks silent: a question you answered wasn't recorded" };
 /** A hook could not record a payload: this session's at any time, or one naming no session since this view
  *  started. The text names the end as well as `BLOCKED` (D216). A closed session's end now has a second
  *  witness, the transcript's `cost-state` (D311; C-6 measured it on `/clear`, an in-session `/resume` and a
@@ -68,7 +71,7 @@ const HOOKS_NEED_GLOBAL: ViewNotice = { kind: 'hooks', text: 'no hooks · needs 
 /** A copy `hooks install` refuses for another reason: the command names it, with what fixes it (PC-5). */
 const HOOKS_NEED_FIX: ViewNotice = { kind: 'hooks', text: 'no hooks · agent-pane hooks install says how to fix it' };
 /** `h` worked (PC-5). The offer used to vanish and nothing said why; this stands for `HOOKS_ON_MS`, then goes. */
-const HOOKS_ON: ViewNotice = { kind: 'hooks', text: 'hooks on · a session waiting on you shows ⏸' };
+const HOOKS_ON: ViewNotice = { kind: 'hooks', text: 'hooks on · a session asking you something shows ⏸' };
 export const HOOKS_ON_MS = 8000;
 /** D314 (1): `h` was pressed and the install refused or failed; its own words wait until the view has quit. */
 const HOOKS_NOT_INSTALLED: ViewNotice = { kind: 'hooks', text: 'hooks not installed: the reason prints when you quit' };

@@ -1266,7 +1266,7 @@ test('the hook state speaks: none and dead say no hooks; drift is a fault that o
     ['drift', true, 'hooks changed · if that was you, run agent-pane hooks install'],
     ['outdated', true, 'hooks outdated: run agent-pane hooks install'],
     ['unreadable', false, "hooks unknown: can't read Claude Code's settings.json"],
-    ['refused', false, 'hooks refused: code changed · agent-pane hooks install says more'],
+    ['refused', false, 'hooks refused: code changed · if that was you, run agent-pane hooks install'],
   ] as const) {
     const f = follower(session(), { hooks: hooksAre(state) });
     f.step();
@@ -1572,7 +1572,7 @@ test('a subagent prompt blocks its pane and never the main segment', () => {
 
 // --- D151: a hook that ran leaves a prompt in the spool; an answer with none says it was silent --------
 
-const silentText = "hooks silent: a prompt wasn't recorded";
+const silentText = "hooks silent: a question you answered wasn't recorded";
 const silentAt = (f: Follower, s: number) => f.notices(Date.UTC(2026, 10, 7, 0, 0, 0) + s * 1000, Date.UTC(2026, 10, 7, 0, 0, 0) + s * 1000).filter((n) => n.text === silentText);
 /** A subagent's result with a person's source on it, as the agent file holds it. */
 const agentAnswer = (s: number, source?: string, id = 't1') => ({
@@ -2353,7 +2353,7 @@ test('D314: with no hooks and a copy that can install them, the line offers h; h
   sees(f, OFFER);
   f.press('hooks');
   assert.equal(o.installs(), 1);
-  assert.deepEqual(hookTexts(f), ['hooks on · a session waiting on you shows ⏸'], 'read again on the press, not a tick later');
+  assert.deepEqual(hookTexts(f), ['hooks on · a session asking you something shows ⏸'], 'read again on the press, not a tick later');
   assert.equal(f.health().hooks, true);
   f.press('hooks');
   assert.equal(o.installs(), 1, 'with hooks of ours, h does nothing');
@@ -2419,7 +2419,7 @@ test('D314: a refused h says so on the line and keeps hooks install\'s words for
   fail = false;
   h.press('hooks');
   assert.equal(h.installRefused, null);
-  assert.deepEqual(hookTexts(h), ['hooks on · a session waiting on you shows ⏸']);
+  assert.deepEqual(hookTexts(h), ['hooks on · a session asking you something shows ⏸']);
 });
 
 test('D314: the header\'s machine notices carry the offer too', () => {
@@ -2429,7 +2429,7 @@ test('D314: the header\'s machine notices carry the offer too', () => {
   assert.deepEqual(machineNotices(surround, 0).map((n) => n.text), ['hooks: off · h installs them']);
   surround.drew([OFFER]);
   surround.installHooks();
-  assert.deepEqual(machineNotices(surround, 0).map((n) => n.text), ['hooks on · a session waiting on you shows ⏸']);
+  assert.deepEqual(machineNotices(surround, 0).map((n) => n.text), ['hooks on · a session asking you something shows ⏸']);
   assert.deepEqual(machineNotices(surround, HOOKS_ON_MS), []);
 });
 
@@ -2447,7 +2447,7 @@ test('review run #45: refused entries of this install at another version are off
   const same = offered('refused');
   const g = follower(session(), { hooks: same.hooks, hookOffer: same.offer });
   g.step();
-  assert.deepEqual(drift(g), ['hooks refused: code changed · agent-pane hooks install says more']);
+  assert.deepEqual(drift(g), ['hooks refused: code changed · if that was you, run agent-pane hooks install']);
   g.press('hooks');
   assert.equal(same.installs(), 0);
   // A refused re-pin says so, and keeps install's words for after.
@@ -2509,7 +2509,7 @@ test('run #46, A5: h asks the upgrade again on the press, so entries rewritten w
 // --- PC-5: what a new user is told -----------------------------------------------------------------------------
 
 test('PC-5: h that worked says so from the first draw after it, for HOOKS_ON_MS, and only while the hooks run', () => {
-  const on = 'hooks on · a session waiting on you shows ⏸';
+  const on = 'hooks on · a session asking you something shows ⏸';
   const said = (s: Surround, at: number) => s.justOn(at).map((n) => n.text);
   const o = offered('none');
   const s = new Surround(o.hooks, undefined, 0, o.offer);

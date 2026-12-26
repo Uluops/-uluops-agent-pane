@@ -79,7 +79,14 @@ export class Tail {
     let skipped = 0;
     let bytes = 0;
     try {
-      const restarted = stat.size < this.offset || (this.inode !== undefined && stat.ino !== this.inode) || this.rewritten(fd);
+      let rewritten;
+      try {
+        rewritten = this.rewritten(fd);
+      } catch {
+        // The same file, unreadable for now: nothing has moved, so the next read picks up where this one was.
+        return { lines, skipped, bytes, more: false, restarted: false, mtimeMs: stat.mtimeMs, refusal: 'unreadable' };
+      }
+      const restarted = stat.size < this.offset || (this.inode !== undefined && stat.ino !== this.inode) || rewritten;
       if (restarted) this.restart();
       this.inode = stat.ino;
       const done = { restarted, mtimeMs: stat.mtimeMs };
@@ -92,12 +99,13 @@ export class Tail {
           bytes += count;
           skipped += this.take(chunk.subarray(0, count), lines);
         }
+        // In here too: it reads, so it can fail. The old witness then stands, and the next read starts over.
+        if (this.options.rewrites === true) this.witness = this.before(fd);
       } catch {
         // The offset has moved past these lines, so they go back with the failure, not down with it.
         // `more` holds replay open while reads make progress; one that makes none can't spin.
         return { lines, skipped, bytes, more: bytes > 0, ...done, refusal: 'unreadable' };
       }
-      if (this.options.rewrites === true) this.witness = this.before(fd);
       return { lines, skipped, bytes, more: this.offset < stat.size, ...done };
     } finally {
       closeQuietly(fd);

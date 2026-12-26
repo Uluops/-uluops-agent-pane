@@ -9,7 +9,7 @@ export interface Binding {
     /** False when the engine named a session with no file yet: it writes none before its first message (MS-2). */
     readonly present: boolean;
 }
-export type Refusal = 'invalid_id' | 'invalid_path' | 'outside_root' | 'not_a_file' | 'not_found' | 'ambiguous' | 'engine_invalid' | 'engine_not_found' | 'no_session';
+export type Refusal = 'invalid_id' | 'invalid_path' | 'outside_root' | 'not_a_file' | 'not_found' | 'ambiguous' | 'engine_invalid' | 'engine_not_found' | 'no_session' | 'cwd_gone';
 /** Fixed text: nothing from outside is echoed (§7.4). */
 export declare const REFUSAL_TEXT: Readonly<Record<Refusal, string>>;
 export type BindResult = ({
@@ -24,7 +24,8 @@ export type BindResult = ({
 };
 export interface BindInput {
     readonly roots: Roots;
-    readonly cwd: string;
+    /** Undefined when it has been deleted (`workingFolder`). */
+    readonly cwd: string | undefined;
     readonly session?: string | undefined;
     /** CLAUDE_CODE_SESSION_ID, set in every process the session starts. */
     readonly engineSession?: string | undefined;

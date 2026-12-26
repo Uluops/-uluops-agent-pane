@@ -136,10 +136,10 @@ export interface EmptyList {
 const DAY_MS = 86_400_000;
 
 /** An empty waiting zone where a waiting prompt would not show: the verdict `nothing waiting` is not the list's to give. */
-export const PROMPTS_UNSEEN = "can't see prompts: hooks are off";
+export const PROMPTS_UNSEEN = "can't see who is asking: hooks are off";
 
 /** An empty list's offer of `h`: drawn when a narrow header drops its own. `h` acts on either (`Surround.drew`). */
-export const LIST_HOOKS_OFFER = 'h turns on alerts for sessions waiting on you';
+export const LIST_HOOKS_OFFER = 'h installs the hooks that show a session asking you';
 
 /** An empty list's lines: what is so, then what to do about it. */
 export function emptyLines(since: string, empty: EmptyList | undefined): string[] {
@@ -686,8 +686,8 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell {
 
 /** The list's key, behind `?` (§5.3): the marks, the count, the words a row and a door line use. */
 export const LIST_KEY: readonly string[] = [
-  ` ${LIST_MARKS.asking} ${W.asking}: a prompt waits on you; ⚠ n ${W.asking} counts these alone`,
-  ` ${LIST_MARKS.yourTurn} ${W.yourTurn}: the turn has ended and waits for your prompt`,
+  ` ${LIST_MARKS.asking} ${W.asking}: a permission or question for you; ⚠ n ${W.asking} counts these alone`,
+  ` ${LIST_MARKS.yourTurn} ${W.yourTurn}: the turn has ended and waits for your next message`,
   ` ${LIST_MARKS.stalled} ${W.stalled}: an agent quiet 10 min; marked, not counted`,
   ` ${LIST_MARKS.live} at work: written in the last 10 min`,
   ` strip: a glyph per row not ended; ${LIST_MARKS.open} open, ${LIST_MARKS.fault} failed or hook fault`,
@@ -699,10 +699,10 @@ export const LIST_KEY: readonly string[] = [
   ` ${LIST_MARKS.foldShut} n ${W.ended}: ended sessions in one line · ⏎ opens it`,
   ` n ${W.unknown}: rows the header cannot vouch for: counting, failed, hook fault`,
   ` ⚠ ${W.viewFailed}: the grid failed to draw; its facts still count · ⏎ retries`,
-  ` door lines: ${W.asks}, ${W.working}, ${W.nothingWorking}, ${W.turnOver},`,
+  ` second lines: ${W.asks}, ${W.working}, ${W.nothingWorking}, ${W.turnOver},`,
   `   ${W.back} ${W.sincePrompt}, ${W.last}`,
   ` findings: 31 ${COUNT_WORDS.reported}, 31+ a floor, ${COUNT_WORDS.pending}, ${COUNT_WORDS.uncounted}`,
-  ` ${W.noRoom}: door lines left out; a taller pane shows them`,
+  ` ${W.noRoom}: second lines left out; a taller pane shows them`,
 ];
 
 // --- The frame -----------------------------------------------------------------------------------------------

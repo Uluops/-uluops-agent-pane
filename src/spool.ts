@@ -347,11 +347,12 @@ export function sweepSpools(
  * empty and `0700`, to carry the time (review run #55: another reader's sweep took that file from under an open view).
  * With neither, nothing is created: there is no spool to keep.
  */
-export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number): void {
+export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number, fault?: SweepFault): void {
   const root = dataRoot(panes);
   try {
     if (!lstatSync(root).isDirectory()) return;
-  } catch {
+  } catch (error) {
+    noteFault(fault, error);
     return;
   }
   const at = nowMs / 1000;
@@ -361,8 +362,10 @@ export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number
     try {
       if (lstatSync(dir, { throwIfNoEntry: false }) === undefined && r3Time(panes, id) !== undefined) mkdirSync(dir, { mode: 0o700 });
       if (lstatSync(dir).isDirectory()) lutimesSync(dir, at, at);
-    } catch {
-      // Gone, or not ours to set: retention then judges it by what it has.
+    } catch (error) {
+      // Retention then judges it by what it has, so another reader's sweep can take a session that is open here
+      // (ship run #58). Gone is no fault.
+      noteFault(fault, error);
     }
   }
 }
@@ -370,14 +373,14 @@ export function keepFresh(panes: string, ids: ReadonlySet<string>, nowMs: number
 /** Retention for a reader (§5.5): the data root made if missing, the sessions it reads kept fresh, then everything older than `RETENTION_MS` swept,
  *  those sessions kept. `follow` runs it at its start; the dashboard after its first discovery, then hourly. The
  *  sweep runs to its end; if anything due could not be cleared, it then throws an error carrying the first failure's
- *  code, which each reader keeps for its line on quit (DB-132, review run #77). `keepFresh` stays silent: its
- *  failure leaves nothing uncleared. */
+ *  code, which each reader keeps for its line on quit (DB-132, review run #77). `keepFresh` reports the
+ *  same way: a session it could not mark can be swept by another reader while it is open here (ship run #58). */
 export function retainSpools(panes: string, nowMs: number, keep: ReadonlySet<string>): number {
   // A reader's start makes the data root, 0700, when there is none: the in-session pane writes its spool only into
   // one and never makes a folder itself (R3-5, run #48 F2). Housekeeping like the rest: its failure stops nothing.
   ensureDataRoot(panes);
-  keepFresh(panes, keep, nowMs);
   const fault: SweepFault = { code: null };
+  keepFresh(panes, keep, nowMs, fault);
   const removed = sweepSpools(panes, nowMs, RETENTION_MS, keep, fault);
   if (fault.code !== null) throw Object.assign(new Error(`spool sweep left records (${fault.code})`), { code: fault.code });
   return removed;

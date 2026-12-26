@@ -290,3 +290,17 @@ test('PC-5: an older Node is refused before a command runs; help, --version and 
   assert.equal(old('--version').status, 0);
   assert.match(old('hooks', 'uninstall').stdout, /^no agent-pane hooks in ~\/\.claude\/settings\.json/);
 });
+
+test('ship run #58: sessions runs from a deleted folder, and a relative --folder there is refused by name (control: an internal error)', () => {
+  const home = tempDir('agent-pane-cli-gone-');
+  const gone = (...args: string[]) => {
+    const dir = join(home, 'gone');
+    mkdirSync(dir);
+    return spawnSync('/bin/sh', ['-c', 'cd "$1" && rmdir "$1" && shift && exec "$@"', 'sh', dir, process.execPath, cli, ...args], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  };
+  const relative = gone('sessions', '--folder', '.');
+  assert.deepEqual([relative.status, relative.stdout], [2, '']);
+  assert.match(relative.stderr, /has been deleted, so --folder needs a full path/);
+  assert.doesNotMatch(gone('sessions', '--folder', home).stderr, /internal error|ENOENT/);
+  assert.doesNotMatch(gone('hooks', 'install').stderr, /internal error|yours to write/);
+});

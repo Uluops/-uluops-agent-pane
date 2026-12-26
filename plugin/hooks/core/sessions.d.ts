@@ -50,6 +50,9 @@ export declare const SESSIONS_SHOWN = 20;
  * Undefined for anything else.
  */
 export declare function parseSince(text: string): number | undefined;
+/** The working folder, or undefined when it has been deleted: `process.cwd()` throws there, which ended every command
+ *  run from a removed worktree, `follow --session` too, with an internal error (ship run #58). */
+export declare function workingFolder(): string | undefined;
 /**
  * D178. The folder name Claude Code files a session launched from `path` under. It files by the
  * launch folder's real path in the case on disk, so the path goes through `realpathSync.native`,

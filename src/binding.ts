@@ -40,7 +40,8 @@ export type Refusal =
   | 'ambiguous' // `--session` matched more than one
   | 'engine_invalid' // CLAUDE_CODE_SESSION_ID fails the id pattern
   | 'engine_not_found' // CLAUDE_CODE_SESSION_ID names no transcript yet
-  | 'no_session'; // nothing under `cwd`
+  | 'no_session' // nothing under `cwd`
+  | 'cwd_gone'; // no session named, and the working folder was deleted
 
 /** Fixed text: nothing from outside is echoed (§7.4). */
 export const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
@@ -51,6 +52,7 @@ export const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   not_found: 'no session matches that id; `agent-pane sessions` lists them',
   ambiguous: 'more than one session matches that prefix; give more of it',
   no_session: 'no Claude Code session for this folder; start one here, or run agent-pane to see recent sessions',
+  cwd_gone: 'the folder you are running this from has been deleted; run it from another folder, or pass --session <id>',
   engine_invalid: 'CLAUDE_CODE_SESSION_ID is not a session id; pass --session <id>',
   engine_not_found: 'this session has no messages yet; send one, then try again, or pass --session <id>',
 };
@@ -65,7 +67,8 @@ export type BindResult = (
 
 export interface BindInput {
   readonly roots: Roots;
-  readonly cwd: string;
+  /** Undefined when it has been deleted (`workingFolder`). */
+  readonly cwd: string | undefined;
   readonly session?: string | undefined;
   /** CLAUDE_CODE_SESSION_ID, set in every process the session starts. */
   readonly engineSession?: string | undefined;
@@ -134,7 +137,8 @@ function bindEngine(roots: Roots, path: string): BindResult {
   return { ok: true, binding: { source: 'engine', sessionId, label, transcript, present } };
 }
 
-function bindGuess(roots: Roots, cwd: string): BindResult {
+function bindGuess(roots: Roots, cwd: string | undefined): BindResult {
+  if (cwd === undefined) return refuse('cwd_gone');
   const slug = slugOf(cwd);
   if (!isUnderRoot(roots, join(roots.projects, slug))) return refuse('outside_root');
   const [newest] = sessionsIn(roots, slug).sort(

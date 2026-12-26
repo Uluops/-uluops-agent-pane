@@ -83,12 +83,12 @@ test('DA-4: an empty waiting zone keeps its rule and says nothing waiting (contr
 test('run #57, A2: prompts nothing can record take the place of nothing waiting, in a list and an empty one', () => {
   for (const rows of [[row({ id: sid('01010101') })], []]) {
     const f = frame({ ...view(rows), promptsUnseen: true });
-    assert.equal(f.lines[2], `${' '.repeat(INDENT)}can't see prompts: hooks are off`);
+    assert.equal(f.lines[2], `${' '.repeat(INDENT)}can't see who is asking: hooks are off`);
     assert.equal(rule(f, 'EVERYTHING ELSE'), 3);
   }
   // Someone is waiting: the zone lists them, and says nothing of what it cannot see.
   const busy = frame({ ...view([row({ state: 'your-turn', ages: { turn: '1m' } })]), promptsUnseen: true });
-  assert.ok(!busy.lines.some((l) => l.includes("can't see prompts")));
+  assert.ok(!busy.lines.some((l) => l.includes("can't see who is asking")));
 });
 
 test('DA-4: WAITING ON YOU is bold with a waiting row and muted with none; EVERYTHING ELSE is muted (DB-94)', () => {
@@ -510,7 +510,7 @@ test('PC-5: every hook notice shows whole in the header at 80 columns, the time 
   // Control: with information going with the title (DB-117) none of these was drawn at 80.
   const at = (text: string) => frame(view([], { notices: [{ kind: 'hooks', text }] }), 80).lines[0] as string;
   for (const text of [
-    'hooks on · a session waiting on you shows ⏸',
+    'hooks on · a session asking you something shows ⏸',
     'no hooks · needs npm install -g @uluops/agent-pane',
     'no hooks · agent-pane hooks install says how to fix it',
     'hooks not installed: run claude once, then press h again',
@@ -741,7 +741,7 @@ test('PC-5: an empty list says what to do next, each on its own line and whole a
   for (const [since, days] of [['24h', 1], ['3d', 3]] as const) {
     assert.deepEqual(said({ older: true, windowMs: days * 24 * HOUR, offer: false }, since), [`no sessions in the last ${since}`, 'a longer --since looks further back']);
   }
-  const offer = 'h turns on alerts for sessions waiting on you';
+  const offer = 'h installs the hooks that show a session asking you';
   assert.equal(said({ older: false, windowMs: HOUR, offer: true }).at(-1), offer);
   assert.equal(said({ older: true, windowMs: HOUR, offer: true }, '1h', 60).at(-1), offer, 'on a terminal too narrow for the header to offer it');
   assert.deepEqual(said(undefined), ['no sessions in the last 1h']);

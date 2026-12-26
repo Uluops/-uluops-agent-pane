@@ -16,6 +16,7 @@ export const NOT_INSTALLED: Readonly<Record<Exclude<ProvenanceRefusal, OwnerRefu
   not_global: "this copy is not the running node's own global install; install the package with that node's npm (npm install -g), then run that copy",
   prefix_mismatch:
     "this copy is in a global folder, but the agent-pane command beside that folder is missing or runs another copy; install the package again with npm install -g, then run agent-pane hooks install",
+  cwd_gone: 'the folder you are running this from has been deleted; run it again from another folder, such as your home folder',
   cwd_work_tree: 'the node or package to install sits inside the git work tree you are running this from; run it again from a folder outside that tree, such as your home folder',
   in_work_tree: 'the node or package to install sits inside a git work tree; use a node installed outside any project (nvm, nodejs.org, Homebrew)',
   unsafe_path: 'the install path has a character that is not safe in a hook command; install under a path of letters, digits, spaces and . _ - / @ + , : = ~',
@@ -66,13 +67,14 @@ export const NO_SETTINGS_FOLDER = 'hooks not installed: Claude Code has no setti
 /** The same for a view's line, where `h` is the way to try again. */
 export const NO_SETTINGS_FOLDER_LINE = 'hooks not installed: run claude once, then press h again';
 
-export const SETTINGS_CHANGED = 'settings.json changed while installing; run it again';
+export const SETTINGS_CHANGED = 'settings.json changed while this ran, so nothing was written; run it again';
 
 /** Where an install runs from and writes to: the running `node`, this package, the working folder, `settings.json`. */
 export interface Where {
   readonly execPath: string;
   readonly packageDir: string;
-  readonly cwd: string;
+  /** Undefined when it has been deleted (`workingFolder`). */
+  readonly cwd: string | undefined;
   readonly settings: string;
 }
 
@@ -122,8 +124,10 @@ export function refusalWords(refused: { readonly refusal: install.ProvenanceRefu
       return `${what} writable by its group or others`;
     case 'foreign_owner':
       return `${what} owned by another user`;
+    case 'cwd_gone':
+      return 'the folder this was started from is deleted';
     case 'cwd_work_tree':
-      return 'run from inside its git work tree';
+      return 'this was started inside its git work tree';
     case 'in_work_tree':
       return 'installed inside a git work tree';
     case 'unsafe_path':
