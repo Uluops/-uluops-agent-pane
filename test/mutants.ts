@@ -56,6 +56,7 @@ const INSTALL = 'src/install.ts';
 const RUN = 'src/install_run.ts';
 const INGEST = 'src/ingest.ts';
 const TAIL = 'src/tail.ts';
+const WHOLE = 'src/whole.ts';
 const BINDING = 'src/binding.ts';
 const SESSIONS = 'src/sessions.ts';
 const ANCESTRY = 'src/ancestry.ts';
@@ -8518,8 +8519,8 @@ function count(value: number): string {
   { file: PANE_R3, name: `R3-5: asks are not folded`, from: `    out.push(...askEvents({ ...asks, agents: shown }, ''));\n`, to: `` },
   { file: PANE_R3, name: `R3-5 D124: waits are not vouched for`, from: `return { tokens: true, hooks: true,`, to: `return { tokens: true, hooks: false,` },
   { file: PANE_R3, name: `R3-5 D317: a refused spool is not said`, from: `...(Object.hasOwn(spool, asks.spool) ? [{ kind: asks.spool === 'no-data' ? 'hooks' : 'drift', text: spool[asks.spool] as string }] : []),`, to: `` },
-  { file: INGEST, name: `R3-5: only the first spool is read`, from: `.map((path) => new Tail(path, { rewrites: true }));`, to: `.slice(0, 1).map((path) => new Tail(path, { rewrites: true }));` },
-  { file: INGEST, name: `R3-5: a restart leaves the other spools where they were`, from: `this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : new Tail(spool.path, { rewrites: true })));`, to: `` },
+  { file: INGEST, name: `R3-5: only the first spool is read`, from: `.map(spoolReader);`, to: `.slice(0, 1).map(spoolReader);` },
+  { file: INGEST, name: `R3-5: a restart leaves the other spools where they were`, from: `this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : spoolReader(spool.path)));`, to: `` },
   { file: ROWS, name: `R3-5 run #48: a spool with no standing prompt wipes the other's`, from: `      if (cached !== undefined) append(prompts, cached.prompts);
 `, to: `      if (cached !== undefined) append(prompts, cached.prompts);
       if (cached !== undefined && cached.prompts.length === 0) prompts.length = 0;
@@ -8530,9 +8531,9 @@ function count(value: number): string {
   { file: ASKS, name: `run #48 P6: answered asks stay in the spool`, from: `for (const a of list) if (a.cleared === null) ask(who, a);`, to: `for (const a of list) ask(who, a);` },
   { file: ASKS, name: `run #48: the main thread's asks never end`, from: `  const list = who === null ? asks.main : listOf(asks, who);`, to: `  const list = who === null ? undefined : listOf(asks, who);` },
   { file: ASKS, name: `run #48: an answer in the ask's millisecond is not moved on`, from: `t_ms: Math.max(ask.cleared, ask.t + 1)`, to: `t_ms: ask.cleared` },
-  { file: TAIL, name: `run #48 F4: the rewrite witness is never checked`, from: ` || rewritten;`, to: `;` },
-  { file: TAIL, name: `run #48 F4: the rewrite witness is never kept`, from: `      if (this.options.rewrites === true) this.witness = this.before(fd);\n`, to: `` },
-  { file: INGEST, name: `run #48 F4: the follower reads its spools as append-only`, from: `.map((path) => new Tail(path, { rewrites: true }));`, to: `.map((path) => new Tail(path));` },
+  { file: WHOLE, name: `#67: a rewrite is never seen`, from: `!whole.subarray(0, this.last.length).equals(this.last)`, to: `false` },
+  { file: WHOLE, name: `#67: a shared buffer is kept as what was read`, from: `Buffer.from(whole)`, to: `whole` },
+  { file: INGEST, name: `run #48 F4: the follower reads its spools as append-only`, from: `path.endsWith(SPOOL_R3_FILE) ? new Whole(path) : new Tail(path)`, to: `new Tail(path)` },
   { file: SPOOL, name: `run #48 F2: a reader's start makes no data root`, from: `  // one and never makes a folder itself (R3-5, run #48 F2). Housekeeping like the rest: its failure stops nothing.\n  ensureDataRoot(panes);\n`, to: `  // one and never makes a folder itself (R3-5, run #48 F2). Housekeeping like the rest: its failure stops nothing.\n` },
   { file: SPOOL, name: `run #48 F2: the data root takes the umask`, from: `  return ensureDir(dataRoot(panes));\n}`, to: `  try {\n    mkdirSync(dataRoot(panes), { recursive: true });\n  } catch {\n    return false;\n  }\n  return true;\n}` },
   { file: SPOOL, name: `run #48 F3: retention leaves the pane's files`, from: `  return removed + sweepR3(panes, nowMs, olderThanMs, keep, fault);`, to: `  return removed;` },
@@ -8687,7 +8688,7 @@ function count(value: number): string {
   { file: INGEST, name: `#58: a restart reads every prompt as taken`, from: `for (const ask of asks) ask.read.clear();`, to: `void asks;` },
   { file: INGEST, name: `#58: another tool's prompt is a copy`, from: `JSON.stringify([who, tool, n])`, to: `JSON.stringify([who, n])` },
   { file: INGEST, name: `#58: another agent's prompt is a copy`, from: `JSON.stringify([who, tool, n])`, to: `JSON.stringify([tool, n])` },
-  { file: TAIL, name: `#58: a witness that can't be read before the lines throws`, from: `        return { lines, skipped, bytes, more: false, restarted: false, mtimeMs: stat.mtimeMs, refusal: 'unreadable' };`, to: `        throw new Error('unreadable');` },
+  { file: WHOLE, name: `#58: a spool that can't be read throws`, from: `    } catch {\n      return { ...none, mtimeMs, refusal: 'unreadable' };\n    } finally {`, to: `    } finally {` },
   { file: SPOOL, name: `#58: a session not kept fresh is not said`, from: `      // (ship run #58). Gone is no fault.\n      noteFault(fault, error);`, to: `      void error;` },
   { file: SESSIONS, name: `#58: a deleted folder throws`, from: `  try {\n    return process.cwd();\n  } catch {\n    return undefined;\n  }`, to: `  return process.cwd();` },
   { file: BINDING, name: `#58: a deleted folder guesses`, from: `if (cwd === undefined) return refuse('cwd_gone');`, to: `if (cwd === undefined) return refuse('no_session');` },
@@ -8697,7 +8698,8 @@ function count(value: number): string {
   { file: TABLE, name: `#62: each table has the whole limit`, from: `      room -= found.cost;\n`, to: `` },
   { file: TABLE, name: `#62: a long heading costs no more than its columns`, from: `(read.length + 1) * heading.length`, to: `(read.length + 1) * head.length` },
   { file: TABLE, name: `#65: a table that costs all that is left is refused`, from: `cost > room`, to: `cost >= room` },
-  { file: TAIL, name: `#65: only the end of a rewritten file is compared`, from: `REWRITE_WITNESS = 1024 * 1024`, to: `REWRITE_WITNESS = 64` },
+  { file: WHOLE, name: `#67: a file past the cap is read`, from: `size > SPOOL_R3_CAP`, to: `false` },
+  { file: WHOLE, name: `#67: half a line is taken as one`, from: `now.subarray(0, now.lastIndexOf(NEWLINE) + 1)`, to: `now` },
   { file: ASKS, name: `#65: ended asks fill the cap`, from: `count(held) >= ASKS_CAP ? standing(held) : held`, to: `held` },
   { file: ASKS, name: `#65: an ask with no time is written`, from: `Number.isFinite(t) && t > 0 ? spoolRecord(payload, t) : undefined`, to: `spoolRecord(payload, t)` },
   { file: PANE_R3, name: `#65: a missing data root is a warning`, from: `asks.spool === 'no-data' ? 'hooks' : 'drift'`, to: `'drift'` },

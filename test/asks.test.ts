@@ -161,7 +161,7 @@ test('a call-started line in the main transcript closes the prompt it answers; e
   assert.deepEqual([ingest.mainThread.starts, [...ingest.mainThread.tools]], [[], []], 'a transcript that starts over');
 });
 
-test('R3 rewriting its file whole (a new inode) restarts every spool: the settings hook\'s lines are read again, not lost', () => {
+test('R3 putting a line before one already read restarts every spool: the settings hook\'s lines are read again, not lost', () => {
   const s = session();
   // Far enough apart to be three questions, not one recorded twice.
   appendFileSync(s.hooks, s.line(T0 + 1000));
@@ -169,9 +169,9 @@ test('R3 rewriting its file whole (a new inode) restarts every spool: the settin
   const ingest = new Ingest(s.binding, spoolPaths(s.panes, SID));
   ingest.poll();
   assert.deepEqual(ingest.mainThread.blocks, [T0 + 1000, T0 + 5000]);
-  // R3's whole-file write, as a new file put in place.
+  // R3's whole-file write, as a new file put in place; it writes the agents' asks before the main thread's.
   const next = join(s.dir, 'next.jsonl');
-  writeFileSync(next, s.line(T0 + 5000) + s.line(T0 + 9000));
+  writeFileSync(next, s.line(T0 + 9000) + s.line(T0 + 5000));
   renameSync(next, s.r3);
   ingest.poll();
   assert.deepEqual([...ingest.mainThread.blocks].sort(), [T0 + 1000, T0 + 5000, T0 + 9000]);
@@ -220,8 +220,8 @@ test('ship run #58: a question keeps the time it was first read under when the p
   const next = join(s.dir, 'next.jsonl');
   writeFileSync(next, s.line(T0 + 100, AGENT) + s.line(T0 + 9000, AGENT));
   renameSync(next, s.r3);
-  assert.deepEqual(asksOf(ingest).sort(), [T0 + 100, T0 + 9000], 'read again, under the same time');
-  // Answered: the plugin leaves it out of its file, and the hook's copy still holds it.
+  assert.deepEqual(asksOf(ingest), [T0 + 9000], 'added at the end, it comes alone');
+  // Answered: the plugin leaves it out of its file, and the hook's copy still holds it: read again, under the same time.
   writeFileSync(next, s.line(T0 + 9000, AGENT));
   renameSync(next, s.r3);
   assert.deepEqual(asksOf(ingest).sort(), [T0 + 100, T0 + 9000]);

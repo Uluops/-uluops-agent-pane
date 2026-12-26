@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **Fixes from the ship run and the text review (tracker runs #58 to #66, 2026-12-25).**
+- **Fixes from the ship run and the text review (tracker runs #58 to #67, 2026-12-25).**
   - A question recorded by both the hooks and the plugin is one prompt: the same asker and tool, one line in each spool, at
     most 1 s apart (`ASK_TWIN_MS`). It was two, and a Yes closed only one, so `BLOCKED` stood until the command returned.
     Tool names are compared cut to 120 characters, as the plugin's spool keeps them (`toolKey`, run #60).
@@ -29,9 +29,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     times, and then the pane says `spool-r3 not written: the write failed` (run #65). A session log that cannot be read is
     tried again too, never taken as empty, which could leave the session's end out of a file noted as written (run #66;
     from the code, never seen).
-  - The follower compares the whole of the plugin's spool with what it read, not the last 64 bytes. A second question of
-    equal length, raised after the first was answered with no read between, was never read, and the dashboard said nothing
-    was waiting (run #65).
+  - The follower reads the plugin's spool whole at each look and compares it with what it last read (`src/whole.ts`). It
+    read on from an offset and kept the bytes before it to notice a rewrite: the last 64 until run #65, when a second
+    question of equal length was never read and the dashboard said nothing was waiting; then all of them, read a second
+    time, so a rewrite between the two reads was missed (run #67). The third such finding, so the mechanism went rather
+    than being patched. The hooks' own spool, only ever added to, is read on from an offset as before.
   - With the plugin alone, the pane no longer warns that its spool is not written: `prompts show here only, until agent-pane
     runs in a shell` is information. `--help` and `-h` print usage after any command (run #65).
   - At 4,096 held asks the ended ones are let go first; an ask was dropped while ended ones filled the cap (run #65).

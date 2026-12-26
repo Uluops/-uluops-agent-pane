@@ -15,6 +15,8 @@ export interface Asks {
     readonly dropped: number;
 }
 export declare const NO_ASKS: Asks;
+/** The most the pane's spool may hold: past it the pane writes nothing more and says so, and the follower refuses it. */
+export declare const SPOOL_R3_CAP: number;
 /** The most asks a session holds, main thread included: each is a spool line, rewritten whole on every ask. */
 export declare const ASKS_CAP = 4096;
 /** JSON with each object's keys sorted, so two spellings of one input give one digest. */

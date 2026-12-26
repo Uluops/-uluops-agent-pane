@@ -22,12 +22,13 @@
 // What the spool carries (`spoolText`): the open asks only, and the session's end. An ask that ended is left out of
 // the next rewrite, so the dashboard, which keeps a prompt standing until its asker writes again or the hold runs
 // out (`dashboard_rows.ts`), does not hold a row for an answered prompt (run #48, P6; Alex 2026-12-15). Each
-// rewrite can then change the file's start, so the follower reads this file with a Tail that checks its offset's
-// bytes (`tail.ts`, `rewrites`).
+// rewrite can then change the file's start, so the follower reads this file whole at each look (`whole.ts`).
 import { digestOf } from './body.js';
 import { toolKey } from './sanitize.js';
 import { spoolRecord } from './spool_record.js';
 export const NO_ASKS = { agents: {}, main: [], dropped: 0 };
+/** The most the pane's spool may hold: past it the pane writes nothing more and says so, and the follower refuses it. */
+export const SPOOL_R3_CAP = 1024 * 1024;
 /** The most asks a session holds, main thread included: each is a spool line, rewritten whole on every ask. */
 export const ASKS_CAP = 4096;
 /** How deep `stable` walks an input before it stops: a call's input is flat, and a cycle cannot reach here. */

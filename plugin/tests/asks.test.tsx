@@ -10,7 +10,8 @@ import type { On } from 'claude-code'
 import { expect, test, type Engine } from 'claude-code/testing'
 
 import type { HeldAsks } from '../types'
-import { SPOOL_R3_CAP, writeSpoolR3 } from '../hooks/spool_r3'
+import { SPOOL_R3_CAP } from '../hooks/core/asks'
+import { writeSpoolR3 } from '../hooks/spool_r3'
 
 const SID = '5ce5fcb2-638e-4f47-8eee-b3a31d44f8ac'
 const AGENT = 'aaaaaaaa01'

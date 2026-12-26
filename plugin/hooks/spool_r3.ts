@@ -19,11 +19,10 @@
 // the file that writes it).
 import type { EngineInterface } from 'claude-code'
 
+import { SPOOL_R3_CAP } from './core/asks.js'
 import { SESSION_ID } from './core/ids.js'
 
 export const SPOOL_R3_FILE = 'spool-r3.jsonl'
-/** The most the file may hold: past it, nothing more is written and the pane says so. */
-export const SPOOL_R3_CAP = 1024 * 1024
 
 /** `no-data`: there is no data root to write into, and R3 makes no folder. `failed`: every try was refused by the
  *  file system or beaten by another write. */

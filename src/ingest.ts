@@ -15,8 +15,9 @@ import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
 import { clean, toolKey } from './sanitize.js';
 import { AGENT_FILE, realpathOrSelf, SESSION_ID } from './sessions.js';
-import { HOOK_EVENTS } from './spool.js';
+import { HOOK_EVENTS, SPOOL_R3_FILE } from './spool.js';
 import { LINE_CAP, READ_BUDGET, Tail, type TailRead } from './tail.js';
+import { Whole } from './whole.js';
 
 export interface Joined {
   readonly agent: { readonly name: string };
@@ -213,6 +214,16 @@ interface Ask {
   readonly read: Set<number>;
 }
 
+interface SpoolReader {
+  readonly path: string;
+  read(budget: number): TailRead;
+}
+
+/** The settings hooks add to their spool; the in-session pane replaces its own whole (D317). */
+function spoolReader(path: string): SpoolReader {
+  return path.endsWith(SPOOL_R3_FILE) ? new Whole(path) : new Tail(path);
+}
+
 export class Ingest {
   private readonly agents = new Map<string, Agent>();
   private readonly folder: string;
@@ -274,7 +285,7 @@ export class Ingest {
 
   /** The spools for this session (U17): the settings hooks' and the in-session pane's (R3-5, D317), each read
    *  with the same line checks (D318). Empty, nothing is read: no hooks, or a test. */
-  private spools: Tail[];
+  private spools: SpoolReader[];
 
   constructor(
     private readonly binding: Binding,
@@ -284,7 +295,7 @@ export class Ingest {
     this.folder = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
     this.mainSeen = binding.present;
     this.main = new Tail(transcript);
-    this.spools = (spoolPath === undefined ? [] : typeof spoolPath === 'string' ? [spoolPath] : [...spoolPath]).map((path) => new Tail(path, { rewrites: true }));
+    this.spools = (spoolPath === undefined ? [] : typeof spoolPath === 'string' ? [spoolPath] : [...spoolPath]).map(spoolReader);
   }
 
   /** Until every file has been read to its end once: the view line says `catching up` (§5.3). */
@@ -421,7 +432,7 @@ export class Ingest {
       this.agentPrompts.clear();
       this.mainEnded = null;
       for (const asks of this.asks.values()) for (const ask of asks) ask.read.clear(); // The same lines are about to come again.
-      this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : new Tail(spool.path, { rewrites: true })));
+      this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : spoolReader(spool.path)));
       this.spools.forEach((spool, k) => {
         if (reads[k]?.restarted === true) return;
         const again = spool.read(left);
