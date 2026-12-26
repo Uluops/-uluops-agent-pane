@@ -3,12 +3,21 @@
 // R3-5; D317, D318). Pure, with no Node in it, so `build:plugin` copies it and the two writers cannot disagree.
 import { cells } from './agent-pane-theme/width.js';
 import { SESSION_ID } from './ids.js';
+import { clean } from './sanitize.js';
 /** The two hooks (D63). Anything else a payload names is not ours to keep. */
 export const HOOK_EVENTS = ['PermissionRequest', 'SessionEnd'];
 /** Names cut here, which is what keeps a spool line short enough for `O_APPEND` to keep whole (D79). */
 export const NAME_CELLS = 128;
 /** And here, in UTF-8: zero-cell characters (combining marks) cost bytes but no cells. */
 export const NAME_BYTES = 512;
+/** event-0.3's cap on a block's subject, and the most of a tool name any comparison reads. */
+export const SUBJECT_CAP = 120;
+/**
+ * A tool's name as it is compared. The pane's own spool holds it cut at `SUBJECT_CAP`, a settings hook's at
+ * `NAME_CELLS`, and a transcript whole, so two of them are the same tool when these are equal, never the names
+ * themselves: a name of 121 characters or more read as two tools, and `BLOCKED` stood after a Yes (run #60).
+ */
+export const toolKey = (tool) => clean(tool, SUBJECT_CAP);
 const ENCODER = new TextEncoder();
 /**
  * Cut by cells and by bytes, whole characters only, in one pass. A combining mark is zero cells, so

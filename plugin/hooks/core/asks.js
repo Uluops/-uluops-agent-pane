@@ -25,13 +25,10 @@
 // rewrite can then change the file's start, so the follower reads this file with a Tail that checks its offset's
 // last bytes (`tail.ts`, `rewrites`).
 import { digestOf } from './body.js';
-import { clean } from './sanitize.js';
-import { spoolRecord } from './spool_record.js';
+import { spoolRecord, toolKey } from './spool_record.js';
 export const NO_ASKS = { agents: {}, main: [], dropped: 0 };
 /** The most asks a session holds, main thread included: each is a spool line, rewritten whole on every ask. */
 export const ASKS_CAP = 4096;
-/** event-0.3's cap on a block's subject. */
-const SUBJECT_CAP = 120;
 /** How deep `stable` walks an input before it stops: a call's input is flat, and a cycle cannot reach here. */
 const DEPTH = 8;
 /** `who`'s asks, read as an own property only: an id such as `constructor` or `__proto__` is an agent like any
@@ -67,7 +64,7 @@ export async function askKey(tool, input) {
 export function withAsk(asks, who, t, tool, key) {
     if (count(asks) >= ASKS_CAP)
         return { ...asks, dropped: asks.dropped + 1 };
-    const ask = { id: `r3-ask:${who ?? 'main'}:${t}:${count(asks)}`, t, tool: clean(tool, SUBJECT_CAP), key, cleared: null };
+    const ask = { id: `r3-ask:${who ?? 'main'}:${t}:${count(asks)}`, t, tool: toolKey(tool), key, cleared: null };
     if (who === null)
         return { ...asks, main: [...asks.main, ask] };
     return { ...asks, agents: { ...asks.agents, [who]: [...(listOf(asks, who) ?? []), ask] } };

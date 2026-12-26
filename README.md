@@ -503,7 +503,8 @@ Each region names its glyphs on its own header line. All of them:
   `500+` is a report cut at 500. What the hook and `not counted`
   claims here say was measured on the Claude Code version named beside them, and a later one may differ.
 - **Opening a stopped agent** shows its report under the rule, with its Markdown tables laid out as
-  columns that fit the pane, or as a record per row where columns would be too narrow to read. A
+  columns that fit the pane, or as a record per row where columns would be too narrow to read; a table past
+  64 columns or 20,000 cells prints as written. A
   stalled agent with no stop shows its last text, labelled `read with no stop`.
 - **`◷ in tool 3m`** is a tool call open that long. With no hooks, a long build and an agent waiting
   on a prompt look alike.
@@ -534,7 +535,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `hooks: off · h installs them` | no hook entry is installed, so `BLOCKED` can't show, and a session's end shows only when its transcript records one (see [Hooks](#hooks)). `h` runs `agent-pane hooks install`, with its checks, and the line goes. It shows with or without a subagent: the hooks speak for the main thread too |
 | `hooks on · a session asking you something shows ⏸` | `h` worked; it stands for 8 s |
 | `no hooks · needs npm install -g @uluops/agent-pane` | the same, from a copy that can't install them (`npx`, a linked checkout) |
-| `no hooks · agent-pane hooks install says how to fix it`, `⚠ hooks refused: <reason>` | this copy is one `hooks install` refuses (writable by its group or others, owned by another user, inside a git work tree), so nothing is offered; `agent-pane hooks install` says it in full, with the fix. Before you apply that fix, make sure you are the one who changed it |
+| `no hooks · agent-pane hooks install says how to fix it`, `⚠ hooks refused: <reason>` | this copy is one `hooks install` refuses (writable by its group or others, owned by another user, inside a git work tree, or started from a folder since deleted), so nothing is offered; `agent-pane hooks install` says it in full, with the fix. Before you apply that fix, make sure you are the one who changed it |
 | `hooks not installed: run claude once, then press h again` | Claude Code has never run here, so it has no settings folder to write to |
 | `hooks not installed: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks outdated: …` | the entry is in an older format and still runs. An entry from before the theme package that no longer matches this install reads `if you just upgraded, h re-pins hooks` instead, since it runs nothing |

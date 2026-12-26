@@ -314,3 +314,24 @@ test('run #48 F4: a rewrite that keeps the inode and grows, with its start chang
   assert.deepEqual(ingest.mainThread.blocks, [T0 + 100]);
   assert.ok(read.records.some((r) => 'event' in r && r.event === 'PermissionRequest' && (r.payload as { agent_id?: string }).agent_id === undefined));
 });
+
+test('run #60: a tool name longer than either writer keeps is still one tool: one prompt, and a Yes clears it', () => {
+  const tool = `mcp__${'server'.repeat(12)}__${'t'.repeat(54)}`;
+  assert.ok(tool.length > 128, 'past both cuts: the plugin keeps 120, a settings hook 128');
+  for (const name of [tool, tool.slice(0, 124)]) {
+    const payload = (kept: string) => ({ hook_event_name: 'PermissionRequest', session_id: SID, tool_name: kept });
+    const plugin = withAsk(NO_ASKS, null, T0 + 100, name, 'key').main[0]?.tool as string;
+    for (const spools of ['both', 'hooks', 'plugin']) {
+      const s = session();
+      if (spools !== 'plugin') writeFileSync(s.hooks, spoolRecord(payload(name), T0 + 108) as string);
+      if (spools !== 'hooks') writeFileSync(s.r3, spoolRecord(payload(plugin), T0 + 100) as string);
+      const ingest = new Ingest(s.binding, spoolPaths(s.panes, SID));
+      ingest.poll();
+      assert.equal(ingest.mainThread.blocks.length, 1, `${spools}: one prompt`);
+      assert.notEqual(mainBlock(ingest.mainThread), null, `${spools}: it stands`);
+      appendFileSync(s.binding.transcript, `${JSON.stringify({ type: 'call-started', sessionId: SID, timestamp: new Date(T0 + 5_000).toISOString(), toolUseId: 'toolu_1', name, input: {} })}\n`);
+      ingest.poll();
+      assert.equal(mainBlock(ingest.mainThread), null, `${spools}: the start closes it`);
+    }
+  }
+});

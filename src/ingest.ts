@@ -16,6 +16,7 @@ import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js
 import { clean } from './sanitize.js';
 import { AGENT_FILE, realpathOrSelf, SESSION_ID } from './sessions.js';
 import { HOOK_EVENTS } from './spool.js';
+import { toolKey } from './spool_record.js';
 import { LINE_CAP, READ_BUDGET, Tail, type TailRead } from './tail.js';
 
 export interface Joined {
@@ -547,7 +548,7 @@ export class Ingest {
     }
     if (line['type'] === 'call-started') {
       const { toolUseId: id, name } = line;
-      if (typeof id === 'string' && typeof name === 'string') this.mainStarts.push({ id, name, t });
+      if (typeof id === 'string' && typeof name === 'string') this.mainStarts.push({ id, name: toolKey(name), t });
       return;
     }
     this.noteCalls(null, line, t);
@@ -854,7 +855,7 @@ export class Ingest {
     this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
     if (event === 'PermissionRequest') {
       const who = typeof payload['agent_id'] === 'string' ? payload['agent_id'] : null;
-      const tool = typeof payload['tool_name'] === 'string' ? payload['tool_name'] : null;
+      const tool = typeof payload['tool_name'] === 'string' ? toolKey(payload['tool_name']) : null;
       const asked = this.askedAt(spool, who, tool, t * 1000);
       if (asked === null) return;
       if (who === null) {

@@ -8694,4 +8694,6 @@ function count(value: number): string {
   { file: TABLE, name: `#58: each line of a refused table is tried as a start`, from: `if (found !== undefined) asWritten = found.end;`, to: `` },
   { file: TABLE, name: `#58: a table of any size is laid out`, from: ` && (rows.length + 2) * head.length <= MAX_CELLS`, to: `` },
   { file: TABLE, name: `#58: a table of any width is laid out`, from: `let fits = head.length <= MAX_COLUMNS;`, to: `let fits = true;` },
+  { file: INGEST, name: `#60: the spools' tool names are compared as cut`, from: `? toolKey(payload['tool_name']) : null`, to: `? payload['tool_name'] : null` },
+  { file: INGEST, name: `#60: a start's tool name is compared whole`, from: `name: toolKey(name), t });`, to: `name, t });` },
 ];

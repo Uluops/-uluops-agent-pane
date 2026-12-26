@@ -26,8 +26,7 @@
 // last bytes (`tail.ts`, `rewrites`).
 import { digestOf } from './body.js';
 import type { PaneEvent } from './normalize.js';
-import { clean } from './sanitize.js';
-import { spoolRecord } from './spool_record.js';
+import { spoolRecord, toolKey } from './spool_record.js';
 
 /** One person-asked prompt: when, about which tool, the digest of the call it asked about, and when it ended. */
 export interface Ask {
@@ -50,8 +49,6 @@ export const NO_ASKS: Asks = { agents: {}, main: [], dropped: 0 };
 
 /** The most asks a session holds, main thread included: each is a spool line, rewritten whole on every ask. */
 export const ASKS_CAP = 4096;
-/** event-0.3's cap on a block's subject. */
-const SUBJECT_CAP = 120;
 /** How deep `stable` walks an input before it stops: a call's input is flat, and a cycle cannot reach here. */
 const DEPTH = 8;
 
@@ -89,7 +86,7 @@ export async function askKey(tool: string, input: unknown): Promise<string> {
  *  What else the caller keeps beside the asks rides through. */
 export function withAsk<A extends Asks>(asks: A, who: string | null, t: number, tool: string, key: string): A {
   if (count(asks) >= ASKS_CAP) return { ...asks, dropped: asks.dropped + 1 };
-  const ask: Ask = { id: `r3-ask:${who ?? 'main'}:${t}:${count(asks)}`, t, tool: clean(tool, SUBJECT_CAP), key, cleared: null };
+  const ask: Ask = { id: `r3-ask:${who ?? 'main'}:${t}:${count(asks)}`, t, tool: toolKey(tool), key, cleared: null };
   if (who === null) return { ...asks, main: [...asks.main, ask] };
   return { ...asks, agents: { ...asks.agents, [who]: [...(listOf(asks, who) ?? []), ask] } };
 }
