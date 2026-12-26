@@ -504,7 +504,8 @@ Each region names its glyphs on its own header line. All of them:
   claims here say was measured on the Claude Code version named beside them, and a later one may differ.
 - **Opening a stopped agent** shows its report under the rule, with its Markdown tables laid out as
   columns that fit the pane, or as a record per row where columns would be too narrow to read; a table past
-  64 columns or 20,000 cells prints as written. A
+  64 columns prints as written, and so does one very long: a report's tables may total 100,000 characters, each
+  counted as its rows times the length of its heading line. A
   stalled agent with no stop shows its last text, labelled `read with no stop`.
 - **`◷ in tool 3m`** is a tool call open that long. With no hooks, a long build and an agent waiting
   on a prompt look alike.

@@ -128,14 +128,14 @@ test('at any width no line overruns and no cell text is lost', () => {
   }
 });
 
-test('ship run #58: a table past 64 columns or 20,000 cells prints as written, and a refused one is written whole', () => {
+test('ship run #58: a table past 64 columns, or past what a report\'s tables may add, prints as written, and a refused one is written whole', () => {
   const row = (n: number) => Array.from({ length: n }, () => 'a').join('|');
   const rule = (n: number) => Array.from({ length: n }, () => '-').join('|');
   assert.notDeepEqual(layoutBody([row(64), rule(64), row(64)], 1000), [row(64), rule(64), row(64)]);
   assert.deepEqual(layoutBody([row(65), rule(65), row(65)], 1000), [row(65), rule(65), row(65)]);
   const long = (rows: number) => ['a|b', '-|-', ...Array<string>(rows).fill('1|2')];
-  assert.equal(layoutBody(long(9_999), 80)[0], 'a  b');
-  assert.equal(layoutBody(long(10_000), 80)[0], 'a|b');
+  assert.equal(layoutBody(long(33_332), 80)[0], 'a  b', 'its rows, heading and all, times a heading of 3 characters: 99,999');
+  assert.equal(layoutBody(long(33_333), 80)[0], 'a|b');
   const nested = ['a|b', '-|-', 'a|b', '-|-', 'a|b|c'];
   assert.deepEqual(layoutBody(nested, 80), nested, 'no part of a refused table is a table');
   assert.deepEqual(layoutBody([...nested, '', 'a|b', '-|-'], 80).slice(-2), ['a  b', '─  ─'], 'the next one is');
@@ -161,4 +161,29 @@ test('ship run #58: no 1 MiB report holds the pane: each shape that froze it lay
 
 test('run #61: a 1 MiB word wraps at any width (control: its pieces as one call\'s arguments, a RangeError)', () => {
   assert.equal(layoutBody(['x'.repeat(1024 * 1024)], 4).join('').length, 1024 * 1024);
+});
+
+test('run #62: what a report\'s tables add is bounded over the whole report, however it is split up (control: a limit on each table)', () => {
+  const MIB = 1024 * 1024;
+  const table = (head: string, rule: string, row: string, rows: number) => [head, rule, ...Array<string>(rows).fill(row), ''];
+  const many = (one: readonly string[]) => Array.from({ length: Math.floor(MIB / one.join('\n').length) }, () => one).flat();
+  const shapes: Readonly<Record<string, readonly string[]>> = {
+    'many tables of short rows, each padded to 64 columns': many(table('|' + 'h|'.repeat(64), '|' + '--|'.repeat(64), '|a', 310)),
+    'a long heading, repeated by each record': table(`a|${'h'.repeat(5000)}`, '-|-', '1|2', Math.floor(MIB / 5)),
+    'many tables with long headings': many(table(`a|${'h'.repeat(5000)}`, '-|-', '1|2', 19)),
+  };
+  for (const [name, lines] of Object.entries(shapes)) {
+    // As written each line is one row or its own length over the width; the tables may add `MAX_REPEATED` to that.
+    const written = lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 60)), 0);
+    const drawn = layoutBody(lines, 80).length;
+    assert.ok(drawn <= written + 100_000, `${name}: ${drawn} lines from ${written}`);
+  }
+  // A table refused for what is left costs nothing, so a smaller one after it is still laid out.
+  const small = ['a|b', '-|-', '1|2'];
+  const refused = table('a|b', '-|-', '1|2', 40_000);
+  assert.deepEqual(layoutBody([...refused, ...small], 80).slice(-3), ['a  b', '─  ─', '1  2']);
+  // Two that fit alone and not together: the second prints as written.
+  const half = table('a|b', '-|-', '1|2', 20_000);
+  const both = layoutBody([...half, ...half], 80);
+  assert.deepEqual([both[0], both[20_003]], ['a  b', 'a|b']);
 });

@@ -17,8 +17,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - A question recorded by both the hooks and the plugin is one prompt: the same asker and tool, one line in each spool, at
     most 1 s apart (`ASK_TWIN_MS`). It was two, and a Yes closed only one, so `BLOCKED` stood until the command returned.
     Tool names are compared cut to 120 characters, as the plugin's spool keeps them (`toolKey`, run #60).
-  - A report's table is laid out up to 64 columns and 20,000 cells, and printed as written past that. A refused table is
-    skipped whole. A 128 KB report of table heads held the pane for 40 s; the shapes tried at 1 MiB now take under 0.2 s.
+  - A report's table is laid out up to 64 columns, and while the report's tables, each its rows times its heading line's
+    length, total at most 100,000 characters (`MAX_REPEATED`); past that it prints as written. A first limit, 20,000
+    cells a table, let many small tables take 12 s a draw (run #62). A refused table is
+    skipped whole. A 128 KB report of table heads held the pane for 40 s; 24 shapes tried at 1 MiB
+    now take under 0.4 s a draw.
   - A report of more than about 120,000 lines draws; its lines were passed as one call's arguments, which threw, and the
     pane read `pane failed`. Every list the data sizes is appended in a loop (`append`, run #61).
   - From a deleted folder, commands say so (`cwd_gone`) instead of failing with an internal error; `hooks install` refuses,

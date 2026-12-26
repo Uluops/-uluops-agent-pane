@@ -12,10 +12,16 @@ const INDENT = '  ';
 const MIN_COLUMN = 16;
 /** A record's field names sit beside their values up to this width; past it, each over its value. */
 const NAME_BESIDE = 16;
-/** Past either of these a table prints as written. A report is any agent's text, up to 1 MiB, and is laid out on
- *  every draw: padding rows out to thousands of columns froze the pane, `q` included (ship run #58). */
+/** Past this many columns a table prints as written. */
 const MAX_COLUMNS = 64;
-const MAX_CELLS = 20_000;
+/**
+ * What a report's tables may add to it, in characters, all of them together. A report is any agent's text, up to
+ * 1 MiB, and is laid out on every draw. A row's cells are the report's own text, but each row also repeats its
+ * heading: as a record it prints every field name, and a short row is padded to every column. So a table costs its
+ * rows times its heading line's length, and one that would pass what is left prints as written. A limit on each
+ * table's cells let many small tables, or one long heading, draw millions of lines and stop `q` (runs #58, #62).
+ */
+const MAX_REPEATED = 100_000;
 /** A delimiter row's cell: hyphens, optionally with a colon at either end. Cell by cell, not one expression over the
  *  line: that one took quadratic time on a long line of spaces (ship run #58). */
 const DELIMITER_CELL = /^:?-+:?$/;
@@ -67,16 +73,18 @@ function alignOf(mark) {
 }
 /** The table starting at `at`, and the line after it, or undefined for no table. A row with more cells than the
  *  header has nowhere to put one, so the whole table prints as written, `table` null; a row with fewer is padded.
- *  A refused table still says where it ends, so its lines aren't each tried as a table's start (ship run #58). */
-function tableAt(lines, at) {
-    const head = split(lines[at]);
+ *  A refused table still says where it ends, so its lines aren't each tried as a table's start (ship run #58).
+ *  `room` is what is left of `MAX_REPEATED`, and `cost` what this table takes of it. */
+function tableAt(lines, at, room) {
+    const heading = lines[at];
+    const head = split(heading);
     const delimiter = lines[at + 1];
     if (head === undefined || delimiter === undefined)
         return undefined;
     const marks = split(delimiter);
     if (marks === undefined || marks.length < 2 || marks.length !== head.length || !marks.every((mark) => DELIMITER_CELL.test(mark)))
         return undefined;
-    const rows = [];
+    const read = [];
     let fits = head.length <= MAX_COLUMNS;
     let end = at + 2;
     // A blank line has no pipe, so it ends the table too.
@@ -84,13 +92,16 @@ function tableAt(lines, at) {
         const row = split(lines[end]);
         if (row === undefined)
             break;
-        fits &&= row.length <= head.length && (rows.length + 2) * head.length <= MAX_CELLS;
+        fits &&= row.length <= head.length;
         if (fits)
-            rows.push([...row, ...Array(head.length - row.length).fill('')]);
+            read.push(row);
     }
-    if (!fits)
-        return { table: null, end };
-    return { table: { head, align: marks.map(alignOf), rows }, end };
+    const cost = (read.length + 1) * heading.length;
+    if (!fits || cost > room)
+        return { table: null, end, cost: 0 };
+    // Padded only once accepted: the padding is what a refusal is there to avoid.
+    const rows = read.map((row) => [...row, ...Array(head.length - row.length).fill('')]);
+    return { table: { head, align: marks.map(alignOf), rows }, end, cost };
 }
 function pad(text, width, align) {
     const space = Math.max(0, width - cells(text));
@@ -179,11 +190,13 @@ export function layoutBody(lines, width) {
     };
     let fenced = false;
     let asWritten = 0; // Where a refused table ends.
+    let room = MAX_REPEATED;
     for (let at = 0; at < lines.length;) {
         const line = lines[at];
-        const found = fenced || at < asWritten ? undefined : tableAt(lines, at);
+        const found = fenced || at < asWritten ? undefined : tableAt(lines, at, room);
         if (found !== undefined && found.table !== null) {
             print(layoutTable(found.table, width));
+            room -= found.cost;
             at = found.end;
             continue;
         }

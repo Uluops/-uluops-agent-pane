@@ -5891,14 +5891,15 @@ function count(value: number): string {
   {
     file: TABLE,
     name: `a cell with nowhere to go is dropped`,
-    from: `row.length <= head.length && `,
+    from: `    fits &&= row.length <= head.length;
+`,
     to: ``,
   },
   {
     file: TABLE,
     name: `a short row is not padded`,
-    from: `rows.push([...row, ...Array<string>(head.length - row.length).fill('')]);`,
-    to: `rows.push(row);`,
+    from: `read.map((row) => [...row, ...Array<string>(head.length - row.length).fill('')])`,
+    to: `read`,
   },
   {
     file: TABLE,
@@ -8692,7 +8693,9 @@ function count(value: number): string {
   { file: BINDING, name: `#58: a deleted folder guesses`, from: `if (cwd === undefined) return refuse('cwd_gone');`, to: `if (cwd === undefined) return refuse('no_session');` },
   { file: INSTALL, name: `#58: hooks install skips the work-tree fence in a deleted folder`, from: `if (cwd === undefined) return refuse('cwd_gone');\n  const tree = workTreeOf(cwd);`, to: `const tree = cwd === undefined ? undefined : workTreeOf(cwd);` },
   { file: TABLE, name: `#58: each line of a refused table is tried as a start`, from: `if (found !== undefined) asWritten = found.end;`, to: `` },
-  { file: TABLE, name: `#58: a table of any size is laid out`, from: ` && (rows.length + 2) * head.length <= MAX_CELLS`, to: `` },
+  { file: TABLE, name: `#58: a table of any size is laid out`, from: `if (!fits || cost > room) return`, to: `if (!fits) return` },
+  { file: TABLE, name: `#62: each table has the whole limit`, from: `      room -= found.cost;\n`, to: `` },
+  { file: TABLE, name: `#62: a long heading costs no more than its columns`, from: `(read.length + 1) * heading.length`, to: `(read.length + 1) * head.length` },
   { file: TABLE, name: `#58: a table of any width is laid out`, from: `let fits = head.length <= MAX_COLUMNS;`, to: `let fits = true;` },
   { file: INGEST, name: `#60: the spools' tool names are compared as cut`, from: `? toolKey(payload['tool_name']) : null`, to: `? payload['tool_name'] : null` },
   { file: INGEST, name: `#60: a start's tool name is compared whole`, from: `name: toolKey(name), t });`, to: `name, t });` },
