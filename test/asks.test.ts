@@ -196,3 +196,10 @@ test('run #60: a tool name longer than the hook keeps is still one tool: a Yes c
   ingest.poll();
   assert.equal(mainBlock(ingest.mainThread), null, 'the start closes it');
 });
+
+test('ship run #70: a call ends its ask though the clock stepped back between them; a request does not', () => {
+  const asks: Asks = withAsk(NO_ASKS, AGENT, T0 + 200, 'Bash', 'k');
+  const done = settled(asks, AGENT, T0 + 100, { kind: 'call', key: 'k' });
+  assert.deepEqual((done.agents[AGENT] ?? []).map((a) => a.cleared), [T0 + 200], 'never ended before it was asked');
+  assert.equal(settled(asks, AGENT, T0 + 100, { kind: 'request' }), asks);
+});

@@ -52,6 +52,8 @@ export interface Frame {
     readonly cursor: string | null;
     /** Every agent in the order a list reads, which an open pane walks (D173). */
     readonly order: readonly string[];
+    /** The view line's notice when it was drawn whole, else null: what `h` may act on (`Surround.drew`). */
+    readonly said: string | null;
 }
 /** A theme's captions and closing line, for `paint` (D156). A loaded theme passed the validator, so the
  *  shape is checked here only against a hand-built one: anything else reads as plain. `paint` uses them

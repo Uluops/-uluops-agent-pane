@@ -20,6 +20,8 @@ type Setup = {
   hold?: Promise<void>
   /** The clock refuses this many reads, then answers: the first is the one an ask is held at. */
   clockFails?: number
+  /** The step or the turn beneath fails. */
+  fails?: boolean
 }
 
 /** The engine beneath the plugin: a clock the test moves, every state write kept, every file write counted. */
@@ -42,7 +44,15 @@ function engine(on: On, setup: Setup = {}) {
   on('command.register', () => ({ value: { command: 'agent-pane' } }))
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: AGENT }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
-  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.step', async function* (_, e) {
+    yield { kind: 'text', index: 0, text: 'x' }
+    if (setup.fails === true) throw new Error('step failed')
+    return { turnId: e.turnId, index: e.index, answer: 'x', toolUses: [], stopReason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, model: 'claude-sonnet-5-5' } }
+  })
+  on('turn.complete', (_, e) => {
+    if (setup.fails === true) throw new Error('turn failed')
+    return { text: e.answer }
+  })
   on('tool.call', async () => {
     if (setup.hold !== undefined) await setup.hold
     return { result: {} }
@@ -207,3 +217,24 @@ test('run #69: turning the plugin off ends no session and leaves no prompt stand
   await end($, 'prompt_input_exit')
   expect(w.log('session')?.events.map(e => [e.type, e.t_ms, e.data['reason']])).toEqual([['session_ended', T0 + 300, 'prompt_input_exit']])
 })
+
+const step = async ($: Engine) => {
+  const stream = $.turn.step({ turnId: 'T1', index: 1, model: 'claude-sonnet-5-5', messageCount: 1, agentId: AGENT })
+  for await (const _ of stream) { /* drained */ }
+  await stream.result
+}
+const complete = ($: Engine) => $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'T1', agentId: AGENT, reason: 'answer' })
+
+for (const [name, act] of [['step', step], ['turn end', complete]] as const) {
+  for (const fails of [false, true]) {
+    test(`ship run #70: an agent's ${name} clears its ask${fails ? ', though it failed' : ''}`, async ($, on) => {
+      const w = engine(on, { fails })
+      await $.agent.spawn(SPAWN)
+      await ask($, AGENT)
+      expect(w.asks()?.agents[AGENT]?.[0]?.cleared).toBe(null)
+      w.at(500)
+      await act($).catch(() => {})
+      expect(w.asks()?.agents[AGENT]?.[0]?.cleared).toBe(T0 + 500)
+    })
+  }
+}

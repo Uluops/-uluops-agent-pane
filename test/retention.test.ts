@@ -1,7 +1,7 @@
 // DA-6 (dashboard spec §5.5): the dashboard's spool retention. It sweeps once its first discovery has listed sessions,
 // then hourly, keeping every listed session, so a `--since` past `RETENTION_MS` never takes a listed session's spool.
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, renameSync, readdirSync, rmSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
@@ -292,6 +292,24 @@ test('DA-6, review run #76: keepFresh sets real session folders only, creates no
   assert.equal(statSync(s.spools.get(LISTED) as string).mtimeMs, s.now - 8 * DAY, 'its spool file is not');
   assert.equal(statSync(target).mtimeMs, s.now - 30 * DAY, 'a linked folder is not followed');
   assert.equal(existsSync(join(s.panes, 'data', missing)), false, 'nothing is created');
+  // An id that is no session's names a folder outside the root: it is never touched (ship run #70: `../x` named nothing,
+  // so the guard could go and this still passed).
+  const outside = join(s.panes, 'x');
+  mkdirSync(outside);
+  utimesSync(outside, old, old);
+  keepFresh(s.panes, new Set(['../x']), s.now);
+  assert.equal(statSync(outside).mtimeMs, s.now - 30 * DAY, 'the id guard');
+});
+
+test('ship run #70: keepFresh does nothing when the data root itself is a link', () => {
+  const s = oldStore();
+  const real = join(s.panes, 'moved');
+  renameSync(join(s.panes, 'data'), real);
+  symlinkSync(real, join(s.panes, 'data'));
+  const before = statSync(join(real, LISTED)).mtimeMs;
+  keepFresh(s.panes, new Set([LISTED]), s.now);
+  assert.notEqual(before, s.now, 'control');
+  assert.equal(statSync(join(real, LISTED)).mtimeMs, before);
 });
 
 test('DA-6: the same store swept before any discovery loses the listed session’s spool', () => {

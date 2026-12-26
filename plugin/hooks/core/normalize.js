@@ -85,7 +85,7 @@ function tokensOf(usage) {
 /** A path as an event carries it (§9.2): relative to the agent's cwd, or its last two segments outside it. */
 export function relative(path, cwd) {
     if (cwd !== '' && path.startsWith(`${cwd}/`))
-        return path.slice(cwd.length + 1);
+        return path.slice(cwd.length + 1) || '.'; // The folder itself, spelled with its slash.
     return path.split('/').slice(-2).join('/');
 }
 /** Output that only ever rises is a cumulative counter, not a per-message one (§5.2.2). */

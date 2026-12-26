@@ -94,8 +94,8 @@ export function withAsk<A extends Asks>(held: A, who: string, t: number, tool: s
 export type Settle = { readonly kind: 'call'; readonly key: string } | { readonly kind: 'request' };
 
 /**
- * `asks` with `who`'s open asks ended at `t` by `how`: a call ends the oldest open ask it matches, asked no later
- * than `t`; a request ends every open ask asked no later than `t`. The same object back when nothing ended, so
+ * `asks` with `who`'s open asks ended at `t` by `how`: a call ends the oldest open ask it matches;
+ * a request ends every open ask asked no later than `t`. The same object back when nothing ended, so
  * the caller writes nothing.
  */
 export function settled<A extends Asks>(asks: A, who: string, t: number, how: Settle): A {
@@ -103,10 +103,11 @@ export function settled<A extends Asks>(asks: A, who: string, t: number, how: Se
   if (list === undefined) return asks;
   let ended = false;
   const next = list.map((ask) => {
-    if (ask.cleared !== null || ask.t > t) return ask;
-    if (how.kind === 'call' && (ended || ask.key !== how.key)) return ask;
+    if (ask.cleared !== null) return ask;
+    // A call ends after its own ask whatever the clock says, so one stepped back does not keep the ask open (run #70).
+    if (how.kind === 'call' ? ended || ask.key !== how.key : ask.t > t) return ask;
     ended = true;
-    return { ...ask, cleared: t };
+    return { ...ask, cleared: Math.max(t, ask.t) };
   });
   if (!ended) return asks;
   return { ...asks, agents: { ...asks.agents, [who]: next } };

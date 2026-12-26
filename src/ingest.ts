@@ -229,6 +229,7 @@ export class Ingest {
   private agentCallsMade = 0;
   private agentFiles = 0;
   private caughtUp = false;
+  private spoolUnread = false;
   private mainSeen: boolean;
   private mainGone = false;
   private newestLineMs = 0;
@@ -413,6 +414,7 @@ export class Ingest {
       more ||= read.more;
       // A missing spool is a healthy install with no prompt yet; only a link or a FIFO is refused.
       this.noteRefusal(this.spool.path, read.refusal);
+      this.spoolUnread = read.refusal !== undefined && read.refusal !== 'missing';
       this.seeFile(read.mtimeMs); // The spool from U17 (D111): no hook line is later than its file.
       if (read.restarted) {
         this.skippedLines.delete(SPOOL_SKIPS);
@@ -426,6 +428,11 @@ export class Ingest {
     }
     this.caughtUp ||= !more;
     return { records, more, bytes: budget - left };
+  }
+
+  /** The last poll could not read the spool: it says nothing about which prompts stand (ship run #70). */
+  get spoolRefused(): boolean {
+    return this.spoolUnread;
   }
 
   /** Clears as well as sets: a failure that passes shouldn't read as refused for the whole session. */

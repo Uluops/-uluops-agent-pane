@@ -455,8 +455,7 @@ function put`,
   {
     file: NORMALIZE,
     name: `a path under cwd keeps its prefix`,
-    from: `if (cwd !== '' && path.startsWith(\`\${cwd}/\`)) return path.slice(cwd.length + 1);
-`,
+    from: `if (cwd !== '' && path.startsWith(\`\${cwd}/\`)) return path.slice(cwd.length + 1) || '.';`,
     to: ``,
   },
   {
@@ -3496,8 +3495,8 @@ function count(value: number): string {
   {
     file: VIEW_LINE,
     name: `view line overruns`,
-    from: `return fit(text + pick(cols), cols);`,
-    to: `return text + pick(cols);`,
+    from: `return out(fit(text + pick(cols), cols));`,
+    to: `return out(text + pick(cols));`,
   },
   {
     file: VIEW_LINE,
@@ -4843,8 +4842,8 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `a FIFO at the recorded path is dead, not drift`,
-    from: `return error instanceof Refused ? 'drift' : 'dead';`,
-    to: `return 'dead';`,
+    from: `state: error instanceof Refused ? 'drift' : 'dead'`,
+    to: `state: 'dead'`,
   },
   {
     file: INSTALL,
@@ -4921,8 +4920,7 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `the watch ignores a refused settings file`,
-    from: `    if (this.refused) return 'unreadable';
-`,
+    from: `      return 'unreadable';\n`,
     to: ``,
   },
   {
@@ -5127,9 +5125,9 @@ function count(value: number): string {
   { file: INSTALL, name: `D338: the theme package is left out of the pin`, from: `return pinOver(packageDir, ['', \`\${THEME_DIR}/\`], guard);`, to: `return pinOver(packageDir, [''], guard);` },
   // D338 (amended 2026-12-18): a /2 entry is checked by its own pin, and reads outdated only while that passes.
   { file: INSTALL, name: `D338: a /2 entry is checked against the /3 pin`, from: `(entry.v2 === true ? pinOfV2(packageDir) : pinOf(packageDir))`, to: `pinOf(packageDir)` },
-  { file: INSTALL, name: `D338: a /2 entry whose check passes reads ok`, from: `return entry.v2 === true ? 'outdated' : 'ok';`, to: `return 'ok';` },
-  { file: INSTALL, name: `D338: every /2 entry reads outdated, as D338 was first written`, from: `if ((entry.v2 === true ? pinOfV2(packageDir) : pinOf(packageDir)) !== entry.signature.pin) return 'refused';`, to: `if (entry.v2 === true) return 'outdated';
-    if (pinOf(packageDir) !== entry.signature.pin) return 'refused';` },
+  { file: INSTALL, name: `D338: a /2 entry whose check passes reads ok`, from: `state: entry.v2 === true ? 'outdated' : 'ok'`, to: `state: 'ok'` },
+  { file: INSTALL, name: `D338: every /2 entry reads outdated, as D338 was first written`, from: `if ((entry.v2 === true ? pinOfV2(packageDir) : pinOf(packageDir)) !== entry.signature.pin) return { state: 'refused', sure: true };`, to: `if (entry.v2 === true) return { state: 'outdated', sure: true };
+    if (pinOf(packageDir) !== entry.signature.pin) return { state: 'refused', sure: true };` },
   { file: INSTALL, name: `D338: a /2 pin is compared with a /3 one at re-pin`, from: `e.legacy !== true && e.v2 !== true && e.node !== ''`, to: `e.legacy !== true && e.node !== ''` },
   { file: INSTALL, name: `D338: a /2 install's watch key needs the theme package`, from: `packageKey(packageDir, first.v2 !== true)`, to: `packageKey(packageDir)` },
   { file: INSTALL, name: `D338: the inline check skips the theme package`, from: `g("");g("node_modules/@uluops/agent-pane-theme/");`, to: `g("");` },
@@ -5196,8 +5194,8 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `the digest is never rechecked`,
-    from: `if (this.checked?.key !== joined) this.checked`,
-    to: `if (this.checked === undefined) this.checked`,
+    from: `if (this.checked?.key === joined) return this.checked.state;`,
+    to: `if (this.checked !== undefined) return this.checked.state;`,
   },
   {
     file: INGEST,
@@ -8478,9 +8476,9 @@ function count(value: number): string {
   { file: CATCH_UP, name: `R3-5: a report is timed by its stop, not its last line`, from: `reportAt: (read.ok ? read.body.lastMs : null) ??`, to: `reportAt: null ??` },
 
   // R3-5 (b): ⏸ and the R3 spool, and both R1 readers taking it.
-  { file: ASKS, name: `R3-5 D319: any call ends an ask`, from: `if (how.kind === 'call' && (ended || ask.key !== how.key)) return ask;`, to: `if (how.kind === 'call' && ended) return ask;` },
-  { file: ASKS, name: `R3-5 D319: a call ends every open ask`, from: `if (how.kind === 'call' && (ended || ask.key !== how.key)) return ask;`, to: `if (how.kind === 'call' && ask.key !== how.key) return ask;` },
-  { file: ASKS, name: `R3-5 D319: a request ends an ask asked after it`, from: `if (ask.cleared !== null || ask.t > t) return ask;`, to: `if (ask.cleared !== null) return ask;` },
+  { file: ASKS, name: `R3-5 D319: any call ends an ask`, from: `? ended || ask.key !== how.key : ask.t > t`, to: `? ended : ask.t > t` },
+  { file: ASKS, name: `R3-5 D319: a call ends every open ask`, from: `? ended || ask.key !== how.key : ask.t > t`, to: `? ask.key !== how.key : ask.t > t` },
+  { file: ASKS, name: `R3-5 D319: a request ends an ask asked after it`, from: `? ended || ask.key !== how.key : ask.t > t`, to: `? ended || ask.key !== how.key : false` },
   { file: ASKS, name: `R3-5: an ended ask makes no answer`, from: `      if (ask.cleared !== null) out.push(`, to: `      if (false) out.push(` },
   { file: ASKS, name: `R3-5: the ask cap is not kept`, from: `if (count(asks) >= ASKS_CAP) return`, to: `if (false) return` },
   { file: ASKS, name: `R3-5: input key order changes the digest`, from: `      .sort()\n`, to: `` },
@@ -8572,7 +8570,7 @@ function count(value: number): string {
   { file: FRAME, name: `PC-5: an ended session is still waiting for subagents`, from: `noAgents(gone !== null, status`, to: `noAgents(false, status` },
   { file: FRAME, name: `PC-5: the long form is cut where the short one fits`, from: `return cells(long) <= room ? long :`, to: `return cells(long) <= room + 200 ? long :` },
   // PC-7 (Alex 2026-12-23): what a fault says, and theme faults on the dashboard.
-  { file: INSTALL, name: `PC-7: an unreadable settings file is drift`, from: `if (this.refused) return 'unreadable';`, to: `if (this.refused) return 'drift';` },
+  { file: INSTALL, name: `PC-7: an unreadable settings file is drift`, from: `      return 'unreadable';\n`, to: `      return 'drift';\n` },
   { file: TTY, name: `PC-7: the dashboard is silent on unreadable settings`, from: `    ...(state === 'unreadable' ? [HOOK_UNREADABLE] : []),`, to: `` },
   { file: TTY, name: `PC-7: follow is silent on unreadable settings`, from: `      ...(hookState === 'unreadable' ? [HOOK_UNREADABLE] : []),`, to: `` },
   { file: TTY, name: `PC-7: the frame never learns agent files are missing`, from: `agentsUnfound: pipeline.agentsUnfound`, to: `agentsUnfound: false` },
@@ -8597,13 +8595,25 @@ function count(value: number): string {
   { file: TTY, name: `run #56: follow is silent on disableAllHooks`, from: `      ...(hookState === 'disabled' ? [HOOKS_DISABLED] : []),\n`, to: `` },
   { file: TTY, name: `run #55: h acts with its offer off screen`, from: `if (this.keyAct === null || this.keyAct !== this.keyDrawn) return;`, to: `if (this.keyAct === null) return;` },
   { file: TTY, name: `run #55: h re-pins where it offered an install`, from: `if (this.keyAct === null || this.keyAct !== this.keyDrawn) return;`, to: `if (this.keyAct === null || this.keyDrawn === null) return;` },
-  { file: TTY, name: `run #55: colour hides the offer from h`, from: `row.replace(SGR, '').includes(text)`, to: `row.includes(text)` },
-  { file: TTY, name: `run #55: a follower never says what it drew`, from: `    this.surround.drew(rows);\n`, to: `` },
-  { file: DASH, name: `run #55: the dashboard never says what it drew`, from: `    this.surround.drew(rows, LIST_HOOKS_OFFER);`, to: `` },
-  { file: DASH, name: `run #55: the empty list's offer does not count`, from: `this.surround.drew(rows, LIST_HOOKS_OFFER);`, to: `this.surround.drew(rows);` },
+  { file: TTY, name: `#70: a text that only holds the offer arms h`, from: `words.some((text) => said.includes(text))`, to: `words.some((text) => said.some((s) => s.includes(text)))` },
+  { file: TTY, name: `run #55: a follower never says what it drew`, from: `    this.surround.drew(this.said);\n`, to: `` },
+  { file: DASH, name: `run #55: the dashboard never says what it drew`, from: `    this.surround.drew(this.entered === null ? (this.last?.said ?? []) : (this.entered.view.said ?? []), LIST_HOOKS_OFFER);`, to: `` },
+  { file: DASH, name: `run #55: the empty list's offer does not count`, from: `(this.entered.view.said ?? []), LIST_HOOKS_OFFER);`, to: `(this.entered.view.said ?? []));` },
   { file: TTY, name: `run #57: the re-pin offer drops its condition`, from: `text: 'if you just upgraded, h re-pins hooks'`, to: `text: 'version changed · h re-pins hooks'` },
   { file: TTY, name: `run #57: refused hooks still see prompts`, from: `['none', 'dead', 'refused', 'disabled']`, to: `['none', 'dead', 'disabled']` },
-  { file: VIEW, name: `run #57: nothing waiting is claimed with hooks off`, from: `view.promptsUnseen === true ? PROMPTS_UNSEEN : W.nothingWaiting`, to: `W.nothingWaiting` },
+  { file: VIEW, name: `run #57: nothing waiting is claimed with hooks off`, from: `view.promptsUnseen === true ? PROMPTS_UNSEEN : view.turnsUnseen`, to: `view.turnsUnseen` },
+  { file: ROWS, name: `#70: a refused spool counts as read to the end`, from: `row.readToEnd = row.pipeline.spoolRefused !== true;`, to: `row.readToEnd = true;` },
+  { file: INSTALL, name: `#70: an unreadable settings file is kept`, from: `      this.settingsKey = null;\n`, to: `` },
+  { file: INSTALL, name: `#70: a failed check of the hooks is kept`, from: `this.checked = sure ? { key: joined, state } : undefined;`, to: `this.checked = { key: joined, state };` },
+  { file: NORMALIZE, name: `#70: the cwd itself is an empty path`, from: `path.slice(cwd.length + 1) || '.'`, to: `path.slice(cwd.length + 1)` },
+  { file: ASKS, name: `#70: a call ends its ask before it was asked`, from: `return { ...ask, cleared: Math.max(t, ask.t) };`, to: `return { ...ask, cleared: t };` },
+  { file: VIEW, name: `#70: a session that never shows your turn is not said`, from: `view.turnsUnseen === true ? TURNS_UNSEEN : W.nothingWaiting`, to: `W.nothingWaiting` },
+  { file: DASH, name: `#70: an ended session cannot show your turn`, from: `row.turnUnseen && row.state !== 'ended'`, to: `row.turnUnseen` },
+  { file: ROWS, name: `#70: a terminal session cannot show your turn`, from: `found.entrypoint !== 'cli' && `, to: `` },
+  { file: VIEW_LINE, name: `#70: a cut notice counts as said`, from: `shown !== undefined && line.startsWith(lead)`, to: `shown !== undefined` },
+  { file: VIEW, name: `#70: a cut header notice counts as said`, from: `shown !== undefined && cells(text) < cols`, to: `shown !== undefined` },
+  { file: 'src/spool.ts', name: `#70: keepFresh takes any id`, from: `    if (!SESSION_ID.test(id)) continue;\n    const dir = join(root, id);`, to: `    const dir = join(root, id);` },
+  { file: 'src/spool.ts', name: `#70: keepFresh follows a linked data root`, from: `if (!lstatSync(root).isDirectory()) return;\n  } catch (error) {\n    noteFault(fault, error);\n    return;`, to: `lstatSync(root);\n  } catch (error) {\n    noteFault(fault, error);\n    return;` },
   { file: DASH, name: `run #57: an empty list claims nothing waits`, from: `const unseen = rows.length === 0 || rows.some(`, to: `const unseen = rows.some(` },
   { file: DASH, name: `run #57: an ended session counts as unseen`, from: `rows.some((row) => row.state !== 'ended')`, to: `rows.length > 0` },
   { file: SESSIONS, name: `run #55: sessions go by the transcript alone`, from: `[...agentFiles(session), ...(spool === undefined ? [] : [spool])]`, to: `[]` },

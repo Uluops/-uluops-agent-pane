@@ -80,6 +80,7 @@ export declare class Ingest {
     private agentCallsMade;
     private agentFiles;
     private caughtUp;
+    private spoolUnread;
     private mainSeen;
     private mainGone;
     private newestLineMs;
@@ -148,6 +149,8 @@ export declare class Ingest {
      * file can't give shows in `refused`, `health` and `notices`. Poll again at once while `more`.
      */
     poll(budget?: number): IngestRead;
+    /** The last poll could not read the spool: it says nothing about which prompts stand (ship run #70). */
+    get spoolRefused(): boolean;
     /** Clears as well as sets: a failure that passes shouldn't read as refused for the whole session. */
     private noteRefusal;
     private seeFile;

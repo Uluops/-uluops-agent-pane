@@ -57,7 +57,7 @@ export const REPIN_REFUSED =
 /** Signing refused what the package folder holds (`Refused`): a file our build never writes, or one missing its shape. The
  *  code alone printed as `internal error` (ship run #69). */
 export const PACKAGE_REFUSED =
-  "this copy's files are not as they were published: something was added to its dist folder, or its version can't be read. Install the package again with npm install -g @uluops/agent-pane, then run agent-pane hooks install";
+  "this copy's files are not as they were published: something in it was added, or can't be read. Install the package again with npm install -g @uluops/agent-pane, then run agent-pane hooks install";
 
 export const SETTINGS_REFUSED = {
   unparseable: "Claude Code's settings.json is not valid JSON; nothing was changed. Fix the file, then try again",

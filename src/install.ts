@@ -30,7 +30,7 @@ import {
   type Dirent,
 } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
-import { closeQuietly, safeOpen, statOf } from './safe_open.js';
+import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
 import { hookFailures, panesRoot, type HookFailures } from './spool.js';
 
 export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
@@ -276,6 +276,9 @@ export function provenance(execPath: string, packageDir: string, cwd: string | u
  *  a package too large to walk. The watch reads it as drift, so it is visible and never hangs (§5.3, D80). */
 export class Refused extends Error {}
 
+/** `safeOpen`'s refusal when the open itself failed: of no file handle, or no permission, not of what is there. */
+const UNREADABLE: OpenRefusal = 'unreadable';
+
 /** An fd on a regular file, through `safeOpen` (no link, no FIFO hang). A missing path throws as ENOENT. */
 function openRegular(path: string): number {
   const opened = safeOpen(path);
@@ -308,8 +311,8 @@ function statRegular(path: string): Stats {
 
 /**
  * D150: the pin the entry checks before it runs anything. sha256 over `package.json`, then every `.js`
- * directly under `dist` in sorted order, each framed as `name\0<byteLength>\0<bytes>` (`dist/` is flat:
- * 32 files), then the same for the theme package at {@link THEME_DIR}, its names prefixed with that path (D338).
+ * directly under `dist` in sorted order, each framed as `name\0<byteLength>\0<bytes>` (`dist/` is
+ * flat), then the same for the theme package at {@link THEME_DIR}, its names prefixed with that path (D338).
  * The hook runs that package's code too, so its pin answers for it. `package.json` is in it because its `type` decides how `dist` loads: a flip killed the hook
  * while the old digest read `ok` (falsification H4a). The inline `CHECK` below recomputes exactly this;
  * a test runs the real entry against it. Read through `safeOpen`, so a link or a FIFO is `Refused`.
@@ -745,7 +748,11 @@ export class HookWatch {
       this.refused = read?.ok === false && read.reason === 'unreadable';
       this.disabled = read?.ok === true && hooksDisabled(read.value);
     }
-    if (this.refused) return 'unreadable';
+    if (this.refused) {
+      // Not kept: a read that failed once (out of file handles, say) is tried again at the next poll (ship run #70).
+      this.settingsKey = null;
+      return 'unreadable';
+    }
     if (this.disabled) return 'disabled'; // Before the entries: whatever they are, none runs.
     if (this.entries.length < EVENTS.length) return 'none';
     const [first] = this.entries as [Parsed, ...Parsed[]];
@@ -764,8 +771,10 @@ export class HookWatch {
     }
     if (keys.some((k) => k === undefined)) return 'dead';
     const joined = keys.join('|');
-    if (this.checked?.key !== joined) this.checked = { key: joined, state: verify(first, packageDir) };
-    return this.checked.state;
+    if (this.checked?.key === joined) return this.checked.state;
+    const { state, sure } = verify(first, packageDir);
+    this.checked = sure ? { key: joined, state } : undefined;
+    return state;
   }
 }
 
@@ -816,16 +825,18 @@ export function packageKey(packageDir: string, withTheme = true): string | undef
   }
 }
 
-function verify(entry: Parsed, packageDir: string): HookState {
+/** `sure`: a verdict on what the files hold, kept until a stat moves. A read that failed is none: it can pass at the next
+ *  poll with no stat moved, so it is tried again (ship run #70). */
+function verify(entry: Parsed, packageDir: string): { readonly state: HookState; readonly sure: boolean } {
   try {
     // The pin first: a package that moved is not run at all (D150), whatever else changed. A `/2` entry is checked
     // by its own pin (D338, amended): while it matches, an older install still runs it, and it is `outdated`.
-    if ((entry.v2 === true ? pinOfV2(packageDir) : pinOf(packageDir)) !== entry.signature.pin) return 'refused';
+    if ((entry.v2 === true ? pinOfV2(packageDir) : pinOf(packageDir)) !== entry.signature.pin) return { state: 'refused', sure: true };
     const now = signatureOf({ node: entry.node, script: entry.script, packageDir }, undefined, entry.v2 === true ? pinOfV2 : pinOf);
-    if (!sameSignature(now, entry.signature)) return 'drift';
-    return entry.v2 === true ? 'outdated' : 'ok';
+    if (!sameSignature(now, entry.signature)) return { state: 'drift', sure: true };
+    return { state: entry.v2 === true ? 'outdated' : 'ok', sure: true };
   } catch (error) {
-    return error instanceof Refused ? 'drift' : 'dead';
+    return { state: error instanceof Refused ? 'drift' : 'dead', sure: error instanceof Refused && error.message !== UNREADABLE };
   }
 }
 

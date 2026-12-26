@@ -13,7 +13,7 @@ agent-pane                          # your recent sessions; ⏎ enters one, esc 
 
 Run it in a second terminal beside a Claude Code session that starts subagents: each gets a pane as it
 starts. `h` installs the hooks that show when Claude is asking you something (`⏸ BLOCKED`); under `auto`
-nothing asks, so `⏸` never shows. To look without installing: `npx @uluops/agent-pane`. For the pane
+fewer tool calls ask, but questions and some permission prompts still do. To look without installing: `npx @uluops/agent-pane`. For the pane
 inside a Claude Code session instead, see [In a Claude Code session](#in-a-claude-code-session).
 
 ## Status
@@ -147,9 +147,9 @@ terminal at user scope loads in the desktop app's sessions too.
 The repository is private, so the install works only for someone who can read it on GitHub and whose
 machine already holds a git credential for github.com (an SSH key, or `gh auth login` then
 `gh auth setup-git`); the install never asks for one. The plugin needs neither Node nor the npm package:
-it carries its own copy of the core. It was measured on Claude Code 2.1.316; a newer build is checked
-only by type-checking the plugin against that build's API types, on the machine that builds it, not by
-running it (see [The in-session pane](#the-in-session-pane)).
+it carries its own copy of the core. It was measured in live sessions on Claude Code 2.1.316; for a newer
+build, the plugin is type-checked against that build's API types and its tests run in Claude Code's plugin
+test runtime, not in a live session (see [The in-session pane](#the-in-session-pane)).
 
 **Using it.** Click the pane, or press ctrl+x tab, to give it the keyboard: `n` / `p` move between agents,
 `o` opens one, `c` closes it, `k` shows the grid's key, and `↑` `↓` PgUp PgDn scroll the open agent; Escape
@@ -165,8 +165,7 @@ uluops-agent-pane`.
 The plugin's version is the package's with a hash of the plugin's files after it (for example `0.1.0-8e8c8aad`), so
 `/plugin` names the build you run, and any change to the plugin is a new version that
 `claude plugin update` picks up. The plugin and the npm package are installed and updated apart, so the
-two can run different builds of the core. The dashboard reads the plugin's spool with its own checks
-either way, and counts a line it cannot read.
+two can run different builds of the core.
 
 ## Use
 
@@ -263,8 +262,10 @@ The header counts asking only. These marks read silence and the transcript, so t
   waits to resume on something other than an agent or a young background command: a hook, a
   scheduled task, or a background command older than 10 minutes. A younger background command holds
   `›` off, so a server started in the background delays it by up to 10 minutes.
-- Claude Code Desktop sessions write no turn-end line: they never show `›`, and after each turn read
-  `●` for 10 minutes, then open.
+- Claude Code Desktop, VS Code and Remote Control sessions write no turn-end line: they never show `›`,
+  and after each turn read `●` for 10 minutes, then open. With one listed and nothing waiting, the list says
+  `nobody asking · some sessions here can't show your turn`.
+- A reply you stop with `esc` may write no turn-end line either, so that session may not show `›`.
 - A quiet header also reads quiet when prompts are approved unread or permissions are widened: it
   counts prompts standing, not risk taken. An agent looping on a failing command keeps writing and
   reads `●`.
@@ -540,7 +541,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `n themes overridden` | see [Themes](#themes) |
 | `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
 | `⚠ hooks refused: code changed · if that was you, run agent-pane hooks install` | the code the hooks were pinned to is not the code there now, and it isn't an upgrade of this copy, so the hooks do nothing and no re-pin is offered. Find out what changed it before you run the command. For this copy at the same version it refuses, and says how to go on; for hooks another install wrote (a second `node`, or seen through `npx`) it moves them to the copy you run, which trusts that copy's code (see [Upgrade](#upgrade)) |
-| `⚠ hooks changed · if that was you, run agent-pane hooks install` | `node`'s digest, owner or mode moved, or a file the entry names is not a plain file. The hooks still run that `node` on every prompt until you act: after `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
+| `⚠ hooks changed · if that was you, run agent-pane hooks install` | `node`'s digest, owner or mode moved, the entry was edited, or a file it needs is not a plain file. With only `node` changed, the hooks still run it on every prompt until you act; in the other cases they may record nothing, so a `BLOCKED` can be missing. After `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
 | `⚠ hooks unknown: can't read Claude Code's settings.json` | the file is there and can't be read, or is not a plain file, so whether the hooks are installed is not known. Check that it is a file you can read |
 | `⚠ hooks silent: a question you answered wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
 | `⚠ hooks failed to record 3m ago: a BLOCKED or the end may be missing` | a hook could not write a line it was due, this long ago (see [Hooks](#hooks)). This session's failures show whatever their age; one that named no session shows only when newer than the view |
@@ -779,7 +780,8 @@ What these rules do not cover:
 - It doesn't cover a filesystem-capable MCP server, which writes through its own tools, not `Edit`.
 - A project's `"disableAllHooks": true` silences the hooks. The entries are in `settings.json`,
   unchanged, and nothing runs them, so `BLOCKED` and the session's end never arrive; the view says
-  `hooks silent` after the first prompt it should have seen.
+  `hooks silent` after the first prompt it should have seen. Hooks turned off by your organization's managed
+  settings aren't read either.
 
 ## Themes
 

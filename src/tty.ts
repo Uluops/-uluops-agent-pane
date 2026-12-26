@@ -87,7 +87,6 @@ const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run ag
 /** The hook states in which no hook of ours runs. */
 const UNSEEN: readonly HookState[] = ['none', 'dead', 'refused', 'disabled'];
 /** Colour codes, taken out of a drawn row before its words are looked for. */
-const SGR = /\u001b\[[0-9;]*m/g;
 /** How long the notice slot holds one notice before it turns to the next (D131). */
 export const TURN_MS = 4000;
 
@@ -233,13 +232,14 @@ export class Surround {
   }
 
   /**
-   * A frame was drawn: whether it said, whole, what `h` does. The words are the notice's, the last refusal's included
-   * (`press h again`), or `installOffer`, the empty list's own.
+   * A frame was drawn, and `said` is the notices it placed whole: whether one is what `h` does. The words are the
+   * notice's, the last refusal's included (`press h again`), or `installOffer`, the empty list's own. Never the frame's
+   * rows: they carry session titles and report text, which can spell the same words (ship run #70).
    */
-  drew(rows: readonly string[], installOffer?: string): void {
+  drew(said: readonly string[], installOffer?: string): void {
     const act = this.keyAct;
     const words = act === 'install' ? [...this.noHooks().map((n) => n.text), ...(installOffer === undefined ? [] : [installOffer])] : act === 're-pin' ? this.refusedNotices().map((n) => n.text) : [];
-    this.keyDrawn = rows.some((row) => words.some((text) => row.replace(SGR, '').includes(text))) ? act : null;
+    this.keyDrawn = words.some((text) => said.includes(text)) ? act : null;
   }
 
   /** No hook of ours can record a prompt now, so a list with nobody waiting is not one where nobody is. Not said of
@@ -510,7 +510,7 @@ export class Follower implements View {
     const told = context === undefined ? status : { ...status, elsewhere: context.elsewhere, title: context.title, known: context.known };
     this.last = frame(pipeline.facts, this.health(), now, viewport, this.ui, told, this.looks, this.bodies(now));
     const rows = screenRows(this.last.canvas, this.depth);
-    this.surround.drew(rows);
+    this.surround.drew(this.said);
     return rows;
   }
 
@@ -531,6 +531,12 @@ export class Follower implements View {
   /** The last `h`'s refusal, for the CLI to print after the view (D314). */
   get installRefused(): string | null {
     return this.surround.installRefused;
+  }
+
+  /** The notice the last frame drew whole, for `Surround.drew`. */
+  get said(): readonly string[] {
+    const said = this.last?.said ?? null;
+    return said === null ? [] : [said];
   }
 
   /** What the view has selected and where its cursor is, for tests and the shell. */

@@ -161,7 +161,7 @@ function tokensOf(usage: Doc): Tokens {
 
 /** A path as an event carries it (§9.2): relative to the agent's cwd, or its last two segments outside it. */
 export function relative(path: string, cwd: string): string {
-  if (cwd !== '' && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1);
+  if (cwd !== '' && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1) || '.'; // The folder itself, spelled with its slash.
   return path.split('/').slice(-2).join('/');
 }
 

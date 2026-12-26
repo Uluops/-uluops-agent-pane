@@ -30,6 +30,10 @@ class FakeView implements EnteredView {
   throws: 'step' | 'draw' | 'press' | undefined;
   /** What `draw` returns. */
   says = 'inside';
+  /** The notice it drew whole, as `Follower` says it: what is on its rows is not enough (ship run #70). */
+  get said(): readonly string[] {
+    return this.says === 'inside' ? [] : [this.says];
+  }
   constructor(
     readonly pipeline: RowPipeline,
     readonly seed: FollowerSeed,
@@ -956,4 +960,40 @@ test('run #55: with a fault in the header\'s slot, an empty list still offers h,
   assert.ok(rows.some((r) => r.includes('h installs the hooks')));
   s.d.press('hooks');
   assert.equal(installs, 1);
+});
+
+test('ship run #70: a session named with the offer\'s words does not make h install', () => {
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  let installs = 0;
+  const offer: HookOffer = { kind: 'ready', install: () => ((installs += 1), { ok: false, text: 'x' }) };
+  // A fault holds the header's slot, so the offer itself is not drawn; the row still spells it.
+  const s = dash(w, { state: () => 'none' }, offer, [{ kind: 'theme', text: 'theme not used: a.theme.json (not JSON)' }]);
+  s.tick(1);
+  (w.pipes.get('a') as { title: string | undefined }).title = 'hooks: off · h installs them';
+  const rows = s.tick(2).map((l) => l.replace(/\u001b\[[0-9;]*m/g, ''));
+  assert.doesNotMatch(rows[0] ?? '', /h installs them/);
+  assert.ok(rows.some((r) => r.includes('hooks: off · h installs them')), 'control: the words are on the screen');
+  s.keys('hooks');
+  assert.equal(installs, 0);
+  // Control: with the slot free the header offers it, and h acts.
+  const free = dash(w, { state: () => 'none' }, offer);
+  free.tick(1);
+  free.keys('hooks');
+  assert.equal(installs, 1);
+});
+
+test('ship run #70: the list does not claim nothing waiting over a session that cannot show your turn', () => {
+  const zone = (entrypoint: string, state: 'open' | 'ended' = 'open') => {
+    const w = world();
+    w.add({ ...found('a', NOW - MIN), entrypoint }, state);
+    return dash(w, { state: () => 'ok' }).tick(2).map((l) => l.replace(/\u001b\[[0-9;]*m/g, '').trim());
+  };
+  const unseen = "nobody asking · some sessions here can't show your turn";
+  for (const kind of ['claude-desktop', 'claude-vscode', 'remote-control']) {
+    const lines = zone(kind);
+    assert.ok(lines.includes(unseen) && !lines.includes('nothing waiting'), kind);
+  }
+  assert.ok(zone('cli').includes('nothing waiting'), 'control: a terminal session writes its turn ends');
+  assert.ok(zone('claude-desktop', 'ended').includes('nothing waiting'), 'an ended session has no turn to show');
 });

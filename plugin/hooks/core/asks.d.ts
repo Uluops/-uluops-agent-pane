@@ -31,8 +31,8 @@ export type Settle = {
     readonly kind: 'request';
 };
 /**
- * `asks` with `who`'s open asks ended at `t` by `how`: a call ends the oldest open ask it matches, asked no later
- * than `t`; a request ends every open ask asked no later than `t`. The same object back when nothing ended, so
+ * `asks` with `who`'s open asks ended at `t` by `how`: a call ends the oldest open ask it matches;
+ * a request ends every open ask asked no later than `t`. The same object back when nothing ended, so
  * the caller writes nothing.
  */
 export declare function settled<A extends Asks>(asks: A, who: string, t: number, how: Settle): A;

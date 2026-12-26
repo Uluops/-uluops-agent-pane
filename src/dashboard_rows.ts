@@ -1,7 +1,6 @@
 // The dashboard's rows (dashboard spec §3, §5.1). This part holds what a row reads off its pipeline once caught
 // up: its needs, counts, spend and door facts, taken at the dashboard's clock as values with times, so a row
 // that gives its pipeline up keeps them as its last known state (§0) and its ages keep advancing.
-import { append } from './append.js';
 import { readdirSync, readSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { spawnOrder } from './arrange.js';
@@ -456,6 +455,8 @@ export const RETRY_MS = 60_000;
 /** What a row's pipeline must give: `Pipeline` has it. */
 export interface RowPipeline extends Readable {
   readonly caughtUp: boolean;
+  /** Its last step could not read the spool, so having no prompt is no answer (ship run #70). */
+  readonly spoolRefused?: boolean;
   step(budget: number): { readonly more: boolean; readonly changed: boolean; readonly bytes: number };
   /** D151's witness, where the pipeline has one: a person answered a prompt the spool holds none for (DB-34). */
   silent?(nowMs: number, since?: number): boolean;
@@ -822,7 +823,8 @@ export class Rows {
       row.more = result.more;
       row.memo = undefined;
       if (!result.more) {
-        row.readToEnd = true;
+        // A spool that could not be read shows no prompt, which would read as one answered (ship run #70).
+        row.readToEnd = row.pipeline.spoolRefused !== true;
         row.readSize = before;
       }
       if (row.pipeline.caughtUp) row.grown = false;
@@ -923,6 +925,7 @@ export function listRowOf(row: Row, settled: Settled | undefined, now: number, f
     headless: found.headless,
     state,
     settled: settled !== undefined,
+    turnUnseen: typeof found.entrypoint === 'string' && found.entrypoint !== 'cli' && !found.headless && (needs?.turn.endedAt ?? null) === null,
     stale: settled !== undefined && !row.caughtUp,
     failed: faults.failed,
     hookFault: faults.hookFault,

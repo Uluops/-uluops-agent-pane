@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { Ingest, type Joined, type LineRecord } from '../src/ingest.js';
-import { EMPTY_CARRY, normalize, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
+import { EMPTY_CARRY, normalize, relative, type Carry, type PaneEvent, type StageRecord } from '../src/normalize.js';
 import { clean, cleanAll } from '../src/sanitize.js';
 
 const SID = 'ssssssssssss';
@@ -502,4 +502,9 @@ test('clean cuts by code point, so a cut cannot split a pair', () => {
 test('cleanAll walks objects and arrays, and leaves numbers and keys', () => {
   assert.deepEqual(cleanAll({ a: ['x\u001b', { b: 1 }], c: true, d: null }), { a: ['x�', { b: 1 }], c: true, d: null });
   assert.deepEqual(Object.keys(cleanAll({ 'k\u001b': 1 })), ['k\u001b'], 'a key is the closed schema\'s job, not this one\'s');
+});
+
+test('ship run #70: the folder itself, spelled with its slash, is `.` and never an empty path', () => {
+  assert.equal(relative('/w/', '/w'), '.');
+  assert.equal(relative('/w/a.ts', '/w'), 'a.ts', 'control');
 });

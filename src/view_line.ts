@@ -65,6 +65,12 @@ export function noticeRank({ kind }: ViewNotice): number {
 }
 
 export function viewLine(view: ViewState, cols: number): string {
+  return viewLineSaid(view, cols).line;
+}
+
+/** The line, and the notice it drew whole, or null. The notice is placed, never searched for: a title or a report can
+ *  hold the same words (ship run #70). */
+export function viewLineSaid(view: ViewState, cols: number): { readonly line: string; readonly said: string | null } {
   const parts: string[] = [];
   // Before the notice: a prompt standing open now is what to act on, it is short, and it shows only
   // while it stands. A guess notice can run past a line on its own (D147).
@@ -80,6 +86,7 @@ export function viewLine(view: ViewState, cols: number): string {
     const mark = faults.length > 0 ? '⚠ ' : '';
     parts.push(`${mark}${shown.text}${turning.length > 1 ? ` (${at + 1}/${turning.length})` : ''}`);
   }
+  const upTo = parts.length;
   if (view.replaying) parts.push('catching up');
   parts.push(`${view.running} running · ${view.finished} finished`);
   if (view.hidden > 0) parts.push(`+${view.hidden} off screen`);
@@ -100,6 +107,8 @@ export function viewLine(view: ViewState, cols: number): string {
   if (titled !== null) parts.unshift(titled === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${titled}`);
   else parts.unshift(label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`);
   const text = parts.join(' · ');
+  const lead = parts.slice(0, upTo + 1).join(' · '); // The session, put in front above, to the notice's end.
+  const out = (line: string) => ({ line, said: shown !== undefined && line.startsWith(lead) ? shown.text : null });
   const offers = view.keyHint === true ? HINTED : KEYS;
   const pick = (room: number) => (view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= room) ?? ''));
   // The clock sits at the right edge (Alex 2026-11-20). It yields to everything before it, the session,
@@ -109,7 +118,7 @@ export function viewLine(view: ViewState, cols: number): string {
   const clock = (view.clock ?? []).find((form) => form !== '' && cells(text) + CLOCK_GAP + cells(form) <= cols);
   if (clock !== undefined) {
     const keys = pick(cols - CLOCK_GAP - cells(clock));
-    return text + keys + ' '.repeat(cols - cells(text + keys) - cells(clock)) + clock;
+    return out(text + keys + ' '.repeat(cols - cells(text + keys) - cells(clock)) + clock);
   }
-  return fit(text + pick(cols), cols);
+  return out(fit(text + pick(cols), cols));
 }

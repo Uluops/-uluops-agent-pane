@@ -52,6 +52,11 @@ export class Pipeline {
     return this.ingest.replaying;
   }
 
+  /** The last poll could not read the spool (`Ingest.spoolRefused`). */
+  get spoolRefused(): boolean {
+    return this.ingest.spoolRefused;
+  }
+
   /** One poll of at most `budget` bytes. `more` says there is more to read now; `changed`, that something arrived. */
   step(budget: number = READ_BUDGET): { readonly more: boolean; readonly changed: boolean; readonly bytes: number } {
     const { records, more, bytes } = this.ingest.poll(budget);

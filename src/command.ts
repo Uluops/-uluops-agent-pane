@@ -93,7 +93,7 @@ export function uninstallSaid(written: boolean, removed: number, fault: string |
 export function installMeans(disabled: boolean): string {
   return disabled
     ? "they won't run while disableAllHooks is set in Claude Code's settings.json; take it out to see ⏸ BLOCKED"
-    : 'a session waiting for your permission now shows ⏸ BLOCKED; under auto mode nothing asks';
+    : 'a session waiting for your permission or your answer now shows ⏸ BLOCKED; under auto mode fewer do, but some still ask';
 }
 
 /** `--flag value` pairs, each at most once. Undefined for anything else, so a typo isn't ignored. */

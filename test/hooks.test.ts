@@ -2228,7 +2228,7 @@ test('PC-5: a missing settings folder has its own words for the line; a folder t
 test('PC-5: hooks install says what is on now, not a warning', () => {
   const r = world().run(['hooks', 'install']);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.split('\n')[1], 'a session waiting for your permission now shows ⏸ BLOCKED; under auto mode nothing asks');
+  assert.equal(r.stdout.split('\n')[1], 'a session waiting for your permission or your answer now shows ⏸ BLOCKED; under auto mode fewer do, but some still ask');
 });
 
 // --- review runs #55 and #56: settings install must not overwrite, or cannot turn on ---------------------------
@@ -2366,4 +2366,55 @@ test('PC-8: a marker or data that is a link is left alone; a folder that will no
   } finally {
     chmodSync(panesRoot(locked), 0o700);
   }
+});
+
+/** Runs `act` with every open of `path` failing as a process out of file handles does; no stat moves. */
+function noHandles<T>(path: string, act: () => T): T {
+  const real = fs.openSync;
+  fs.openSync = ((...args: Parameters<typeof real>) => {
+    if (args[0] === path) throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' });
+    return real(...args);
+  }) as typeof real;
+  syncBuiltinESMExports();
+  try {
+    return act();
+  } finally {
+    fs.openSync = real;
+    syncBuiltinESMExports();
+  }
+}
+
+test('ship run #70: a read of the hooks that fails once is tried again, not kept until a file changes', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const settings = realpathSync(w.settings);
+  const first = new HookWatch(settings);
+  assert.equal(noHandles(settings, () => first.state()), 'unreadable', 'control: the read failed');
+  assert.equal(first.state(), 'ok');
+  const dist = join(realpathSync(w.pkg), 'dist', 'hook.js');
+  const second = new HookWatch(settings);
+  assert.equal(noHandles(dist, () => second.state()), 'drift', 'control: the check failed');
+  assert.equal(second.state(), 'ok');
+});
+
+test('ship run #70: installHooks says so when settings.json changes while it runs, and writes nothing', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0); // Makes the folder.
+  writeFileSync(w.settings, '{}\n');
+  const real = fs.openSync;
+  const theirs = '{"model":"theirs"}\n';
+  let opens = 0;
+  fs.openSync = ((...args: Parameters<typeof real>) => {
+    if (String(args[0]).endsWith('settings.json') && (opens += 1) === 2) writeFileSync(w.settings, theirs);
+    return real(...args);
+  }) as typeof real;
+  syncBuiltinESMExports();
+  try {
+    const done = installHooks({ execPath: w.node, packageDir: w.pkg, cwd: w.home, settings: w.settings });
+    assert.deepEqual([done.ok, done.ok ? '' : done.text], [false, 'settings.json changed while this ran, so nothing was written; run it again']);
+  } finally {
+    fs.openSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.equal(readFileSync(w.settings, 'utf8'), theirs);
 });

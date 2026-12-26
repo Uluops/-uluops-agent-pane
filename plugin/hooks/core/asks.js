@@ -68,8 +68,8 @@ export function withAsk(held, who, t, tool, key) {
     return { ...asks, agents: { ...asks.agents, [who]: [...(listOf(asks, who) ?? []), ask] } };
 }
 /**
- * `asks` with `who`'s open asks ended at `t` by `how`: a call ends the oldest open ask it matches, asked no later
- * than `t`; a request ends every open ask asked no later than `t`. The same object back when nothing ended, so
+ * `asks` with `who`'s open asks ended at `t` by `how`: a call ends the oldest open ask it matches;
+ * a request ends every open ask asked no later than `t`. The same object back when nothing ended, so
  * the caller writes nothing.
  */
 export function settled(asks, who, t, how) {
@@ -78,12 +78,13 @@ export function settled(asks, who, t, how) {
         return asks;
     let ended = false;
     const next = list.map((ask) => {
-        if (ask.cleared !== null || ask.t > t)
+        if (ask.cleared !== null)
             return ask;
-        if (how.kind === 'call' && (ended || ask.key !== how.key))
+        // A call ends after its own ask whatever the clock says, so one stepped back does not keep the ask open (run #70).
+        if (how.kind === 'call' ? ended || ask.key !== how.key : ask.t > t)
             return ask;
         ended = true;
-        return { ...ask, cleared: t };
+        return { ...ask, cleared: Math.max(t, ask.t) };
     });
     if (!ended)
         return asks;

@@ -12,7 +12,6 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
 import { catchUp, nameOf, TRANSCRIPT_CAP } from '../src/catch_up.js';
-import { foldAll, NO_FACTS } from '../src/fold.js';
 import { Ingest, type SourceRecord } from '../src/ingest.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from '../src/normalize.js';
 

@@ -748,3 +748,13 @@ test('PC-5: an empty list says what to do next, each on its own line and whole a
   // PC-8: the folder is why, and `h` has nowhere to install.
   assert.deepEqual(said({ older: false, windowMs: HOUR, offer: true, configGone: true }), ['CLAUDE_CONFIG_DIR names a folder that does not exist', 'check it, or start claude with it set']);
 });
+
+test('ship run #70: the header says a notice was drawn only when it is on the line whole', () => {
+  const text = 'hooks refused: if you just upgraded, h re-pins hooks';
+  const at = (cols: number) => listFrame({ ...view([row()]), notices: [{ kind: 'drift', text }] }, cols, 20);
+  assert.ok((at(160).lines[0] as string).includes(text));
+  assert.deepEqual(at(160).said, [text]);
+  // A fault stays in the header however narrow it is, so there the line is cut across it.
+  assert.ok(cells(at(40).lines[0] as string) > 40, 'control: past the edge');
+  assert.deepEqual(at(40).said, []);
+});

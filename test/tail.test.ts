@@ -2,7 +2,7 @@
 // Its `read` never throws (ship run #58): a read that fails, on a failing disk or a network home, is a refusal, and
 // what was read before it still comes back. `node:fs` is swapped for one call at a time, as the disk would fail.
 import assert from 'node:assert/strict';
-import fs, { appendFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { realpathSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';

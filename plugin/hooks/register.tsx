@@ -344,13 +344,17 @@ export const register: Register = on => {
     if (id === undefined) return yield* stream // The main thread's request makes no event here.
     const from = await now($)
     let first: number | null = null
-    for await (const chunk of stream) {
-      if (first === null) first = await now($)
-      yield chunk
+    let result: Awaited<typeof stream.result>
+    try {
+      for await (const chunk of stream) {
+        if (first === null) first = await now($)
+        yield chunk
+      }
+      result = await stream.result
+    } finally {
+      // The step was a new request, sent at `from`: any prompt before it is over (D319), even if the step failed.
+      await settle($, id, REQUEST, from ?? undefined)
     }
-    const result = await stream.result
-    // The step was a new request, sent at `from`: any prompt before it is over (D319).
-    await settle($, id, REQUEST, from ?? undefined)
     await take($, id, async () => {
       const t = await $.clock.now()
       return { kind: 'step', t, from: from ?? t, first: first ?? t, agentId: id, turnId: e.turnId, index: e.index, usage: usageOf(result.usage) }
@@ -388,9 +392,13 @@ export const register: Register = on => {
   })
 
   on('turn.complete', async ($, e, next) => {
-    const result = await next(e)
     const id = e.agentId
-    if (id !== undefined) await settle($, id, REQUEST)
+    let result: Awaited<ReturnType<typeof next>>
+    try {
+      result = await next(e)
+    } finally {
+      if (id !== undefined) await settle($, id, REQUEST)
+    }
     const held = id === undefined ? null : await read($, memberOf(agentLog, { requestId: id })).catch(() => null)
     if (id !== undefined && held?.carry == null) {
       // Not Adapter A's: an agent caught up, or one from before the load. Its transcript now holds its end.

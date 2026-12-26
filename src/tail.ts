@@ -25,8 +25,7 @@ export interface TailRead {
   /**
    * The file shrank or was replaced, so it is read again from the top. A rewrite in place that
    * doesn't shrink reads as an append (D117), and so does a delete and recreate that lands on the
-   * same inode with no read between: ext4 reuses the number at once, APFS doesn't. A file
-   * its writer replaces whole is read by `Whole` (`whole.ts`) instead.
+   * same inode with no read between: ext4 reuses the number at once, APFS doesn't.
    */
   readonly restarted: boolean;
   readonly mtimeMs: number;

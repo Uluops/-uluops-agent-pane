@@ -44,3 +44,9 @@ export interface ViewState {
 /** A notice's place, worst first: the view line's and the dashboard header's one order (§5.2). */
 export declare function noticeRank({ kind }: ViewNotice): number;
 export declare function viewLine(view: ViewState, cols: number): string;
+/** The line, and the notice it drew whole, or null. The notice is placed, never searched for: a title or a report can
+ *  hold the same words (ship run #70). */
+export declare function viewLineSaid(view: ViewState, cols: number): {
+    readonly line: string;
+    readonly said: string | null;
+};

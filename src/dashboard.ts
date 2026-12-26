@@ -30,6 +30,8 @@ const causeText = (error: unknown) => clean(error instanceof Error ? `${error.na
 export interface EnteredView extends View {
   readonly closable: boolean;
   readonly selection: Ui;
+  /** The notices its last frame drew whole (`Surround.drew`). Absent, none. */
+  readonly said?: readonly string[];
 }
 
 export interface DashboardOptions extends FollowOptions {
@@ -104,12 +106,12 @@ export class Dashboard implements View {
       });
   }
 
-  /** The last sweep's failure, as an error code (`EACCES`), or null: said once on quit (§5.5, review run #76). */
   /** The last `h`'s refusal, for the CLI to print once the terminal is back (D314). */
   get installRefused(): string | null {
     return this.surround.installRefused;
   }
 
+  /** The last sweep's failure, as an error code (`EACCES`), or null: said once on quit (§5.5, review run #76). */
   get sweepFailed(): string | null {
     return this.sweepFault;
   }
@@ -195,7 +197,7 @@ export class Dashboard implements View {
 
   draw(viewport: Viewport, wallMs: number): readonly string[] {
     const rows = this.drawNow(viewport, wallMs);
-    this.surround.drew(rows, LIST_HOOKS_OFFER); // The list or the session entered, whichever is on screen: `h` does only what it said.
+    this.surround.drew(this.entered === null ? (this.last?.said ?? []) : (this.entered.view.said ?? []), LIST_HOOKS_OFFER); // The list or the session entered, whichever is on screen: `h` does only what it said.
     return rows;
   }
 
@@ -375,6 +377,7 @@ export class Dashboard implements View {
     // A session that has ended asks nothing.
     const unseen = rows.length === 0 || rows.some((row) => row.state !== 'ended');
     const promptsUnseen = this.surround.promptsUnseen && unseen;
+    const turnsUnseen = rows.some((row) => row.turnUnseen && row.state !== 'ended');
     // A theme that didn't load is the machine's fault, as a hook's is, so the header says it too (PC-7, amending DB-34).
     // Faults only: what a loaded theme dropped or overrode is `follow`'s and `validate`'s to say.
     const notices = [...machineNotices(this.surround, now), ...(this.options.themeNotices ?? []).filter(({ kind }) => kind === 'theme')];
@@ -382,7 +385,7 @@ export class Dashboard implements View {
     const empty = { older: discovery.any ?? true, windowMs, offer: this.surround.offered, configGone: this.options.configGone?.() ?? false };
     const frameAt = (cursor: string | null) =>
       listFrame(
-        { rows, since: this.options.since, empty, promptsUnseen, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },
+        { rows, since: this.options.since, empty, promptsUnseen, turnsUnseen, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },
         viewport.cols,
         viewport.rows,
       );

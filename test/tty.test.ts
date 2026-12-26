@@ -2592,14 +2592,17 @@ test('run #55: h does only what the last frame offered: hidden, cut, or offered 
   e.drew(['h turns on alerts'], 'h turns on alerts');
   e.installHooks();
   assert.equal(d.installs(), 0);
-  // Colour codes inside a row do not hide the words, and the list's own offer counts when it is given.
+  // The list's own offer counts when it is given, and words that only hold an offer do not (ship run #70).
   const q = offered('none');
   const s = new Surround(q.hooks, undefined, 0, q.offer);
   s.tick();
   s.drew(['h turns on alerts']);
   s.installHooks();
   assert.equal(q.installs(), 0, 'words nobody named as an offer');
-  s.drew(['\u001b[1mh turns\u001b[0m on alerts'], 'h turns on alerts');
+  s.drew(['a session named: h turns on alerts'], 'h turns on alerts');
+  s.installHooks();
+  assert.equal(q.installs(), 0, 'a longer text that spells it');
+  s.drew(['h turns on alerts'], 'h turns on alerts');
   s.installHooks();
   assert.equal(q.installs(), 1);
 });

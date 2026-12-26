@@ -85,6 +85,9 @@ export interface ListRow {
   readonly state: ListState;
   /** It has settled facts; without them it reads `counting` (§0). */
   readonly settled: boolean;
+  /** It runs where Claude Code writes no turn-end line (the desktop app, VS Code, Remote Control) and has shown none,
+   *  so it can't read `›`. The terminal's own sessions, `cli`, write one after every turn. */
+  readonly turnUnseen: boolean;
   /** Its settled facts are a released row's last known state: a sum over it reads `~` (DB-58). */
   readonly stale: boolean;
   /** Its pipeline threw: `⚠ failed to read` (§5.6). */
@@ -138,6 +141,9 @@ const DAY_MS = 86_400_000;
 /** An empty waiting zone where a waiting prompt would not show: the verdict `nothing waiting` is not the list's to give. */
 export const PROMPTS_UNSEEN = "can't see who is asking: hooks are off";
 
+/** The same where a session listed can't show `›`: it runs somewhere that writes no turn-end line (ship run #70). */
+export const TURNS_UNSEEN = "nobody asking · some sessions here can't show your turn";
+
 /** An empty list's offer of `h`: drawn when a narrow header drops its own. `h` acts on either (`Surround.drew`). */
 export const LIST_HOOKS_OFFER = 'h installs the hooks that show a session asking you';
 
@@ -160,6 +166,8 @@ export interface ListView {
   readonly since: string;
   /** No hook can record a prompt, so an empty waiting zone says that, not `nothing waiting` (review run #57, A2). */
   readonly promptsUnseen?: boolean;
+  /** A session listed, not ended, that can't show `›` (`ListRow.turnUnseen`). */
+  readonly turnsUnseen?: boolean;
   /** What an empty list says next (PC-5). Absent, only that nothing is in the window. */
   readonly empty?: EmptyList;
   /** The machine-wide hook notices, with the view line's kinds (DB-34). */
@@ -190,6 +198,8 @@ export interface ListFrame {
    *  `HEADLESS_STOP` inside the shut headless row. DA-5 lands a cursor or an entered session there (DB-98); an id in
    *  neither `stops` nor here was cut by the cap or has left the list. */
   readonly holders: ReadonlyMap<string, string>;
+  /** The notices drawn whole: the header's, and the empty list's offer. What `h` may act on (`Surround.drew`). */
+  readonly said: readonly string[];
 }
 
 // --- Units: what takes a place in the list -------------------------------------------------------------
@@ -602,7 +612,8 @@ interface Piece {
  * then the time, then the information notices; the asking part and the faults go last. Until PC-5 information went
  * with the title (DB-117), so at 80 columns a notice of over 40 cells never showed.
  */
-function header(view: ListView, all: readonly Unit[], cols: number): Cell {
+/** The header, and its notice when it is drawn whole: known by where it was put, never by its words. */
+function header(view: ListView, all: readonly Unit[], cols: number): Cell & { readonly said: string | null } {
   const listed = view.rows;
   const askingRows = listed.filter((r) => r.state === 'asking' && !r.failed);
   const newestPrompt = [...askingRows].sort((a, b) => (b.promptAt ?? -Infinity) - (a.promptAt ?? -Infinity))[0];
@@ -631,7 +642,7 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell {
     readonly title: boolean;
     readonly info: boolean;
   }
-  const build = (o: Step): Cell => {
+  const build = (o: Step): Cell & { readonly said: string | null } => {
     const pieces: Piece[][] = [];
     if (o.title) pieces.push([{ text: 'AGENT PANE', mark: BOLD }]);
     pieces.push([{ text: `${o.window ? 'sessions, ' : ''}last ${clean(view.since)}${unknown > 0 ? ` · ${unknown} ${W.unknown}` : ''}`, mark: null }]);
@@ -640,16 +651,20 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell {
       pieces.push([{ text: `⚠ ${askingRows.length} ${W.asking}${age === null ? '' : ` · ${age}`}`, mark: ATTENTION }]);
     }
     if (o.turn && turns > 0) pieces.push([{ text: `${turns} ${W.yourTurn}`, mark: null }]);
-    if (notice !== null && (o.info || faults.length > 0)) pieces.push([{ text: notice, mark: null }]);
+    let noticeAt = -1;
+    if (notice !== null && (o.info || faults.length > 0)) noticeAt = pieces.push([{ text: notice, mark: null }]) - 1;
     let text = ' ';
     const spans: HeaderSpan[] = [];
     const add = (p: Piece) => {
       if (p.mark !== null && p.text !== '') spans.push({ at: cells(text), cells: cells(p.text), mark: p.mark });
       text += p.text;
     };
+    let said: string | null = null;
     pieces.forEach((group, i) => {
       if (i > 0) text += ' · ';
       group.forEach(add);
+      // Whole when it ends short of the edge: a line past the edge is cut with a mark in its last cell.
+      if (i === noticeAt && shown !== undefined && cells(text) < cols) said = shown.text;
     });
     if (o.strip > 0 && strip.length > 0) {
       text += '  ';
@@ -660,9 +675,9 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell {
     const keys = LIST_KEYS[o.keys] ?? '';
     const clock = clocks[o.form];
     if (clock !== undefined && cells(text + keys) + CLOCK_GAP + cells(clock) <= cols) {
-      return { text: text + keys + ' '.repeat(cols - cells(text + keys) - cells(clock)) + clock, spans };
+      return { text: text + keys + ' '.repeat(cols - cells(text + keys) - cells(clock)) + clock, spans, said };
     }
-    return { text: text + keys, spans };
+    return { text: text + keys, spans, said };
   };
   const full = Math.min(strip.length, STRIP_MAX);
   const steps: Step[] = [];
@@ -733,7 +748,7 @@ export function listFrame(view: ListView, cols: number, height: number): ListFra
   // door line). Its door line needs no keeping: door lines draw only when every waiting row and its door line fit in
   // body lines 1 to height − 3 (the height rule above), so with the cursor's row in view its door line is too.
   let cursorAt = -1;
-  const quiet = plain(`${' '.repeat(INDENT)}${view.promptsUnseen === true ? PROMPTS_UNSEEN : W.nothingWaiting}`);
+  const quiet = plain(`${' '.repeat(INDENT)}${view.promptsUnseen === true ? PROMPTS_UNSEEN : view.turnsUnseen === true ? TURNS_UNSEEN : W.nothingWaiting}`);
   if (view.key) {
     body.push(...LIST_KEY.map(plain));
   } else if (view.rows.length === 0) {
@@ -775,5 +790,7 @@ export function listFrame(view: ListView, cols: number, height: number): ListFra
   if (at >= 0 && at < scroll) scroll = at;
   if (at >= 0 && at + 1 > scroll + room) scroll = Math.max(0, at + 1 - room);
   const visible = body.slice(scroll, scroll + room);
-  return { lines: [top.text, ...visible.map((l) => l.text)], spans: [top.spans, ...visible.map((l) => l.spans)], stops, scroll, holders };
+  const offered = view.rows.length === 0 && !view.key && visible.some((l) => l.text === `${' '.repeat(INDENT)}${LIST_HOOKS_OFFER}` && cells(l.text) <= cols);
+  const said = [...(top.said === null || height < 1 ? [] : [top.said]), ...(offered ? [LIST_HOOKS_OFFER] : [])];
+  return { lines: [top.text, ...visible.map((l) => l.text)], spans: [top.spans, ...visible.map((l) => l.spans)], stops, scroll, holders, said };
 }

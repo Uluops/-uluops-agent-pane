@@ -28,6 +28,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     `archive/plugin-spool-a19e704`. A later design should only ever add to a file.
 - **`hooks install` says in words what it refuses in the package folder.** A `dist` holding a folder, a link or a
   `package.json` printed `internal error: Error: dist_entry` (run #69).
+- **Fixes from ship run #70 (2026-12-26).**
+  - A prompt is no longer dismissed when its session's hook file could not be read that once. The read showed no prompt,
+    which was taken for an answered one, and the session left the list with its question open. The second read before a
+    dismissal, removed with the plugin's spool, had covered this. Now the read says it was refused, and nothing is judged.
+  - `h` acts on the notice the frame placed, not on its words found anywhere on screen. A session title or a report could
+    spell them, and `h` then wrote `settings.json` with no offer drawn. A cut notice still does not count.
+  - A failed read of `settings.json` or of the installed files (no file handle free, say) is tried again at the next poll.
+    It was kept as `unreadable` or drift until a file changed.
+  - The list says `nobody asking · some sessions here can't show your turn`, not `nothing waiting`, while it lists a
+    desktop, VS Code or Remote Control session that is not over: those write no turn-end line, so `›` never shows.
+  - The text no longer says nothing asks under `auto`. Of 50 prompts recorded there, 38 were questions and 12 commands.
+  - The plugin ends an agent's open question when its step or turn fails, and when the clock stepped back during the call.
+  - A folder named with its trailing slash is `.`, not an empty path, which the event schema refuses.
+  - CI has read-only access to the repository, and the checkout keeps no credentials.
+  - Left open: the cost of 20,000 unanswered calls in one session, no notice if Claude Code renames its turn-end line, and
+    long functions.
 - **Fixes from the ship run and the text review (tracker runs #58 to #68, 2026-12-25).**
   - Tool names are compared cut to 120 characters (`toolKey`, run #60).
   - A report's table is laid out up to 64 columns, and while the report's tables, each its rows times its heading line's

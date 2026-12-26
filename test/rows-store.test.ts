@@ -1,7 +1,7 @@
 // DA-3 against a real store (run #71, anxiety-reader F3): the real `Discovery`, `Pipeline` and `Rows` together, so
 // the seam between the spool screen and a pipeline's verdict is under test, not encoded in a fake.
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
@@ -19,7 +19,7 @@ const HEALTHY: ViewHealth = { tokens: true, hooks: true, skipped: new Map(), los
 const usage = { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 const jsonl = (...docs: object[]) => docs.map((d) => `${JSON.stringify(d)}\n`).join('');
 
-function store() {
+function store(opened: (spool: string) => void = () => {}) {
   const root = realpathSync(tempDir('agent-pane-store-'));
   const projects = join(root, 'projects');
   const panes = join(root, 'panes');
@@ -31,7 +31,10 @@ function store() {
   const discovery = new Discovery(projects, panes);
   const rows = new Rows({
     discovery,
-    open: (found: Found) => new Pipeline({ source: 'flag', sessionId: found.id, label: found.slug, transcript: found.transcript, present: true }, found.spool),
+    open: (found: Found) => {
+      opened(spool);
+      return new Pipeline({ source: 'flag', sessionId: found.id, label: found.slug, transcript: found.transcript, present: true }, found.spool);
+    },
     health: () => HEALTHY,
     titles: { themes: [], archetypes: new Map([['default', { theme_id: 'archetype/default' }]]) },
     windowMs: HOUR,
@@ -109,4 +112,23 @@ test('DA-3: after a restart, a session never read is a candidate on any standing
   const listed = s.rows.rows(t);
   assert.deepEqual(listed.map((r) => r.found.id), [SID], 'read once, and held: it asks');
   assert.deepEqual(listed[0]?.found.candidates, [], 'never a candidate by the asker test');
+});
+
+test('ship run #70: a spool its pipeline cannot read for one tick does not dismiss the prompt in it', { skip: process.getuid?.() === 0 ? 'root reads a file of mode 000' : false }, () => {
+  // Discovery screens the spool, then the pipeline's first read of it is refused: it shows no prompt, which is not
+  // an answered one. Dismissed, the session left the list with its question open.
+  const s = store((spool) => chmodSync(spool, 0o000));
+  const old = NOW - 3 * HOUR;
+  writeFileSync(s.main, jsonl({ type: 'user', uuid: 'u1', timestamp: new Date(old - MIN).toISOString(), message: { content: 'go' } }));
+  s.touch(s.main, old - MIN);
+  writeFileSync(s.spool, jsonl({ event: 'PermissionRequest', t_recv: old / 1000, payload: { session_id: SID, tool_name: 'AskUserQuestion' } }));
+  s.touch(s.spool, old);
+  s.rows.pass(NOW);
+  assert.equal(statSync(s.spool).mode & 0o777, 0, 'control: the first read was refused');
+  assert.deepEqual(s.rows.rows(NOW).map((r) => r.found.id), [SID], 'kept while its spool cannot be read');
+  chmodSync(s.spool, 0o600);
+  let t = NOW + 2000;
+  for (let k = 0; k < 3; k += 1, t += 2000) s.rows.pass(t);
+  const [row] = s.rows.rows(t);
+  assert.equal(asking(s.rows.settled(row as never, t)?.needs ?? (undefined as never)), true, 'read, it asks');
 });

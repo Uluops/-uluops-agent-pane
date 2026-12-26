@@ -12,7 +12,7 @@ import { fit } from './cells.js';
 import { keyLine, peakRate, scalePart } from './recorder.js';
 import { binding } from './resolve.js';
 import { paletteOf } from './style.js';
-import { viewLine } from './view_line.js';
+import { viewLineSaid } from './view_line.js';
 import { H_TIER } from './open_pane.js';
 import { lifeOf, member, waveSpans } from './wave.js';
 /** A theme's captions and closing line, for `paint` (D156). A loaded theme passed the validator, so the
@@ -220,7 +220,7 @@ bodies = new Map()) {
     }
     const counts = status.replaying && status.known !== undefined && status.known !== null ? status.known : agentCounts(facts);
     const notices = [...status.notices, ...(gone === null ? [] : [{ kind: 'ended', text: `session ended: ${gone.reason}` }])];
-    const line = viewLine({
+    const { line, said } = viewLineSaid({
         session: status.session,
         label: status.label,
         running: counts.running,
@@ -246,5 +246,6 @@ bodies = new Map()) {
         painted: new Map(placed.filter(({ id }) => id !== '').map(({ id, lines }) => [id, lines.length])),
         cursor,
         order: listOrder(panes),
+        said: viewport.rows > 0 ? said : null,
     };
 }

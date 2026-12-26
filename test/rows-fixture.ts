@@ -20,7 +20,7 @@ export class FakePipe implements RowPipeline {
   facts: Facts = NO_FACTS;
   mainThread = QUIET;
   turn: TurnFacts = NO_TURN;
-  readonly title = undefined;
+  title: string | undefined = undefined;
   constructor(
     public backlog: number,
     state: State,
