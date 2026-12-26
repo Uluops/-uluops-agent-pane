@@ -364,6 +364,8 @@ test('c4: a cell\'s rate is its spend per second, one top serves every strip, an
   const key = (top: number, estimated = false) => (stripCells(n, live(39), W, { top, estimated }).lines.at(-2) ?? '').trim();
   assert.match(key(4), /▇ 4\.0\/s/, 'one decimal below 10 a second');
   assert.match(key(0.04), /▇ <0\.1\/s/, 'never 0/s');
+  // The last thousand that rounds below a million, and the first that does not: never `1000.0k/s` (ship run #74).
+  assert.deepEqual([key(999_949), key(999_950)].map((k) => /▇ (\S+)/.exec(k)?.[1]), ['999.9k/s', '1.0M/s']);
   assert.match(key(400, true), /▇ ~400\/s/, 'an estimated top says so');
   // At 2 s cells a cell's 400 tokens are 200 a second.
   assert.equal(peakRate(node({ trace: traceOf({ 0: { spend: 400 } }) }), live(79), W), 200);

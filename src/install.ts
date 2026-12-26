@@ -148,7 +148,7 @@ function isHomebrewPrefix(tree: string, prefix: string | undefined): boolean {
 }
 
 /** What D295's owner test reads of a path. A parameter so a test can name another owner without root. */
-export type OwnerStat = (path: string) => { readonly uid: number; readonly mode: number };
+export type OwnerStat = (path: string) => { readonly uid: number; readonly mode: number; readonly gid?: number };
 /** D295: another user owns it, or its group or others can write it. Two refusals, since each has its own way out. */
 export type OwnerRefusal = 'foreign_owner' | 'shared_writable';
 /** Which of the two things the hook runs failed: the text names it, since each is fixed differently. */
@@ -164,6 +164,18 @@ export function ownerRefusal(s: { readonly uid: number; readonly mode: number })
   if (s.uid !== uid && s.uid !== 0) return 'foreign_owner';
   if ((s.mode & 0o022) !== 0) return 'shared_writable';
   return undefined;
+}
+
+/** macOS's `admin` group. Its members can become root, so a folder it can write is no more open than root's own. */
+const MACOS_ADMIN = 80;
+
+/**
+ * The same for the folder `node` is in, where a second account could rename its own `node` into place, and the hook
+ * runs `node` before it checks anything (ship run #74). One allowance: Homebrew makes its `bin` writable by `admin`.
+ */
+function folderRefusal(s: ReturnType<OwnerStat>): OwnerRefusal | undefined {
+  const admins = process.platform === 'darwin' && s.gid === MACOS_ADMIN;
+  return ownerRefusal(admins ? { uid: s.uid, mode: s.mode & ~0o020 } : s);
 }
 
 /** Thrown by `ownerGuard` while signing: the file just hashed fails D295's rule. */
@@ -192,8 +204,9 @@ export const ownerGuard: SignGuard = (fd, member) => {
 /**
  * D295: every path the hook runs, `node` and the package's `package.json` and `dist/*.js` with the folders
  * that hold them, and the theme package's the same way (D338), passes `ownerRefusal`. This is not §5.2's rejected "writable by a sandboxed agent": that
- * writer is the same uid, which mode bits can't tell apart; another uid is exactly what they express. No
- * parent folder is walked: only root can give a file to another user, so whatever another user plants is
+ * writer is the same uid, which mode bits can't tell apart; another uid is exactly what they express. The
+ * folder `node` is in is checked too (`folderRefusal`); no folder above that or above the package is, which
+ * README says: only root can give a file to another user, so what another user plants before an install is
  * theirs and fails here. A package swapped in after install no longer matches D150's pin; a swapped `node`
  * runs before any check, and only the watch's node signature reports it, as drift. A path that can't be
  * stat'd is left to signing, which reads each one again and refuses it (`hooks not changed`, exit 2);
@@ -214,10 +227,11 @@ function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly ref
     }
   }
   const found: { readonly refusal: OwnerRefusal; readonly member: OwnerMember }[] = [];
-  for (const [path, member] of paths) {
+  const bin = dirname(node);
+  for (const [path, member] of [...paths, [bin, 'node'] as [string, OwnerMember]]) {
     let refusal: OwnerRefusal | undefined;
     try {
-      refusal = ownerRefusal(stat(path));
+      refusal = path === bin ? folderRefusal(stat(path)) : ownerRefusal(stat(path));
     } catch {
       continue; // Left to signing, as above.
     }
@@ -456,13 +470,14 @@ const ENV = '/usr/bin/env -i HOME="$HOME"';
  * `dist`, so a write to `npm root -g` can't change what checks it. `node -e` leaves the first argument at
  * `process.argv[1]`: the package folder, then the pin install computed. It hashes what `pinOf` hashes, the
  * theme package at {@link THEME_DIR} included (D338; a test holds the literal path to the constant), and
- * imports `dist/cli.js` as `hook` only when the two are equal and `dist` holds nothing that `steers`; any failure is silent, and leaves no
- * hook-failed marker, since nothing that writes one has loaded yet (ship run #26). The watch sees what
- * repeats (a changed pin reads `refused`, a moved `node` `drift`); a passing read error goes unseen. One line, and no
+ * imports `dist/cli.js` as `hook` only when the two are equal and `dist` holds nothing that `steers`; a changed pin is silent here, since the
+ * watch reads it as `refused`. Any other failure, a passing read error say, leaves the machine's `hook-failed` marker
+ * (ship run #74; until then nothing said the event was lost): the time is the file's own, and nothing is written into
+ * it, so a link planted at the name is refused and a second name of another file loses no content. One line, and no
  * single quote, `$` or backtick, so it is literal inside the entry's single quotes (a test asserts it).
  * macOS's `shasum` is Perl, which a project's `PERL5OPT` could reach; node under `env -i` reads nothing.
  */
-export const CHECK = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l}from"node:fs";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)},g=t=>{f(t+"package.json");for(const n of l(d+"/"+t+"dist",{withFileTypes:true}).map(e=>{if(!e.isFile()||e.name.toLowerCase()==="package.json")throw 0;return e.name}).sort())if(n.endsWith(".js"))f(t+"dist/"+n)};g("");g("node_modules/@uluops/agent-pane-theme/");if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{}`;
+export const CHECK = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l,mkdirSync as m,openSync as o,futimesSync as w,constants as k}from"node:fs";import{homedir as e}from"node:os";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)},g=t=>{f(t+"package.json");for(const n of l(d+"/"+t+"dist",{withFileTypes:true}).map(e=>{if(!e.isFile()||e.name.toLowerCase()==="package.json")throw 0;return e.name}).sort())if(n.endsWith(".js"))f(t+"dist/"+n)};g("");g("node_modules/@uluops/agent-pane-theme/");if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{try{const p=e()+"/.uluops/panes",t=Date.now()/1e3;m(p,{recursive:true,mode:448});w(o(p+"/hook-failed",k.O_WRONLY|k.O_CREAT|k.O_NOFOLLOW|k.O_NONBLOCK,384),t,t)}catch{}}`;
 /** D338 (amended): the `/2` entry's check, kept verbatim so a `/2` entry still parses (`ENTRY_V2`). Never written. */
 export const CHECK_V2 = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l}from"node:fs";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)};f("package.json");for(const n of l(d+"/dist").sort())if(n.endsWith(".js"))f("dist/"+n);if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{}`;
 
@@ -524,25 +539,26 @@ export function isOurs(group: unknown): boolean {
 export function withoutOurs(settings: Json): Json {
   const hooks = settings['hooks'];
   if (!isObject(hooks)) return settings;
-  const next: Json = {};
+  // Pairs, not an object to assign into, where a `__proto__` key would set the prototype and be lost (ship run #74).
+  const kept: [string, unknown][] = [];
   let changed = false;
   for (const [event, groups] of Object.entries(hooks)) {
     if (!Array.isArray(groups) || !groups.some(isOurs)) {
-      next[event] = groups;
+      kept.push([event, groups]);
       continue;
     }
     changed = true;
     // A group someone else added a command to is theirs: our entry leaves it, the rest stays.
-    const kept = groups.flatMap((group: unknown): unknown[] => {
+    const left = groups.flatMap((group: unknown): unknown[] => {
       if (!isOurs(group)) return [group];
       const rest = ((group as Json)['hooks'] as unknown[]).filter((h) => !isOurEntry(h));
       return rest.length > 0 ? [{ ...(group as Json), hooks: rest }] : [];
     });
-    if (kept.length > 0) next[event] = kept;
+    if (left.length > 0) kept.push([event, left]);
   }
   if (!changed) return settings;
   const out = { ...settings };
-  if (Object.keys(next).length > 0) out['hooks'] = next;
+  if (kept.length > 0) out['hooks'] = Object.fromEntries(kept);
   else delete out['hooks'];
   return out;
 }
@@ -744,7 +760,7 @@ export type HookState =
   | 'drift' // `node`'s digest or mode, or the pinned `cli.js`'s owner or mode, moved, or `safeOpen` refuses a file the entry names
   | 'outdated' // an entry in the `/1` format (D154), or a `/2` whose own check still passes (D338, amended)
   | 'refused' // the package's pin no longer matches: under D150 the entry doesn't run (D151)
-  | 'unreadable' // `settings.json` is there and can't be read, so nothing is known of the hooks (PC-7)
+  | 'unreadable' // `settings.json` is there and can't be read, or doesn't parse as an object, so nothing is known of the hooks (PC-7)
   | 'disabled'; // `disableAllHooks` is set there, so no entry runs, installed or not (review run #56)
 
 function statKey(path: string): string | undefined {
@@ -760,7 +776,7 @@ function statKey(path: string): string | undefined {
 export class HookWatch {
   private settingsKey: string | undefined | null = null;
   private entries: Parsed[] = [];
-  private refused = false;
+  private refused: Exclude<SettingsRead, { ok: true }>['reason'] | undefined;
   private disabled = false;
   private checked: { key: string; state: HookState } | undefined;
   private changedMs: number | undefined;
@@ -793,14 +809,15 @@ export class HookWatch {
       this.changedMs = key === undefined ? undefined : Number(key.split(':')[2]);
       const read = key === undefined ? undefined : readSettings(this.path);
       this.entries = read?.ok === true ? oursIn(read.value) : [];
-      // Present but not readable as a file (a FIFO, a device): not "no hooks", which would read as healthy,
-      // nor drift, which says hooks were installed (PC-7).
-      this.refused = read?.ok === false && read.reason === 'unreadable';
+      // There and not read, whatever the reason (a FIFO, a device, not UTF-8, not JSON): not "no hooks", which would
+      // offer an install that then refuses, nor drift, which says hooks were installed (PC-7, ship run #74).
+      this.refused = read?.ok === false ? read.reason : undefined;
       this.disabled = read?.ok === true && hooksDisabled(read.value);
     }
-    if (this.refused) {
-      // Not kept: a read that failed once (out of file handles, say) is tried again at the next poll (ship run #70).
-      this.settingsKey = null;
+    if (this.refused !== undefined) {
+      // A read that failed once (out of file handles, say) is tried again at the next poll (ship run #70). What the
+      // file holds changes only with its stat.
+      if (this.refused === 'unreadable') this.settingsKey = null;
       return 'unreadable';
     }
     if (this.disabled) return 'disabled'; // Before the entries: whatever they are, none runs.

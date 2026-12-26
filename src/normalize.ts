@@ -144,18 +144,21 @@ interface Made {
   readonly inferred?: true;
 }
 
+/** A token count: a whole number from 0, else 0. A transcript can hold any number (`1e400` parses as Infinity). */
 export function count(value: unknown): number {
-  return typeof value === 'number' ? value : 0;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
 function tokensOf(usage: Doc): Tokens {
   const details = isDoc(usage['output_tokens_details']) ? usage['output_tokens_details'] : {};
+  const output = count(usage['output_tokens']);
   return {
     input: count(usage['input_tokens']),
     cache_creation: count(usage['cache_creation_input_tokens']),
     cache_read: count(usage['cache_read_input_tokens']),
-    output: count(usage['output_tokens']),
-    thinking: count(details['thinking_tokens']),
+    output,
+    // A part of the output, never more: past it the meter's output share went below zero and the pane failed (run #74).
+    thinking: Math.min(output, count(details['thinking_tokens'])),
   };
 }
 

@@ -652,7 +652,8 @@ test('the inline check hashes what pinOf hashes: odd names, empty and binary fil
   writeFileSync(join(pkg, THEME_DIR, 'package.json'), '{"type":"module","version":"0.1.0"}\n');
   writeFileSync(join(pkg, THEME_DIR, 'dist', 'colour.js'), 'export const x = 1;\n');
   writeFileSync(join(pkg, THEME_DIR, 'dist', 'colour.d.ts'), 'not js: not hashed');
-  const run = (pin: string) => spawnSync(process.execPath, ['--input-type=module', '-e', CHECK, pkg, pin], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
+  const home = join(root, 'home');
+  const run = (pin: string) => spawnSync(process.execPath, ['--input-type=module', '-e', CHECK, pkg, pin], { env: { PATH: '/usr/bin:/bin', HOME: home }, encoding: 'utf8' });
   const pin = pinOf(pkg);
   const r = run(pin);
   assert.equal(r.status, 0);
@@ -672,6 +673,27 @@ test('the inline check hashes what pinOf hashes: odd names, empty and binary fil
   assert.equal(existsSync(marker), false, 'and in the check');
   run(pinOf(pkg));
   assert.equal(existsSync(marker), true, 'the check and pinOf agree over the theme package too');
+  // Ship run #74: a check that couldn't finish leaves the machine's marker; one that ran, or met another pin, leaves none.
+  assert.equal(existsSync(home), false, 'nothing so far failed');
+  const failed = () => hookFailures(panesRoot(home)).machine;
+  const planted = join(root, 'planted');
+  writeFileSync(planted, 'theirs');
+  rmSync(join(pkg, 'dist', 'z.js'));
+  symlinkSync(planted, join(pkg, 'dist', 'z.js'));
+  const before = Date.now() - 2000;
+  assert.equal(run(pin).status, 0);
+  assert.ok((failed() ?? 0) >= before, 'said, as `hooks failed to record`');
+  assert.equal(statSync(join(panesRoot(home), HOOK_FAILED_FILE)).mode & 0o777, 0o600);
+  // One already there from an earlier failure takes this one's time.
+  utimesSync(join(panesRoot(home), HOOK_FAILED_FILE), 1000, 1000);
+  assert.equal(run(pin).status, 0);
+  assert.ok((failed() ?? 0) >= before, 'the latest failure, not the first');
+  // A link planted at the marker's name is not followed.
+  rmSync(join(panesRoot(home), HOOK_FAILED_FILE));
+  symlinkSync(planted, join(panesRoot(home), HOOK_FAILED_FILE));
+  const was = statSync(planted).mtimeMs;
+  assert.equal(run(pin).status, 0);
+  assert.deepEqual([readFileSync(planted, 'utf8'), statSync(planted).mtimeMs], ['theirs', was]);
 });
 
 test('D338: the theme package is read only inside the pane: absent there, a hoisted copy does not pass, and the watch says dead', () => {
@@ -697,7 +719,7 @@ test('D338: the theme package is read only inside the pane: absent there, a hois
 });
 
 test('the check is literal inside single quotes: no quote, dollar, backtick or newline (D150)', () => {
-  assert.ok(CHECK.length > 100 && CHECK.length < 1000, String(CHECK.length));
+  assert.ok(CHECK.length > 100 && CHECK.length < 1300, String(CHECK.length));
   for (const bad of ["'", '$', '`', '\n', '\r']) assert.ok(!CHECK.includes(bad), JSON.stringify(bad));
   // Through a real shell: the argument node receives is the check, byte for byte.
   const echoed = spawnSync('/bin/sh', ['-c', `printf %s '${CHECK}'`], { encoding: 'utf8' }).stdout;
@@ -761,6 +783,17 @@ test('a build stamp that is not the stamp\'s shape is refused; none at all reads
     writeFileSync(stamp, bad);
     assert.throws(() => versionOf(w.pkg), (e: unknown) => e instanceof Refused, JSON.stringify(bad));
   }
+  // A version that fits alone and not with its stamp is refused: the entry's pattern holds 64 (ship run #74).
+  const manifest = join(w.pkg, 'package.json');
+  const whole = readFileSync(manifest, 'utf8');
+  for (const [length, fits] of [[43, true], [44, false]] as const) {
+    writeFileSync(stamp, "export const BUILD = 'b72fa08.0123456789ab';\n");
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(whole), version: `1.0.0-${'a'.repeat(length - 6)}` }));
+    if (fits) assert.equal(versionOf(w.pkg).length, 64);
+    else assert.throws(() => versionOf(w.pkg), (e: unknown) => e instanceof Refused);
+  }
+  writeFileSync(manifest, whole);
+  writeFileSync(stamp, 'export const BUILD = 1;\n');
   // Install signs through versionOf, so a bad stamp writes nothing.
   writeFileSync(stamp, "export const BUILD = 'nope';\n");
   const refused = w.run(['hooks', 'install']);
@@ -900,10 +933,10 @@ test('provenance: D295 refuses foreign_owner and shared_writable, naming node or
   const sibling = readdirSync(join(g.pkg, 'dist')).find((name) => name.endsWith('.js') && name !== 'cli.js')!;
   // An injected stat that changes the named paths and reads the rest as they are. `node` is a hard link to
   // the running node, so it is never chmodded here: that would change the real binary.
-  const faking = (fakes: Record<string, { uid?: number; mode?: number }>) => (path: string) => {
+  const faking = (fakes: Record<string, { uid?: number; mode?: number; gid?: number }>) => (path: string) => {
     const s = statSync(path);
     const fake = fakes[path];
-    return fake === undefined ? { uid: s.uid, mode: s.mode } : { uid: fake.uid ?? s.uid, mode: fake.mode ?? s.mode };
+    return fake === undefined ? { uid: s.uid, mode: s.mode, gid: s.gid } : { uid: fake.uid ?? s.uid, mode: fake.mode ?? s.mode, gid: fake.gid ?? s.gid };
   };
   const outcome = (stat?: Parameters<typeof provenance>[3], pkg = g.pkg) => {
     const p = provenance(g.node, pkg, away, stat);
@@ -921,6 +954,14 @@ test('provenance: D295 refuses foreign_owner and shared_writable, naming node or
   assert.equal(outcome(faking({ [g.cli]: { uid: uid + 1 } })), 'foreign_owner/package', 'another user owns dist/cli.js');
   assert.equal(outcome(faking({ [node]: { mode: 0o100775 } })), 'shared_writable/node', 'node is group-writable');
   assert.equal(outcome(faking({ [node]: { uid: uid + 1 } })), 'foreign_owner/node');
+  // Ship run #74: the folder node is in, where another account could swap node itself. Homebrew's is `admin`'s to write.
+  const bin = dirname(node);
+  assert.equal(outcome(faking({ [bin]: { mode: 0o040777 } })), 'shared_writable/node');
+  assert.equal(outcome(faking({ [bin]: { mode: 0o040775, gid: 20 } })), 'shared_writable/node');
+  assert.equal(outcome(faking({ [bin]: { uid: uid + 1 } })), 'foreign_owner/node');
+  assert.equal(outcome(faking({ [bin]: { mode: 0o040775, gid: 80 } })), process.platform === 'darwin' ? 'ok' : 'shared_writable/node');
+  assert.equal(outcome(faking({ [bin]: { mode: 0o040777, gid: 80 } })), 'shared_writable/node', 'anyone, not only admin');
+  assert.equal(outcome(faking({ [node]: { mode: 0o100775, gid: 80 } })), 'shared_writable/node', 'node itself has no allowance');
   assert.equal(outcome(faking({ [join(g.pkg, 'package.json')]: { uid: uid + 1 } })), 'foreign_owner/package', 'package.json is walked');
   assert.equal(outcome(faking({ [join(g.pkg, 'dist')]: { mode: 0o040777 } })), 'shared_writable/package', 'dist itself is walked');
   assert.equal(outcome(faking({ [g.pkg]: { uid: uid + 1 } })), 'foreign_owner/package', 'the package folder is walked');
@@ -1021,7 +1062,7 @@ test('hooks install refuses a group-writable node with a chmod route covering it
   chmodSync(w.node, 0o775);
   assert.deepEqual(install(), {
     ok: false,
-    text: 'not installed: node can be written by its group or by others (usual under umask 002); if you installed it that way, run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
+    text: 'not installed: node, or the folder it is in, can be written by its group or by others (usual under umask 002); if you installed it that way, run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
   });
   assert.equal(existsSync(w.settings), false);
   // Control: the same stand-in without the group's write bit installs, so the bit is what refused it.
@@ -2543,4 +2584,32 @@ test('ship run #73: install and uninstall leave a settings file that is not UTF-
     assert.match(r.stderr, /not UTF-8 text; nothing was changed/);
     assert.deepEqual(readFileSync(w.settings), bytes);
   }
+});
+
+test('ship run #74: a settings file the watch cannot make out is unknown, not hooks off, and reads right once mended', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const good = readFileSync(w.settings);
+  const watch = new HookWatch(w.settings);
+  assert.equal(watch.state(), 'ok');
+  const broken = {
+    'not UTF-8': Buffer.concat([Buffer.from('{"env":{"A":"caf'), Buffer.from([0xe9]), Buffer.from('"},'), good.subarray(1)]),
+    'not JSON': Buffer.concat([good, Buffer.from('}')]),
+    'not an object': Buffer.from('[]'),
+    empty: Buffer.from(''),
+  };
+  for (const [what, bytes] of Object.entries(broken)) {
+    writeFileSync(w.settings, bytes);
+    assert.equal(watch.state(), 'unreadable', what);
+    assert.equal(watch.state(), 'unreadable', `${what}, asked again`);
+    writeFileSync(w.settings, good);
+    assert.equal(watch.state(), 'ok', `${what}, mended`);
+  }
+  rmSync(w.settings);
+  assert.equal(watch.state(), 'none', 'no file: no hooks');
+});
+
+test('ship run #74: uninstall keeps an entry whatever its key is', () => {
+  const theirs = '{"hooks":{"__proto__":[{"hooks":[{"type":"command","command":"theirs"}]}],"Stop":[]}}';
+  assert.equal(JSON.stringify(withoutOurs(withOurs(JSON.parse(theirs), `x${' # agent-pane-hook/3 '}`))), theirs);
 });

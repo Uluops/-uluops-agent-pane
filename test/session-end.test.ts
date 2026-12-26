@@ -314,6 +314,24 @@ test('DA-2: the latest aiTitle wins, cleaned and capped; a main restart drops it
 
 // --- Your turn's facts (DB-59, DB-66, DB-68, DB-72) ----------------------------------------------
 
+test('ship run #74: a finished turn and then a prompt with no turn-end line between says the line is gone', () => {
+  const ended = (ms: number, id: string, stop = 'end_turn') => ({ ...reply(ms, id), message: { id, usage, content: [], stop_reason: stop } });
+  const lost = (...lines: object[]) => {
+    const s = session();
+    s.main(...lines);
+    const p = new Pipeline(s.binding);
+    settled(p);
+    return p.turn.endLost;
+  };
+  assert.equal(lost(typed(500), ended(1000, 'm1'), typed(2000)), true);
+  assert.equal(lost(typed(500), ended(1000, 'm1'), { ...turnEnd(1100), subtype: 'turn_finished' }, typed(2000)), true, 'renamed');
+  assert.equal(lost(ended(1000, 'm1'), typed(2000), ended(3000, 'm2'), turnEnd(3100)), false, 'and one seen again takes it back');
+  // Controls: the line is there; the turn had not finished; nothing was typed after it.
+  assert.equal(lost(ended(1000, 'm1'), turnEnd(1100), typed(2000)), false);
+  assert.equal(lost(ended(1000, 'm1', 'tool_use'), typed(2000)), false);
+  assert.equal(lost(ended(1000, 'm1')), false);
+});
+
 test('DA-2: the newest turn-end line is kept with its pending agents; one with a bad timestamp is ignored', () => {
   // Controls (mutants "the turn-end line never passes the filter", "the pending count is never read",
   // "a turn-end line's time need not parse").

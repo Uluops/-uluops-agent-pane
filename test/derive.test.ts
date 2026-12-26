@@ -141,6 +141,7 @@ test('a finished agent says what ended it, and a running one says nothing (D127)
   assert.equal(stopCause(lifeOf([start(1), interrupt(5)])), 'interrupt');
   assert.equal(stopCause(lifeOf([start(1), stop(5)])), 'handback');
   assert.equal(stopCause(lifeOf([start(1), flag(5)])), 'flag');
+  assert.equal(stopCause(lifeOf([start(1), call(5, 'x', 'Read'), stop(5), flag(6)])), 'handback', 'a stop at the very time of the last act is direct');
   assert.equal(stopCause(lifeOf([start(1), interrupt(5), flag(6)])), 'interrupt', 'a flag lands after any stop');
   assert.equal(stopCause(lifeOf([start(1), interrupt(5), call(6, 'x', 'Read')])), null, 'activity after it: running again');
   assert.equal(stopCause(lifeOf([start(1), interrupt(5), start(6), stop(7)])), 'handback', 'an old interrupt outlives no wake');

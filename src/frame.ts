@@ -220,7 +220,7 @@ export function frame(
     try {
       const { theme } = boundOf(placement.id);
       const entry = trees[k];
-      if (entry === undefined || entry === null) throw new Error('no tree');
+      if (entry === undefined || entry === null) throw new Error('this pane has no layout tree');
       const { tree, span, life } = entry;
       const body = bodies.get(placement.id);
       const space = placement.tier === rowTier && columns !== undefined ? { ...inner(placement), columns } : inner(placement);

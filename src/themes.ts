@@ -27,7 +27,7 @@ const NAME_CAP = 128;
 /** Past this many, the rest share one notice, so a folder of bad files can't take every turn (D131). */
 const NAMED = 3;
 
-export type SkipRule = 'symlink' | 'not a file' | 'unreadable' | 'not yours' | 'over 256 KiB' | 'over 64 files' | 'not JSON' | Rule;
+export type SkipRule = 'symlink' | 'not a file' | 'unreadable' | 'not yours' | 'over 256 KiB' | 'over 64 files' | 'not JSON' | 'nested too deep' | Rule;
 
 export interface Skip {
   /** The file's name, cleaned. Never a path: the folder is the person's own. */
@@ -164,12 +164,28 @@ function without(value: unknown, pointers: readonly string[]): unknown {
   return copy;
 }
 
+/** The most levels a theme file may nest. The format uses under ten. */
+const THEME_DEPTH = 32;
+
+/** Whether `value` nests past `limit` levels. A level at a time, not by recursion, so no depth can overflow it. */
+function deeperThan(value: unknown, limit: number): boolean {
+  let level: unknown[] = [value];
+  for (let depth = 0; level.length > 0; depth += 1) {
+    if (depth > limit) return true;
+    level = level.flatMap((item) => (typeof item === 'object' && item !== null ? Object.values(item) : []));
+  }
+  return false;
+}
+
 export function checkFile(path: string, uid: number | undefined): Checked {
   const got = read(path, uid);
   if ('rule' in got) return { rule: got.rule, problems: [] };
   const parsed = parse(got.bytes);
   if ('detail' in parsed) return { rule: 'not JSON', problems: [], detail: parsed.detail };
   const { value } = parsed;
+  // Before the validator, which walks by recursion: 120 KB of brackets overflowed the stack there, and one bad file
+  // stopped every view (ship run #74).
+  if (deeperThan(value, THEME_DEPTH)) return { rule: 'nested too deep', problems: [] };
   const problems = validateTheme(value);
   // Every rule but the fence skips the theme, so a value that trips both is skipped (§6.5).
   const broken = problems.find(({ rule }) => rule !== 'fence');

@@ -13,6 +13,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The list says `nothing waiting` only when it can know** (ship run #74).
+  - Under `hooks changed` and `hooks unknown` the empty zone reads `nobody seen asking · the hooks may be missing some`.
+    The header warned, and the list below it said all was quiet.
+  - A `settings.json` that isn't UTF-8, JSON or an object reads `hooks unknown`. It read `hooks: off`, with an offer to
+    install that was then refused.
+  - A main reply that ends its turn, then a typed prompt, with no `turn_duration` between: the list says it can't show
+    your turn. Were Claude Code to rename that line, `your turn` would vanish unsaid. 0 of 1,513 such prompts in real
+    terminal sessions lack it.
+  - The installed check leaves the machine's `hook-failed` marker when it can't finish. An event lost to a passing read
+    error had no trace. The entry's text changed, so hooks installed before this read `hooks changed`.
+  - `thinking_tokens` above `output_tokens`, or a number that isn't whole, made the pane read `pane failed`.
+  - A theme file nested past 32 levels is skipped as `nested too deep`. 120 KB of brackets overflowed the validator's
+    stack, and one bad file stopped every view.
+  - `hooks install` refuses a `node` whose own folder another account can write. macOS's `admin` group may, since
+    Homebrew sets its `bin` so. Folders above that are not checked.
+  - `hooks uninstall` keeps a hooks key named `__proto__`.
+  - The plugin's repeated state calls wait 2, 4, 8 and 16 ms after the first four.
+  - `follow` and the dashboard are tested on a real terminal: `q`, each signal and its exit code, `--no-mouse`, the sweep.
 - **A refused write costs one event at most, and never leaves half an agent** (ship run #73).
   - The plugin wrote an agent's list entry, its events, and its report as separate writes, so one refusal between them left
     an agent nothing drew, a finished one as working under `REPORT ready`, or an earlier turn's text under this turn's

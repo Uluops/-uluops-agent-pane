@@ -141,7 +141,10 @@ const DAY_MS = 86_400_000;
 /** An empty waiting zone where a waiting prompt would not show: the verdict `nothing waiting` is not the list's to give. */
 export const PROMPTS_UNSEEN = "can't see who is asking: hooks are off";
 
-/** The same where a session listed can't show `›`: it runs somewhere that writes no turn-end line (ship run #70). */
+/** The same where the hooks may run or may not: changed since install, or settings that can't be read (ship run #74). */
+export const PROMPTS_UNSURE = 'nobody seen asking · the hooks may be missing some';
+
+/** The same where a session listed can't show `›`: it runs somewhere that writes no turn-end line (ship run #70), or the line is gone. */
 export const TURNS_UNSEEN = "nobody asking · some sessions here can't show your turn";
 
 /** An empty list's offer of `h`: drawn when a narrow header drops its own. `h` acts on either (`Surround.drew`). */
@@ -166,6 +169,8 @@ export interface ListView {
   readonly since: string;
   /** No hook can record a prompt, so an empty waiting zone says that, not `nothing waiting` (review run #57, A2). */
   readonly promptsUnseen?: boolean;
+  /** A hook may be missing prompts, so an empty waiting zone says so. */
+  readonly promptsUnsure?: boolean;
   /** A session listed, not ended, that can't show `›` (`ListRow.turnUnseen`). */
   readonly turnsUnseen?: boolean;
   /** What an empty list says next (PC-5). Absent, only that nothing is in the window. */
@@ -748,7 +753,7 @@ export function listFrame(view: ListView, cols: number, height: number): ListFra
   // door line). Its door line needs no keeping: door lines draw only when every waiting row and its door line fit in
   // body lines 1 to height − 3 (the height rule above), so with the cursor's row in view its door line is too.
   let cursorAt = -1;
-  const quiet = plain(`${' '.repeat(INDENT)}${view.promptsUnseen === true ? PROMPTS_UNSEEN : view.turnsUnseen === true ? TURNS_UNSEEN : W.nothingWaiting}`);
+  const quiet = plain(`${' '.repeat(INDENT)}${view.promptsUnseen === true ? PROMPTS_UNSEEN : view.promptsUnsure === true ? PROMPTS_UNSURE : view.turnsUnseen === true ? TURNS_UNSEEN : W.nothingWaiting}`);
   if (view.key) {
     body.push(...LIST_KEY.map(plain));
   } else if (view.rows.length === 0) {

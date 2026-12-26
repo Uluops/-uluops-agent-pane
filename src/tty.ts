@@ -86,6 +86,8 @@ const HOOKS_NOT_REPINNED: ViewNotice = { kind: 'drift', text: 'hooks not re-pinn
 const HOOK_OUTDATED: ViewNotice = { kind: 'hooks', text: 'hooks outdated: run agent-pane hooks install' };
 /** The hook states in which no hook of ours runs. */
 const UNSEEN: readonly HookState[] = ['none', 'dead', 'refused', 'disabled'];
+/** Those in which one may or may not run: a list with nobody waiting can't say that nobody is (ship run #74). */
+const UNSURE: readonly HookState[] = ['drift', 'unreadable'];
 /** How long the notice slot holds one notice before it turns to the next (D131). */
 export const TURN_MS = 4000;
 
@@ -245,6 +247,11 @@ export class Surround {
    *  `unreadable`, where the hooks may well run, or with no hook state to read. */
   get promptsUnseen(): boolean {
     return this.hooks !== undefined && UNSEEN.includes(this.hookState);
+  }
+
+  /** A hook of ours may be missing prompts: the header says why, and the list must not say all is quiet under it. */
+  get promptsUnsure(): boolean {
+    return this.hooks !== undefined && UNSURE.includes(this.hookState);
   }
 
   /** `h` would install the hooks now: none of ours, and this copy can. */

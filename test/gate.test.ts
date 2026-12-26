@@ -93,6 +93,15 @@ test('a line goes on without its bad tool block, its tokens and other blocks int
   assert.deepEqual([...ingest.health.stopped], ['tools']);
 });
 
+test('three kinds of lost block are all named, with no "more kinds" (ship run #74)', () => {
+  const s = session();
+  const call = (name: string) => ({ type: 'tool_use', name });
+  s.agent(user('u'), assistant('a', { id: 'm', usage, content: [call('Read'), call('Agent'), call('Bash')] }));
+  const ingest = s.ingest();
+  ingest.poll();
+  assert.equal(said(ingest)[1], 'skipped: 3 tool blocks lost: 1 Agent, 1 Bash, 1 Read');
+});
+
 test('lost blocks say what they were, most first, and a name that could carry anything does not print', () => {
   const s = session();
   const call = (name?: string) => ({ type: 'tool_use', ...(name === undefined ? {} : { name }) });

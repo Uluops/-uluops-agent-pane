@@ -140,13 +140,18 @@ test('each counter goes to its own component', () => {
         input_tokens: 1,
         cache_creation_input_tokens: 2,
         cache_read_input_tokens: 3,
-        output_tokens: 4,
+        output_tokens: 6,
         output_tokens_details: { thinking_tokens: 5 },
       },
     }),
   );
-  assert.deepEqual(delta?.data, { input: 1, cache_creation: 2, cache_read: 3, output: 4, thinking: 5, accuracy: 'exact' });
+  assert.deepEqual(delta?.data, { input: 1, cache_creation: 2, cache_read: 3, output: 6, thinking: 5, accuracy: 'exact' });
   assert.ok(delta?.event_id.endsWith(':a:tok:v'));
+});
+
+test('ship run #74: thinking is never more than the output it is part of, and only a whole number counts', () => {
+  const thinking = (value: unknown) => eventsOf(lineOf('v', 1, [], 'assistant', { id: 'm', usage: { ...usage(4, 1), output_tokens_details: { thinking_tokens: value } } }))[0]?.data['thinking'];
+  assert.deepEqual([3, 4, 5, Infinity, -1, 1.5, '3', undefined].map(thinking), [3, 4, 4, 0, 0, 0, 0, 0]);
 });
 
 test('a lower line takes nothing back, and a higher one after it adds only the rest', () => {

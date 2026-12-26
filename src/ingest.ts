@@ -121,6 +121,9 @@ export interface TurnFacts {
   readonly tasks: ReadonlyMap<string, number>;
   /** The last typed prompt's time, or null: where "this turn" starts (DB-102, DB-110). */
   readonly promptAt: number | null;
+  /** The main thread finished a turn and a prompt was typed after it, with no turn-end line between: Claude Code no
+   *  longer writes the line this reads, so `endedAt` says nothing (ship run #74). */
+  readonly endLost: boolean;
 }
 
 /** Where a spool skip is counted: no agent's totals are short for it, but the view line says so. */
@@ -274,6 +277,10 @@ export class Ingest {
   private readonly tasks = new Map<string, number>();
   /** The last typed prompt's time (DB-102, DB-110). */
   private promptAt: number | null = null;
+  /** A main reply ended its turn (`end_turn`) and no turn-end line has followed. */
+  private endDue = false;
+  /** A typed prompt came while one was due. Measured 2026-12-26: 0 of 1,513 such prompts in terminal sessions. */
+  private endLost = false;
 
   /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
   private readonly spool: Tail | undefined;
@@ -462,7 +469,7 @@ export class Ingest {
   /** Your turn's facts (dashboard DB-59): read for every session, drawn only by the dashboard. */
   get turn(): TurnFacts {
     const { turnEnd } = this;
-    return { endedAt: turnEnd?.t ?? null, agentsPending: turnEnd?.agentsPending ?? false, tasks: new Map(this.tasks), promptAt: this.promptAt };
+    return { endedAt: turnEnd?.t ?? null, agentsPending: turnEnd?.agentsPending ?? false, tasks: new Map(this.tasks), promptAt: this.promptAt, endLost: this.endLost };
   }
 
   /** A main transcript that starts over took the answers with it, so the prompts they answered go
@@ -486,6 +493,8 @@ export class Ingest {
     this.bashCalls.clear();
     this.tasks.clear();
     this.promptAt = null;
+    this.endDue = false;
+    this.endLost = false;
   }
 
   /** D151: the follower's witness that a hook ran. A person's answer in a transcript with no prompt
@@ -613,7 +622,15 @@ export class Ingest {
       const count = line['pendingBackgroundAgentCount'];
       this.turnEnd = { t, agentsPending: typeof count === 'number' && count > 0 };
     }
-    if (Number.isFinite(t) && (this.promptAt === null || t >= this.promptAt) && typedPrompt(line)) this.promptAt = t;
+    if (type === 'system' && line['subtype'] === 'turn_duration') {
+      this.endDue = false;
+      this.endLost = false;
+    }
+    if (type === 'assistant') this.endDue = isDoc(line['message']) && line['message']['stop_reason'] === 'end_turn';
+    if (typedPrompt(line)) {
+      if (this.endDue) this.endLost = true;
+      if (Number.isFinite(t) && (this.promptAt === null || t >= this.promptAt)) this.promptAt = t;
+    }
     this.watchTasks(line, text, t);
   }
 

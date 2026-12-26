@@ -47,6 +47,9 @@ export interface TurnFacts {
     readonly tasks: ReadonlyMap<string, number>;
     /** The last typed prompt's time, or null: where "this turn" starts (DB-102, DB-110). */
     readonly promptAt: number | null;
+    /** The main thread finished a turn and a prompt was typed after it, with no turn-end line between: Claude Code no
+     *  longer writes the line this reads, so `endedAt` says nothing (ship run #74). */
+    readonly endLost: boolean;
 }
 /** Where a spool skip is counted: no agent's totals are short for it, but the view line says so. */
 export declare const SPOOL_SKIPS = "spool";
@@ -125,6 +128,10 @@ export declare class Ingest {
     private readonly tasks;
     /** The last typed prompt's time (DB-102, DB-110). */
     private promptAt;
+    /** A main reply ended its turn (`end_turn`) and no turn-end line has followed. */
+    private endDue;
+    /** A typed prompt came while one was due. Measured 2026-12-26: 0 of 1,513 such prompts in terminal sessions. */
+    private endLost;
     /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
     private readonly spool;
     constructor(binding: Binding, spoolPath?: string);

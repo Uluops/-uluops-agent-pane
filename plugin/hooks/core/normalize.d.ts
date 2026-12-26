@@ -57,6 +57,7 @@ interface AgentCarry {
 }
 export type Carry = ReadonlyMap<string, AgentCarry>;
 export declare const EMPTY_CARRY: Carry;
+/** A token count: a whole number from 0, else 0. A transcript can hold any number (`1e400` parses as Infinity). */
 export declare function count(value: unknown): number;
 /** A path as an event carries it (§9.2): relative to the agent's cwd, or its last two segments outside it. */
 export declare function relative(path: string, cwd: string): string;

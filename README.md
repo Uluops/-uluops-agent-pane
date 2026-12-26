@@ -543,7 +543,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [Themes](#themes)) |
 | `⚠ hooks refused: code changed · if that was you, run agent-pane hooks install` | the code the hooks were pinned to is not the code there now, and it isn't an upgrade of this copy, so the hooks do nothing and no re-pin is offered. Find out what changed it before you run the command. For this copy at the same version it refuses, and says how to go on; for hooks another install wrote (a second `node`, or seen through `npx`) it moves them to the copy you run, which trusts that copy's code (see [Upgrade](#upgrade)) |
 | `⚠ hooks changed · if that was you, run agent-pane hooks install` | `node`'s digest or mode moved, the owner or mode of the hooks' own `cli.js` moved, the entry was edited, or a file it needs is not a plain file. With only `node` changed, the hooks still run it on every prompt until you act; in the other cases they may record nothing, so a `BLOCKED` can be missing. After `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
-| `⚠ hooks unknown: can't read Claude Code's settings.json` | the file is there and can't be read, or is not a plain file, so whether the hooks are installed is not known. Check that it is a file you can read |
+| `⚠ hooks unknown: can't read Claude Code's settings.json` | the file is there and can't be made out: no permission, not a plain file, or not a JSON object in UTF-8. Whether the hooks are installed is not known. `agent-pane hooks install` says which it is and changes nothing |
 | `⚠ hooks silent: a question you answered wasn't recorded` | a `BLOCKED` can be lost. The hooks read healthy, but someone answered Yes to a prompt more than 5 s ago and the spool holds no `PermissionRequest` for it. Causes: a project's `"disableAllHooks": true`, a crashed hook, a failed spool write, or a `HOME` the follower doesn't share |
 | `⚠ hooks failed to record 3m ago: a BLOCKED or the end may be missing` | a hook could not write a line it was due, this long ago (see [Hooks](#hooks)). This session's failures show whatever their age; one that named no session shows only when newer than the view |
 | `⚠ can't read token counts · agent-pane may need an update (…)`, the same for transcript lines, tool calls, agent names and subagent files | Claude Code's transcript format changed under this version of the pane. What it can't read is left out, and the rest still shows. In brackets, for a bug report: the Claude Code version and the field |
@@ -631,7 +631,9 @@ and if a prompt stood when it died, its `BLOCKED` stays up, its age growing, sin
 checks that the session is still alive. Each is `async`, prints nothing, exits 0, and
 appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
 name, the agent type, `SessionEnd`'s reason, and the time. Nothing you type is recorded, and no tool input and no path. `hooks install`
-leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
+leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), though it
+writes the whole file again with two-space indents, so a file laid out another way shows as changed; an edit
+another program saves in the instant before that write can be lost. It writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
 account or API key is needed. A session
 already running when you install gets the hooks on its next prompt, with no restart, and one running when
@@ -722,9 +724,10 @@ you run install from: inside `~/.nvm` or `/opt/homebrew` it still refuses. Insta
 refuses a `node` or package that another user could change: owned by someone other than you or root,
 or writable by its group or by others. The second is what umask 002 (common on Linux, with a group of
 your own) gives an npm install; the refusal prints the `chmod go-w` that fixes it, since installing
-again under the same umask writes the same modes. The folders above `node` are not checked: another
-admin on the same Mac can still replace Homebrew's `node` through `/opt/homebrew/Cellar`, which
-Homebrew makes group-writable for `admin`. Install cannot tell who is in that group without guessing.
+again under the same umask writes the same modes. The folder `node` is in is held to the same rule, except that
+macOS's `admin` group may write to it, as Homebrew sets it up. The folders above that one, and above the package,
+are not checked: another admin on the same Mac can still replace Homebrew's `node` through `/opt/homebrew/Cellar`,
+which is group-writable for `admin`.
 
 Running install again over our entry re-pins only when the package's version changed since the last
 pin. The same version with different code is refused, since re-pinning would bless whatever changed
@@ -882,7 +885,7 @@ README lists every export.
 
 Themes load once, when the dashboard or `follow` starts: restart it to see a change. A
 file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
-over 256 KiB, isn't JSON, or fails the validator: the schema, a glyph that isn't one letter or ASCII
+over 256 KiB, isn't JSON, nests more than 32 levels, or fails the validator: the schema, a glyph that isn't one letter or ASCII
 mark other than `~` (never a digit, which beside a title reads as a count), a URL, or a control or
 invisible character anywhere (one the pane would not draw as itself), a `working` or `done` word that
 spells a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the
@@ -991,11 +994,13 @@ The event and layout schemas are drafts, and so is the theme format. These files
 contract starts here. The theme schema (`https://uluops.ai/schemas/agent-pane/theme/0.3.json`) is
 `@uluops/agent-pane-theme`'s, with the validator. The theme format freezes at the public release, not before.
 
+To load a schema, import it with its type: `import event from '@uluops/agent-pane/schemas/event-0.3.schema.json' with { type: 'json' }`.
+
 ## Develop
 
 ```bash
 npm ci
-npm run verify   # typecheck, build, tests, then a real pack-install-run of the tarball
+npm run verify   # typechecks, build, tests, the engine types, then a real pack-install-run of the tarball
 npm run test:mutants   # the hand mutants, on a temp copy: run when a stage changes
 ```
 
@@ -1082,7 +1087,8 @@ not be shown: transcripts too large to read, files left for a later pass, refuse
 plugin failed to record. An agent read from its transcript says `from transcript:` before its task. In an
 agent's name and task, `⏸`, `⚠` and `~` are drawn as `�`, so only the state cell carries them (D320). The
 main thread is not an agent here. A hook that fails to record an event counts it and lets the spawn, tool
-call or turn go on.
+call or turn go on. It does wait for each write to be answered, so an engine slow to answer holds the call up;
+no live session has been seen to do that.
 
 A pane gets no raw keys, so its keys differ from the terminal's (D321). Give the pane the keyboard
 (click it, or ctrl+x tab), then:

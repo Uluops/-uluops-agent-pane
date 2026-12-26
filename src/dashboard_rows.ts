@@ -930,7 +930,8 @@ export function listRowOf(row: Row, settled: Settled | undefined, now: number, f
     headless: found.headless,
     state,
     settled: settled !== undefined,
-    turnUnseen: typeof found.entrypoint === 'string' && found.entrypoint !== 'cli' && !found.headless && (needs?.turn.endedAt ?? null) === null,
+    // Somewhere that writes no turn-end line, or a Claude Code that stopped writing it (ship run #74).
+    turnUnseen: !found.headless && ((typeof found.entrypoint === 'string' && found.entrypoint !== 'cli' && (needs?.turn.endedAt ?? null) === null) || needs?.turn.endLost === true),
     stale: settled !== undefined && !row.caughtUp,
     failed: faults.failed,
     hookFault: faults.hookFault,

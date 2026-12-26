@@ -29,6 +29,15 @@ test('a valid theme loads, as user or shipped, and nothing else in the folder is
   assert.equal(loadThemes(dir, { source: 'shipped' }).themes[0]?.source, 'shipped');
 });
 
+test('ship run #74: a theme nested too deep is skipped by name, and the rest still load', () => {
+  const dir = folder();
+  writeFileSync(join(dir, 'deep.theme.json'), `{"display":${'['.repeat(60_000)}${']'.repeat(60_000)}}`);
+  writeFileSync(join(dir, 'socrates.theme.json'), SOCRATES);
+  const got = user(dir);
+  assert.equal(rule(got.skipped, 'deep.theme.json'), 'nested too deep');
+  assert.deepEqual(got.themes.map((c) => c.theme.theme_id), ['socrates']);
+});
+
 test('no folder loads nothing and says nothing', () => {
   assert.deepEqual(user(join(folder(), 'missing')), { themes: [], skipped: [], overridden: [], dropped: [] });
 });

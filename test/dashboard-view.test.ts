@@ -91,6 +91,13 @@ test('run #57, A2: prompts nothing can record take the place of nothing waiting,
   assert.ok(!busy.lines.some((l) => l.includes("can't see who is asking")));
 });
 
+test('ship run #74: hooks that may be missing prompts take the place of nothing waiting; hooks that are off come first', () => {
+  const said = (over: object) => frame({ ...view([row({ id: sid('01010101') })]), ...over }).lines[2]?.trim();
+  assert.equal(said({ promptsUnsure: true }), 'nobody seen asking · the hooks may be missing some');
+  assert.equal(said({ promptsUnsure: true, turnsUnseen: true }), 'nobody seen asking · the hooks may be missing some');
+  assert.equal(said({ promptsUnsure: true, promptsUnseen: true }), "can't see who is asking: hooks are off");
+});
+
 test('DA-4: WAITING ON YOU is bold with a waiting row and muted with none; EVERYTHING ELSE is muted (DB-94)', () => {
   const calm = frame(view([row()]));
   assert.deepEqual(spansAt(calm, 1)[0]?.mark, { emphasis: 'muted' });
@@ -572,7 +579,7 @@ test('DA-4 (DB-104): a span past the width is cut with the line, and the cut\'s 
 // --- The builder (listRowOf) ---------------------------------------------------------------------------------------
 
 const NOW = Date.parse('2026-12-07T12:00:00.000Z');
-const NO_TURN: TurnFacts = { endedAt: null, agentsPending: false, tasks: new Map(), promptAt: null };
+const NO_TURN: TurnFacts = { endedAt: null, agentsPending: false, tasks: new Map(), promptAt: null, endLost: false };
 const needs = (over: Partial<Needs> = {}): Needs => ({ ended: null, mainPrompts: [], agentPrompts: [], stalls: [], turn: NO_TURN, mainActiveAt: null, ...over });
 const settledOf = (n: Needs): Settled => ({ needs: n, running: 1, finished: 2, spend: { total: 5, estimated: false, available: true }, title: 'T', door: NO_DOOR, error: false });
 const foundOf = (over: Partial<Found> = {}): Found => ({ id: sid('0b0b0b0b'), slug: '-w', transcript: '/x/a.jsonl', recency: NOW - 60_000, inWindow: true, agents: 2, entrypoint: 'cli', headless: false, firstLineAt: NOW - 3_600_000, prompts: [], candidates: [], spool: undefined, ...over });
@@ -776,6 +783,8 @@ test('ship run #71: the empty list says its offer was drawn only when it is on i
 
 test('ship run #71: only an open interactive session known not to be a terminal one cannot show your turn', () => {
   const unseen = (over: Partial<Found>, turn: TurnFacts = NO_TURN) => listRowOf(new Row(foundOf(over)), settledOf(needs({ turn })), NOW, OK).turnUnseen;
+  assert.equal(unseen({ entrypoint: 'cli' }, { ...NO_TURN, endedAt: 1, endLost: true }), true, 'a terminal session whose turn-end line is gone (ship run #74)');
+  assert.equal(unseen({ entrypoint: 'cli', headless: true }, { ...NO_TURN, endLost: true }), false);
   assert.equal(unseen({ entrypoint: 'claude-desktop' }), true);
   assert.equal(unseen({ entrypoint: 'cli' }), false, 'a terminal session writes its turn ends');
   assert.equal(unseen({ entrypoint: null }), false, 'not found: nothing is claimed of it');

@@ -657,6 +657,21 @@ test('ship run #73: an end whose first question stays refused is kept with its r
   expect(kinds(w)).toEqual(['agent_spawned', 'agent_done', 'report_ready'])
 })
 
+test('ship run #74: a state call refused again and again is made at once at first, then after a growing wait', async ($, on) => {
+  const waits: number[] = []
+  on('clock.sleep', (_, e) => {
+    waits.push(e.ms)
+    return { value: undefined }
+  })
+  const refused = refusingWrites(3, name => name === 'agent:aaaaaaaa01')
+  const w = engine(on, baseDisk(), refused)
+  await $.agent.spawn(SPAWN)
+  expect([kinds(w), waits]).toEqual([['agent_spawned'], []])
+  refused.times = 6
+  await end($, 'All sound.')
+  expect([kinds(w), waits]).toEqual([['agent_spawned', 'agent_done', 'report_ready'], [2, 4, 8]])
+})
+
 test('ship run #73: a burst of parallel calls by one agent loses none', { timeoutMs: 60_000 }, async ($, on) => {
   const w = engine(on, baseDisk())
   await $.agent.spawn(SPAWN)

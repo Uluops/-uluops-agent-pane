@@ -3,7 +3,7 @@
 // run at 50 and more rows; each test names its control, and those that need a code change are mutants.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEEP_MS, DEEP_ROWS, MIN_HOLD_MS, POLL_MS, Row, WARM_STEP, type Prompt } from '../src/dashboard_rows.js';
+import { DEEP_MS, DEEP_ROWS, MIN_HOLD_MS, POLL_MS, WARM_STEP, type Prompt } from '../src/dashboard_rows.js';
 import { BG_TASK_HOLD_MS, asking, yourTurn } from '../src/derive.js';
 import { READ_BUDGET } from '../src/tail.js';
 import { crowdOut, FakePipe, found, held, id, MIN, NOW, world } from './rows-fixture.js';

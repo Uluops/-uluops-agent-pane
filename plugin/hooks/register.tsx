@@ -90,16 +90,20 @@ function dropped<V>(agents: Record<string, V>, id: string): Record<string, V> {
 
 /** How many times a refused state call is made in all. */
 const TRIES = 8
+/** How many of them follow the refusal before without a wait. */
+const AT_ONCE = 3
 
 /** A state call, made again when it is refused: `update` gives up after a bound of its own, which one agent's burst of
  *  parallel tool calls can pass (ship run #73: 36 of 100 starts lost). Every change handed to it is pure, so making it
  *  again is safe. The last refusal is the caller's. */
-async function again<T>(call: () => Promise<T>): Promise<T> {
+async function again<T>($: EngineInterface, call: () => Promise<T>): Promise<T> {
   for (let tried = 1; ; tried += 1) {
     try {
       return await call()
     } catch (error) {
       if (tried >= TRIES) throw error
+      // At once at first, which a burst needs, then a little longer each time: 2, 4, 8, 16 ms (ship run #74).
+      if (tried > AT_ONCE) await $.clock.sleep(2 ** (tried - AT_ONCE)).catch(() => undefined)
     }
   }
 }
@@ -108,22 +112,22 @@ async function again<T>(call: () => Promise<T>): Promise<T> {
 function keeper($: EngineInterface): Keeper {
   return {
     held: async () => {
-      const [r, t] = await Promise.all([again(() => read($, roster)), again(() => read($, transcripts))])
+      const [r, t] = await Promise.all([again($, () => read($, roster)), again($, () => read($, transcripts))])
       return { folder: t.folder, adapters: new Set(r.ids), prior: t.agents }
     },
     keep: async (id, events, body) => {
       // Adapter A may have seen it spawn during the read: then it is Adapter A's, and nothing here is kept.
       let kept = false
-      await again(() => update($, memberOf(agentLog, { requestId: id }), (log: AgentLog): AgentLog => {
+      await again($, () => update($, memberOf(agentLog, { requestId: id }), (log: AgentLog): AgentLog => {
         kept = log.carry === null
         return kept ? { carry: null, events } : log
       }))
-      if (kept) await again(() => update($, memberOf(reportBody, { requestId: id }), (): ReportBody => ({ body, report: reportOf(events) })))
+      if (kept) await again($, () => update($, memberOf(reportBody, { requestId: id }), (): ReportBody => ({ body, report: reportOf(events) })))
     },
     done: async result => {
       // One write per pass. An agent Adapter A took during the pass is left out, and dropped if held before.
-      const listed = new Set((await again(() => read($, roster))).ids)
-      await again(() => update($, transcripts, (t: Transcripts): Transcripts => {
+      const listed = new Set((await again($, () => read($, roster))).ids)
+      await again($, () => update($, transcripts, (t: Transcripts): Transcripts => {
         const agents: Record<string, Caught> = {}
         for (const [id, caught] of [...Object.entries(t.agents), ...Object.entries(result.caught)]) {
           if (!listed.has(id)) agents[id] = caught
@@ -147,7 +151,7 @@ async function catchUpQuietly($: EngineInterface): Promise<void> {
  *  prompt, which needs no state (ship run #73). */
 async function fault($: EngineInterface): Promise<void> {
   try {
-    await again(() => update($, roster, (r: Roster) => ({ ...r, faults: r.faults + 1 })))
+    await again($, () => update($, roster, (r: Roster) => ({ ...r, faults: r.faults + 1 })))
   } catch {
     try {
       $.ui.toast('agent-pane could not record an event: its pane may be out of date', { place: 'bar', key: PANE })
@@ -168,14 +172,14 @@ async function fault($: EngineInterface): Promise<void> {
  */
 async function take($: EngineInterface, id: string, make: () => Promise<EngineEvent>, after?: (t: number) => Promise<readonly PaneEvent[]>): Promise<void> {
   try {
-    const held = await again(() => read($, memberOf(agentLog, { requestId: id })))
+    const held = await again($, () => read($, memberOf(agentLog, { requestId: id })))
     const event = await make()
     // One source per agent (D316): an agent whose spawn was not seen is the transcript's (R3-3), so it costs
     // no more than this read.
     if (held.carry === null && event.kind !== 'spawn' && id !== SESSION) return
     const session = await $.session.id()
     const beside = after === undefined ? [] : await after(event.t)
-    await again(() => update($, memberOf(agentLog, { requestId: id }), (current: AgentLog): AgentLog => {
+    await again($, () => update($, memberOf(agentLog, { requestId: id }), (current: AgentLog): AgentLog => {
       const carry: AdapterCarry = { agents: current.carry === null ? {} : { [id]: current.carry } }
       const made = adapt(carry, event, session)
       // A spawn starts the agent's events over: anything held before it was caught up from the transcript
@@ -183,9 +187,9 @@ async function take($: EngineInterface, id: string, make: () => Promise<EngineEv
       const before = event.kind === 'spawn' && current.carry === null ? [] : current.events
       return { carry: made.carry.agents[id] ?? current.carry, events: [...before, ...made.events, ...beside] }
     }))
-    if (id === SESSION || (await again(() => read($, roster))).ids.includes(id)) return
-    await again(() => update($, roster, r => (r.ids.includes(id) ? r : { ...r, ids: [...r.ids, id] })))
-    await again(() => update($, transcripts, (t: Transcripts) => (Object.hasOwn(t.agents, id) ? { ...t, agents: dropped(t.agents, id) } : t)))
+    if (id === SESSION || (await again($, () => read($, roster))).ids.includes(id)) return
+    await again($, () => update($, roster, r => (r.ids.includes(id) ? r : { ...r, ids: [...r.ids, id] })))
+    await again($, () => update($, transcripts, (t: Transcripts) => (Object.hasOwn(t.agents, id) ? { ...t, agents: dropped(t.agents, id) } : t)))
   } catch {
     await fault($)
   }
@@ -203,7 +207,7 @@ async function keepReport($: EngineInterface, id: string, text: string, t: numbe
   try {
     events = await reportReady(await $.session.id(), id, 'final_text', text, t)
     const held: ReportBody = { body: { source: 'final_text', ...capped(text), lastMs: t }, report: reportOf(events) }
-    await again(() => update($, memberOf(reportBody, { requestId: id }), (): ReportBody => held))
+    await again($, () => update($, memberOf(reportBody, { requestId: id }), (): ReportBody => held))
   } catch {
     await fault($)
   }
@@ -225,7 +229,7 @@ async function noteAsk($: EngineInterface, who: string, t: number | null, tool: 
   }
   try {
     const key = await askKey(tool, input)
-    await again(() => update($, asks, (a: HeldAsks) => withAsk(a, who, t, tool, key)))
+    await again($, () => update($, asks, (a: HeldAsks) => withAsk(a, who, t, tool, key)))
   } catch {
     await lostAsk($)
   }
@@ -238,7 +242,7 @@ async function noteAsk($: EngineInterface, who: string, t: number | null, tool: 
  */
 async function lostAsk($: EngineInterface): Promise<void> {
   try {
-    await again(() => update($, asks, (a: HeldAsks): HeldAsks => ({ ...a, lost: (a.lost ?? 0) + 1 })))
+    await again($, () => update($, asks, (a: HeldAsks): HeldAsks => ({ ...a, lost: (a.lost ?? 0) + 1 })))
   } catch {
     await fault($)
   }
@@ -257,7 +261,7 @@ async function settle($: EngineInterface, who: string, how: () => Promise<Settle
     // no ask inside itself, so it keeps the cheap check that costs no write.
     if (!within && !hasOpen(await read($, asks), who)) return
     const [answer, t] = await Promise.all([how(), at === undefined ? $.clock.now() : Promise.resolve(at)])
-    await again(() => update($, asks, (a: HeldAsks) => settled(a, who, t, answer)))
+    await again($, () => update($, asks, (a: HeldAsks) => settled(a, who, t, answer)))
   } catch {
     await fault($)
   }
@@ -304,7 +308,7 @@ async function frameAt($: EngineInterface, ui: PaneUi, cols: number, rows: numbe
  *  fail the pane. */
 async function move($: EngineInterface, fn: (ui: PaneUi) => PaneUi): Promise<void> {
   try {
-    await again(() => update($, paneView, (v: PaneView): PaneView => ({ ...v, ui: fn(v.ui) })))
+    await again($, () => update($, paneView, (v: PaneView): PaneView => ({ ...v, ui: fn(v.ui) })))
   } catch {
     await fault($)
   }
@@ -432,7 +436,7 @@ export const register: Register = on => {
     // `unread`: the state refused the question, which is not "not Adapter A's" (ship run #72: taken for that, the
     // agent's end was lost, uncounted). `take` asks again and counts its own fault, and catch-up skips an agent that
     // is Adapter A's.
-    const held = await again(() => read($, memberOf(agentLog, { requestId: id }))).catch((): 'unread' => 'unread')
+    const held = await again($, () => read($, memberOf(agentLog, { requestId: id }))).catch((): 'unread' => 'unread')
     if (held === 'unread' || held.carry !== null) {
       const usage = usageOf(e.usage) ?? usageOf(result.usage)
       // The subagent's report is its result `text` (R3-0: the field is `answer` on the input, `text` here). The end and
@@ -474,7 +478,7 @@ export const register: Register = on => {
     if (e.reason === 'unload') {
       try {
         const t = await $.clock.now()
-        await again(() => update($, asks, (a: HeldAsks): HeldAsks => allSettled(a, t)))
+        await again($, () => update($, asks, (a: HeldAsks): HeldAsks => allSettled(a, t)))
       } catch {
         await fault($)
       }

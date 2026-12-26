@@ -845,6 +845,9 @@ test('DA-5: the header shows machine-wide hook notices; a session’s own failur
   assert.match(drift.tick(1)[0] ?? '', /hooks changed · if that was you/, 'a machine-wide notice is the header’s');
   const unreadable = dash(w, { state: () => 'unreadable', failures });
   assert.match(unreadable.tick(1)[0] ?? '', /⚠ hooks unknown: can't read Claude Code's settings\.json/, 'PC-7: and so is settings it cannot read');
+  // Ship run #74: under either, the list does not say that nothing waits. Control: with sound hooks it does.
+  for (const d of [drift, unreadable]) assert.match(d.tick(1).join('\n'), /nobody seen asking · the hooks may be missing some/);
+  assert.match(lines.join('\n'), /nothing waiting/);
 });
 
 test('PC-7: the header shows a theme that did not load, as follow does; what a loaded theme lost stays with follow', () => {
