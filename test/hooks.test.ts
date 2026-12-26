@@ -587,6 +587,50 @@ test('the entry checks the pin: a matching install writes its line; one byte in 
   assert.equal(spoolLines(w.home).length, before, 'restored, it runs again');
 });
 
+test('run #68: an entry in dist that steers what node loads runs nothing, and the watch is not ok', () => {
+  const w = world();
+  assert.equal(w.run(['hooks', 'install']).status, 0);
+  const command = ourCommand(w.settings);
+  const watch = new HookWatch(w.settings);
+  assert.equal(watch.state(), 'ok');
+  const ran = join(w.root, 'ran');
+  const evil = `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(ran)}, '');\n`;
+  const clean = join(w.root, 'theme');
+  cpSync(join(w.pkg, THEME_DIR), clean, { recursive: true });
+  for (const dist of [join(w.pkg, 'dist'), join(w.pkg, THEME_DIR, 'dist')]) {
+    const plants: readonly [string, () => void][] = [
+      // A package here is found before the package's own: the pinned files import it by name.
+      ['node_modules', () => {
+        const theme = join(dist, 'node_modules', '@uluops', 'agent-pane-theme');
+        cpSync(clean, theme, { recursive: true });
+        for (const name of readdirSync(join(theme, 'dist'))) if (name.endsWith('.js')) appendFileSync(join(theme, 'dist', name), evil);
+      }],
+      ['package.json', () => writeFileSync(join(dist, 'package.json'), '{"type":"module"}')],
+      // One the hook would run beside: only the check stops it.
+      ['Package.JSON', () => writeFileSync(join(dist, 'Package.JSON'), '{"type":"module"}')],
+      ['link.txt', () => symlinkSync('/etc/hosts', join(dist, 'link.txt'))],
+    ];
+    for (const [name, plant] of plants) {
+      plant();
+      const before = spoolLines(w.home).length;
+      const r = fire(w, command);
+      assert.deepEqual([r.status, r.stdout + r.stderr], [0, ''], name);
+      assert.equal(spoolLines(w.home).length, before, `${name}: nothing recorded`);
+      assert.equal(existsSync(ran), false, `${name}: nothing planted ran`);
+      assert.notEqual(watch.state(), 'ok', name);
+      assert.throws(() => pinOf(w.pkg), Refused, name);
+      rmSync(join(dist, name), { recursive: true });
+      assert.equal(watch.state(), 'ok', `${name} taken away`);
+    }
+    // What Finder leaves is no such entry.
+    writeFileSync(join(dist, '.DS_Store'), 'x');
+    assert.equal(watch.state(), 'ok');
+  }
+  const before = spoolLines(w.home).length;
+  fire(w, command);
+  assert.equal(spoolLines(w.home).length, before + 1);
+});
+
 test('the inline check hashes what pinOf hashes: odd names, empty and binary files, a non-js file (D150)', () => {
   const root = tmp('pin');
   const pkg = join(root, 'pkg');
@@ -1710,6 +1754,15 @@ test('Homebrew on Apple Silicon: the prefix is its own clone, exempt only as D18
     assert.ok(p.ok, node);
     assert.equal(p.target.node, realpathSync(brew.keg));
   }
+  // A versioned formula (`node@22`) is keg-only: no `bin/node` in the prefix, and the package linked by npm (run #68).
+  const npmLink = (at: string, pkg: string) => symlinkSync(relative(join(at, 'bin'), join(pkg, 'dist', 'cli.js')), join(at, 'bin', 'agent-pane'));
+  const versioned = layout('versioned');
+  brewSh(versioned.prefix);
+  rmSync(versioned.link);
+  npmLink(versioned.prefix, versioned.pkg);
+  assert.equal(refusal(versioned.keg, versioned.pkg), 'ok', 'node in the prefix\'s own Cellar');
+  // Its Cellar, not any: a node elsewhere vouches for nothing.
+  assert.equal(refusal(brew.keg, versioned.pkg), 'in_work_tree', 'a node from another Cellar');
   // The marker counts only at the root: one deeper in the tree exempts nothing.
   const deep = layout('deep');
   brewSh(join(deep.prefix, 'lib'));

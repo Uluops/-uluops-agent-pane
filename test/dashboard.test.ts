@@ -427,6 +427,8 @@ test('DA-5: a failed candidate’s prompts are never dismissed on facts that wou
   assert.notEqual(s.d.rows.row('c')?.failed, undefined, 'failed');
   assert.deepEqual(dismissed, [], 'nothing dismissed');
   assert.deepEqual(s.d.rows.row('c')?.found.prompts, prompts, 'its prompts stand');
+  // Nor does the failure start the wait a dismissal takes, which the next good read would then find run out (run #68).
+  assert.equal(s.d.rows.row('c')?.unasked, undefined, 'and no wait begun');
   s.at(s.t + 2 * RETRY_MS);
   s.tick(2);
   assert.notEqual(s.d.rows.row('c'), undefined, 'still listed');

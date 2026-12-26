@@ -27,6 +27,7 @@ import {
   statSync,
   writeSync,
   type Stats,
+  type Dirent,
 } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { closeQuietly, safeOpen, statOf } from './safe_open.js';
@@ -128,7 +129,8 @@ function isNvmClone(tree: string): boolean {
  * D312: Homebrew on Apple Silicon makes its prefix its own clone (`/opt/homebrew/.git`; its `.gitignore`
  * opens with `/*`, so `Cellar/` and `lib/node_modules/` are untracked, as nvm's `versions/` are), which puts
  * D181's layout inside a work tree. Exempt that tree only as D181's prefix: its root holds Homebrew's
- * `Library/Homebrew/brew.sh` AND is the prefix whose `bin/node` resolves to the running node. The marker
+ * `Library/Homebrew/brew.sh` AND is the prefix whose `bin/node` resolves to the running node, or whose `Cellar`
+ * holds it. The marker
  * alone exempts nothing; Intel's and Linuxbrew's clone is `<prefix>/Homebrew`, a sibling, and never needed this.
  * The marker must be a regular file, and no work tree may enclose the prefix: a Homebrew clone vendored
  * inside a project is that project's, and the nearest-tree walk would otherwise stop at the clone (review
@@ -250,7 +252,10 @@ export function provenance(execPath: string, packageDir: string, cwd: string | u
     if (!pkg.endsWith(sep + PACKAGE)) return refuse('not_global');
     if (!isNpmGlobal(pkg, script)) return refuse('prefix_mismatch');
   }
-  const brewPrefix = linked ? pkg.slice(0, -(sep + PACKAGE).length) : undefined;
+  // A versioned formula (`node@22`) has no `bin/node` in the prefix. Its keg is in that prefix's own `Cellar`, and npm's
+  // link has vouched for the package above, so the prefix is this node's as much (run #68).
+  const prefix = pkg.slice(0, -(sep + PACKAGE).length);
+  const brewPrefix = linked || (pkg.endsWith(sep + PACKAGE) && isUnder(node, join(prefix, 'Cellar'))) ? prefix : undefined;
   if (real(script) !== script) return refuse('not_global'); // A linked cli.js is not the package's own.
   if (cwd === undefined) return refuse('cwd_gone');
   const tree = workTreeOf(cwd);
@@ -318,6 +323,16 @@ export function pinOfV2(packageDir: string): string {
   return pinOver(packageDir, ['']);
 }
 
+/**
+ * An entry of `dist` that changes what node loads for the files beside it, whatever their digests: a folder (a
+ * `node_modules` there is looked in before the package's own), a link, or a `package.json` (its `type` decides how
+ * `dist` loads). Our builds make none, so one is refused, not hashed: planted code ran under a pin that still matched
+ * (run #68). Compared without case, as macOS's file system finds it.
+ */
+function steers(entry: Dirent): boolean {
+  return !entry.isFile() || entry.name.toLowerCase() === 'package.json';
+}
+
 function pinOver(packageDir: string, roots: readonly string[], guard?: SignGuard): string {
   const hash = createHash('sha256');
   const add = (name: string, path: string): void => {
@@ -333,8 +348,10 @@ function pinOver(packageDir: string, roots: readonly string[], guard?: SignGuard
   };
   const addDist = (root: string): void => {
     add(`${root}package.json`, join(packageDir, root, 'package.json'));
-    const names = readdirSync(join(packageDir, root, 'dist')).sort();
-    if (names.length > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
+    const entries = readdirSync(join(packageDir, root, 'dist'), { withFileTypes: true });
+    if (entries.length > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
+    if (entries.some(steers)) throw new Refused('dist_entry');
+    const names = entries.map((entry) => entry.name).sort();
     for (const name of names) if (name.endsWith('.js')) add(`${root}dist/${name}`, join(packageDir, root, 'dist', name));
   };
   for (const root of roots) addDist(root);
@@ -357,8 +374,8 @@ export function versionOf(packageDir: string): string {
   let version: unknown;
   try {
     version = (JSON.parse(readFileSync(fd, 'utf8')) as { version?: unknown }).version;
-  } catch {
-    throw new Refused('package_json');
+  } catch (cause) {
+    throw new Refused('package_json', { cause });
   } finally {
     closeQuietly(fd);
   }
@@ -429,13 +446,13 @@ const ENV = '/usr/bin/env -i HOME="$HOME"';
  * `dist`, so a write to `npm root -g` can't change what checks it. `node -e` leaves the first argument at
  * `process.argv[1]`: the package folder, then the pin install computed. It hashes what `pinOf` hashes, the
  * theme package at {@link THEME_DIR} included (D338; a test holds the literal path to the constant), and
- * imports `dist/cli.js` as `hook` only when the two are equal; any failure is silent, and leaves no
+ * imports `dist/cli.js` as `hook` only when the two are equal and `dist` holds nothing that `steers`; any failure is silent, and leaves no
  * hook-failed marker, since nothing that writes one has loaded yet (ship run #26). The watch sees what
  * repeats (a changed pin reads `refused`, a moved `node` `drift`); a passing read error goes unseen. One line, and no
  * single quote, `$` or backtick, so it is literal inside the entry's single quotes (a test asserts it).
  * macOS's `shasum` is Perl, which a project's `PERL5OPT` could reach; node under `env -i` reads nothing.
  */
-export const CHECK = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l}from"node:fs";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)},g=t=>{f(t+"package.json");for(const n of l(d+"/"+t+"dist").sort())if(n.endsWith(".js"))f(t+"dist/"+n)};g("");g("node_modules/@uluops/agent-pane-theme/");if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{}`;
+export const CHECK = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l}from"node:fs";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)},g=t=>{f(t+"package.json");for(const n of l(d+"/"+t+"dist",{withFileTypes:true}).map(e=>{if(!e.isFile()||e.name.toLowerCase()==="package.json")throw 0;return e.name}).sort())if(n.endsWith(".js"))f(t+"dist/"+n)};g("");g("node_modules/@uluops/agent-pane-theme/");if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{}`;
 /** D338 (amended): the `/2` entry's check, kept verbatim so a `/2` entry still parses (`ENTRY_V2`). Never written. */
 export const CHECK_V2 = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l}from"node:fs";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)};f("package.json");for(const n of l(d+"/dist").sort())if(n.endsWith(".js"))f("dist/"+n);if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{}`;
 
@@ -765,7 +782,7 @@ function sameSignature(a: Signature, b: Signature): boolean {
 }
 
 /**
- * Every `.js` stat under `dist`, and the theme package's `package.json` and `dist` (D338), so a changed file
+ * Every entry's stat in `dist`, and the theme package's `package.json` and `dist` (D338), so a changed file
  * anywhere in them re-hashes. The walk is bounded: the
  * recorded script names where it starts, so `/` or the home folder, or a `dist` of thousands, is refused
  * (`Refused`, read as drift) rather than walked on every poll.
@@ -780,8 +797,8 @@ export function packageKey(packageDir: string, withTheme = true): string | undef
         if ((seen += 1) > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
         const path = join(dir, name);
         const s = lstatSync(path);
-        if (s.isDirectory()) walk(path);
-        else if (name.endsWith('.js')) parts.push(`${name}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`);
+        // Every entry, not only `.js`: a folder or a `package.json` put there re-hashes too, and is refused (`steers`).
+        parts.push(`${name}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`);
       }
     };
     walk(join(packageDir, 'dist'));

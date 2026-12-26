@@ -135,17 +135,17 @@ function askNotices(held) {
     if (asks === null)
         return [{ kind: 'source', text: 'asks could not be read' }];
     const spool = {
-        refused: 'spool-r3 refused',
-        over: 'spool-r3 full',
-        'no-home': 'spool-r3 not written: no home',
-        failed: 'spool-r3 not written: the write failed',
+        refused: 'agent-pane in a shell may miss these prompts: spool-r3 refused',
+        over: 'agent-pane in a shell may miss these prompts: spool-r3 full',
+        'no-home': 'agent-pane in a shell may miss these prompts: no home',
+        failed: 'agent-pane in a shell may miss these prompts: the write failed',
         'no-data': 'prompts show here only, until agent-pane runs in a shell',
     };
     const lost = asks.lost ?? 0;
     const unrecorded = asks.dropped + asks.unwritten;
     return [
         ...(lost > 0 ? [{ kind: 'source', text: `${lost} ask${lost === 1 ? '' : 's'} lost` }] : []),
-        ...(Object.hasOwn(spool, asks.spool) ? [{ kind: asks.spool === 'no-data' ? 'hooks' : 'drift', text: spool[asks.spool] }] : []),
+        ...(asks.spool === 'none' || asks.spool === 'written' ? [] : [{ kind: asks.spool === 'no-data' ? 'hooks' : 'drift', text: spool[asks.spool] }]),
         ...(unrecorded > 0 ? [{ kind: 'drift', text: `${unrecorded} ask${unrecorded === 1 ? '' : 's'} not recorded` }] : []),
     ];
 }

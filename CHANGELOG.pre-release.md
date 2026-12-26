@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **Fixes from the ship run and the text review (tracker runs #58 to #67, 2026-12-25).**
+- **Fixes from the ship run and the text review (tracker runs #58 to #68, 2026-12-25).**
   - A question recorded by both the hooks and the plugin is one prompt: the same asker and tool, one line in each spool, at
     most 1 s apart (`ASK_TWIN_MS`). It was two, and a Yes closed only one, so `BLOCKED` stood until the command returned.
     Tool names are compared cut to 120 characters, as the plugin's spool keeps them (`toolKey`, run #60).
@@ -26,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     read before looking at what is held (`$.fs.write`'s `ifVersion`); a writer another one beat looks again. An older text
     landing last lost the newer question, or put back an answered one (run #63). On 2.1.354 plain writes do land out of
     order: of six at once, the first landed last. A write that throws can leave the file empty; it is tried again, up to 16
-    times, and then the pane says `spool-r3 not written: the write failed` (run #65). A session log that cannot be read is
+    times, and then the pane says `agent-pane in a shell may miss these prompts: the write failed` (run #65; reworded in #68). A session log that cannot be read is
     tried again too, never taken as empty, which could leave the session's end out of a file noted as written (run #66;
     from the code, never seen).
   - The follower reads the plugin's spool whole at each look and compares it with what it last read (`src/whole.ts`). It
@@ -34,6 +34,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     question of equal length was never read and the dashboard said nothing was waiting; then all of them, read a second
     time, so a rewrite between the two reads was missed (run #67). The third such finding, so the mechanism went rather
     than being patched. The hooks' own spool, only ever added to, is read on from an offset as before.
+  - Turning the plugin off no longer reads as the session's end. It wrote a `SessionEnd`, so the terminal showed a live
+    session as ended. The line now says `unload`, which the reader ignores, and the plugin's open asks leave the file. A
+    pane whose file ends on a `SessionEnd` no longer counts as there to record prompts (run #68).
+  - A write under way across `/clear` no longer empties the old session's file, which lost its end: the writer checks that
+    the session is still its own after it reads what is held. Only `ENOENT` from `$.fs.stat` means a missing file; any
+    other failure is tried again. It was taken as missing, and the file as unwritable (run #68; measured on 2.1.354).
+  - The pane's `SessionEnd` ends no question the hooks recorded, in the view as in the list (run #68).
+  - The dashboard dismisses a prompt only when the session still does not ask at a read at least 1 s after the first
+    (`DISMISS_AFTER_MS`). One read that caught the plugin's file empty, mid-write, dismissed a standing prompt for good.
+    Reading the same contents twice was considered: it cannot tell an empty file from an answered prompt (run #68).
+  - The hook and the watch refuse a `dist` that holds a folder, a link or a `package.json`, in this package or the theme's.
+    The pin covers `.js` files only, so a `dist/node_modules` planted beside them ran under a pin that still matched.
+    Hashing every entry was rejected: Finder's `.DS_Store` would stop the hooks (run #68, security).
+  - A line's task reports are read in one pass (`reportedTasks`); 1.3 MB of task ids with no status held the view for
+    15 s. A report's transcript is read a step at a time, not whole: 300 MB of file was 250 MB of memory (run #68).
+  - `hooks install` accepts a versioned Homebrew node (`node@22`), which has no `bin/node` in the prefix (run #68).
   - With the plugin alone, the pane no longer warns that its spool is not written: `prompts show here only, until agent-pane
     runs in a shell` is information. `--help` and `-h` print usage after any command (run #65).
   - At 4,096 held asks the ended ones are let go first; an ask was dropped while ended ones filled the cap (run #65).

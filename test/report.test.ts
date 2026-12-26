@@ -8,6 +8,7 @@ import { tempDir } from './tmp.js';
 import { cells } from '@uluops/agent-pane-theme/width';
 import { wrap } from '../src/cells.js';
 import { locatorPath, measure, readBody } from '../src/report.js';
+import { READ_BUDGET } from '../src/tail.js';
 import { BODY_CAP, cleanBody } from '../src/sanitize.js';
 
 const dir = realpathSync(tempDir('agent-pane-report-'));
@@ -51,6 +52,13 @@ test('given a source, the body is that source\'s text or none, never another\'s 
 test('the handback’s message comes first, the last one if there are several', () => {
   const path = transcript([assistant(1, text('thinking aloud')), assistant(2, handback('first')), assistant(3, text('after')), assistant(4, handback('the report'))]);
   assert.deepEqual(body(path), { source: 'handback', text: 'the report', lastMs: Date.parse(at(4)) });
+});
+
+test('run #68: a transcript longer than one read is read to its end, a step at a time', () => {
+  const pad = 'x'.repeat(200 * 1024);
+  const many = Array.from({ length: Math.ceil((2.5 * READ_BUDGET) / pad.length) }, (_, k) => user(1, `${k} ${pad}`));
+  const path = transcript([assistant(0, handback('an early one')), ...many, assistant(50, handback('the last word'))]);
+  assert.deepEqual(body(path), { source: 'handback', text: 'the last word', lastMs: Date.parse(at(50)) });
 });
 
 test('with no handback, the final assistant text; a handback with no string message is none', () => {

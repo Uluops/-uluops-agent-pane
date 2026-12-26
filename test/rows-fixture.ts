@@ -36,6 +36,8 @@ export class FakePipe implements RowPipeline {
   }
   /** Called inside a step, as a write landing during the read would be. */
   during: (() => void) | undefined;
+  /** What the next step finds, as a real reader's state changes only when it reads. */
+  next: State | undefined;
   /** D151's witness, as a session's own `Pipeline` gives it (DB-34). */
   isSilent = false;
   silent(): boolean {
@@ -45,6 +47,8 @@ export class FakePipe implements RowPipeline {
   throws: Error | undefined;
   step(budget: number) {
     this.during?.();
+    if (this.next !== undefined) this.set(this.next);
+    this.next = undefined;
     if (this.throws !== undefined) throw this.throws;
     const bytes = Math.min(this.backlog, budget);
     this.backlog -= bytes;

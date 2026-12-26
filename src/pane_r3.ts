@@ -19,7 +19,7 @@
 import { append } from './append.js';
 import { ARCHETYPES } from './archetypes.js';
 import { SHIPPED_THEMES } from './shipped.js';
-import { askEvents, type Asks } from './asks.js';
+import { askEvents, type Asks, type SpoolOutcome } from './asks.js';
 import { heldView, type HeldBody } from './body.js';
 import { cells } from '@uluops/agent-pane-theme/width';
 import type { Viewport } from './compose.js';
@@ -75,7 +75,7 @@ export interface Held {
   /** The bodies held, by agent: only ever the open pane's is read (R3-5). Absent, none was read. */
   readonly bodies?: ReadonlyMap<string, HeldBody>;
   /** The person-asked prompts (R3-5, D319), and how `spool-r3.jsonl`'s last write went. Null: not readable. */
-  readonly asks?: (Asks & { readonly spool: string; readonly unwritten: number; readonly lost?: number }) | null;
+  readonly asks?: (Asks & { readonly spool: SpoolOutcome | 'none'; readonly unwritten: number; readonly lost?: number }) | null;
 }
 
 /** Where and when the pane draws. */
@@ -180,18 +180,18 @@ function askNotices(held: Held): ViewNotice[] {
   const asks = held.asks;
   if (asks === undefined) return [];
   if (asks === null) return [{ kind: 'source', text: 'asks could not be read' }];
-  const spool: Readonly<Record<string, string>> = {
-    refused: 'spool-r3 refused',
-    over: 'spool-r3 full',
-    'no-home': 'spool-r3 not written: no home',
-    failed: 'spool-r3 not written: the write failed',
+  const spool: Readonly<Record<Exclude<SpoolOutcome, 'written'>, string>> = {
+    refused: 'agent-pane in a shell may miss these prompts: spool-r3 refused',
+    over: 'agent-pane in a shell may miss these prompts: spool-r3 full',
+    'no-home': 'agent-pane in a shell may miss these prompts: no home',
+    failed: 'agent-pane in a shell may miss these prompts: the write failed',
     'no-data': 'prompts show here only, until agent-pane runs in a shell',
   };
   const lost = asks.lost ?? 0;
   const unrecorded = asks.dropped + asks.unwritten;
   return [
     ...(lost > 0 ? [{ kind: 'source', text: `${lost} ask${lost === 1 ? '' : 's'} lost` }] : []),
-    ...(Object.hasOwn(spool, asks.spool) ? [{ kind: asks.spool === 'no-data' ? 'hooks' : 'drift', text: spool[asks.spool] as string }] : []),
+    ...(asks.spool === 'none' || asks.spool === 'written' ? [] : [{ kind: asks.spool === 'no-data' ? 'hooks' : 'drift', text: spool[asks.spool] }]),
     ...(unrecorded > 0 ? [{ kind: 'drift', text: `${unrecorded} ask${unrecorded === 1 ? '' : 's'} not recorded` }] : []),
   ];
 }

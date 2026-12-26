@@ -19,14 +19,10 @@
 // the file that writes it).
 import type { EngineInterface } from 'claude-code'
 
-import { SPOOL_R3_CAP } from './core/asks.js'
+import { SPOOL_R3_CAP, type SpoolOutcome } from './core/asks.js'
 import { SESSION_ID } from './core/ids.js'
 
 export const SPOOL_R3_FILE = 'spool-r3.jsonl'
-
-/** `no-data`: there is no data root to write into, and R3 makes no folder. `failed`: every try was refused by the
- *  file system or beaten by another write. */
-export type SpoolWrite = 'written' | 'refused' | 'over' | 'no-home' | 'no-data' | 'failed'
 
 /** Where the spool goes, and what stands there: the version to write against, 0 for no file. None given (a host that
  *  keeps no versions): the write is a plain one. */
@@ -34,22 +30,36 @@ export type SpoolPlace = { readonly file: string; readonly version?: number | un
 
 type Own = { readonly is: 'ok' | 'missing' | 'refused'; readonly version?: number | undefined }
 
+/**
+ * A look at `path`, or undefined when it is not there. Any other failure is thrown, for the caller to try again: one
+ * passing `EMFILE` read as a missing data folder left a standing ask, or the session's end, unwritten for good (run
+ * #68). The engine ends its message with the code (measured on 2.1.354: `… failed: ENOENT`).
+ */
+async function look($: EngineInterface, path: string) {
+  try {
+    return await $.fs.stat(path, { resolve: true })
+  } catch (error) {
+    if (error instanceof Error && / failed: ENOENT$/.test(error.message)) return undefined
+    throw error
+  }
+}
+
 /** A path that, where it exists, is a `kind`, not a link, and resolves to itself; `missing` when it is not there. */
 async function own($: EngineInterface, path: string, kind: 'dir' | 'file'): Promise<Own> {
-  const stat = await $.fs.stat(path, { resolve: true }).catch(() => undefined)
+  const stat = await look($, path)
   if (stat === undefined) return { is: 'missing' }
   return stat.kind === kind && !stat.isLink && stat.realPath === path ? { is: 'ok', version: stat.version } : { is: 'refused' }
 }
 
-/** This session's spool, after the checks above, or why there is none to write. */
-export async function spoolPlace($: EngineInterface, session: string): Promise<SpoolPlace | SpoolWrite> {
+/** This session's spool, after the checks above, or why there is none to write. Throws when a look fails. */
+export async function spoolPlace($: EngineInterface, session: string): Promise<SpoolPlace | SpoolOutcome> {
   if (!SESSION_ID.test(session)) return 'refused'
   const home = await $.env.get('HOME')
   if (home === undefined || home === '') return 'no-home'
   // A relative HOME would land under the session's working folder (`$.fs` resolves it there): refused (run #48, F1).
   if (!home.startsWith('/') || home.split('/').includes('..')) return 'refused'
   const spelled = `${home}/.uluops/panes`
-  const resolved = await $.fs.stat(spelled, { resolve: true }).catch(() => undefined)
+  const resolved = await look($, spelled)
   if (resolved === undefined) return 'no-data'
   // The root is resolved, never refused for a link (D91); a root that is not a folder is.
   if (resolved.kind !== 'dir') return 'refused'

@@ -124,7 +124,8 @@ test('an agent of N distinct message ids costs about N, not N squared (642a7df1)
   const huge = bestOf3(35_000);
   console.log(`# carry scaling: 2k ${small.toFixed(1)} ms, 16k ${large.toFixed(1)} ms (x${(large / small).toFixed(1)}), 35k ${huge.toFixed(1)} ms`);
   assert.ok(large / small < 24, `16k/2k = ${(large / small).toFixed(1)}; linear is 8, quadratic 64`);
-  assert.ok(huge < 2000, `35k ids took ${huge.toFixed(0)} ms`);
+  // A bound on the clock, not the shape: far past a loaded machine's time (run #68), far under quadratic's.
+  assert.ok(huge < 10_000, `35k ids took ${huge.toFixed(0)} ms`);
 });
 
 test('a persistent map keeps every earlier version whole as ids are added (642a7df1)', () => {

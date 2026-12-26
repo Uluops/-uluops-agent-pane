@@ -35,14 +35,14 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AgentLog, Caught, HeldAsks, PaneUi, PaneView, ReportBody, Roster, Transcripts } from '../types'
 import { catchUpSession, type Keeper } from './catch_up.js'
 import { adapt, type AdapterCarry, type EngineEvent, type EngineUsage } from './core/adapter_a.js'
-import { askKey, hasOpen, NO_ASKS, settled, spoolText, withAsk, type Ended, type Settle } from './core/asks.js'
+import { allSettled, askKey, hasOpen, PANE_OFF, settled, spoolText, withAsk, type Ended, type Settle, type SpoolOutcome } from './core/asks.js'
 import { capped, reportReady, type HeldBody } from './core/body.js'
 import { fit } from './core/cells.js'
 import type { Frame } from './core/frame.js'
 import type { Action } from './core/interact.js'
 import { buttonsFor, labelOf, pageOf, paneFrame, runCells, runsOf, scrollRoom, scrollUi, SESSION_MEMBER, shownRows, type Held, type HeldLog } from './core/pane_r3.js'
 import { pressOn } from './core/press.js'
-import { spoolPlace, writeSpoolR3, type SpoolWrite } from './spool_r3.js'
+import { spoolPlace, writeSpoolR3 } from './spool_r3.js'
 
 const PANE = 'agent-pane'
 const TITLE = 'Agents'
@@ -79,7 +79,7 @@ const transcripts = atom({ plugin: 'agent-pane', key: 'transcripts' } as const, 
 const reportBody = atom({ plugin: 'agent-pane', key: 'report' } as const, { body: null }, { shape: 'report-1' })
 /** Every person-asked prompt of the session, held apart from the agents' events (R3-5, D319), and how the last
  *  write of `spool-r3.jsonl` went (D317). */
-const asks = atom({ plugin: 'agent-pane', key: 'asks' } as const, { agents: {}, main: [], dropped: 0, lost: 0, spool: 'none', unwritten: 0 }, { shape: 'asks-2' })
+const asks = atom({ plugin: 'agent-pane', key: 'asks' } as const, { agents: {}, main: [], dropped: 0, lost: 0, spool: 'none', unwritten: 0, off: null }, { shape: 'asks-3' })
 /** What the cursor is on, the open pane and its scroll (R3-4, D321). */
 const paneView = atom({ plugin: 'agent-pane', key: 'view' } as const, { ui: {} }, { shape: 'view-1' })
 
@@ -208,16 +208,20 @@ async function keepReport($: EngineInterface, id: string, text: string): Promise
  * A write that throws can leave the file empty or cut short, the open asks gone from it, so it is tried again. After
  * `SPOOL_TRIES` the pane says the write failed (run #65: it said only that an event was not recorded). So is a look
  * that throws: a session log that could not be read counted as an empty one until run #66, so the session's end could
- * be left out of a file noted as written (from the code; a read that fails was never seen).
+ * be left out of a file noted as written (from the code; a read that fails was never seen). And so is a look at the
+ * file that fails for any reason but a missing one (run #68).
  */
 async function writeSpool($: EngineInterface): Promise<void> {
   try {
     const session = await $.session.id()
     for (let left = SPOOL_TRIES; left > 0; left -= 1) {
-      const place = await spoolPlace($, session)
+      const place = await spoolPlace($, session).catch(() => null)
+      if (place === null) continue
       if (typeof place === 'string') return await noteSpool($, place)
       const held = await heldText($, session).catch(() => null)
       if (held === null) continue
+      // After `/clear` what is held is the next session's, under the next id: this file has had its last write, the end's.
+      if ((await $.session.id()) !== session) return
       const done = await writeSpoolR3($, place, held.text).catch(() => 'threw' as const)
       if (done === 'written' || done === 'over') return await noteSpool($, done, held.refused)
     }
@@ -234,15 +238,16 @@ const SPOOL_TRIES = 16
 async function heldText($: EngineInterface, session: string): Promise<{ readonly text: string; readonly refused: number }> {
   let log: AgentLog = { carry: null, events: [] }
   await update($, memberOf(agentLog, { requestId: SESSION }), (l: AgentLog): AgentLog => (log = l))
-  let held: HeldAsks | null = null
+  let held = null as HeldAsks | null
   await update($, asks, (a: HeldAsks): HeldAsks => (held = a))
+  if (held === null) throw new Error('the asks were not read')
   const end = log.events.filter(e => e.type === 'session_ended').at(-1)
   const ended: Ended | null = end === undefined ? null : { t: end.t_ms, reason: typeof end.data['reason'] === 'string' ? end.data['reason'] : 'unknown' }
-  return spoolText(held ?? NO_ASKS, ended, session, new Map())
+  return spoolText(held, held.off === null ? ended : { t: held.off, reason: PANE_OFF }, session, new Map())
 }
 
 /** Keeps how the write went, for the pane to say. */
-async function noteSpool($: EngineInterface, spool: SpoolWrite, unwritten?: number): Promise<void> {
+async function noteSpool($: EngineInterface, spool: SpoolOutcome, unwritten?: number): Promise<void> {
   await update($, asks, (a: HeldAsks): HeldAsks => ({ ...a, spool, unwritten: unwritten ?? a.unwritten }))
 }
 
@@ -255,7 +260,7 @@ async function noteAsk($: EngineInterface, who: string | null, t: number | null,
   }
   try {
     const key = await askKey(tool, input)
-    await update($, asks, (a: HeldAsks) => withAsk(a, who, t, tool, key))
+    await update($, asks, (a: HeldAsks) => withAsk({ ...a, off: null }, who, t, tool, key))
   } catch {
     await lostAsk($)
     return
@@ -277,8 +282,8 @@ async function lostAsk($: EngineInterface): Promise<void> {
 }
 
 /**
- * Ends `who`'s open asks that `how` answers (D319; `src/asks.ts`). An agent with none open costs one read and no
- * write; the call's digest is made only when one is open. Any agent, whatever source holds it: an ask comes from
+ * Ends `who`'s open asks that `how` answers (D319; `src/asks.ts`). A turn hook with none open costs one read and no
+ * write; a call's end (`within`) costs its digest and a write each time. Any agent, whatever source holds it: an ask comes from
  * `PermissionRequest`, never from the agent's events. A fault is counted, never thrown.
  */
 async function settle($: EngineInterface, who: string | null, how: () => Promise<Settle>, at?: number, within = false): Promise<void> {
@@ -491,6 +496,19 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
+    // `unload`: this plugin alone was turned off, and the session goes on (the engine's own word). An end here showed a
+    // live session, and the question it stood on, as ended (run #68). Nothing will end its asks now, so they leave the
+    // file, and its one line says the pane records no more. Turned on again, the next ask takes that line away.
+    if (e.reason === 'unload') {
+      try {
+        const t = await $.clock.now()
+        await update($, asks, (a: HeldAsks): HeldAsks => ({ ...allSettled(a, t), off: t }))
+      } catch {
+        await fault($)
+      }
+      await writeSpool($)
+      return next(e)
+    }
     await take($, SESSION, async () => ({ kind: 'session_end', t: await $.clock.now(), reason: e.reason }))
     // The session's end reaches the R1 dashboard through R3's spool, as a settings hook's would (D317).
     await writeSpool($)

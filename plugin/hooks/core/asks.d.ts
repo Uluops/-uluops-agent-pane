@@ -17,6 +17,12 @@ export interface Asks {
 export declare const NO_ASKS: Asks;
 /** The most the pane's spool may hold: past it the pane writes nothing more and says so, and the follower refuses it. */
 export declare const SPOOL_R3_CAP: number;
+/** How the last write of the pane's spool went. `no-data`: there is no data root to write into, and the pane makes no
+ *  folder. `failed`: every try was refused by the file system or beaten by another write. */
+export type SpoolOutcome = 'written' | 'refused' | 'over' | 'no-home' | 'no-data' | 'failed';
+/** The reason on the spool's `SessionEnd` when the plugin alone was turned off: the session goes on, so the reader
+ *  ends nothing by it, and takes it that the pane records this session no longer (run #68). */
+export declare const PANE_OFF = "unload";
 /** The most asks a session holds, main thread included: each is a spool line, rewritten whole on every ask. */
 export declare const ASKS_CAP = 4096;
 /** JSON with each object's keys sorted, so two spellings of one input give one digest. */
@@ -39,6 +45,8 @@ export type Settle = {
  * the caller writes nothing.
  */
 export declare function settled<A extends Asks>(asks: A, who: string | null, t: number, how: Settle): A;
+/** `asks` with every open one ended at `t`: the plugin is going, and nothing will be there to end them. */
+export declare function allSettled<A extends Asks>(asks: A, t: number): A;
 /** Whether `who` has an ask open: the hooks read this before an `update`, so an agent with none costs no write. */
 export declare function hasOpen(asks: Asks, who: string | null): boolean;
 /** The events the view folds for the held asks: a `blocked` at each, an answered call end at each one ended. */

@@ -32,6 +32,10 @@ export interface FinishedRecord {
 export type SourceRecord = LineRecord | FinishedRecord | HookRecord;
 /** The cap on a session's title, in code points (dashboard spec §0). */
 export declare const TITLE_CAP = 60;
+/** The tasks a line reports on: each `<task-id>`, paired with the final `<status>` after it. One pass over the tags:
+ *  one pattern for the pair searched to the line's end again from every `<task-id>` with no status, and 1.3 MB of
+ *  those in a tool's result held the view for 15 s (run #68). */
+export declare function reportedTasks(text: string): string[];
 /** What the main transcript says of the main thread's turn (dashboard DB-59, DB-66, DB-68, DB-72). */
 export interface TurnFacts {
     /** The newest turn-end line's time (`system` `turn_duration`), or null. */
@@ -91,6 +95,10 @@ export declare class Ingest {
     /** D147: the main thread's prompts and what ends them. Rebuilt when a file restarts. */
     private mainBlocks;
     private mainEnded;
+    /** The in-session pane's `SessionEnd`, held until the settings hooks' spool is read to its end (run #68). */
+    private paneEnd;
+    /** The settings hooks' spool holds a prompt with no `SessionEnd` after it: its own hooks will record the end. */
+    private hooksAsked;
     private mainCalls;
     private mainStarts;
     /** Each main prompt's tool, by its time (DB-138). */

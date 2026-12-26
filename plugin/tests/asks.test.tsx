@@ -41,6 +41,14 @@ type Setup = {
   logFails?: number
   /** Holds the first file write until released: `reached` is called as it starts. */
   slow?: { readonly reached: () => void; readonly held: Promise<void> }
+  /** Holds the first look at the spool until released, so it answers what stands there then: `reached` is called as it starts. */
+  slowStat?: { readonly reached: () => void; readonly held: Promise<void> }
+  /** Looks at these paths fail, this many times each, for a reason that is not a missing file. */
+  statFails?: Record<string, number>
+  /** What the plugin holds is held by the harness, so `clear` empties it. */
+  keeps?: boolean
+  /** The host's looks carry no version, as one without conditional writes answers. */
+  noVersions?: boolean
   /** The clock refuses this many reads, then answers: the first is the one an ask is held at. */
   clockFails?: number
 }
@@ -53,18 +61,29 @@ function engine(on: On, setup: Setup = {}) {
   const files = new Map<string, string>()
   const versions = new Map<string, number>()
   let writes = 0
+  let looks = 0
   let logRefusals = setup.logFails ?? 0
+  // With `keeps`, what is held is held here, so `clear` can empty it as `/clear` does.
+  const store = new Map<string, { value: unknown; version: number }>()
+  if (setup.keeps === true) on('state.get', (_, e) => ({ value: store.get(`${e.key}:${e.id ?? ''}`) ?? { value: undefined, version: 0 } }) as never)
   on('state.set', (_, e, next) => {
     const ended = JSON.stringify(written.get(`${e.key}:${e.id ?? ''}`) ?? '').includes('session_ended')
     if (ended && logRefusals > 0) {
       logRefusals -= 1
       return { value: { isSet: false, version: -1 } }
     }
-    written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
-    return next(e)
+    const key = `${e.key}:${e.id ?? ''}`
+    if (setup.keeps === true) {
+      const version = store.get(key)?.version ?? 0
+      if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
+      store.set(key, { value: e.value, version: version + 1 })
+    }
+    written.set(key, (e.value as { value: unknown }).value)
+    return setup.keeps === true ? { value: { isSet: true, version: store.get(key)?.version ?? 0 } } : next(e)
   })
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? (setup.home ?? '/home/u') : undefined }))
-  on('session.id', () => ({ value: setup.session ?? SID }))
+  let session = setup.session ?? SID
+  on('session.id', () => ({ value: session }))
   on('session.cwd', () => ({ value: '/repo' }))
   on('session.root', () => ({ value: '/repo' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -86,10 +105,27 @@ function engine(on: On, setup: Setup = {}) {
     }
     return { value: now }
   })
-  on('fs.stat', (_, e) => {
+  let slowStat = setup.slowStat
+  const statFails = { ...setup.statFails }
+  on('fs.stat', async (_, e) => {
+    const left = statFails[e.path] ?? 0
+    // As the engine words it (measured on 2.1.354): the code comes last, and only `ENOENT` means missing. Refused, never
+    // thrown: a test hook that throws is skipped, and its words never reach the plugin.
+    if (left > 0) {
+      statFails[e.path] = left - 1
+      return { deny: `${e.path} failed: EMFILE` } as never
+    }
+    if (e.path === SPOOL) looks += 1
+    const first = e.path === SPOOL ? slowStat : undefined
+    if (first !== undefined) {
+      slowStat = undefined
+      first.reached()
+      await first.held
+    }
     const version = versions.get(e.path)
     const node: Node | undefined = disk[e.path] ?? (version === undefined ? undefined : { kind: 'file' })
-    if (node === undefined) throw new Error(`ENOENT: ${e.path}`)
+    if (node === undefined) return { deny: `${e.path} failed: ENOENT` } as never
+    if (setup.noVersions === true) return { value: { kind: node.kind, size: 0, mtimeMs: 1, isLink: false, ...(e.resolve ? { realPath: node.realPath ?? e.path } : {}) } } as never
     return { value: { kind: node.kind, size: 0, mtimeMs: 1, version: version ?? 1, isLink: node.isLink === true, ...(e.resolve ? { realPath: node.realPath ?? e.path } : {}) } }
   })
   let slow = setup.slow
@@ -116,7 +152,19 @@ function engine(on: On, setup: Setup = {}) {
   return {
     files,
     writes: () => writes,
+    looks: () => looks,
+    /** Changes the asks held (`keeps`), as no hook would. */
+    plant: (fn: (a: HeldAsks) => HeldAsks) => {
+      const held = store.get('asks:') as { value: { value: HeldAsks }; version: number }
+      store.set('asks:', { value: { ...held.value, value: fn(held.value.value) }, version: held.version + 1 })
+    },
     asks: () => written.get('asks:') as HeldAsks | undefined,
+    /** `/clear`: the session goes on under another id, with nothing held. */
+    clear: (id: string) => {
+      session = id
+      store.clear()
+      written.clear()
+    },
     at: (t: number) => {
       now = T0 + t
     },
@@ -371,9 +419,9 @@ test('run #65: writes that keep throwing are given up, and the pane says the wri
   await $.agent.spawn(SPAWN)
   w.at(100)
   await ask($, AGENT, 'make')
-  expect(w.writes()).toBe(16)
+  expect(w.writes()).toBe(16) // `SPOOL_TRIES`: a hooks module exports nothing a test can read.
   expect(w.asks()?.spool).toBe('failed')
-  expect((await rows($)).some(t => t.includes('spool-r3 not written: the write failed'))).toBe(true)
+  expect((await rows($)).some(t => t.includes('may miss these prompts: the write failed'))).toBe(true)
 })
 
 test('run #65: a session id that fails its pattern writes nothing', async ($, on) => {
@@ -404,6 +452,7 @@ test('run #65: a spool past its cap is not written, and a write another one beat
   } as unknown as Parameters<typeof writeSpoolR3>[0]
   const place = { file: SPOOL, version: 0 }
   expect(await writeSpoolR3(host, place, 'x'.repeat(SPOOL_R3_CAP + 1))).toBe('over')
+  expect(await writeSpoolR3(host, place, 'é'.repeat(SPOOL_R3_CAP / 2 + 1))).toBe('over') // The cap is in bytes.
   expect(await writeSpoolR3(host, place, 'x'.repeat(SPOOL_R3_CAP))).toBe('written')
   expect(await writeSpoolR3(host, place, 'older')).toBe('beaten')
   expect(wrote).toEqual([SPOOL_R3_CAP])
@@ -423,4 +472,101 @@ test('run #66: while the session log cannot be looked at, nothing is written, an
   await endSession($)
   expect(w.writes()).toBe(0)
   expect(w.asks()?.spool).toBe('failed')
+})
+
+const end = ($: Engine, reason: string) => $.session.end({ sessionId: SID, reason, resume: { id: SID } } as Parameters<Engine['session']['end']>[0])
+
+test('run #68: an ask raised while an older writer is looking at the file stands in it', async ($, on) => {
+  const started = gate()
+  const landing = gate()
+  const w = engine(on, { slowStat: { reached: started.open, held: landing.held } })
+  await $.agent.spawn(SPAWN)
+  w.at(100)
+  const older = ask($, AGENT, 'make')
+  await started.held
+  w.at(150)
+  await ask($, undefined, 'git push')
+  landing.open()
+  await older
+  // Control, what is held looked at before the file: the older text goes through at the newer file's version.
+  expect(w.lines().map(l => l.payload['agent_id'] ?? null)).toEqual([AGENT, null])
+})
+
+test('run #68: turning the plugin off ends no session: its open asks leave the file, and the line says it was turned off', async ($, on) => {
+  const w = engine(on)
+  w.at(100)
+  await ask($, undefined, 'make')
+  expect(w.lines()).toHaveLength(1)
+  w.at(200)
+  await end($, 'unload')
+  expect(w.lines().map(l => [l.event, l.payload['reason']])).toEqual([['SessionEnd', 'unload']])
+  // The session's own log holds no end: the plugin turned on again writes none.
+  w.at(300)
+  await ask($, undefined, 'ls')
+  expect(w.lines().map(l => l.event)).toEqual(['PermissionRequest'])
+})
+
+test('run #68: a write on its way across /clear leaves the old session its end, and puts nothing of the new one in its file', async ($, on) => {
+  const started = gate()
+  const landing = gate()
+  const w = engine(on, { keeps: true, slow: { reached: started.open, held: landing.held } })
+  w.at(100)
+  const older = ask($, undefined, 'make')
+  await started.held
+  w.at(900)
+  await end($, 'clear')
+  const NEXT = '6ce5fcb2-638e-4f47-8eee-b3a31d44f8ac'
+  w.clear(NEXT)
+  w.at(5000)
+  await ask($, undefined, 'ls')
+  landing.open()
+  await older
+  expect(w.lines(`${DATA}/${NEXT}.spool-r3.jsonl`)).toHaveLength(1)
+  expect(w.lines().map(l => l.event)).toEqual(['PermissionRequest', 'SessionEnd'])
+})
+
+for (const path of [PANES, DATA, SPOOL])
+  test(`run #68: a look at ${path.split('/').at(-1)} that fails once is tried again, and is not a missing file`, async ($, on) => {
+    const w = engine(on, { statFails: { [path]: 1 } })
+    w.at(100)
+    await ask($, undefined, 'make')
+    expect(w.lines()).toHaveLength(1)
+    expect(w.asks()?.spool).toBe('written')
+  })
+
+test('run #68: looks that keep failing are given up, and the pane says so, not that there is no data folder', async ($, on) => {
+  const w = engine(on, { statFails: { [DATA]: Infinity } })
+  await ask($, undefined, 'make')
+  expect(w.writes()).toBe(0)
+  expect(w.asks()?.spool).toBe('failed')
+})
+
+test('run #68: a host whose files carry no version is written to all the same', async ($, on) => {
+  const w = engine(on, { noVersions: true })
+  await ask($, undefined, 'make')
+  await ask($, undefined, 'ls')
+  expect(w.lines()).toHaveLength(2)
+})
+
+test('run #68: a spool past its cap is said to be full after one look, not tried again and called a failed write', async ($, on) => {
+  const w = engine(on, { keeps: true })
+  await ask($, undefined, 'make')
+  // As many asks as pass the cap, planted: raising them would take one write each.
+  const long = 'T'.repeat(128)
+  w.plant(a => ({ ...a, main: Array.from({ length: 8000 }, (_, n) => ({ id: `r3-ask:main:${T0 + n}:${n}`, t: T0 + n, tool: long, key: 'k', cleared: null })) }))
+  const before = w.writes()
+  const looks = w.looks()
+  await ask($, AGENT, 'ls')
+  expect(w.writes()).toBe(before)
+  expect(w.looks() - looks).toBe(1)
+  expect(w.asks()?.spool).toBe('over')
+})
+
+test('run #68: the asks the allow-list refuses are counted as they are written', async ($, on) => {
+  const w = engine(on, { keeps: true })
+  await ask($, undefined, 'make')
+  w.plant(a => ({ ...a, main: a.main.map(one => ({ ...one, t: -1 })) }))
+  await ask($, AGENT, 'ls')
+  expect(w.lines()).toHaveLength(1)
+  expect(w.asks()?.unwritten).toBe(1)
 })

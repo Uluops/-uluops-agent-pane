@@ -12,11 +12,27 @@ export type { Body, BodyRead } from './body.js';
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
 
-/** The body, by §5.2.5's order (`bodyOf`), read from the file whole. The caller reads once a stop has landed. */
+/**
+ * The body, by §5.2.5's order (`bodyOf`), over the whole file, a `READ_BUDGET` of it at a time: `bodyOf` keeps only
+ * what it may show, so a transcript of any size costs one budget of memory (run #68: 300 MB of file was 250 MB held).
+ * A file replaced between two reads is gone. The caller reads once a stop has landed.
+ */
 export function readBody(path: string, source?: Source): BodyRead {
-  const read = new Tail(path).read(Number.MAX_SAFE_INTEGER);
-  if (read.refusal !== undefined) return { ok: false, reason: 'gone' };
-  return bodyOf(read.lines, source);
+  const tail = new Tail(path);
+  let gone = false;
+  function* lines(): Generator<string> {
+    for (let more = true; more; ) {
+      const read = tail.read();
+      if (read.refusal !== undefined || read.restarted) {
+        gone = true;
+        return;
+      }
+      yield* read.lines;
+      ({ more } = read);
+    }
+  }
+  const body = bodyOf(lines(), source);
+  return gone ? { ok: false, reason: 'gone' } : body;
 }
 
 /** The file a locator names, under the bound session's own folder (§7.1). Undefined for any locator

@@ -1,4 +1,4 @@
-import { type Asks } from './asks.js';
+import { type Asks, type SpoolOutcome } from './asks.js';
 import { type HeldBody } from './body.js';
 import type { Viewport } from './compose.js';
 import { type Facts } from './fold.js';
@@ -45,7 +45,7 @@ export interface Held {
     readonly bodies?: ReadonlyMap<string, HeldBody>;
     /** The person-asked prompts (R3-5, D319), and how `spool-r3.jsonl`'s last write went. Null: not readable. */
     readonly asks?: (Asks & {
-        readonly spool: string;
+        readonly spool: SpoolOutcome | 'none';
         readonly unwritten: number;
         readonly lost?: number;
     }) | null;

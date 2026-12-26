@@ -4503,7 +4503,7 @@ function count(value: number): string {
   {
     file: REPORT,
     name: `a refused file reads as empty`,
-    from: `  if (read.refusal !== undefined) return { ok: false, reason: 'gone' };
+    from: `        gone = true;
 `,
     to: ``,
   },
@@ -4962,7 +4962,7 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `pinOf hashes any number of entries`,
-    from: `  if (names.length > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
+    from: `    if (entries.length > PACKAGE_ENTRY_CAP) throw new Refused('too_many_entries');
 `,
     to: ``,
   },
@@ -5231,8 +5231,8 @@ function count(value: number): string {
     file: INGEST,
     name: `a hook line is no source time`,
     from: `    this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
-    if (event === 'PermissionRequest') {`,
-    to: `    if (event === 'PermissionRequest') {`,
+    const pane = this.spools[spool]`,
+    to: `    const pane = this.spools[spool]`,
   },
   {
     file: INGEST,
@@ -5413,7 +5413,7 @@ function count(value: number): string {
   { file: INGEST, name: `a subagent prompt blocks the main thread`, from: `if (who === null) {
         this.mainBlocks.push`, to: `if (true) {
         this.mainBlocks.push` },
-  { file: INGEST, name: `the session end leaves the main prompt`, from: `    if (event === 'SessionEnd') this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
+  { file: INGEST, name: `the session end leaves the main prompt`, from: `    this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
 `, to: `` },
   { file: INGEST, name: `a restarted main transcript keeps its answers`, from: `    if (main.restarted) this.resetMain();
 `, to: `` },
@@ -5438,7 +5438,7 @@ function count(value: number): string {
   { file: INSTALL, name: `any path named brew.sh is the marker`, from: `?.isFile() !== true) return false;`, to: `=== undefined) return false;` },
   { file: INSTALL, name: `an enclosing work tree is ignored`, from: `return above === tree || workTreeOf(above) === undefined;`, to: `return true;` },
   { file: INSTALL, name: `brew.sh exempts a tree that is not the prefix`, from: `if (prefix === undefined || tree !== prefix) return false;`, to: `if (prefix === undefined) return false;` },
-  { file: INSTALL, name: `brew.sh exempts outside D181's layout`, from: `const brewPrefix = linked ? pkg.slice(0, -(sep + PACKAGE).length) : undefined;`, to: `const brewPrefix = pkg.slice(0, -(sep + PACKAGE).length);` },
+  { file: INSTALL, name: `brew.sh exempts outside D181's layout`, from: `const brewPrefix = linked || (pkg.endsWith(sep + PACKAGE) && isUnder(node, join(prefix, 'Cellar'))) ? prefix : undefined;`, to: `const brewPrefix = prefix;` },
   { file: INSTALL, name: `Homebrew's exemption is never granted`, from: `&& !isHomebrewPrefix(own, brewPrefix)`, to: `` },
   { file: INSTALL, name: `every work tree is nvm's clone`, from: `return lstatSync(join(tree, 'nvm.sh'), { throwIfNoEntry: false }) !== undefined;`, to: `return true;` },
   // D151 part 2.
@@ -8065,9 +8065,9 @@ function count(value: number): string {
   { file: INGEST, name: `DA-2: a restarted main transcript keeps its end`, from: `    this.transcriptEnded = null;\n`, to: `` },
   { file: INGEST, name: `DA-2: a restarted main transcript keeps a pending end`, from: `    this.endsPending = 0;\n    this.latestTitle`, to: `    this.latestTitle` },
   { file: INGEST, name: `DA-2: a spool restart drops the transcript end`, from: `      this.mainEnded = null;
-      for (const asks`, to: `      this.mainEnded = null;
+      this.paneEnd = null;`, to: `      this.mainEnded = null;
       this.transcriptEnded = null;
-      for (const asks` },
+      this.paneEnd = null;` },
   { file: INGEST, name: `DA-2: the main thread's end ignores the transcript`, from: `const ended = spool === null ? transcript : transcript === null ? spool : Math.max(spool, transcript);`, to: `const ended = spool;` },
   { file: INGEST, name: `DA-2: the earlier of the two ends stands`, from: `transcript === null ? spool : Math.max(spool, transcript);`, to: `transcript === null ? spool : Math.min(spool, transcript);` },
   { file: DERIVE, name: `DA-2: a main spool prompt is no activity (DB-39)`, from: `return prompt === null ? active : active === null ? prompt : Math.max(prompt, active);`, to: `return active;` },
@@ -8149,8 +8149,8 @@ function count(value: number): string {
   { file: ROWS, name: `DA-3: a prompt is judged against the main file`, from: "statOf(p.agent === null ? transcript : join(folder, 'subagents', `agent-${p.agent}.jsonl`))", to: `statOf(transcript)` },
   { file: ROWS, name: `DA-3: a prompt stands whatever its asker wrote`, from: `return asker !== undefined && p.t > asker.mtimeMs;`, to: `return asker !== undefined;` },
   { file: ROWS, name: `DA-3: a missing asker asks`, from: `return asker !== undefined && p.t > asker.mtimeMs;`, to: `return asker === undefined || p.t > asker.mtimeMs;` },
-  { file: ROWS, name: `DA-3: the screen reads past a SessionEnd`, from: `if (doc['event'] === 'SessionEnd') return prompts.reverse();`, to: `if (doc['event'] === 'SessionEnd') continue;` },
-  { file: ROWS, name: `DA-3: the screen reads past the first prompt older than the hold`, from: `        if (now - t >= BLOCKED_HOLD_MS) return prompts.reverse();
+  { file: ROWS, name: `DA-3: the screen reads past a SessionEnd`, from: `if (doc['event'] === 'SessionEnd') break read;`, to: `if (doc['event'] === 'SessionEnd') continue;` },
+  { file: ROWS, name: `DA-3: the screen reads past the first prompt older than the hold`, from: `        if (now - t >= BLOCKED_HOLD_MS) break read;
 `, to: ``, equivalent: `Since R3-5 \`standing\` drops every prompt past the hold, and a \`SessionEnd\` further back is older than every prompt kept, so reading on changes no output: the stop only bounds the read.` },
   { file: ROWS, name: `DA-3: a dismissal is ignored (DB-49)`, from: `now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p))`, to: `now - p.t < BLOCKED_HOLD_MS` },
   { file: ROWS, name: `DA-3: a cached prompt is never aged (DB-50)`, from: `now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p))`, to: `!dismissed?.has(key(p))` },
@@ -8187,7 +8187,7 @@ function count(value: number): string {
   { file: ROWS, name: `DA-3: needs you ignores headless`, from: `return [0, headless, 0, -found.recency];`, to: `return [0, 0, 0, -found.recency];` },
   { file: ROWS, name: `DA-3: a dismissal is no change`, from: `    row.found = { ...row.found, prompts: [], candidates: [] };\n    return true;`, to: `    row.found = { ...row.found, prompts: [], candidates: [] };\n    return false;` },
   { file: ROWS, name: `DA-3: a moved row is no change`, from: `} else if (row.found.recency !== one.recency ||`, to: `} else if (false && row.found.recency !== one.recency ||` },
-  { file: ROWS, name: `DA-3: a failed screen is cached`, from: `if (!opened.ok) return opened.refusal === 'missing' ? [] : undefined;`, to: `if (!opened.ok) return [];` },
+  { file: ROWS, name: `DA-3: a failed screen is cached`, from: `if (!opened.ok) return opened.refusal === 'missing' ? { prompts: [], closed: false } : undefined;`, to: `if (!opened.ok) return { prompts: [], closed: false };` },
   { file: ROWS, name: `DA-3: a prompt's time is not clamped`, from: `const t = Math.min(doc['t_recv'] * 1000, stat.mtimeMs);`, to: `const t = doc['t_recv'] * 1000;` },
   { file: ROWS, name: `DA-3: a held session's agents are not counted`, from: `now - main < windowMs + DISCOVERY_SLACK_MS || prompts.length > 0`, to: `now - main < windowMs + DISCOVERY_SLACK_MS` },
   { file: ROWS, name: `DA-3: a listing failure reads as empty`, from: `return code === 'ENOENT' || code === 'ENOTDIR' ? [] : undefined;`, to: `return [];` },
@@ -8333,8 +8333,10 @@ function count(value: number): string {
   { file: DASH, name: `run #74: hooks silent is never asked`, from: `    if (this.surround.hooksNow === 'ok' && pipeline !== undefined && pipeline.caughtUp && pipeline.silent?.(now, this.surround.installedAt()) === true) return HOOKS_SILENT;\n`, to: `` },
   { file: TTY, name: `run #74: Follower.draw ignores the context`, from: `const told = context === undefined ? status : { ...status, elsewhere: context.elsewhere, title: context.title, known: context.known };`, to: `const told = status;` },
   // Confirmation run #75 (tag da5conf-1209-956506): each fix reverted.
-  { file: ROWS, name: `run #75: judge dismisses a failed row`, from: `    if (row.failed !== undefined) return false;\n    if (settled !== undefined && asking(settled.needs)) return false;`, to: `    if (settled !== undefined && asking(settled.needs)) return false;` },
-  { file: ROWS, name: `run #75: listed drops a failed row`, from: `    if (row.failed !== undefined) return true;\n    const settled = this.settled(row, now);\n    if (row.failed !== undefined) return true;\n`, to: `    const settled = this.settled(row, now);\n` },
+  { file: ROWS, name: `run #75: judge dismisses a failed row`, from: `    if (row.failed !== undefined) return false;\n    if (settled !== undefined && asking(settled.needs)) {`, to: `    if (settled !== undefined && asking(settled.needs)) {` },
+  { file: ROWS, name: `run #75: listed drops a failed row`, from: `    if (row.failed !== undefined) return true;\n    if (row.unasked !== undefined) return true; // Not dismissed yet: \`judge\` is waiting on a second read.
+    const settled = this.settled(row, now);\n    if (row.failed !== undefined) return true;\n`, to: `    if (row.unasked !== undefined) return true; // Not dismissed yet: \`judge\` is waiting on a second read.
+    const settled = this.settled(row, now);\n` },
   { file: ROWS, name: `run #75: a dropped entered row keeps its slot`, from: `      if (row === this.inside) this.extra = true;\n`, to: `` },
   { file: ROWS, name: `run #75: leave sizes the files at leaving`, from: `      row.grown = false;\n      row.memo = undefined;\n    }`, to: `      row.grown = false;\n      row.readSize = this.sizeOf(row.found);\n      row.memo = undefined;\n    }` },
   { file: VIEW, name: `run #75: view failed hides behind a need`, from: `  return lead.text === '' ? plain(mark) : { text: \`\${lead.text} · \${mark}\`, spans: lead.spans };`, to: `  return lead.text === '' ? plain(mark) : lead;` },
@@ -8518,7 +8520,7 @@ function count(value: number): string {
   { file: PANE_R3, name: `R3-5: an ask makes an agent not drawn`, from: `Object.entries(asks.agents).filter(([id]) => drawn.has(id))`, to: `Object.entries(asks.agents)` },
   { file: PANE_R3, name: `R3-5: asks are not folded`, from: `    out.push(...askEvents({ ...asks, agents: shown }, ''));\n`, to: `` },
   { file: PANE_R3, name: `R3-5 D124: waits are not vouched for`, from: `return { tokens: true, hooks: true,`, to: `return { tokens: true, hooks: false,` },
-  { file: PANE_R3, name: `R3-5 D317: a refused spool is not said`, from: `...(Object.hasOwn(spool, asks.spool) ? [{ kind: asks.spool === 'no-data' ? 'hooks' : 'drift', text: spool[asks.spool] as string }] : []),`, to: `` },
+  { file: PANE_R3, name: `R3-5 D317: a refused spool is not said`, from: `...(asks.spool === 'none' || asks.spool === 'written' ? [] : [{ kind: asks.spool === 'no-data' ? 'hooks' : 'drift', text: spool[asks.spool] }]),`, to: `` },
   { file: INGEST, name: `R3-5: only the first spool is read`, from: `.map(spoolReader);`, to: `.slice(0, 1).map(spoolReader);` },
   { file: INGEST, name: `R3-5: a restart leaves the other spools where they were`, from: `this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : spoolReader(spool.path)));`, to: `` },
   { file: ROWS, name: `R3-5 run #48: a spool with no standing prompt wipes the other's`, from: `      if (cached !== undefined) append(prompts, cached.prompts);
@@ -8692,6 +8694,22 @@ function count(value: number): string {
   { file: SPOOL, name: `#58: a session not kept fresh is not said`, from: `      // (ship run #58). Gone is no fault.\n      noteFault(fault, error);`, to: `      void error;` },
   { file: SESSIONS, name: `#58: a deleted folder throws`, from: `  try {\n    return process.cwd();\n  } catch {\n    return undefined;\n  }`, to: `  return process.cwd();` },
   { file: BINDING, name: `#58: a deleted folder guesses`, from: `if (cwd === undefined) return refuse('cwd_gone');`, to: `if (cwd === undefined) return refuse('no_session');` },
+  { file: ROWS, name: `#68: one read dismisses a prompt`, from: `if (now - row.unasked < DISMISS_AFTER_MS) return false;`, to: `` },
+  { file: ROWS, name: `#68: asking again keeps the wait`, from: `    if (settled !== undefined && asking(settled.needs)) {\n      row.unasked = undefined;`, to: `    if (settled !== undefined && asking(settled.needs)) {` },
+  { file: ROWS, name: `#68: a row waiting on a second read is dropped`, from: `    if (row.unasked !== undefined) return true;`, to: `` },
+  { file: ROWS, name: `#68: a pane that has gone still counts`, from: ` && this.screened.get(stats[1].path)?.closed !== true`, to: `` },
+  { file: INGEST, name: `#68: a plugin turned off ends the session`, from: `if (payload['reason'] !== PANE_OFF) this.paneEnd`, to: `this.paneEnd` },
+  { file: INGEST, name: `#68: the pane's end silences the hooks' question`, from: `!more && !this.hooksAsked`, to: `!more` },
+  { file: INGEST, name: `#68: the hooks' own end leaves the pane's held`, from: `if (!pane) this.hooksAsked = event === 'PermissionRequest';`, to: `if (!pane && event === 'PermissionRequest') this.hooksAsked = true;` },
+  { file: INGEST, name: `#68: a pane's end outlives the file it was in`, from: `      this.paneEnd = null;\n      this.hooksAsked = false;`, to: `      this.hooksAsked = false;` },
+  { file: INGEST, name: `#68: a report pairs the last id, not the first`, from: `open ??= id`, to: `open = id` },
+  { file: REPORT, name: `#68: only the first step of a transcript is read`, from: `({ more } = read);`, to: `more = false;` },
+  { file: INSTALL, name: `#68: a folder in dist is signed over`, from: `!entry.isFile() || entry.name`, to: `entry.name` },
+  { file: INSTALL, name: `#68: a package.json in dist is signed over`, from: `return !entry.isFile() || entry.name.toLowerCase() === 'package.json';`, to: `return !entry.isFile();` },
+  { file: INSTALL, name: `#68: the hook runs beside a folder in dist`, from: `if(!e.isFile()||e.name`, to: `if(e.name` },
+  { file: INSTALL, name: `#68: the hook runs beside a package.json in dist`, from: `if(!e.isFile()||e.name.toLowerCase()==="package.json")throw 0;`, to: `if(!e.isFile())throw 0;` },
+  { file: INSTALL, name: `#68: the watch re-hashes for a .js only`, from: `        parts.push(\`\${name}:`, to: `        if (name.endsWith('.js')) parts.push(\`\${name}:` },
+  { file: INSTALL, name: `#68: a versioned Homebrew node is refused`, from: `linked || (pkg.endsWith(sep + PACKAGE) && isUnder(node, join(prefix, 'Cellar')))`, to: `linked` },
   { file: INSTALL, name: `#58: hooks install skips the work-tree fence in a deleted folder`, from: `if (cwd === undefined) return refuse('cwd_gone');\n  const tree = workTreeOf(cwd);`, to: `const tree = cwd === undefined ? undefined : workTreeOf(cwd);` },
   { file: TABLE, name: `#58: each line of a refused table is tried as a start`, from: `if (found !== undefined) asWritten = found.end;`, to: `` },
   { file: TABLE, name: `#58: a table of any size is laid out`, from: `if (!fits || cost > room) return`, to: `if (!fits) return` },
@@ -8703,7 +8721,7 @@ function count(value: number): string {
   { file: ASKS, name: `#65: ended asks fill the cap`, from: `count(held) >= ASKS_CAP ? standing(held) : held`, to: `held` },
   { file: ASKS, name: `#65: an ask with no time is written`, from: `Number.isFinite(t) && t > 0 ? spoolRecord(payload, t) : undefined`, to: `spoolRecord(payload, t)` },
   { file: PANE_R3, name: `#65: a missing data root is a warning`, from: `asks.spool === 'no-data' ? 'hooks' : 'drift'`, to: `'drift'` },
-  { file: PANE_R3, name: `#65: a failed spool write says nothing`, from: `    failed: 'spool-r3 not written: the write failed',\n`, to: `` },
+  { file: PANE_R3, name: `#65: a failed spool write says nothing`, from: `    failed: 'agent-pane in a shell may miss these prompts: the write failed',\n`, to: `` },
   { file: RUN, name: `#65: install signs without the owner guard`, from: `install.signatureOf(checked.target, install.ownerGuard)`, to: `install.signatureOf(checked.target)` },
   { file: TABLE, name: `#64: a table of no rows draws nothing`, from: `  if (table.rows.length === 0) return table.head.flatMap((name) => wrap(name, width));\n`, to: `` },
   { file: TABLE, name: `#58: a table of any width is laid out`, from: `let fits = head.length <= MAX_COLUMNS;`, to: `let fits = true;` },

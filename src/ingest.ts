@@ -6,6 +6,7 @@
 // D147 and D149, for the main thread's prompts: the view line shows one while it stands, and no pane does.
 import { readdirSync, readSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { PANE_OFF } from './asks.js';
 import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
 import { SILENT_GRACE_MS, unrecordedAnswers, type MainCall, type MainFacts, type MainResult, type MainStart } from './derive.js';
@@ -51,7 +52,23 @@ export const TITLE_CAP = 60;
 
 /** The report of a background task, as Claude Code writes it: `<task-id>` and a final `<status>` (dashboard §5.7). */
 const NOTIFICATION = '<task-notification>';
-const REPORTED = /<task-id>(\w+)<\/task-id>[\s\S]*?<status>(?:completed|failed|killed|stopped)<\/status>/g;
+const REPORT_TAGS = /<task-id>(\w+)<\/task-id>|<status>(?:completed|failed|killed|stopped)<\/status>/g;
+
+/** The tasks a line reports on: each `<task-id>`, paired with the final `<status>` after it. One pass over the tags:
+ *  one pattern for the pair searched to the line's end again from every `<task-id>` with no status, and 1.3 MB of
+ *  those in a tool's result held the view for 15 s (run #68). */
+export function reportedTasks(text: string): string[] {
+  const done: string[] = [];
+  let open: string | undefined;
+  for (const [, id] of text.matchAll(REPORT_TAGS)) {
+    if (id !== undefined) open ??= id;
+    else if (open !== undefined) {
+      done.push(open);
+      open = undefined;
+    }
+  }
+  return done;
+}
 /** The line types a task's report is read on (C-11: 506, 6 and 4 of 516). */
 const REPORT_LINES: ReadonlySet<unknown> = new Set(['queue-operation', 'user', 'attachment']);
 /** The tags a typed prompt may start with (C-11, DB-110): a slash command, its message, a paste. */
@@ -247,6 +264,10 @@ export class Ingest {
   /** D147: the main thread's prompts and what ends them. Rebuilt when a file restarts. */
   private mainBlocks: number[] = [];
   private mainEnded: number | null = null;
+  /** The in-session pane's `SessionEnd`, held until the settings hooks' spool is read to its end (run #68). */
+  private paneEnd: { readonly t: number; readonly record: SourceRecord } | null = null;
+  /** The settings hooks' spool holds a prompt with no `SessionEnd` after it: its own hooks will record the end. */
+  private hooksAsked = false;
   private mainCalls: MainCall[] = [];
   private mainStarts: MainStart[] = [];
   /** Each main prompt's tool, by its time (DB-138). */
@@ -431,6 +452,8 @@ export class Ingest {
       this.mainTools = new Map();
       this.agentPrompts.clear();
       this.mainEnded = null;
+      this.paneEnd = null;
+      this.hooksAsked = false;
       for (const asks of this.asks.values()) for (const ask of asks) ask.read.clear(); // The same lines are about to come again.
       this.spools = this.spools.map((spool, k) => (reads[k]?.restarted === true ? spool : spoolReader(spool.path)));
       this.spools.forEach((spool, k) => {
@@ -450,6 +473,13 @@ export class Ingest {
       if (read.skipped > 0) this.skippedLines.set(SPOOL_SKIPS, (this.skippedLines.get(SPOOL_SKIPS) ?? 0) + read.skipped);
       for (const text of read.lines) this.takeSpoolLine(text, k, records);
     });
+    // The pane's file is written without the hooks' mode and owner checks, so its end silences no question of theirs
+    // (run #48, A3/B14). `Discovery` held to that and this did not: the list said `nothing waiting` (run #68).
+    if (this.paneEnd !== null && !more && !this.hooksAsked) {
+      this.mainEnded = Math.max(this.mainEnded ?? 0, this.paneEnd.t);
+      records.push(this.paneEnd.record);
+      this.paneEnd = null;
+    }
     this.caughtUp ||= !more;
     return { records, more, bytes: budget - left };
   }
@@ -658,7 +688,7 @@ export class Ingest {
       }
     }
     if (this.tasks.size > 0 && REPORT_LINES.has(type) && text.includes(NOTIFICATION)) {
-      for (const [, id] of text.matchAll(REPORTED)) this.tasks.delete(id as string);
+      for (const id of reportedTasks(text)) this.tasks.delete(id);
     }
   }
 
@@ -863,6 +893,8 @@ export class Ingest {
       return;
     }
     this.newestLineMs = Math.max(this.newestLineMs, t * 1000);
+    const pane = this.spools[spool]?.path.endsWith(SPOOL_R3_FILE) === true;
+    if (!pane) this.hooksAsked = event === 'PermissionRequest';
     if (event === 'PermissionRequest') {
       const who = typeof payload['agent_id'] === 'string' ? payload['agent_id'] : null;
       const tool = typeof payload['tool_name'] === 'string' ? toolKey(payload['tool_name']) : null;
@@ -879,7 +911,12 @@ export class Ingest {
       records.push({ event, t_recv: asked / 1000, payload });
       return;
     }
-    if (event === 'SessionEnd') this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
+    if (pane) {
+      // Turned off, the plugin says so on this line: the session goes on, and nothing ends (run #68).
+      if (payload['reason'] !== PANE_OFF) this.paneEnd = { t: t * 1000, record: { event, t_recv: t, payload } };
+      return;
+    }
+    this.mainEnded = Math.max(this.mainEnded ?? 0, t * 1000);
     records.push({ event, t_recv: t, payload });
   }
 

@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
 import { endOf, finished, mainActivityAt, mainBlock, standingEnd, stoppedAt } from '../src/derive.js';
-import { Ingest, TITLE_CAP, type SourceRecord } from '../src/ingest.js';
+import { Ingest, reportedTasks, TITLE_CAP, type SourceRecord } from '../src/ingest.js';
 import { Pipeline } from '../src/pipeline.js';
 import { Tail } from '../src/tail.js';
 
@@ -347,6 +347,19 @@ test('DA-2: a task opens on a Bash result’s backgroundTaskId, never on the ack
   const p = new Pipeline(s.binding);
   settled(p);
   assert.deepEqual([...p.turn.tasks], [['bg1', T0 + 1500]], 'its start is the result line’s time');
+});
+
+test('run #68: a report pairs a task id with the final status after it, in one pass over the line', () => {
+  const id = (n: string) => `<task-id>${n}</task-id>`;
+  const done = '<status>completed</status>';
+  assert.deepEqual(reportedTasks(`${id('a')} x ${done}${id('b')}<status>failed</status>`), ['a', 'b']);
+  assert.deepEqual(reportedTasks(`${id('a')}<status>running</status>${id('b')}${done}`), ['a'], 'the first id since the last final status');
+  assert.deepEqual(reportedTasks(`${done}${id('a')}`), [], 'a status before any id is no report');
+  // Ids with no status: the pattern for the pair searched to the end from each, 15 s for these 1.3 MB.
+  const from = performance.now();
+  assert.deepEqual(reportedTasks(id('a').repeat(60_000)), []);
+  const took = performance.now() - from;
+  assert.ok(took < 2000, `${took.toFixed(0)} ms`);
 });
 
 test('DA-2: a command moved to the background at its timeout opens a task too (DB-72)', () => {

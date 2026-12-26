@@ -182,8 +182,15 @@ export interface DashboardParts {
   readonly sweep: (now: number, keep: ReadonlySet<string>) => void;
 }
 
+/** What the dashboard is opened with, from its call. */
+export interface DashboardSetup {
+  readonly since: Extract<DashboardCall, { kind: 'open' }>['since'];
+  readonly rows: Pick<RowsOptions, 'discovery' | 'open' | 'windowMs'>;
+  readonly sweep: DashboardParts['sweep'];
+}
+
 /** The dashboard's own options for a call that opens it (§5.5): its window as typed and in ms, its rows, its sweep. */
-export function dashboardSetup(call: Extract<DashboardCall, { kind: 'open' }>, parts: DashboardParts) {
+export function dashboardSetup(call: Extract<DashboardCall, { kind: 'open' }>, parts: DashboardParts): DashboardSetup {
   return {
     since: call.since,
     rows: { discovery: parts.discovery, open: (found: Found) => parts.pipeline(bindingOf(found), found.spools), windowMs: call.windowMs },

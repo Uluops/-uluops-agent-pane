@@ -632,8 +632,8 @@ checks that the session is still alive. Each is `async`, prints nothing, exits 0
 appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
 name, the agent type, `SessionEnd`'s reason, and the time. The dashboard and `follow` also read
 `~/.uluops/panes/data/<session>.spool-r3.jsonl`, which the in-session pane writes in the same shape (see
-[The in-session pane](#the-in-session-pane)), with the same checks; a `SessionEnd` in either file ends only
-that file's questions. Nothing you type is recorded, and no tool input and no path. `hooks install`
+[The in-session pane](#the-in-session-pane)), with the same checks; its `SessionEnd`
+never ends a question the hooks recorded, and the line it leaves when you turn the plugin off ends nothing. Nothing you type is recorded, and no tool input and no path. `hooks install`
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
 account or API key is needed. A session
@@ -697,7 +697,8 @@ entry runs:
 - The entry carries a short check of its own, in `settings.json`, that hashes the package's
   `package.json` and every `.js` under `dist`, then the same files of the theme package it depends on,
   read only from inside this package's own `node_modules`, and runs `dist/cli.js` only when the hash is
-  the one install recorded. A write to the global install makes the hook do nothing, and the view says so.
+  the one install recorded and neither `dist` holds a folder, a link or a `package.json`, which could change what
+  `node` loads without changing the hash. A write to the global install makes the hook do nothing, and the view says so.
   A removed package does nothing too, and exits 0.
 - It records a digest of the `node` file that ran install, checked by the view, not at every prompt.
   On a node built with a shared library, as Homebrew's is, that file is a small launcher and the
@@ -717,7 +718,8 @@ you run it from: a `node` inside a project is one a sandboxed Bash can rewrite. 
 work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out of git. So is Homebrew's
 prefix on Apple Silicon, which is itself Homebrew's clone (`/opt/homebrew/.git`, holding
 `Library/Homebrew/brew.sh`) and keeps `Cellar/` and `lib/node_modules/` out of git: only when that
-prefix is the one whose `bin/node` leads to the running `node`. nodenv, and asdf before 0.16, are git
+prefix is the one whose `bin/node` leads to the running `node`, or whose `Cellar/` holds it, as a versioned
+formula's (`node@22`) is with no `bin/node`. nodenv, and asdf before 0.16, are git
 clones too and have no exemption: use another `node` there. Neither exemption applies to the folder
 you run install from: inside `~/.nvm` or `/opt/homebrew` it still refuses. Install also
 refuses a `node` or package that another user could change: owned by someone other than you or root,
@@ -1115,7 +1117,8 @@ result, as the terminal counts it, the tool's run included. Main-thread prompts 
 the plugin failed to record is said on its own, `N asks lost`.
 
 The plugin also writes the prompts that stand and the session's end to its own spool,
-`~/.uluops/panes/data/<session>.spool-r3.jsonl`, rebuilt whole at each prompt, each answer and the end,
+`~/.uluops/panes/data/<session>.spool-r3.jsonl`, rebuilt whole at each prompt, each answer, the end, and when it
+is turned off,
 so the terminal dashboard and `follow` show the session's `⏸` with no hooks installed; an answered prompt
 leaves the file. It writes only what the hooks write (the ids, the tool name, the time, `SessionEnd`'s
 reason). It never makes a folder: the plugin cannot set a mode, and a folder made at your umask can stop
@@ -1123,7 +1126,9 @@ the hooks writing theirs. It writes only into a data folder that is there, which
 and `agent-pane follow` make (at `0700`); with none, the view line says `prompts show here only, until
 agent-pane runs in a shell`, which is no fault if the plugin is all you use. The data
 folder and the file must not be links and must resolve to their own paths; a refusal, or a file past 1 MiB,
-is said on the view line. The file itself gets your default mode, inside the `0700` folder. Retention and
+is said on the view line. The file itself gets your default mode, inside a folder the terminal commands make `0700`
+(the plugin does not check its mode). A session killed while the plugin was on, then resumed without it or the hooks,
+shows no `hooks: off` until its file goes, since a pane that died looks like one that is quiet. Retention and
 uninstall remove it with the session's other spool. With both the hooks and the plugin installed, each
 prompt is recorded twice, a few milliseconds apart. The terminal reads the two as one: the same asker and tool, one
 in each file, at most a second apart. On a machine so loaded that the hook takes longer than that to start, they

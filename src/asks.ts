@@ -49,6 +49,12 @@ export const NO_ASKS: Asks = { agents: {}, main: [], dropped: 0 };
 
 /** The most the pane's spool may hold: past it the pane writes nothing more and says so, and the follower refuses it. */
 export const SPOOL_R3_CAP = 1024 * 1024;
+/** How the last write of the pane's spool went. `no-data`: there is no data root to write into, and the pane makes no
+ *  folder. `failed`: every try was refused by the file system or beaten by another write. */
+export type SpoolOutcome = 'written' | 'refused' | 'over' | 'no-home' | 'no-data' | 'failed';
+/** The reason on the spool's `SessionEnd` when the plugin alone was turned off: the session goes on, so the reader
+ *  ends nothing by it, and takes it that the pane records this session no longer (run #68). */
+export const PANE_OFF = 'unload';
 /** The most asks a session holds, main thread included: each is a spool line, rewritten whole on every ask. */
 export const ASKS_CAP = 4096;
 /** How deep `stable` walks an input before it stops: a call's input is flat, and a cycle cannot reach here. */
@@ -120,6 +126,12 @@ export function settled<A extends Asks>(asks: A, who: string | null, t: number, 
   });
   if (!ended) return asks;
   return who === null ? { ...asks, main: next } : { ...asks, agents: { ...asks.agents, [who]: next } };
+}
+
+/** `asks` with every open one ended at `t`: the plugin is going, and nothing will be there to end them. */
+export function allSettled<A extends Asks>(asks: A, t: number): A {
+  const ended = (list: readonly Ask[]) => list.map((ask) => (ask.cleared === null ? { ...ask, cleared: Math.max(t, ask.t) } : ask));
+  return { ...asks, main: ended(asks.main), agents: Object.fromEntries(Object.entries(asks.agents).map(([who, list]) => [who, ended(list)])) };
 }
 
 /** Whether `who` has an ask open: the hooks read this before an `update`, so an agent with none costs no write. */

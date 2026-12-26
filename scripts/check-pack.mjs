@@ -52,7 +52,13 @@ const scope = existsSync('.npmrc') ? /^@uluops:registry=(\S+)$/m.exec(readFileSy
 const registry = scope === undefined ? [] : [`--@uluops:registry=${scope}`];
 
 try {
-  const [pack] = JSON.parse(npm('pack', '--json', '--pack-destination', dir));
+  const packed = npm('pack', '--json', '--pack-destination', dir);
+  let pack;
+  try {
+    [pack] = JSON.parse(packed);
+  } catch (cause) {
+    throw new Error(`npm pack --json printed no JSON (npm ${npm('--version').trim()}): ${packed.slice(0, 200)}`, { cause });
+  }
   const files = pack.files.map((f) => f.path);
   const missing = REQUIRED.filter((f) => !files.includes(f));
   const stray = files.filter((f) => FORBIDDEN.test(f) || GONE.includes(f));

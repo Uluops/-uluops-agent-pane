@@ -15,6 +15,7 @@ import { blockState, derive } from '../src/derive.js';
 import { foldAll, NO_FACTS } from '../src/fold.js';
 import { mainBlock } from '../src/derive.js';
 import { ASK_TWIN_MS, Ingest } from '../src/ingest.js';
+import type { Held } from '../src/pane_r3.js';
 import { EMPTY_CARRY, normalize, type PaneEvent } from '../src/normalize.js';
 import { ensureDataRoot, SPOOL_FILE, SPOOL_R3_FILE, spoolPaths, spoolRecord } from '../src/spool.js';
 
@@ -227,6 +228,74 @@ test('ship run #58: a question keeps the time it was first read under when the p
   assert.deepEqual(asksOf(ingest).sort(), [T0 + 100, T0 + 9000]);
 });
 
+const endLine = (t: number, reason = 'other') => spoolRecord({ hook_event_name: 'SessionEnd', session_id: SID, reason }, t) as string;
+const endsOf = (records: readonly object[]) => records.filter((r) => 'event' in r && r.event === 'SessionEnd').length;
+
+test('while a view catches up, a prompt\'s time moves its clock as a transcript line\'s does', () => {
+  // Control (mutant "a hook line is no source time").
+  const s = session();
+  const go = `${JSON.stringify({ type: 'user', timestamp: new Date(T0).toISOString(), message: { content: 'go' } })}\n`;
+  writeFileSync(s.binding.transcript, go);
+  const first = s.line(T0 + 5000);
+  appendFileSync(s.hooks, first + s.line(T0 + 60_000));
+  const ingest = new Ingest(s.binding, s.hooks);
+  // Room for the transcript and the first prompt, not the second.
+  assert.equal(ingest.poll(Buffer.byteLength(go + first) + 10).more, true);
+  assert.equal(ingest.now(T0 + 9_000_000_000), T0 + 5000);
+});
+
+test('run #68: the line a plugin turned off leaves ends no session; any other end does', () => {
+  for (const [reason, ends] of [['unload', 0], ['other', 1]] as const) {
+    const s = session();
+    writeFileSync(s.r3, endLine(T0 + 900, reason));
+    const ingest = new Ingest(s.binding, spoolPaths(s.panes, SID));
+    assert.equal(endsOf(ingest.poll().records), ends, reason);
+    assert.equal(ingest.mainThread.ended, ends === 0 ? null : T0 + 900, reason);
+  }
+});
+
+test('run #68: the pane\'s end silences no question of the hooks\' own; their end, or none asked, lets it through', () => {
+  const s = session();
+  writeFileSync(s.r3, endLine(T0 + 980));
+  appendFileSync(s.hooks, s.line(T0 + 100));
+  const ingest = new Ingest(s.binding, spoolPaths(s.panes, SID));
+  assert.equal(endsOf(ingest.poll().records), 0);
+  assert.equal(ingest.mainThread.ended, null);
+  assert.equal(mainBlock(ingest.mainThread), T0 + 100, 'still waiting');
+  // The hooks record their own end: it counts, and the pane's, held till then, comes with it.
+  appendFileSync(s.hooks, endLine(T0 + 950));
+  ingest.poll();
+  assert.equal(ingest.mainThread.ended, T0 + 980, 'the later of the two');
+  // A pane that starts its file over takes back an end it had left there.
+  const again = session();
+  writeFileSync(again.r3, endLine(T0 + 900));
+  appendFileSync(again.hooks, again.line(T0 + 100));
+  const other = new Ingest(again.binding, spoolPaths(again.panes, SID));
+  other.poll();
+  const next = join(again.dir, 'next.jsonl');
+  writeFileSync(next, '');
+  renameSync(next, again.r3);
+  other.poll();
+  appendFileSync(again.hooks, endLine(T0 + 950));
+  assert.equal(endsOf(other.poll().records), 1, 'the hooks\' alone');
+});
+
+test('run #68: a pane whose file ends on a SessionEnd is not there to record: turned off, or left by an earlier run', () => {
+  const s = session();
+  const now = Date.now();
+  const projects = join(s.dir, 'p');
+  mkdirSync(join(projects, '-w', SID, 'subagents'), { recursive: true });
+  writeFileSync(join(projects, '-w', `${SID}.jsonl`), `${JSON.stringify({ type: 'user', timestamp: new Date(now).toISOString(), message: { content: 'go' } })}\n`);
+  const paneSpool = () => new Discovery(projects, s.panes).run(now, 60 * 60_000).find((f) => f.id === SID)?.paneSpool;
+  assert.equal(paneSpool(), false, 'no file');
+  writeFileSync(s.r3, '');
+  assert.equal(paneSpool(), true, 'a pane with nothing asked');
+  writeFileSync(s.r3, s.line(now - 9000) + endLine(now - 5000, 'unload'));
+  assert.equal(paneSpool(), false, 'turned off');
+  writeFileSync(s.r3, endLine(now - 5000) + s.line(now - 1000));
+  assert.equal(paneSpool(), true, 'back, and asking');
+});
+
 test('the dashboard finds a plugin-only session\'s ⏸; a SessionEnd ends the prompts of its own spool only (run #48, A3/B14)', () => {
   const s = session();
   const now = Date.now();
@@ -258,7 +327,7 @@ test('D319: a caught-up agent\'s ask is folded with its transcript\'s events; an
     roster: { ids: [], faults: 0 },
     logs: new Map([[AGENT, { carry: null, events: agentEvents() }]]),
     transcripts: { agents: { [AGENT]: { name: 'code-auditor', mtimeMs: T0, over: false } }, refused: 0, unread: 0 },
-    asks: { ...asks, spool: 'written', unwritten: 0 },
+    asks: { ...asks, spool: 'written' as const, unwritten: 0 },
   };
   const facts = foldAll(NO_FACTS, heldEvents(held));
   assert.deepEqual([...facts.instances.keys()], [AGENT]);
@@ -270,16 +339,16 @@ test('D319: a caught-up agent\'s ask is folded with its transcript\'s events; an
 test('the view line says what the asks could not record: a refused or full spool, asks past the cap', async () => {
   const { heldNotices } = await import('../src/pane_r3.js');
   const base = { roster: { ids: [], faults: 0 }, logs: new Map(), transcripts: { agents: {}, refused: 0, unread: 0 } };
-  const said = (asks: Asks & { spool: string; unwritten: number }) => heldNotices({ ...base, asks }).map((n) => n.text);
+  const said = (asks: NonNullable<Held['asks']>) => heldNotices({ ...base, asks }).map((n) => n.text);
   assert.deepEqual(said({ ...NO_ASKS, spool: 'written', unwritten: 0 }), []);
-  assert.deepEqual(said({ ...NO_ASKS, spool: 'refused', unwritten: 0 }), ['spool-r3 refused']);
-  assert.deepEqual(said({ ...NO_ASKS, spool: 'over', unwritten: 0 }), ['spool-r3 full']);
+  assert.deepEqual(said({ ...NO_ASKS, spool: 'refused', unwritten: 0 }), ['agent-pane in a shell may miss these prompts: spool-r3 refused']);
+  assert.deepEqual(said({ ...NO_ASKS, spool: 'over', unwritten: 0 }), ['agent-pane in a shell may miss these prompts: spool-r3 full']);
   assert.deepEqual(said({ ...NO_ASKS, dropped: 2, spool: 'written', unwritten: 1 }), ['3 asks not recorded']);
   assert.deepEqual(said({ ...NO_ASKS, spool: 'no-data', unwritten: 0 }), ['prompts show here only, until agent-pane runs in a shell']);
   // With the plugin alone that is no fault, so no warning mark (run #65); a write that failed is one.
   const kinds = (spool: string) => heldNotices({ ...base, asks: { ...NO_ASKS, spool, unwritten: 0 } as never }).map((n) => n.kind);
   assert.deepEqual([kinds('no-data'), kinds('failed')], [['hooks'], ['drift']]);
-  assert.deepEqual(said({ ...NO_ASKS, spool: 'failed', unwritten: 0 }), ['spool-r3 not written: the write failed']);
+  assert.deepEqual(said({ ...NO_ASKS, spool: 'failed', unwritten: 0 }), ['agent-pane in a shell may miss these prompts: the write failed']);
   // A lost ask is said apart, first, and never as `not recorded` (run #48, P4).
   assert.deepEqual(said({ ...NO_ASKS, spool: 'written', unwritten: 0, lost: 1 } as never), ['1 ask lost']);
   assert.deepEqual(heldNotices({ ...base, asks: null }).map((n) => n.text), ['asks could not be read']);

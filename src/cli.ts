@@ -82,6 +82,7 @@ const INIT_REFUSED = {
   left_partial: 'the theme could not be written, and the partial file it made could not be removed: delete it from ~/.uluops/panes before running init again',
 } as const;
 
+/** `init <name>`: writes a starter theme to `~/.uluops/panes`, never over one that is there. */
 async function init(args: readonly string[]): Promise<number> {
   const [what, name] = args;
   if (args.length !== 2 || what !== 'theme' || name === undefined) {
@@ -123,6 +124,7 @@ async function checked(command: 'validate' | 'preview', args: readonly string[])
   return checkTheme(args[0] as string, { user: panesRoot(homedir()), shipped: realpathOrSelf(SHIPPED_THEMES), uid: process.getuid?.() });
 }
 
+/** `validate <file>`: prints what the theme loader makes of the file; 2 when it would not load. */
 async function validate(args: readonly string[]): Promise<number> {
   const report = await checked('validate', args);
   if (report === undefined) return 2;
@@ -130,6 +132,7 @@ async function validate(args: readonly string[]): Promise<number> {
   return report.loads ? 0 : 2;
 }
 
+/** `preview <file>`: draws a sample frame in the theme, or says why it won't. */
 async function preview(args: readonly string[]): Promise<number> {
   const report = await checked('preview', args);
   if (report === undefined) return 2;
@@ -146,6 +149,7 @@ async function preview(args: readonly string[]): Promise<number> {
   return 0;
 }
 
+/** `hooks install` and `hooks uninstall`. */
 async function hooksCommand(args: readonly string[]): Promise<number> {
   try {
     return await hooksRun(args);
@@ -211,13 +215,9 @@ async function hooksRun(args: readonly string[]): Promise<number> {
   return 0;
 }
 
+/** `follow`: the live view of one session. Help is answered before this, in `main`. */
 async function follow(args: readonly string[]): Promise<number> {
-  const { asksHelp, flags } = await import('./command.js');
-  // Help anywhere among follow's flags, as the dashboard's (review run #77).
-  if (asksHelp(args)) {
-    process.stdout.write(USAGE);
-    return 0;
-  }
+  const { flags } = await import('./command.js');
   const given = flags(args, ['--session', '--label'], ['--plain', '--no-mouse']);
   if (given === undefined) {
     process.stderr.write("agent-pane: follow takes --session <id>, --label <name>, --plain and --no-mouse, each at most once; a value can't start with --\n");
