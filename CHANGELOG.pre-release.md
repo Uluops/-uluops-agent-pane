@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The session's pane records an agent of any length** (ship run #80).
+  - An agent's record was one value in the engine's state, written whole at every event. Past the engine's 4 MiB, some
+    3,000 to 4,000 tool calls, nothing more was recorded: the agent read as running for good, its later spend lost.
+    Older events now go to pages of 200. In the plugin test runtime 1,200 calls take 3.6 s, where they took 67 s.
+  - A transcript under 4 MiB can hold more than 4 MiB of events. One that did ended every catch-up pass, so no older
+    agent was read. It is drawn as a transcript too large to read is, and the pass goes on.
 - **Sessions a list leaves out are said; one session is one row** (ship run #79).
   - A project folder that is a link to a folder elsewhere was skipped in silence, under `nothing waiting` or `no Claude
     Code sessions yet`. `sessions` names it, as it names a folder it can't read, and the dashboard counts both kinds.

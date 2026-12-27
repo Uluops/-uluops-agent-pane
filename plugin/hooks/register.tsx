@@ -31,7 +31,7 @@
 import { atom, memberOf, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AgentLog, Caught, HeldAsks, PaneUi, PaneView, ReportBody, Roster, Transcripts, ReadAt } from '../types'
+import type { AgentLog, AgentPage, Caught, HeldAsks, PaneUi, PaneView, ReportBody, Roster, Transcripts, ReadAt } from '../types'
 import { catchUpSession, type Keeper } from './catch_up.js'
 import { adapt, early, spawnedOver, tooEarly, type AdapterCarry, type EngineEvent, type EngineUsage } from './core/adapter_a.js'
 import { allSettled, askKey, hasOpen, settled, withAsk, type Settle } from './core/asks.js'
@@ -71,7 +71,9 @@ function usageOf(usage: unknown): EngineUsage | null {
 /** The agents Adapter A has seen spawn, and the faults counted. */
 const roster = atom({ plugin: 'agent-pane', key: 'roster' } as const, { ids: [], faults: 0 }, { shape: 'roster-1' })
 /** One member per agent, keyed by its id (`memberOf` keys a family by `requestId`; here, the agent's). */
-const agentLog = atom({ plugin: 'agent-pane', key: 'agent' } as const, { carry: null, events: [] }, { shape: 'agent-log-3' })
+const agentLog = atom({ plugin: 'agent-pane', key: 'agent' } as const, { carry: null, events: [] }, { shape: 'agent-log-4' })
+/** An agent's older events, `PAGE_EVENTS` to a member, keyed `<agent>/<page>` (ship run #80). */
+const agentPage = atom({ plugin: 'agent-pane', key: 'page' } as const, { events: [] }, { shape: 'agent-page-1' })
 /** The agents caught up from transcripts (R3-3), the folder they were read from, and refusals. */
 const transcripts = atom({ plugin: 'agent-pane', key: 'transcripts' } as const, { agents: {}, folder: null, refused: 0, unread: 0 }, { shape: 'transcripts-4' })
 /** One member per agent: its report body (R3-5), read only for the open pane. */
@@ -86,6 +88,10 @@ function dropped<V>(agents: Record<string, V>, id: string): Record<string, V> {
   const { [id]: _gone, ...rest } = agents
   return rest
 }
+
+/** Events in a page. The engine refuses a value over 4 MiB, and an agent's record was one value, written whole at every
+ *  event: past some 3,000 calls nothing more of it was recorded, its end included (ship run #80). */
+const PAGE_EVENTS = 200
 
 /** How many times a refused state call is made in all. */
 const TRIES = 8
@@ -170,6 +176,31 @@ async function fault($: EngineInterface): Promise<void> {
 }
 
 /**
+ * Moves the oldest `PAGE_EVENTS` events of an agent to a page of their own. Events are only added at the end, so while
+ * the log says `pages` that page can hold nothing else: two hooks doing this at once write the same page, and the log
+ * lets go of its events once. Refused, nothing is lost: they stay in the log, and the next event tries again.
+ */
+async function turnPage($: EngineInterface, id: string, { events, pages = 0 }: AgentLog): Promise<void> {
+  try {
+    const page: AgentPage = { events: events.slice(0, PAGE_EVENTS) }
+    await again($, () => update($, memberOf(agentPage, { requestId: `${id}/${pages}` }), (): AgentPage => page))
+    await again($, () => update($, memberOf(agentLog, { requestId: id }), (log: AgentLog): AgentLog =>
+      (log.pages ?? 0) === pages && log.events.length >= PAGE_EVENTS ? { ...log, events: log.events.slice(PAGE_EVENTS), pages: pages + 1 } : log))
+  } catch {
+    return
+  }
+}
+
+/** An agent's log with its pages put back before it. The log is read first: a page it counts is already written. */
+async function wholeLog($: EngineInterface, id: string): Promise<AgentLog> {
+  const log = await read($, memberOf(agentLog, { requestId: id }))
+  if (log.pages === undefined) return log
+  const older = await Promise.all(Array.from({ length: log.pages }, (_, n) => read($, memberOf(agentPage, { requestId: `${id}/${n}` }))))
+  if (older.some(page => page.events.length === 0)) throw new Error('a page is missing') // Said as unread, never drawn short.
+  return { ...log, events: [...older.flatMap(page => page.events), ...log.events] }
+}
+
+/**
  * Takes one engine event. An agent's carry and events are one value, written together, so a reload never keeps one
  * without the other (a step counted in the carry and lost from the events would be spend the turn's end then holds
  * back). It is Adapter A's from the write that gives it a carry, and that comes first: refused, nothing is held and
@@ -191,6 +222,7 @@ async function take($: EngineInterface, id: string, make: () => Promise<EngineEv
     const cwd = held.carry === null && event.kind !== 'spawn' ? await $.session.cwd() : ''
     const beside = after === undefined ? [] : await after(event.t)
     let mine = true
+    let full: AgentLog | null = null
     await again($, () => update($, memberOf(agentLog, { requestId: id }), (current: AgentLog): AgentLog => {
       mine = current.carry !== null || !tooEarly(current.early)
       if (!mine) return current
@@ -206,9 +238,13 @@ async function take($: EngineInterface, id: string, make: () => Promise<EngineEv
       }
       const carry: AdapterCarry = { agents: current.carry === null ? {} : { [id]: current.carry } }
       const made = adapt(carry, event, session)
-      return { carry: made.carry.agents[id] ?? current.carry, events: [...current.events, ...made.events, ...beside] }
+      const events = [...current.events, ...made.events, ...beside]
+      const next: AgentLog = { ...(current.pages === undefined ? {} : { pages: current.pages }), carry: made.carry.agents[id] ?? current.carry, events }
+      full = events.length >= PAGE_EVENTS ? next : null
+      return next
     }))
     if (!mine) return
+    if (full !== null) await turnPage($, id, full)
     if (id === SESSION || (await again($, () => read($, roster))).ids.includes(id)) return
     await again($, () => update($, roster, r => (r.ids.includes(id) ? r : { ...r, ids: [...r.ids, id] })))
     await again($, () => update($, transcripts, (t: Transcripts) => (Object.hasOwn(t.agents, id) ? { ...t, agents: dropped(t.agents, id) } : t)))
@@ -302,7 +338,7 @@ async function heldOf($: EngineInterface, open: string | null | undefined): Prom
   await Promise.all(
     ids.map(async id => {
       try {
-        logs.set(id, await read($, memberOf(agentLog, { requestId: id })))
+        logs.set(id, await wholeLog($, id))
       } catch {
         unread.push(id)
       }

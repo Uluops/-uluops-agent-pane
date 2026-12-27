@@ -37,8 +37,12 @@ export type ReadAt = { readonly size: number; readonly mtimeMs: number; readonly
  *  `session_ended` and no carry. An agent caught up from its transcript (R3-3) has no carry either, and its
  *  events are `catchUp`'s. Folding a member's events gives its facts. `early`: not drawn, and only until the spawn is
  *  answered (`agent-log-2`, ship run #75). `read`: the file its caught-up events came from, so an older read never
- *  replaces a newer one (`agent-log-3`, ship run #77). */
-export type AgentLog = { carry: AgentCarry | null; events: PaneEvent[]; early?: Early; read?: ReadAt }
+ *  replaces a newer one (`agent-log-3`, ship run #77). `pages`: how many full pages of Adapter A's events were moved out,
+ *  all older than `events` (`agent-log-4`, ship run #80). */
+export type AgentLog = { carry: AgentCarry | null; events: PaneEvent[]; early?: Early; read?: ReadAt; pages?: number }
+
+/** One page of an agent's older events, keyed `<agent>/<page>`: written once, before the log lets go of them. */
+export type AgentPage = { events: PaneEvent[] }
 
 /** The agents Adapter A has seen spawn, in spawn order, and how many engine events it failed to take. */
 export type Roster = { ids: string[]; faults: number }
@@ -100,6 +104,7 @@ declare module 'claude-code' {
     'agent-pane': {
       roster: Shaped<Roster>
       agent: StateFamily<Shaped<AgentLog>>
+      page: StateFamily<Shaped<AgentPage>>
       transcripts: Shaped<Transcripts>
       view: Shaped<PaneView>
       report: StateFamily<Shaped<ReportBody>>

@@ -6,7 +6,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test, type Engine } from 'claude-code/testing'
 
-import type { AgentLog, Roster } from '../types'
+import type { AgentLog, AgentPage, Roster } from '../types'
 import { foldAll, NO_FACTS } from '../hooks/core/fold.js'
 
 const T0 = 1_800_000_000_000
@@ -19,10 +19,11 @@ type Written = Map<string, unknown>
  * The engine beneath the plugin: a spawn answers with `agentId`, a step streams one piece and reports usage.
  * The test's `$` has no `state` noun, so what the plugin keeps is read as it is written.
  */
-function engine(on: On, agentId: string, hold?: () => Promise<void>, result: Record<string, unknown> | null = {}): Written {
+function engine(on: On, agentId: string, hold?: () => Promise<void>, result: Record<string, unknown> | null = {}, refuse: (key: string, value: unknown) => boolean = () => false): Written {
   const written: Written = new Map()
   on('state.set', async (_, e, next) => {
     if (hold !== undefined && e.key === 'agent') await hold()
+    if (refuse(e.key, (e.value as { value: unknown }).value)) return { deny: 'state refused' }
     written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
     return next(e)
   })
@@ -228,5 +229,43 @@ test('ship run #79: a turn whose chain fails still ends its agent, and the failu
   expect(await end.then(() => 'went on', () => 'refused')).toBe('refused')
   const agent = foldAll(NO_FACTS, log(w, 'a1')?.events ?? []).instances.get('a1')
   expect([log(w, 'a1')?.events.at(-1)?.type, agent?.tokens.output]).toEqual(['agent_done', 40])
+  expect(roster(w)?.faults).toBe(0)
+})
+
+/** A long run: `calls` reads of long paths, ten at once, under an engine that refuses the writes `refuse` picks. */
+async function longRun($: Engine, on: On, calls: number, refuse: (key: string, value: unknown) => boolean) {
+  on('clock.now', () => ({ value: T0 })) // Not the mock clock: a retry's wait would never end.
+  const w = engine(on, 'a1', undefined, {}, refuse)
+  await spawn($)
+  for (let i = 0; i < calls; i += 10) {
+    await Promise.all(Array.from({ length: 10 }, (_, k) => $.tool.call({ tool: 'Read', file_path: `/repo/${i + k}/${'d'.repeat(1000)}`, agentId: 'a1', tool_use_id: `c${i + k}` } as unknown as Parameters<Engine['tool']['call']>[0])))
+  }
+  await $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId: 'T1', agentId: 'a1', reason: 'answer', usage: USAGE })
+  return w
+}
+
+test('ship run #80: a long agent is recorded to its end, no value growing with it, and nothing kept twice', { timeoutMs: 60_000 }, async ($, on) => {
+  // Its record was one value: past the engine's 4 MiB nothing more was recorded, its end included.
+  const w = await longRun($, on, 400, (_, value) => JSON.stringify(value).length > 400_000)
+  const pages = [...w.keys()].filter(key => key.startsWith('page:a1/'))
+  const events = [...pages.flatMap((_, n) => (w.get(`page:a1/${n}`) as AgentPage).events), ...(log(w, 'a1')?.events ?? [])]
+  expect(roster(w)?.faults).toBe(0)
+  expect([log(w, 'a1')?.pages, pages.length]).toEqual([6, 6])
+  expect(events.length).toBe(1 + 400 * 3 + 3) // its spawn; each call's start, file and end; its spend, end and report
+  expect(new Set(events.map(e => e.event_id)).size).toBe(events.length)
+  expect([events[0]?.type, events.at(-2)?.type, events.at(-1)?.type]).toEqual(['agent_spawned', 'agent_done', 'report_ready'])
+})
+
+test('ship run #80: pages that cannot be written lose nothing: later events move them, several at once', { timeoutMs: 60_000 }, async ($, on) => {
+  // Refused until four pages' worth waits, then ten calls at a time move it: two that move one page must let go of its
+  // events once, with another page's worth behind them.
+  let open = false
+  const w = await longRun($, on, 320, (key, value) => {
+    open ||= key === 'agent' && (value as AgentLog).events.length >= 800
+    return key === 'page' && !open
+  })
+  const pages = Array.from({ length: log(w, 'a1')?.pages ?? 0 }, (_, n) => (w.get(`page:a1/${n}`) as AgentPage).events)
+  expect(pages.length).toBeGreaterThan(1)
+  expect(new Set([...pages.flat(), ...(log(w, 'a1')?.events ?? [])].map(e => e.event_id)).size).toBe(1 + 320 * 3 + 3)
   expect(roster(w)?.faults).toBe(0)
 })

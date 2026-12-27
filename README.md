@@ -1099,9 +1099,9 @@ skipped, how many tool blocks were lost, and what a changed format hides; that a
 agent's name and task, `⏸`, `⚠` and `~` are drawn as `�`, so only the state cell carries them (D320). The
 main thread is not an agent here. A hook that fails to record an event counts it and lets the spawn, tool
 call or turn go on. It does wait for each write to be answered, so an engine slow to answer holds the call up;
-no live session has been seen to do that. Each write holds the agent's whole record, so it grows with the agent's
-length: in Claude Code's plugin test runtime, an agent's first 100 tool calls took 0.6 s of writing in all, 400 took
-8 s and 1,200 took 67 s. The cost in a live session has not been measured. The plugin was last run live on Claude Code 2.1.316; on later versions only its tests have run.
+no live session has been seen to do that. A write holds an agent's latest events, 200 at
+most, and older ones are kept in pages, so its cost does not grow with the agent's length: about 3 ms a tool call in
+Claude Code's plugin test runtime, from the first call to the 4,000th. The cost in a live session has not been measured. The plugin was last run live on Claude Code 2.1.316; on later versions only its tests have run.
 
 A pane gets no raw keys, so its keys differ from the terminal's (D321). Give the pane the keyboard
 (click it, or ctrl+x tab), then:
@@ -1122,7 +1122,7 @@ read with no stop, once it stalls): an agent the engine reported takes its repor
 text, one read from its transcript from the transcript itself, both cleaned and cut at 1 MiB as the
 terminal cuts them, with the verdict and findings the terminal reads from the same text. The engine gives
 only the result text, so a live agent's report is labelled `final text` even when the agent handed back.
-An agent whose transcript is over 4 MiB says `report unavailable: transcript over 4 MiB: agent-pane in a
+An agent whose transcript, or what is read from it, is over 4 MiB says `report unavailable: transcript over 4 MiB: agent-pane in a
 shell reads it`.
 
 `⏸` needs no install here: the plugin's own `PermissionRequest` hook records each prompt you are asked,

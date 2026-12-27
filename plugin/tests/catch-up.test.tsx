@@ -8,7 +8,7 @@
 import type { On } from 'claude-code'
 import { expect, test, type Engine } from 'claude-code/testing'
 
-import type { AgentLog, ReportBody, Roster, Transcripts } from '../types'
+import type { AgentLog, AgentPage, ReportBody, Roster, Transcripts } from '../types'
 import { cells } from '../hooks/core/agent-pane-theme/width.js'
 import { foldAll, NO_FACTS } from '../hooks/core/fold.js'
 
@@ -148,7 +148,13 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
     logs,
     roster: () => written.get('roster:') as Roster | undefined,
     caught: () => written.get('transcripts:') as Transcripts | undefined,
-    log: (id: string) => written.get(`agent:${id}`) as AgentLog | undefined,
+    /** Its pages put back before it. */
+    log: (id: string): AgentLog | undefined => {
+      const log = written.get(`agent:${id}`) as AgentLog | undefined
+      if (log === undefined) return undefined
+      const older = Array.from({ length: log.pages ?? 0 }, (_, n) => (written.get(`page:${id}/${n}`) as AgentPage).events)
+      return { ...log, events: [...older.flat(), ...log.events] }
+    },
     body: (id: string) => written.get(`report:${id}`) as ReportBody | undefined,
   }
 }
@@ -871,6 +877,9 @@ test('ship run #73: a burst of parallel calls by one agent loses none', { timeou
   await Promise.all(Array.from({ length: 70 }, (_, n) => $.tool.call({ tool: 'Read', file_path: `/repo/${n}`, agentId: 'aaaaaaaa01', tool_use_id: `c${n}` } as unknown as Parameters<Engine['tool']['call']>[0])))
   const phases = (w.log('aaaaaaaa01')?.events ?? []).filter(e => e.type === 'tool_call').map(e => (e.data as Record<string, unknown>)['phase'])
   expect([phases.filter(p => p === 'start').length, phases.filter(p => p === 'end').length, w.roster()?.faults]).toEqual([70, 70, 0])
+  // More events than a page holds: the pane draws them all (ship run #80).
+  expect(w.log('aaaaaaaa01')?.pages).toBe(1)
+  expect(says(await paneText($), '70 tools')).toBe(true)
 })
 
 test('ship run #73: when not even the count can be kept, it is said by the prompt', async ($, on) => {
@@ -955,3 +964,29 @@ test('ship run #79: a store that is not there yet is no fault', async ($, on) =>
   await open($)
   expect(w.roster()?.faults ?? 0).toBe(0)
 })
+
+test('ship run #80: a transcript whose events are too many to hold is drawn as one too large to read, and older ones are read', { timeoutMs: 60_000 }, async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-bbbbbbbb02.jsonl`] = { kind: 'file', text: manyCalls(), mtimeMs: 50 }
+  disk[`${FOLDER}/agent-cccccccc03.jsonl`] = { kind: 'file', text: transcript(7), mtimeMs: 10 }
+  const w = engine(on, disk)
+  await open($)
+  expect(Object.entries(w.caught()?.agents ?? {}).map(([id, c]) => [id, c.over]).sort()).toEqual([['bbbbbbbb02', true], ['cccccccc03', false]])
+  expect([w.caught()?.unread, w.roster()?.faults ?? 0]).toEqual([0, 0])
+  expect(says(await paneText($), 'over 4 MiB')).toBe(true)
+})
+
+/** Short calls to just under the read cap: their events come to more text than the file. */
+function manyCalls(): string {
+  const at = { timestamp: '2026-11-08T17:27:16.000Z', version: '2.1.316' }
+  const lines = [JSON.stringify({ type: 'user', uuid: 'u', ...at, message: { content: 'go' } })]
+  for (let i = 1, size = 0; size < 4 * 1024 * 1024 - 3000; i += 1) {
+    const usage = { input_tokens: 1, cache_creation_input_tokens: 1, cache_read_input_tokens: 1, output_tokens: 1 }
+    lines.push(
+      JSON.stringify({ type: 'assistant', uuid: `a${i}`, ...at, message: { id: `msg_${i}`, usage, content: [{ type: 'tool_use', id: `toolu_${i}`, name: 'Read', input: { file_path: `/repo/f${i}` } }] } }),
+      JSON.stringify({ type: 'user', uuid: `r${i}`, ...at, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_${i}` }] } }),
+    )
+    size += (lines.at(-1)?.length ?? 0) + (lines.at(-2)?.length ?? 0) + 2
+  }
+  return `${lines.join('\n')}\n`
+}

@@ -42,6 +42,8 @@ const SLUG = /^[A-Za-z0-9_-]+$/
 export const PASS_FILES = 64
 /** The most transcript bytes one pass reads, eight files at the cap. */
 export const PASS_BYTES = 32 * 1024 * 1024
+/** The most characters of events held for one agent: the engine refuses a value over 4 MiB of JSON text. */
+export const HELD_CAP = 4_000_000
 /** A meta.json is a few hundred bytes; the follower refuses one over its line cap, so does this. */
 const META_CAP = 4 * 1024 * 1024
 
@@ -232,7 +234,15 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
       const result = catchUp({ session, agent: entry.id, text: got.text, ...(meta === undefined ? {} : { meta }), ...(metaMtimeMs === undefined ? {} : { metaMtimeMs }) })
       // A stopped agent's report, as the follower makes it from the same bytes (R3-5).
       const report = result.done && result.body !== null && result.bodyText !== null ? await reportReady(session, entry.id, result.body.source, result.bodyText, result.reportAt) : []
-      await keeper.keep(entry.id, [...result.events, ...report], result.body, at)
+      const events = [...result.events, ...report]
+      // Many short calls can come to more than the file they are read from. Too many to hold, the agent is drawn as a
+      // transcript too large to read is, and the older ones are still read (ship run #80: the refusal ended every pass).
+      if (JSON.stringify(events).length > HELD_CAP) {
+        await keeper.keep(entry.id, [], null, at)
+        caught[entry.id] = { name: result.name, ...at, over: true, skipped: 0, lost: 0, stopped: {} }
+        continue
+      }
+      await keeper.keep(entry.id, events, result.body, at)
       const lost = Object.values(result.lostBlocks).reduce((sum, n) => sum + n, 0)
       caught[entry.id] = { name: result.name, ...at, over: false, skipped: result.skipped, lost, stopped: result.stopped }
     }
