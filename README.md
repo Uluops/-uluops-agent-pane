@@ -642,7 +642,7 @@ appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's nam
 name, the agent type, `SessionEnd`'s reason, and the time. Nothing you type is recorded, and no tool input and no path. `hooks install`
 leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), though it
 writes the whole file again with two-space indents, so a file laid out another way shows as changed; an edit
-another program saves in the instant before that write can be lost. It writes
+another program saves in the instant before `install`, `uninstall` or `h` replaces the file can be lost. It writes
 through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
 account or API key is needed. A session
 already running when you install gets the hooks on its next prompt, with no restart, and one running when
