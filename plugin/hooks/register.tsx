@@ -15,8 +15,7 @@
 // R3-3: an agent whose spawn was not seen (it started before the load or a reload) is caught up from its
 // transcript (`catch_up.ts`, D316), when the pane is opened and again at that agent's `turn.complete`. Not at
 // `session.start`: the session's start waits for that hook, and a pass reads files (run #47). One source per
-// agent: Adapter A's events for such an agent are dropped here, and an agent caught up and then seen spawning
-// is Adapter A's from that spawn.
+// agent, the first to hold it: Adapter A's events for an agent caught up are dropped here, its spawn included.
 //
 // What waits on the pane (run #47): `HookBudget` stops a hook's clock while its `$` calls are in flight, so
 // nothing here bounds a slow state write. A tool call's start is recorded beside the call, not before it; a
@@ -175,9 +174,10 @@ async function take($: EngineInterface, id: string, make: () => Promise<EngineEv
     const held = await again($, () => read($, memberOf(agentLog, { requestId: id })))
     const event = await make()
     // One source per agent (D316). One not seen spawning is its transcript's (R3-3), or its spawn is not answered yet:
-    // its first events are held apart until then, `EARLY_CAP` at most. One already read from its transcript is that's.
+    // its first events are held apart until then, `EARLY_CAP` at most. The first source
+    // to hold an agent keeps it: a spawn answered after its transcript was read wiped what that had shown (ship run #76).
     if (held.carry === null && tooEarly(held.early)) return
-    if (held.carry === null && event.kind !== 'spawn' && id !== SESSION && Object.hasOwn((await again($, () => read($, transcripts))).agents, id)) return
+    if (held.carry === null && id !== SESSION && Object.hasOwn((await again($, () => read($, transcripts))).agents, id)) return
     const session = await $.session.id()
     const cwd = held.carry === null && event.kind !== 'spawn' ? await $.session.cwd() : ''
     const beside = after === undefined ? [] : await after(event.t)
@@ -186,8 +186,8 @@ async function take($: EngineInterface, id: string, make: () => Promise<EngineEv
       mine = current.carry !== null || !tooEarly(current.early)
       if (!mine) return current
       if (current.carry === null && event.kind === 'spawn') {
-        // A spawn starts the agent's events over: anything else held was caught up from the transcript (R3-3), and two
-        // sources for one agent would count its tokens twice (D316). What was heard before its answer follows it.
+        // Events held here are a catch-up pass's that has not listed the agent yet: with two sources its tokens would
+        // count twice (D316), so they go, and `done` leaves it out. What was heard before the answer follows the spawn.
         return spawnedOver(current.early, event, session)
       }
       if (current.carry === null && event.kind !== 'spawn' && event.kind !== 'session_end') {

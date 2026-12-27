@@ -1068,7 +1068,7 @@ test('hooks install refuses a group-writable node with a chmod route covering it
   chmodSync(w.node, 0o775);
   assert.deepEqual(install(), {
     ok: false,
-    text: 'not installed: node, or a folder it is in, can be written by its group or by others (usual under umask 002); if you installed it that way, run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", and the same for a folder above those, then install the hooks again',
+    text: `not installed: node, or a folder it is in, can be written by its group or by others (usual under umask 002); if you installed it that way, run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", or on the path refused if it is above those, then install the hooks again (refused: ${realpathSync(w.node)})`,
   });
   assert.equal(existsSync(w.settings), false);
   // Control: the same stand-in without the group's write bit installs, so the bit is what refused it.

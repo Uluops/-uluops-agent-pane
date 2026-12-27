@@ -131,7 +131,8 @@ export function catchUp(input) {
         name: nameOf(input.meta),
         skipped,
         lostBlocks: lost,
-        stopped: Object.fromEntries(gate.stopped),
+        // `lost` too, as `Ingest.health` counts it: lines that are read as nothing stop no source by themselves (ship run #76).
+        stopped: { ...(gate.lost === undefined ? {} : { lines: gate.lost }), ...Object.fromEntries(gate.stopped) },
         unfinished,
     };
 }

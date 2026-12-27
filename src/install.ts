@@ -74,7 +74,7 @@ export interface Target {
 
 export type Provenance =
   | { readonly ok: true; readonly target: Target }
-  | { readonly ok: false; readonly refusal: ProvenanceRefusal; readonly member?: OwnerMember };
+  | { readonly ok: false; readonly refusal: ProvenanceRefusal; readonly member?: OwnerMember; /** The path refused, for an owner refusal. */ readonly at?: string };
 
 function real(path: string): string | undefined {
   try {
@@ -213,7 +213,7 @@ export const ownerGuard: SignGuard = (fd, member) => {
  * stat'd is left to signing, which reads each one again and refuses it (`hooks not changed`, exit 2);
  * past `PACKAGE_ENTRY_CAP` entries, so is `dist`.
  */
-function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly refusal: OwnerRefusal; readonly member: OwnerMember } | undefined {
+function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly refusal: OwnerRefusal; readonly member: OwnerMember; readonly at: string } | undefined {
   const theme = join(pkg, THEME_DIR);
   // D338: the folders on the theme package's path too, so no other user can swap a folder for one of theirs.
   const folders = [pkg, join(pkg, 'node_modules'), join(pkg, 'node_modules', '@uluops'), theme];
@@ -227,7 +227,7 @@ function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly ref
       // AUDIT-OK(no_empty_catch): signing reads `dist` again (`pinOf`) and refuses what it can't.
     }
   }
-  const found: { readonly refusal: OwnerRefusal; readonly member: OwnerMember }[] = [];
+  const found: { readonly refusal: OwnerRefusal; readonly member: OwnerMember; readonly at: string }[] = [];
   const above = new Set<string>();
   for (let dir = dirname(node); !above.has(dir); dir = dirname(dir)) above.add(dir);
   for (const [path, member] of [...paths, ...[...above].map((dir): [string, OwnerMember] => [dir, 'node'])]) {
@@ -237,7 +237,7 @@ function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly ref
     } catch {
       continue; // Left to signing, as above.
     }
-    if (refusal !== undefined) found.push({ refusal, member });
+    if (refusal !== undefined) found.push({ refusal, member, at: path });
   }
   return found.find((f) => f.refusal === 'foreign_owner') ?? found[0];
 }
@@ -284,7 +284,7 @@ export function provenance(execPath: string, packageDir: string, cwd: string | u
   }
   if (!SAFE_PATH.test(node) || !SAFE_PATH.test(script)) return refuse('unsafe_path');
   const owner = ownedSafely(node, pkg, stat);
-  if (owner !== undefined) return { ok: false, refusal: owner.refusal, member: owner.member };
+  if (owner !== undefined) return { ok: false, ...owner };
   return { ok: true, target: { node, script, packageDir: pkg } };
 }
 

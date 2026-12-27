@@ -348,18 +348,47 @@ test('an agent Adapter A saw spawn is never read from its file: counted once', a
   expect(says(await paneText($), '· 1 running · 0 finished')).toBe(true)
 })
 
-test("an agent caught up and then seen spawning is Adapter A's from the spawn: its transcript events are dropped", async ($, on) => {
+test('ship run #76: an agent read from its transcript while its spawn was unanswered stays its transcript\'s', async ($, on) => {
   const disk = baseDisk()
-  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(146) }
+  const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  disk[path] = { kind: 'file', text: transcript(146), mtimeMs: 10 }
   const w = engine(on, disk)
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'aaaaaaaa01' }) // Heard before the answer.
   await open($)
-  expect((w.log('aaaaaaaa01')?.events ?? []).some(e => e.type === 'token_delta')).toBe(true)
 
   await $.agent.spawn(SPAWN)
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'aaaaaaaa01' })
 
-  expect((w.log('aaaaaaaa01')?.events ?? []).map(e => e.type)).toEqual(['agent_spawned'])
-  expect(w.caught()?.agents['aaaaaaaa01']).toBe(undefined)
+  // Its history stands, and is counted once.
+  expect([facts(w, 'aaaaaaaa01')?.tokens.output, facts(w, 'aaaaaaaa01')?.tools.count]).toEqual([146, 1])
+  expect(w.caught()?.agents['aaaaaaaa01']?.over).toBe(false)
+  expect(w.roster()).toBe(undefined)
   expect(says(await paneText($), '· 1 running · 0 finished')).toBe(true)
+
+  disk[path] = { kind: 'file', text: transcript(500), mtimeMs: 20 }
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'T1', agentId: 'aaaaaaaa01', reason: 'answer' })
+  expect(facts(w, 'aaaaaaaa01')?.tokens.output).toBe(500)
+})
+
+test('ship run #76: a transcript whose user lines were renamed says it can\'t be read', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(146).replaceAll('"type":"user"', '"type":"user_v2"') }
+  const w = engine(on, disk)
+
+  await open($)
+
+  expect(w.caught()?.agents['aaaaaaaa01']?.stopped).toEqual({ lines: 'no user line' })
+  expect(says(await paneText($), "can't read transcript lines")).toBe(true)
+})
+
+test('ship run #76: past 64 events before its spawn, an agent is left to its transcript', async ($, on) => {
+  const w = engine(on, baseDisk())
+  for (let n = 0; n < 32; n += 1) await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'aaaaaaaa01' })
+  expect([w.log('aaaaaaaa01')?.early?.heard, w.log('aaaaaaaa01')?.early?.events.length]).toEqual([64, 64])
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'aaaaaaaa01' })
+  await $.agent.spawn(SPAWN)
+  expect([w.log('aaaaaaaa01')?.carry, w.log('aaaaaaaa01')?.events, w.log('aaaaaaaa01')?.early?.events]).toEqual([null, [], []])
+  expect(w.roster()).toBe(undefined)
 })
 
 test('ship run #75: an agent resumed keeps what its transcript showed, and is read again', async ($, on) => {

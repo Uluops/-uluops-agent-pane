@@ -143,6 +143,13 @@ test('what a line loses is counted: a usage line of another type, a bad block, a
   assert.equal(got.stopped['names'], 'agentType');
 });
 
+test('ship run #76: lines read as nothing stop the transcript, as they do in the terminal', () => {
+  assert.ok(FIXTURE.includes('"type":"user"'), 'the fixture has user lines to rename');
+  const renamed = caught(FIXTURE.replaceAll('"type":"user"', '"type":"user_v2"'));
+  assert.equal(renamed.stopped['lines'], 'no user line');
+  assert.equal(renamed.skipped, 0, 'nothing else tells of it');
+});
+
 test('the name is cleaned and capped before anyone keeps it (run #47)', () => {
   assert.equal(nameOf({ agentType: 'code\u001b[31m-optimizer' })?.includes('\u001b'), false);
   assert.equal(nameOf({ agentType: 'a\n\tb' }), 'a b');

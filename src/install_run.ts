@@ -5,11 +5,13 @@ import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import * as install from './install.js';
 import type { OwnerMember, OwnerRefusal, ProvenanceRefusal } from './install.js';
+import { clean } from './sanitize.js';
 import type { HookOffer } from './tty.js';
 
 const NODE_NOT_STANDARD = 'this node is not in a standard install; use one from nvm, nodejs.org or Homebrew, then install agent-pane with its npm';
 
-/** Fixed text. Paths aren't echoed for a refusal: the one that failed may hold anything. */
+/** Fixed text. Paths aren't echoed for a refusal: the one that failed may hold anything. One is, cleaned: `node`'s or a
+ *  folder's above it, which the text can't name for the person otherwise (`notInstalled`, ship run #76). */
 export const NOT_INSTALLED: Readonly<Record<Exclude<ProvenanceRefusal, OwnerRefusal>, string>> = {
   node_unresolved: NODE_NOT_STANDARD,
   node_layout: NODE_NOT_STANDARD,
@@ -35,15 +37,17 @@ export const OWNER_REFUSED: Readonly<Record<OwnerRefusal, Readonly<Record<OwnerM
     package: 'this package is owned by another user, neither you nor root; install it again with npm install -g, as yourself or as root',
   },
   shared_writable: {
-    node: 'node, or a folder it is in, can be written by its group or by others (usual under umask 002); if you installed it that way, run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", and the same for a folder above those, then install the hooks again',
+    node: 'node, or a folder it is in, can be written by its group or by others (usual under umask 002); if you installed it that way, run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", or on the path refused if it is above those, then install the hooks again',
     package:
       'this package can be written by its group or by others (usual under umask 002); if you installed it that way, run chmod -R go-w "$(npm root -g)/@uluops/agent-pane", then install the hooks again',
   },
 };
 
-export function notInstalled(refused: { readonly refusal: ProvenanceRefusal; readonly member?: OwnerMember }): string {
-  const { refusal } = refused;
-  return refusal === 'foreign_owner' || refusal === 'shared_writable' ? OWNER_REFUSED[refusal][refused.member ?? 'package'] : NOT_INSTALLED[refusal];
+export function notInstalled(refused: { readonly refusal: ProvenanceRefusal; readonly member?: OwnerMember; readonly at?: string }): string {
+  const { refusal, at } = refused;
+  if (refusal !== 'foreign_owner' && refusal !== 'shared_writable') return NOT_INSTALLED[refusal];
+  const text = OWNER_REFUSED[refusal][refused.member ?? 'package'];
+  return refused.member === 'node' && at !== undefined ? `${text} (refused: ${clean(at)})` : text;
 }
 
 /** Fixed text (D150): the entry's pin differs and its version doesn't, so something changed the code without a release. */

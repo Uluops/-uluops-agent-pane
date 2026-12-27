@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The first source to hold an agent keeps it** (ship run #76).
+  - An agent whose transcript was read while its spawn was unanswered lost everything shown when the answer came. It
+    stays its transcript's, and is read again when its turn ends.
+  - The session's pane said nothing when a transcript's lines had changed type, as the terminal does (`can't read
+    transcript lines`).
+  - A refused `hooks install` names the path it refused.
 - **What a view leaves out, it says; an edited hook and a shared folder are caught** (ship run #75).
   - The session's pane threw away how many lines and tool blocks an agent's transcript read had lost, and which sources
     the shape gate had stopped, so it drew short totals as exact. It now says them in the terminal's words and marks the

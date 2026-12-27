@@ -4854,7 +4854,7 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `D295: another user's node or package installs (the owner test removed)`,
-    from: `  if (owner !== undefined) return { ok: false, refusal: owner.refusal, member: owner.member };\n`,
+    from: `  if (owner !== undefined) return { ok: false, ...owner };\n`,
     to: ``,
   },
   {
@@ -8721,4 +8721,6 @@ function count(value: number): string {
   { file: PANE_R3, name: `#75: skipped lines are not said in the session's pane`, from: `...(skipped > 0 ?`, to: `...((false as boolean) ?` },
   { file: PANE_R3, name: `#75: a stopped source is not said in the session's pane`, from: `...stopped.map(`, to: `...stopped.slice(0, 0).map(` },
   { file: PANE_R3, name: `#75: short totals read as exact`, from: `c.skipped + c.lost > 0 || `, to: `` },
+  { file: 'src/catch_up.ts', name: `#76: lines read as nothing are not said`, from: `...(gate.lost === undefined ? {} : { lines: gate.lost }), `, to: `` },
+  { file: 'src/install_run.ts', name: `#76: the path refused is not named`, from: `refused.member === 'node' && at !== undefined ?`, to: `(false as boolean) ?` },
 ];
