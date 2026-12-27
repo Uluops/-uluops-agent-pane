@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A settings save made while `hooks install` writes is kept** (ship run #81). The file was compared before the new one
   was written out, so a save in those few milliseconds was lost. It is compared right before the swap, and a change is
   refused. A save between that check and the swap can still be lost; the README says so.
+- **Two file races are known limits of 0.1.0** (Alex 2026-12-27, ship run #81): the one above, and a hook line written in
+  the instant a sweep removes a spool seven days idle, which the README now says too. Neither can be closed with a
+  rename or an unlink. Printing the settings for a person to paste, never writing them, was the alternative: a clumsier
+  setup for a window this small.
 - **The session's pane records an agent of any length** (ship run #80).
   - An agent's record was one value in the engine's state, written whole at every event. Past the engine's 4 MiB, some
     3,000 to 4,000 tool calls, nothing more was recorded: the agent read as running for good, its later spend lost.

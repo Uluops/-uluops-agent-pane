@@ -665,7 +665,9 @@ by the dashboard once it has listed the sessions, then hourly. A reader first ma
 fresh (`follow` its session, the dashboard every session it lists), so a session open in one view is
 not cleared by another. If something due could not be removed, or a session could not be marked, the view says so once on stderr when
 it quits, `hook records in ~/.uluops/panes/data could not all be kept or cleared (EACCES); what was shown was
-not affected`; a folder holding files that are not the pane's is left alone and is not a failure.
+not affected`; a folder holding files that are not the pane's is left alone and is not a failure. The age is read and
+then the files are removed, so a session idle for seven days that wakes in the instant between can lose the line its
+hook writes then.
 
 A hook that can't record a line it was due (a payload cut short, one naming no event or no valid
 session, a spool write that failed) leaves a marker the view reads: `hook-failed` in that session's
