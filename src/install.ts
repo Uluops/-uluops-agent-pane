@@ -10,7 +10,6 @@
 // carries digests and the follower reports drift (D112). None of this stops a file tool under `auto`,
 // which can write the settings or the install directly (MS-1, MS-8); a deny rule does (MS-11).
 import { createHash } from 'node:crypto';
-import { homedir } from 'node:os';
 import {
   chmodSync,
   closeSync,
@@ -31,7 +30,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
-import { hookFailures, panesRoot, type HookFailures } from './spool.js';
+import { homeFolder, hookFailures, panesRoot, type HookFailures } from './spool.js';
 
 export const EVENTS = ['PermissionRequest', 'SessionEnd'] as const;
 const PACKAGE = join('lib', 'node_modules', '@uluops', 'agent-pane');
@@ -223,9 +222,8 @@ function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly ref
     try {
       const names = readdirSync(dist);
       if (names.length <= PACKAGE_ENTRY_CAP) for (const name of names) if (name.endsWith('.js')) paths.push([join(dist, name), 'package']);
-    } catch {
       // AUDIT-OK(no_empty_catch): signing reads `dist` again (`pinOf`) and refuses what it can't.
-    }
+    } catch {}
   }
   const found: { readonly refusal: OwnerRefusal; readonly member: OwnerMember; readonly at: string }[] = [];
   const above = new Set<string>();
@@ -463,7 +461,7 @@ export function signatureOf(target: Target, guard?: SignGuard, pin: (packageDir:
  * D153: the hook runs in an empty environment. A project's `.claude/settings.json` `env` can set
  * `NODE_OPTIONS=--import=<file>`, and that file ran inside our hook process (measured, PROBE §14 P-Q2);
  * a person's own `NODE_OPTIONS` that prints would reach the model's context. `HOME` passes through
- * because the spool's place depends on it. Not a denylist: `NODE_PATH`, `DYLD_*` and whatever node adds.
+ * because the spool's place depends on it, empty when it is not set (`homeFolder`). Not a denylist: `NODE_PATH`, `DYLD_*` and whatever node adds.
  */
 const ENV = '/usr/bin/env -i HOME="$HOME"';
 
@@ -475,11 +473,12 @@ const ENV = '/usr/bin/env -i HOME="$HOME"';
  * imports `dist/cli.js` as `hook` only when the two are equal and `dist` holds nothing that `steers`; a changed pin is silent here, since the
  * watch reads it as `refused`. Any other failure, a passing read error say, leaves the machine's `hook-failed` marker
  * (ship run #74; until then nothing said the event was lost): the time is the file's own, and nothing is written into
- * it, so a link planted at the name is refused and a second name of another file loses no content. One line, and no
+ * it, so a link planted at the name is refused and a second name of another file loses no content. When even that
+ * can't be left it exits 1, as `hook` does, which a person running it by hand sees (ship run #78). One line, and no
  * single quote, `$` or backtick, so it is literal inside the entry's single quotes (a test asserts it).
  * macOS's `shasum` is Perl, which a project's `PERL5OPT` could reach; node under `env -i` reads nothing.
  */
-export const CHECK = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l,mkdirSync as m,openSync as o,futimesSync as w,constants as k}from"node:fs";import{homedir as e}from"node:os";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)},g=t=>{f(t+"package.json");for(const n of l(d+"/"+t+"dist",{withFileTypes:true}).map(e=>{if(!e.isFile()||e.name.toLowerCase()==="package.json")throw 0;return e.name}).sort())if(n.endsWith(".js"))f(t+"dist/"+n)};g("");g("node_modules/@uluops/agent-pane-theme/");if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{try{const p=e()+"/.uluops/panes",t=Date.now()/1e3;m(p,{recursive:true,mode:448});w(o(p+"/hook-failed",k.O_WRONLY|k.O_CREAT|k.O_NOFOLLOW|k.O_NONBLOCK,384),t,t)}catch{}}`;
+export const CHECK = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l,mkdirSync as m,openSync as o,futimesSync as w,constants as k}from"node:fs";import{homedir as e,userInfo as i}from"node:os";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)},g=t=>{f(t+"package.json");for(const n of l(d+"/"+t+"dist",{withFileTypes:true}).map(e=>{if(!e.isFile()||e.name.toLowerCase()==="package.json")throw 0;return e.name}).sort())if(n.endsWith(".js"))f(t+"dist/"+n)};g("");g("node_modules/@uluops/agent-pane-theme/");if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{try{const a=e(),p=(a[0]==="/"?a:i().homedir)+"/.uluops/panes",t=Date.now()/1e3;m(p,{recursive:true,mode:448});w(o(p+"/hook-failed",k.O_WRONLY|k.O_CREAT|k.O_NOFOLLOW|k.O_NONBLOCK,384),t,t)}catch{process.exitCode=1}}`;
 /** D338 (amended): the `/2` entry's check, kept verbatim so a `/2` entry still parses (`ENTRY_V2`). Never written. */
 export const CHECK_V2 = String.raw`import{createHash}from"node:crypto";import{readFileSync as r,readdirSync as l}from"node:fs";import{pathToFileURL as u}from"node:url";try{const d=process.argv[1],x=process.argv[2],h=createHash("sha256"),f=n=>{const b=r(d+"/"+n);h.update(n+"\0"+b.length+"\0");h.update(b)};f("package.json");for(const n of l(d+"/dist").sort())if(n.endsWith(".js"))f("dist/"+n);if(h.digest("hex")===x){const c=d+"/dist/cli.js";process.argv=[process.argv[0],c,"hook"];await import(u(c).href)}}catch{}`;
 
@@ -880,7 +879,7 @@ function sameSignature(a: Signature, b: Signature): boolean {
  * (`Refused`, read as drift) rather than walked on every poll.
  */
 export function packageKey(packageDir: string, withTheme = true): string | undefined {
-  if (packageDir === sep || packageDir === homedir()) throw new Refused('package_dir');
+  if (packageDir === sep || packageDir === homeFolder()) throw new Refused('package_dir');
   try {
     const parts: string[] = [];
     let seen = 0;

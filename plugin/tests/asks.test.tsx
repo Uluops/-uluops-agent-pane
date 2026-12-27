@@ -238,3 +238,15 @@ for (const [name, act] of [['step', step], ['turn end', complete]] as const) {
     })
   }
 }
+
+test('ship run #78: a call with no id still ends the ask it raised', async ($, on) => {
+  const w = engine(on)
+  await $.agent.spawn(SPAWN)
+  w.at(100)
+  await ask($, AGENT, 'make')
+  expect(blocked(await rows($))).toBe(true)
+  w.at(200)
+  await $.tool.call({ tool: 'Bash', command: 'make', agentId: AGENT, tool_use_id: '' } as Parameters<Engine['tool']['call']>[0])
+  expect(w.asks()?.agents[AGENT]?.map(a => a.cleared)).toEqual([T0 + 200])
+  expect(blocked(await rows($))).toBe(false)
+})

@@ -4,7 +4,8 @@
 // refused (D98: `O_NOFOLLOW` guards the leaf, and each directory is lstat'd before it's used). The
 // panes root itself is resolved once, so a dotfile-managed `~/.uluops/panes` works (D91).
 import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, lutimesSync, mkdirSync, openSync, readdirSync, readSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir, userInfo } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 import { closeQuietly, safeOpen } from './safe_open.js';
 import { realpathOrSelf, SESSION_ID } from './sessions.js';
 
@@ -15,6 +16,19 @@ export const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const SPOOL_FILE = 'spool.jsonl';
 const APPEND = constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+/**
+ * `os.homedir()` returns `HOME` as it stands, so an empty one, which `HOME="$HOME"` makes of one that is not set, put
+ * the spool under the session's own folder, where no view looks (ship run #78). A `HOME` that is no absolute path
+ * gives way to the account's own home. Throws when there is neither. `CHECK` (install.ts) holds the same rule.
+ */
+export function homeFolder(named: () => string = homedir, account: () => string = () => userInfo().homedir): string {
+  const home = named();
+  if (isAbsolute(home)) return home;
+  const own = account();
+  if (!isAbsolute(own)) throw new Error('no home folder');
+  return own;
+}
 
 /** `~/.uluops/panes`, resolved once. Its `data` folder is never followed. */
 export function panesRoot(home: string): string {

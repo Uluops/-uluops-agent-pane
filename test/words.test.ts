@@ -14,7 +14,7 @@ import { paint } from '../src/paint.js';
 import type { PaneView } from '../src/project.js';
 import type { Theme } from '../src/resolve.js';
 import { checkFile, droppedNotices, loadThemes, noticesOf } from '../src/themes.js';
-import { FENCED, validateTheme, type Problem } from '@uluops/agent-pane-theme';
+import { FENCED, validateTheme } from '@uluops/agent-pane-theme';
 import { viewLine } from '../src/view_line.js';
 
 type Doc = Record<string, unknown>;
@@ -44,7 +44,6 @@ const openPane = (theme: Theme, cols: number): string[] => {
   const v: PaneView = { ...SAMPLE, status: { ...SAMPLE.status, error_kind: null, stop: null } };
   return paint(applyLayout(LAYOUT, v, theme, { tier: 'focus' }), { width: cols - 2, span, life: span }, lookOf(theme));
 };
-const fence = (theme: Doc): Problem[] => validateTheme(theme).filter(({ rule }) => rule === 'fence');
 
 test('d8: a status word that spells a state is skipped whole, whatever the fence also says', () => {
   const dir = realpathSync(tempDir('agent-pane-words-'));

@@ -4,8 +4,7 @@
 // the follower reports (`hooks failed to record`); the exit status is 1 only when even the marker could
 // not be left. The installed entry discards the output and ends `exit 0` (`commandOf`, install.ts), so
 // the harness sees 0 whatever happens; the status speaks to a person running the hook by hand.
-import { homedir } from 'node:os';
-import { appendSpool, HOOK_EVENTS, markHookFailed, panesRoot, spoolRecord } from './spool.js';
+import { appendSpool, homeFolder, HOOK_EVENTS, markHookFailed, panesRoot, spoolRecord } from './spool.js';
 import { SESSION_ID } from './sessions.js';
 
 export async function readAll(stream: AsyncIterable<Buffer | string>): Promise<string> {
@@ -55,7 +54,7 @@ export function takePayload(text: string, nowMs: number, home: string): Taken {
  * still show it; when it named no session, or neither of those could be written, the machine marker.
  * 1 means no marker could be left.
  */
-export async function hook(stdin: AsyncIterable<Buffer | string>, nowMs: () => number = Date.now, home: () => string = homedir): Promise<0 | 1> {
+export async function hook(stdin: AsyncIterable<Buffer | string>, nowMs: () => number = Date.now, home: () => string = homeFolder): Promise<0 | 1> {
   let at: string;
   try {
     at = home();

@@ -846,7 +846,8 @@ export function run(io: Io, view: View): Running {
   const drawSoon = () => {
     if (keyDraw !== undefined) return;
     const wait = lastDraw + KEY_DRAW_MS - io.now();
-    if (wait <= 0) draw();
+    // Longer than the budget: the clock was set back, and waiting for it would leave the screen as it is (ship run #78).
+    if (wait <= 0 || wait > KEY_DRAW_MS) draw();
     else keyDraw = io.later(guarded(draw), wait);
   };
   // A resize repaints whole even when the rows read the same: the terminal may have reflowed them.
@@ -893,7 +894,8 @@ export function run(io: Io, view: View): Running {
   const tick = guarded(() => {
     const { more, changed } = view.step();
     const replaying = view.replaying;
-    const due = io.now() - lastDraw >= DRAW_MS;
+    const since = io.now() - lastDraw;
+    const due = since >= DRAW_MS || since < 0;
     // Replay draws throughout, at most once a second. Live, on an arrival once the backlog is read, and
     // once a second so ages move: a live backlog can't draw a frame per poll.
     if ((replaying && due) || (!replaying && ((changed && !more) || due || wasReplaying))) draw();

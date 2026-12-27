@@ -38,7 +38,7 @@ import { tempDir } from './tmp.js';
 import { hookOffer, installHooks, NO_SETTINGS_FOLDER, NO_SETTINGS_FOLDER_LINE, PACKAGE_REFUSED, refusalWords } from '../src/install_run.js';
 import { hook, readAll, takePayload } from '../src/hook.js';
 import { CHECK, CHECK_V2, commandOf, ownerGuard, OwnerRefused, repinRefused, upgradeDue, signatureOf, survives, HookWatch, isOurs, PACKAGE_ENTRY_CAP, packageKey, parseCommand, pinOf, pinOfV2, provenance, readSettings, Refused, serialize, THEME_DIR, versionOf, watchHooks, withOurs, withoutOurs, workTreeOf, writeAtomic, writeSettings } from '../src/install.js';
-import { appendSpool, clearPanes, dataRoot, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
+import { appendSpool, clearPanes, dataRoot, homeFolder, HOOK_FAILED_FILE, hookFailures, markerPath, markHookFailed, NAME_BYTES, NAME_CELLS, panesRoot, RETENTION_MS, SPOOL_FILE, spoolPath, spoolRecord, standInPath, sweepSpools } from '../src/spool.js';
 import { cells } from '@uluops/agent-pane-theme/width';
 
 /** The package's own version: the tests follow it, so a release does not edit them. */
@@ -692,7 +692,7 @@ test('the inline check hashes what pinOf hashes: odd names, empty and binary fil
   rmSync(join(panesRoot(home), HOOK_FAILED_FILE));
   symlinkSync(planted, join(panesRoot(home), HOOK_FAILED_FILE));
   const was = statSync(planted).mtimeMs;
-  assert.equal(run(pin).status, 0);
+  assert.equal(run(pin).status, 1, 'and with no marker left, the check says so by its exit status (ship run #78)');
   assert.deepEqual([readFileSync(planted, 'utf8'), statSync(planted).mtimeMs], ['theirs', was]);
 });
 
@@ -2636,4 +2636,34 @@ test('ship run #74: a settings file the watch cannot make out is unknown, not ho
 test('ship run #74: uninstall keeps an entry whatever its key is', () => {
   const theirs = '{"hooks":{"__proto__":[{"hooks":[{"type":"command","command":"theirs"}]}],"Stop":[]}}';
   assert.equal(JSON.stringify(withoutOurs(withOurs(JSON.parse(theirs), `x${' # agent-pane-hook/3 '}`))), theirs);
+});
+
+test('ship run #78: a home that is no absolute path gives way to the account\'s own, in the hook, the views and the check', async () => {
+  assert.equal(homeFolder(() => '/home/a', () => { throw new Error('not asked'); }), '/home/a');
+  for (const named of ['', 'relative', './x']) assert.equal(homeFolder(() => named, () => '/home/own'), '/home/own', named);
+  assert.throws(() => homeFolder(() => '', () => ''), /no home folder/);
+  const cwd = tmp('nohome');
+  const own = join(cwd, 'own');
+  // The account's home is a stand-in here: the real one is never written.
+  const stubbed = (named: string) => CHECK.replace('import{homedir as e,userInfo as i}from"node:os"', () => `const e=()=>${JSON.stringify(named)},i=()=>({homedir:${JSON.stringify(own)}})`);
+  assert.notEqual(stubbed(''), CHECK);
+  for (const named of ['', 'relative']) {
+    rmSync(own, { recursive: true, force: true });
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', stubbed(named), join(cwd, 'gone'), 'x'], { cwd, env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
+    assert.deepEqual([r.status, r.stderr], [0, '']);
+    assert.deepEqual(readdirSync(cwd), ['own'], 'nothing under the working folder');
+    assert.ok(hookFailures(panesRoot(own)).machine, 'the marker is under the account\'s home');
+  }
+});
+
+test('ship run #78: a data root owned by someone else takes no record', (t) => {
+  const home = tmp('owner');
+  const panes = panesRoot(home);
+  mkdirSync(join(panes, 'data'), { recursive: true, mode: 0o700 });
+  const uid = process.getuid?.() ?? 0;
+  t.mock.method(process as { getuid: () => number }, 'getuid', () => uid + 1);
+  assert.equal(appendSpool(panes, SID, '{}\n'), false);
+  t.mock.restoreAll();
+  assert.deepEqual(readdirSync(join(panes, 'data')), [], 'refused at the folder, before anything is made in it');
+  assert.equal(appendSpool(panes, SID, '{}\n'), true, 'control');
 });

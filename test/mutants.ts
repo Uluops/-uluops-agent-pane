@@ -59,7 +59,6 @@ const TAIL = 'src/tail.ts';
 const BINDING = 'src/binding.ts';
 const SESSIONS = 'src/sessions.ts';
 const ANCESTRY = 'src/ancestry.ts';
-const WORDS = 'src/words.ts';
 const THEMES = 'src/themes.ts';
 const INIT = 'src/init.ts';
 const CHECK = 'src/check.ts';
@@ -4940,13 +4939,13 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `packageKey allows the root`,
-    from: `if (packageDir === sep || packageDir === homedir()) throw`,
-    to: `if (packageDir === homedir()) throw`,
+    from: `if (packageDir === sep || packageDir === homeFolder()) throw`,
+    to: `if (packageDir === homeFolder()) throw`,
   },
   {
     file: INSTALL,
     name: `packageKey allows the home folder`,
-    from: `if (packageDir === sep || packageDir === homedir()) throw`,
+    from: `if (packageDir === sep || packageDir === homeFolder()) throw`,
     to: `if (packageDir === sep) throw`,
   },
   {
@@ -8739,4 +8738,12 @@ function count(value: number): string {
   { file: 'src/tty.ts', name: `#77: a stuck terminal is waited for forever`, from: `stuck < LEAVE_STUCK && `, to: `` },
   { file: 'src/cli.ts', name: `#77: hook typed by hand waits`, from: `first === 'hook' && args.length === 1 && process.stdin.isTTY`, to: `(false as boolean)` },
   { file: 'src/tty.ts', name: `#77: the wait outlives the rest's coming`, from: `    cutKey?.cancel();\n    const text`, to: `    const text` },
+  // Ship run #78's fixes.
+  { file: 'src/spool.ts', name: `#78: a home that is no absolute path is used`, from: `  if (isAbsolute(home)) return home;`, to: `  return home;` },
+  { file: 'src/spool.ts', name: `#78: an account home that is no path is used`, from: `  if (!isAbsolute(own)) throw new Error('no home folder');\n`, to: `` },
+  { file: 'src/spool.ts', name: `#78: another user's data root is written to`, from: `stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o022) === 0;`, to: `stat.isDirectory() && (stat.mode & 0o022) === 0;` },
+  { file: 'src/install.ts', name: `#78: the check uses a home that is no absolute path`, from: `a[0]==="/"?a:i().homedir`, to: `a` },
+  { file: 'src/install.ts', name: `#78: a check that left no marker exits 0`, from: `catch{process.exitCode=1}`, to: `catch{}` },
+  { file: 'src/tty.ts', name: `#78: a clock set back holds the next key's frame`, from: `if (wait <= 0 || wait > KEY_DRAW_MS) draw();`, to: `if (wait <= 0) draw();` },
+  { file: 'src/tty.ts', name: `#78: a clock set back stops the ages`, from: `since >= DRAW_MS || since < 0`, to: `since >= DRAW_MS` },
 ];

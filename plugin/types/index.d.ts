@@ -2,9 +2,9 @@
 // module variables, must not lose (R3-0). Each is shaped, so a change of its meaning is a new tag and an
 // older build's value is declined rather than misread.
 //
-// The engine takes a contract only self-contained (no import), so the core's two shapes are restated here:
-// `AgentCarry` from `src/adapter_a.ts` and `PaneEvent` from `src/normalize.ts`. `register.tsx` writes what
-// `adapt` returns into these types, so `tsc -p plugin` fails when the core's shapes move and these do not.
+// The engine takes a contract only self-contained (no import), so the core's shapes are restated here:
+// `AgentCarry`, `Early` and `PaneEvent`, the held body, the asks and the pane's view. `register.tsx` writes what
+// the core returns into these types, so `tsc -p plugin` fails when the core's shapes move and these do not.
 
 /** `AgentCarry` (src/adapter_a.ts): what one agent's later engine events need. */
 export type AgentCarry = {

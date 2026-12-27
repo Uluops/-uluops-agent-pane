@@ -2726,3 +2726,29 @@ test('run #57: promptsUnseen is the states in which no hook of ours runs, and ne
   }
   assert.equal(new Surround(undefined, undefined, 0).promptsUnseen, false, 'no hook state to read');
 });
+
+test('ship run #78: a clock set back an hour freezes neither the keys nor the ages', () => {
+  const { io, screen, keyboard, wait, due } = fakeIo(80, 12);
+  const f = countingView();
+  const view = run(io, f);
+  wait(KEY_DRAW_MS);
+  keyboard.emit('data', '\u001b[<65;10;10M');
+  let before = frames(screen.written).length;
+  wait(-3_600_000);
+  keyboard.emit('data', '\u001b[<65;10;10M');
+  assert.equal(frames(screen.written).length, before + 1, 'the key draws at once');
+  keyboard.emit('data', '\u001b[<65;10;10M');
+  due(KEY_DRAW_MS);
+  assert.equal(frames(screen.written).length, before + 2, 'and the next one within the budget');
+  view.stop(0);
+
+  const quiet = fakeIo();
+  const ages = run(quiet.io, follower(session()));
+  for (let n = 0; n < 5 && quiet.queue[0]?.ms === 0; n += 1) quiet.advance(0); // finish replay
+  quiet.wait(-3_600_000);
+  before = quiet.screen.written.length;
+  quiet.screen.columns = 81; // So a draw paints other rows.
+  quiet.advance(POLL_MS);
+  assert.ok(quiet.screen.written.length > before, 'the next poll draws');
+  ages.stop(0);
+});

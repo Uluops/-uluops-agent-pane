@@ -75,6 +75,7 @@ type Setup = {
   refuseRead?: (name: string) => boolean
   refuseWrite?: (name: string, value: unknown) => boolean
   beforeWrite?: (name: string) => Promise<void>
+  refuseToast?: boolean
   /** Paths `$.fs.stat` fails for, with the code. A path not on the disk is ENOENT. */
   statFails?: Record<string, string>
 }
@@ -83,6 +84,7 @@ type Setup = {
 function engine(on: On, disk: Disk, setup: Setup = {}) {
   const reads: string[] = []
   const toasts: string[] = []
+  const logs: string[] = []
   const written = new Map<string, unknown>()
   const env = setup.env ?? { HOME: '/home/u' }
   on('state.get', (_, e, next) => (setup.refuseRead?.(`${e.key}:${e.id ?? ''}`) === true ? { deny: 'state refused' } : next(e)))
@@ -101,7 +103,12 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
   on('session.root', () => ({ value: setup.root ?? '/repo' }))
   on('session.cwd', () => ({ value: setup.cwd ?? '/repo' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.log', (_, e) => {
+    logs.push(`${e.to}: ${e.text}`)
+    return { value: undefined }
+  })
   on('ui.toast', (_, e) => {
+    if (setup.refuseToast === true) return { deny: 'no screen' }
     toasts.push(e.text ?? '')
     return { value: undefined }
   })
@@ -138,6 +145,7 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
   return {
     reads,
     toasts,
+    logs,
     roster: () => written.get('roster:') as Roster | undefined,
     caught: () => written.get('transcripts:') as Transcripts | undefined,
     log: (id: string) => written.get(`agent:${id}`) as AgentLog | undefined,
@@ -885,4 +893,53 @@ test('ship run #73: a caught-up agent whose meta.json alone tells its end is rea
   disk[`${FOLDER}/agent-aaaaaaaa01.meta.json`] = { ...meta('code-auditor', { finished: true }), mtimeMs: Date.parse('2027-01-01T00:00:00Z') }
   await open($)
   expect(kinds(w).includes('agent_done')).toBe(true)
+})
+
+test('ship run #78: of two passes over one transcript, the one that saw the older meta.json never wins', async ($, on) => {
+  const disk = baseDisk()
+  const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  const told = `${FOLDER}/agent-aaaaaaaa01.meta.json`
+  disk[path] = { kind: 'file', text: transcript(5), mtimeMs: 10 }
+  disk[told] = { ...meta('code-auditor'), mtimeMs: 1 }
+  let release = () => {}
+  let reached = () => {}
+  const held = new Promise<void>(done => { release = done })
+  const waiting = new Promise<void>(done => { reached = done })
+  let first = true
+  const w = engine(on, disk, {
+    beforeRead: async at => {
+      if (at !== path || !first) return
+      first = false
+      reached()
+      await held
+    },
+  })
+  const slow = open($)
+  await waiting
+  disk[told] = { ...meta('code-auditor', { finished: true }), mtimeMs: 2 }
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'T1', agentId: 'aaaaaaaa01', reason: 'answer' })
+  expect(w.caught()?.agents['aaaaaaaa01']?.metaMs).toBe(2)
+  release()
+  await slow
+  expect([w.caught()?.agents['aaaaaaaa01']?.metaMs, w.log('aaaaaaaa01')?.read?.metaMs]).toEqual([2, 2])
+})
+
+test('ship run #78: blocks a transcript lost are counted against its agent', async ($, on) => {
+  const disk = baseDisk()
+  const bad = { type: 'assistant', uuid: 'x9', timestamp: '2026-11-08T17:27:20.000Z', version: '2.1.316', message: { id: 'msg_9', content: [{ type: 'tool_use', id: '', name: 'Bash', input: {} }] } }
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: `${transcript(5)}${JSON.stringify(bad)}\n` }
+  const w = engine(on, disk)
+  await open($)
+  expect(w.caught()?.agents['aaaaaaaa01']?.lost).toBe(1)
+})
+
+test('ship run #78: a lost event is in the debug log, whether or not the prompt could say it', async ($, on) => {
+  const setup: Setup = { refuseWrite: () => true, refuseToast: true }
+  const w = engine(on, baseDisk(), setup)
+  const said = 'agent-pane could not record an event: its pane may be out of date'
+  await $.agent.spawn(SPAWN)
+  expect([w.toasts, w.logs]).toEqual([[], [`debug: ${said}`]])
+  setup.refuseToast = false
+  await $.agent.spawn(SPAWN)
+  expect([w.toasts, w.logs.length]).toEqual([[said], 2])
 })

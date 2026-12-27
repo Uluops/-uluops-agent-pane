@@ -150,16 +150,21 @@ async function catchUpQuietly($: EngineInterface): Promise<void> {
   }
 }
 
+const UNRECORDED = 'agent-pane could not record an event: its pane may be out of date'
+
 /** A fault counted, never thrown. When the count can't be kept either the pane would look quiet, so it is said by the
- *  prompt, which needs no state (ship run #73). */
+ *  prompt, which needs no state (ship run #73), and in the debug log, since the engine drops a toast it can't show
+ *  without a throw (ship run #78). */
 async function fault($: EngineInterface): Promise<void> {
   try {
     await again($, () => update($, roster, (r: Roster) => ({ ...r, faults: r.faults + 1 })))
   } catch {
-    try {
-      $.ui.toast('agent-pane could not record an event: its pane may be out of date', { place: 'bar', key: PANE })
-    } catch {
-      // No screen to say it on.
+    for (const say of [() => $.ui.log(UNRECORDED, { to: 'debug' }), () => $.ui.toast(UNRECORDED, { place: 'bar', key: PANE })]) {
+      try {
+        say()
+      } catch {
+        continue // One that can't be said leaves the other.
+      }
     }
   }
 }

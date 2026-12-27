@@ -13,6 +13,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The hook finds the home folder with `HOME` not set** (ship run #78).
+  - The installed entry passed on an empty `HOME`, so the hook wrote its records under the session's own folder, where no
+    view looks. A `HOME` that is no absolute path now gives way to the account's own home, in the hook, the entry's check
+    and every command.
+  - The entry's check exits 1 when it can't leave even the `hook-failed` marker, as the hook does. Its text changed, so an
+    entry installed before reads `hooks changed` until `hooks install` runs again.
+  - A clock set back froze the screen after a key, and the ages, until it caught up.
+  - An event the plugin could neither record nor count is written to the debug log too, not only said by the prompt.
 - **A fork is never counted with its parent's tokens** (ship run #77).
   - A subagent's fork whose `meta.json` came late, or could not be read, counted its parent's lines as its own and drew
     the total as exact. The terminal reads the session again once it learns of the fork; the plugin learns it from the

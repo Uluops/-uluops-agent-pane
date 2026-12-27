@@ -3,7 +3,6 @@
 // Every command loads its modules when it runs, so `hook`, which the harness starts on every
 // permission prompt, loads the spool and nothing else.
 import { constants, openSync, readFileSync, writeSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -94,8 +93,8 @@ async function init(args: readonly string[]): Promise<number> {
     process.stderr.write(`agent-pane: ${text}\n`);
     return 2;
   }
-  const [{ initTheme }, { panesRoot }, { clean }] = await Promise.all([import('./init.js'), import('./spool.js'), import('./sanitize.js')]);
-  const folder = panesRoot(homedir());
+  const [{ initTheme }, { homeFolder, panesRoot }, { clean }] = await Promise.all([import('./init.js'), import('./spool.js'), import('./sanitize.js')]);
+  const folder = panesRoot(homeFolder());
   const result = initTheme(folder, name);
   if (result !== 'written') {
     process.stderr.write(`agent-pane: ${INIT_REFUSED[result]}\n`);
@@ -119,8 +118,8 @@ async function checked(command: 'validate' | 'preview', args: readonly string[])
     process.stderr.write(`agent-pane: ${text}\n`);
     return undefined;
   }
-  const [{ checkTheme }, { panesRoot }, { realpathOrSelf }] = await Promise.all([import('./check.js'), import('./spool.js'), import('./sessions.js')]);
-  return checkTheme(args[0] as string, { user: panesRoot(homedir()), shipped: realpathOrSelf(SHIPPED_THEMES), uid: process.getuid?.() });
+  const [{ checkTheme }, { homeFolder, panesRoot }, { realpathOrSelf }] = await Promise.all([import('./check.js'), import('./spool.js'), import('./sessions.js')]);
+  return checkTheme(args[0] as string, { user: panesRoot(homeFolder()), shipped: realpathOrSelf(SHIPPED_THEMES), uid: process.getuid?.() });
 }
 
 /** `validate <file>`: prints what the theme loader makes of the file; 2 when it would not load. */
@@ -179,9 +178,9 @@ async function hooksRun(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: hooks takes install or uninstall\n');
     return 2;
   }
-  const [install, run] = await Promise.all([import('./install.js'), import('./install_run.js')]);
+  const [install, run, { clearPanes, homeFolder, panesRoot, sweepSpools }] = await Promise.all([import('./install.js'), import('./install_run.js'), import('./spool.js')]);
   const { SETTINGS_REFUSED, SETTINGS_CHANGED, SETTINGS_LOSSY } = run;
-  const path = install.settingsPath(process.env, homedir());
+  const path = install.settingsPath(process.env, homeFolder());
   const refuseRead = (read: ReturnType<typeof install.readSettings>): number => {
     if (!read.ok) process.stderr.write(`agent-pane: ${SETTINGS_REFUSED[read.reason]}\n`);
     return 2;
@@ -198,10 +197,10 @@ async function hooksRun(args: readonly string[]): Promise<number> {
       process.stderr.write(`agent-pane: ${SETTINGS_LOSSY}\n`);
       return 2;
     }
-    const [{ clearPanes, panesRoot, sweepSpools }, { uninstallSaid }] = await Promise.all([import('./spool.js'), import('./command.js')]);
+    const { uninstallSaid } = await import('./command.js');
     const fault: import('./spool.js').SweepFault = { code: null };
-    const removed = sweepSpools(panesRoot(homedir()), Date.now(), 'all', new Set(), fault);
-    clearPanes(homedir(), fault);
+    const removed = sweepSpools(panesRoot(homeFolder()), Date.now(), 'all', new Set(), fault);
+    clearPanes(homeFolder(), fault);
     return say(uninstallSaid(change === 'written', removed, fault.code, Boolean(process.env['CLAUDE_CONFIG_DIR'])));
   }
   const done = run.installHooks({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: (await import('./sessions.js')).workingFolder(), settings: path });
@@ -242,7 +241,7 @@ async function follow(args: readonly string[]): Promise<number> {
   const vouch = engineSession !== undefined && engineSession !== '' && !given.has('--session');
   const engineVouched = vouch ? (await import('./ancestry.js')).startedBySession() : false;
   const result = bind({
-    roots: resolveRoots(process.env, homedir()),
+    roots: resolveRoots(process.env, spool.homeFolder()),
     cwd: workingFolder(),
     session: given.get('--session'),
     engineSession,
@@ -258,7 +257,7 @@ async function follow(args: readonly string[]): Promise<number> {
     return 2;
   }
   const label = given.get('--label');
-  const panes = spool.panesRoot(homedir());
+  const panes = spool.panesRoot(spool.homeFolder());
   // Retention runs at follower start (§5.3); the bound session's spool is read next, so it stays, and is kept fresh
   // for every other process's sweep (review run #76). A sweep that fails is housekeeping: follow goes on, and says
   // so on quit, as the dashboard does.
@@ -289,17 +288,17 @@ async function looks(panes: string, plain: boolean): Promise<import('./tty.js').
     import('./versions.js'),
   ]);
   const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
-  const { hookOffer: offerFor } = await import('./install_run.js');
-  const hookOffer = offerFor({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: workingFolder(), settings: (await import('./install.js')).settingsPath(process.env, homedir()) });
+  const [{ hookOffer: offerFor }, { homeFolder }] = await Promise.all([import('./install_run.js'), import('./spool.js')]);
+  const hookOffer = offerFor({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: workingFolder(), settings: (await import('./install.js')).settingsPath(process.env, homeFolder()) });
   const shipped = themes.loadThemes(realpathOrSelf(SHIPPED_THEMES), { source: 'shipped' });
   return {
     ...(plain ? { plain: true } : {}),
     depth: depthOf(process.env),
-    hooks: watchHooks(process.env, homedir()),
+    hooks: watchHooks(process.env, homeFolder()),
     ...(hookOffer === undefined ? {} : { hookOffer }),
     themes: [...own.themes, ...shipped.themes],
     themeNotices: themes.noticesOf([own, shipped]),
-    versions: new versions.SpawnVersions(versions.spawnsPath(homedir()), versions.agentsRoot(homedir())),
+    versions: new versions.SpawnVersions(versions.spawnsPath(homeFolder()), versions.agentsRoot(homeFolder())),
   };
 }
 
@@ -375,13 +374,13 @@ async function dashboard(args: readonly string[]): Promise<number> {
     import('./pipeline.js'),
     import('./spool.js'),
   ]);
-  const panes = spool.panesRoot(homedir());
+  const panes = spool.panesRoot(spool.homeFolder());
   const view = new Dashboard({
     ...(await looks(panes, call.plain)),
     clock: () => Date.now(),
     configGone: () => configDirGone(process.env),
     ...dashboardSetup(call, {
-      discovery: new Discovery(resolveRoots(process.env, homedir()).projects, panes),
+      discovery: new Discovery(resolveRoots(process.env, spool.homeFolder()).projects, panes),
       pipeline: (binding, spoolAt) => new Pipeline(binding, spoolAt),
       sweep: (now, keep) => spool.retainSpools(panes, now, keep),
     }),
@@ -401,7 +400,7 @@ async function sessions(args: readonly string[]): Promise<number> {
     process.stderr.write("agent-pane: sessions takes --since <age>, --folder <path> and --all, each at most once, the value after a space; a value can't start with --\n");
     return 2;
   }
-  const [{ byActivity, configDirGone, folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN, workingFolder }, { panesRoot, spoolPath }] = await Promise.all([import('./sessions.js'), import('./spool.js')]);
+  const [{ byActivity, configDirGone, folderSlug, formatSessions, listSessions, parseSince, resolveRoots, selectSessions, SESSIONS_SHOWN, workingFolder }, { homeFolder, panesRoot, spoolPath }] = await Promise.all([import('./sessions.js'), import('./spool.js')]);
   const since = given.get('--since');
   const sinceMs = since === undefined ? undefined : parseSince(since);
   if (since !== undefined && sinceMs === undefined) {
@@ -422,8 +421,8 @@ async function sessions(args: readonly string[]): Promise<number> {
   const slug = folder === undefined ? undefined : folderSlug(folder, here ?? '/');
   const nowMs = Date.now();
   const faults: import('./sessions.js').ReadFault[] = [];
-  const panes = panesRoot(homedir());
-  const listed = byActivity(listSessions(resolveRoots(process.env, homedir()), faults), (id) => spoolPath(panes, id));
+  const panes = panesRoot(homeFolder());
+  const listed = byActivity(listSessions(resolveRoots(process.env, homeFolder()), faults), (id) => spoolPath(panes, id));
   const { shown, older } = selectSessions(listed, nowMs, {
     ...(slug === undefined ? {} : { slug }),
     ...(sinceMs === undefined ? {} : { sinceMs }),
@@ -522,8 +521,8 @@ async function failed(error: unknown): Promise<number> {
 
 async function hookLost(): Promise<number> {
   try {
-    const { markHookFailed, panesRoot } = await import('./spool.js');
-    return markHookFailed(panesRoot(homedir())) ? 0 : 1;
+    const { homeFolder, markHookFailed, panesRoot } = await import('./spool.js');
+    return markHookFailed(panesRoot(homeFolder())) ? 0 : 1;
   } catch {
     return 1; // The marker's own module failed too: nothing is left to record with.
   }

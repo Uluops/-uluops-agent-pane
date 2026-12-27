@@ -19,7 +19,7 @@ type Written = Map<string, unknown>
  * The engine beneath the plugin: a spawn answers with `agentId`, a step streams one piece and reports usage.
  * The test's `$` has no `state` noun, so what the plugin keeps is read as it is written.
  */
-function engine(on: On, agentId: string, hold?: () => Promise<void>): Written {
+function engine(on: On, agentId: string, hold?: () => Promise<void>, result: Record<string, unknown> = {}): Written {
   const written: Written = new Map()
   on('state.set', async (_, e, next) => {
     if (hold !== undefined && e.key === 'agent') await hold()
@@ -42,7 +42,7 @@ function engine(on: On, agentId: string, hold?: () => Promise<void>): Written {
     ran.push('tool')
     return { result: {} }
   })
-  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.complete', (_, e) => ({ text: e.answer, ...result }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   return written
 }
@@ -53,7 +53,7 @@ const ran: string[] = []
 const log = (w: Written, id: string) => w.get(`agent:${id}`) as AgentLog | undefined
 const roster = (w: Written) => w.get('roster:') as Roster | undefined
 
-async function spawn($: Engine) {
+async function spawn($: Engine, more: { cwd?: string } = {}) {
   return $.agent.spawn({
     tool_use_id: 'toolu_parent',
     prompt: 'Audit the fold',
@@ -63,6 +63,7 @@ async function spawn($: Engine) {
     parentModel: 'claude-opus-5-5',
     background: true,
     fork: false,
+    ...more,
   } as Parameters<Engine['agent']['spawn']>[0])
 }
 
@@ -187,4 +188,30 @@ test('a tool call runs before its start is recorded: a slow state write never ho
   // And the record is whole, start before end.
   const calls = (log(w, 'a1')?.events ?? []).filter(e => e.type === 'tool_call').map(e => e.data['phase'])
   expect(calls).toEqual(['start', 'end'])
+})
+
+test('ship run #78: a step heard before the spawn answer is not counted again at the turn\'s end', async ($, on) => {
+  mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1')
+  await $.turn.start({ text: 'x', turnId: 'T1', agentId: 'a1' })
+  await step($, 'a1', 0)
+  await spawn($)
+  await $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId: 'T1', agentId: 'a1', reason: 'answer', usage: USAGE })
+  expect(foldAll(NO_FACTS, log(w, 'a1')?.events ?? []).instances.get('a1')?.tokens.output).toBe(40)
+})
+
+test('ship run #78: an agent with a folder of its own has its paths read from there', async ($, on) => {
+  mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1')
+  await spawn($, { cwd: '/elsewhere/tree' })
+  await $.tool.call({ tool: 'Read', file_path: '/elsewhere/tree/one/two/three/four/a.ts', agentId: 'a1' })
+  expect(foldAll(NO_FACTS, log(w, 'a1')?.events ?? []).instances.get('a1')?.files[0]?.path).toBe('one/two/three/four/a.ts')
+})
+
+test('ship run #78: usage only the turn\'s result carries is counted', async ($, on) => {
+  mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1', undefined, { usage: USAGE })
+  await spawn($)
+  await $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId: 'T1', agentId: 'a1', reason: 'answer' })
+  expect(foldAll(NO_FACTS, log(w, 'a1')?.events ?? []).instances.get('a1')?.tokens.output).toBe(40)
 })
