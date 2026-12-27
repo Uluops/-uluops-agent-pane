@@ -153,7 +153,7 @@ export declare class Ingest {
     now(wallMs: number): number;
     get health(): Health;
     /** Unordered: `view_line` ranks them. Fixed text, and the version is pattern-checked. */
-    notices(nowMs: number): Notice[];
+    notices(): Notice[];
     /** Most-lost first, three at most: `4 tool blocks lost: 2 Read, 1 Agent, 1 tool result`. */
     private lostBlockText;
     /** An agent ran and no file of any is there: the session has subagents, and none can be shown. */

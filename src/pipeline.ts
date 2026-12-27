@@ -156,8 +156,8 @@ export class Pipeline {
   }
 
   /** The reader's own notices, unordered. */
-  notices(nowMs: number): Notice[] {
-    return this.ingest.notices(nowMs);
+  notices(): Notice[] {
+    return this.ingest.notices();
   }
 
   /** D151's witness: a person answered a prompt the spool holds none for. */

@@ -200,9 +200,8 @@ export function frame(
     try {
       const top = peakRate(entry.band, entry.span, inner(placement).width);
       if (top > 0 && (scale === undefined || top > scale.top)) scale = { top, estimated: entry.band.estimated };
-    } catch {
-      // A pane whose band throws adds nothing to the scale; it paints, or fails, on its own below.
-    }
+      // AUDIT-OK(no_empty_catch): A pane whose band throws adds nothing to the scale; it paints, or fails, on its own below.
+    } catch {}
   });
   // Each theme's palette once per frame (D248), in a map local to this call: a module cache would be
   // memory a stage may not keep. `paletteOf` runs inside the pane's `try`, so a throw there is that

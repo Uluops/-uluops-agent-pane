@@ -943,3 +943,15 @@ test('ship run #78: a lost event is in the debug log, whether or not the prompt 
   await $.agent.spawn(SPAWN)
   expect([w.toasts, w.logs.length]).toEqual([[said], 2])
 })
+
+test('ship run #79: with no home set the pane says something was not recorded', async ($, on) => {
+  const w = engine(on, {}, { env: {} })
+  await open($)
+  expect(w.roster()?.faults).toBe(1)
+})
+
+test('ship run #79: a store that is not there yet is no fault', async ($, on) => {
+  const w = engine(on, {}, { env: { HOME: '/home/u' } })
+  await open($)
+  expect(w.roster()?.faults ?? 0).toBe(0)
+})

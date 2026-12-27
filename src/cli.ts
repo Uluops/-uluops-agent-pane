@@ -40,9 +40,8 @@ function version(): string {
     const manifest: unknown = JSON.parse(readFileSync(url, 'utf8'));
     const read = typeof manifest === 'object' && manifest !== null ? (manifest as Record<string, unknown>)['version'] : undefined;
     if (typeof read === 'string') return read;
-  } catch {
-    // A deleted manifest. An unparseable one stops Node before this runs, so it never gets here.
-  }
+    // AUDIT-OK(no_empty_catch): A deleted manifest. An unparseable one stops Node before this runs, so it never gets here.
+  } catch {}
   return 'unknown';
 }
 
@@ -319,9 +318,8 @@ async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View
   try {
     const fd = openSync('/dev/tty', constants.O_WRONLY | constants.O_NONBLOCK | constants.O_NOCTTY);
     screen = descriptorScreen(process.stdout, fd, (into, bytes, at) => writeSync(into, bytes, at));
-  } catch {
-    // No controlling terminal: stdout stands.
-  }
+    // AUDIT-OK(no_empty_catch): No controlling terminal: stdout stands.
+  } catch {}
   viewRan = true;
   // The terminal is restored before the process goes, whichever way it goes. Registered before `run`, which takes the
   // terminal and runs the first tick at once: a signal during that tick (the dashboard's first discovery and sweep)

@@ -334,7 +334,7 @@ export class Ingest {
   }
 
   /** Unordered: `view_line` ranks them. Fixed text, and the version is pattern-checked. */
-  notices(nowMs: number): Notice[] {
+  notices(): Notice[] {
     const { stopped, lost, version } = this.gate;
     const notices: Notice[] = [];
     // What is missing and what to do come first, since a narrow line cuts the end; the version and the field are for

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
@@ -295,4 +295,35 @@ test('PC-8: only a CLAUDE_CONFIG_DIR that is set and names nothing is gone', () 
   }
   const r = spawnSync(process.execPath, [cli, 'sessions'], { cwd: here, env: { HOME: here, PATH: '/usr/bin:/bin', CLAUDE_CONFIG_DIR: join(here, 'nope') }, encoding: 'utf8' });
   assert.deepEqual([r.status, r.stderr], [2, 'agent-pane: CLAUDE_CONFIG_DIR names a folder that does not exist, so no sessions are listed\n']);
+});
+
+test('ship run #79: a linked project folder that hides sessions is named; one beside its target, or leading nowhere, is not', () => {
+  const { claude, roots } = fixture();
+  const away = join(claude, 'elsewhere');
+  mkdirSync(away);
+  writeFileSync(join(away, 'cccccccc-0000-4000-8000-000000000003.jsonl'), '');
+  symlinkSync(away, join(roots.projects, '-away'));
+  symlinkSync(join(roots.projects, '-one'), join(roots.projects, '-beside'));
+  symlinkSync(join(claude, 'absent'), join(roots.projects, '-nowhere'));
+  symlinkSync(join(roots.projects, '-two', `${B}.jsonl`), join(roots.projects, '-file'));
+  const faults: { folder: string; code: string }[] = [];
+  assert.deepEqual(listSessions(roots, faults).map((s) => s.id), [B, A]);
+  assert.deepEqual(faults, [{ folder: '-away', code: 'a link' }]);
+});
+
+test('ship run #79: a session in two folders is listed once, as the copy still being written', () => {
+  const { roots } = fixture();
+  const copy = join(roots.projects, '-two', `${A}.jsonl`);
+  writeFileSync(copy, '');
+  for (const [at, slug] of [[300, '-two'], [50, '-one']] as const) {
+    utimesSync(copy, at, at);
+    assert.deepEqual(listSessions(roots).filter((s) => s.id === A).map((s) => s.slug), [slug]);
+  }
+});
+
+test('ship run #79: no command asks the system for the home folder past homeFolder', () => {
+  // HOME can be empty; `homeFolder` answers for it, and `homedir` in a command would not (run #78's fix, unpinned).
+  const source = readFileSync(new URL('../../src/cli.ts', import.meta.url), 'utf8');
+  assert.match(source, /homeFolder\(\)/);
+  assert.doesNotMatch(source, /homedir|env\[?.?'?HOME/);
 });

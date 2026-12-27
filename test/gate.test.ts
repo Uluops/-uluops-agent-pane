@@ -308,7 +308,7 @@ function session() {
   };
 }
 
-const said = (ingest: Ingest, now = T0) => ingest.notices(now).map((n) => `${n.kind}: ${n.text}`);
+const said = (ingest: Ingest) => ingest.notices().map((n) => `${n.kind}: ${n.text}`);
 const call = (id: string) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Agent' }] } });
 const answer = (id: string, is_error = false) => ({
   type: 'user',

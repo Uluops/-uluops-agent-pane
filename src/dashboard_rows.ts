@@ -14,7 +14,7 @@ import { resolve, type Candidate, type Theme } from './resolve.js';
 import { isDoc, lineTime } from './gate.js';
 import { closeQuietly, safeOpen, statOf } from './safe_open.js';
 import { clean } from './sanitize.js';
-import { AGENT_FILE, SESSION_ID, SLUG, sessionAge, type Session } from './sessions.js';
+import { AGENT_FILE, linkedFolders, newestCopies, SESSION_ID, SLUG, sessionAge, type Session } from './sessions.js';
 import { spoolPath } from './spool.js';
 import { READ_BUDGET } from './tail.js';
 
@@ -199,6 +199,7 @@ const key = (p: Prompt) => `${p.recv ?? p.t}:${p.agent ?? ''}`;
  * again against the clock and their askers' files. Dismissals are kept per prompt, in memory.
  */
 export class Discovery {
+  /** By transcript, not id: a session's two copies can differ in their first lines (ship run #79). */
   private readonly shallow = new Map<string, Shallow>();
   private readonly screened = new Map<string, Screened>();
   private readonly dismissed = new Map<string, Set<string>>();
@@ -206,6 +207,9 @@ export class Discovery {
   /** Slugs whose folder could not be listed in the last run, for a reason other than its absence; `''` when the
    *  projects root itself could not be. Their sessions are unknown this run, not gone (run #71). */
   failed: ReadonlySet<string> = new Set();
+  /** Linked project folders, whose sessions are never read (D113). Not `failed`: a link is there every run, and spools
+   *  would then never be swept. */
+  linked: readonly string[] = [];
   /** Sessions whose spool or `subagents/` could not be read in the last run: unknown, not gone (run #72). */
   unknown: ReadonlySet<string> = new Set();
 
@@ -220,9 +224,8 @@ export class Discovery {
 
   /** The sessions the window lists, and those outside it with a prompt that may still stand. */
   run(now: number, windowMs: number): Found[] {
-    const found: Found[] = [];
+    const met: Session[] = [];
     const failed = new Set<string>();
-    let met = false;
     this.unknownNow = new Set();
     const slugs = listing(this.projects);
     if (slugs === undefined) failed.add('');
@@ -240,13 +243,15 @@ export class Discovery {
         const transcript = join(this.projects, slug, entry.name);
         const stat = statOf(transcript); // A live store: it can vanish.
         if (stat === undefined) continue;
-        met = true;
-        const one = this.discover({ id, slug, transcript, mtimeMs: stat.mtimeMs }, now, windowMs);
-        if (one !== undefined) found.push(one);
+        met.push({ id, slug, transcript, mtimeMs: stat.mtimeMs });
       }
     }
+    const found = newestCopies(met)
+      .map((session) => this.discover(session, now, windowMs))
+      .filter((one) => one !== undefined);
     this.failed = failed;
-    this.any = met || failed.size > 0;
+    this.linked = linkedFolders(this.projects, slugs ?? []);
+    this.any = met.length > 0 || failed.size > 0 || this.linked.length > 0;
     this.unknown = this.unknownNow;
     return found.sort((a, b) => b.recency - a.recency || a.id.localeCompare(b.id));
   }
@@ -285,7 +290,7 @@ export class Discovery {
       const asker = statOf(p.agent === null ? transcript : join(folder, 'subagents', `agent-${p.agent}.jsonl`));
       return asker !== undefined && p.t > asker.mtimeMs;
     });
-    const shallow = this.shallowOf(id, transcript);
+    const shallow = this.shallowOf(transcript);
     return {
       id,
       slug,
@@ -322,13 +327,13 @@ export class Discovery {
     return (cached?.prompts ?? []).filter((p) => now - p.t < BLOCKED_HOLD_MS && !dismissed?.has(key(p)));
   }
 
-  private shallowOf(id: string, transcript: string): Shallow {
-    const known = this.shallow.get(id);
+  private shallowOf(transcript: string): Shallow {
+    const known = this.shallow.get(transcript);
     if (known !== undefined && known.entrypoint !== undefined && known.firstLineAt !== null) return known;
     const stat = statOf(transcript);
     if (known !== undefined && (stat === undefined || stat.size <= known.readSize)) return known;
     const next = readShallow(transcript);
-    this.shallow.set(id, next);
+    this.shallow.set(transcript, next);
     return next;
   }
 }
@@ -469,7 +474,7 @@ export interface RowPipeline extends Readable {
 
 /** What the rows need from outside: building a pipeline, its health, the themes, and discovery. */
 export interface RowsOptions {
-  readonly discovery: Pick<Discovery, 'run' | 'dismiss' | 'failed' | 'unknown'> & Partial<Pick<Discovery, 'any'>>;
+  readonly discovery: Pick<Discovery, 'run' | 'dismiss' | 'failed' | 'unknown'> & Partial<Pick<Discovery, 'any' | 'linked'>>;
   readonly open: (found: Found) => RowPipeline;
   readonly health: (pipeline: RowPipeline) => ViewHealth;
   readonly titles: Titles;
@@ -686,7 +691,14 @@ export class Rows {
     let changed = false;
     for (const one of found) {
       // The entered row is never listed twice: dropped while entered, it comes back as itself (run #74).
-      let row = this.byId.get(one.id) ?? (this.inside?.found.id === one.id ? this.inside : undefined);
+      const held = this.byId.get(one.id) ?? (this.inside?.found.id === one.id ? this.inside : undefined);
+      if (held !== undefined && held.found.transcript !== one.transcript) {
+        // Another copy of the session is the newest now (ship run #79). The row you are in, and one whose folder could not
+        // be read this run, keep the copy they have; any other starts over, since its pipeline reads the old file.
+        if (held === this.inside || failed.has(held.found.slug)) continue;
+        this.byId.delete(one.id);
+      }
+      let row = held?.found.transcript === one.transcript ? held : undefined;
       if (row !== undefined && !this.byId.has(one.id)) {
         this.byId.set(one.id, row);
         changed = true;

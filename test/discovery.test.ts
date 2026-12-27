@@ -2,7 +2,7 @@
 // per-prompt dismissals. Each test names its control; those that need a code change are mutants in
 // `test/mutants.ts` under the same words.
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, mkdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
@@ -383,4 +383,33 @@ test('PC-5: any is false only when every folder was read and none held a session
   } finally {
     chmodSync(slug, 0o700);
   }
+});
+
+test('ship run #79: a session in two folders is found once, as the copy whose own transcript is newest', () => {
+  // The spool dates both copies alike, so by recency they tie and the older one, first by path, won.
+  const s = store();
+  const line = (entrypoint: string) => `${JSON.stringify({ type: 'user', entrypoint, timestamp: new Date(NOW).toISOString() })}\n`;
+  s.session(SID, NOW - 5 * MIN, line('cli'));
+  const copy = join(s.mainPath(SID), '..', '..', '-x', `${SID}.jsonl`);
+  mkdirSync(join(copy, '..'));
+  writeFileSync(copy, line('sdk-ts'));
+  s.touch(copy, NOW - 2 * MIN);
+  s.spool(SID, [{ event: 'PermissionRequest', t: NOW - MIN }]);
+  const d = s.discovery();
+  assert.deepEqual(d.run(NOW, WINDOW).map((f) => [f.slug, f.entrypoint]), [['-x', 'sdk-ts']]);
+  // The other copy is written to: it is the session now, with its own first lines.
+  s.touchMain(SID, NOW);
+  assert.deepEqual(d.run(NOW, WINDOW).map((f) => [f.slug, f.entrypoint]), [['-w', 'cli']]);
+});
+
+test('ship run #79: a linked project folder is told of, holds back the claim that there are none, and is no failed one', () => {
+  const s = store();
+  const projects = join(s.mainPath('x'), '..', '..');
+  const d = s.discovery();
+  d.run(NOW, WINDOW);
+  assert.deepEqual([d.linked, d.any], [[], false]);
+  mkdirSync(join(projects, '..', 'away'));
+  symlinkSync(join(projects, '..', 'away'), join(projects, '-away'));
+  d.run(NOW, WINDOW);
+  assert.deepEqual([d.linked, d.any, d.failed.size], [['-away'], true, 0]);
 });

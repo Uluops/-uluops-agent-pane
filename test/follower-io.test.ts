@@ -603,7 +603,7 @@ test('a transient failure to list keeps the agents already known', (t) => {
   chmodSync(s.folder, 0o000);
   t.after(() => chmodSync(s.folder, 0o755));
   ingest.poll();
-  const notices = ingest.notices(0).map((n) => n.text);
+  const notices = ingest.notices().map((n) => n.text);
   assert.ok(!notices.some((text) => text.includes('agent files')), notices.join());
 });
 

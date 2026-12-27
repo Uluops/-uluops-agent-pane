@@ -19,7 +19,7 @@ type Written = Map<string, unknown>
  * The engine beneath the plugin: a spawn answers with `agentId`, a step streams one piece and reports usage.
  * The test's `$` has no `state` noun, so what the plugin keeps is read as it is written.
  */
-function engine(on: On, agentId: string, hold?: () => Promise<void>, result: Record<string, unknown> = {}): Written {
+function engine(on: On, agentId: string, hold?: () => Promise<void>, result: Record<string, unknown> | null = {}): Written {
   const written: Written = new Map()
   on('state.set', async (_, e, next) => {
     if (hold !== undefined && e.key === 'agent') await hold()
@@ -30,8 +30,9 @@ function engine(on: On, agentId: string, hold?: () => Promise<void>, result: Rec
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: '5ce5fcb2-638e-4f47-8eee-b3a31d44f8ac' }))
   on('session.cwd', () => ({ value: '/repo' }))
-  // No home and no config folder: the catch-up from transcripts (R3-3) finds no store and writes nothing.
-  on('env.get', () => ({ value: undefined }))
+  // No projects folder: the catch-up from transcripts (R3-3) finds no store and writes nothing.
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+  on('fs.stat', () => ({ deny: 'stat failed: ENOENT' }))
   on('command.register', () => ({ value: { command: 'agent-pane' } }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.step', async function* (_, e) {
@@ -42,7 +43,10 @@ function engine(on: On, agentId: string, hold?: () => Promise<void>, result: Rec
     ran.push('tool')
     return { result: {} }
   })
-  on('turn.complete', (_, e) => ({ text: e.answer, ...result }))
+  on('turn.complete', (_, e) => {
+    if (result === null) throw new Error('the chain failed') // The engine skips it, and nothing beneath answers.
+    return { text: e.answer, ...result }
+  })
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   return written
 }
@@ -214,4 +218,15 @@ test('ship run #78: usage only the turn\'s result carries is counted', async ($,
   await spawn($)
   await $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId: 'T1', agentId: 'a1', reason: 'answer' })
   expect(foldAll(NO_FACTS, log(w, 'a1')?.events ?? []).instances.get('a1')?.tokens.output).toBe(40)
+})
+
+test('ship run #79: a turn whose chain fails still ends its agent, and the failure goes on', async ($, on) => {
+  mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1', undefined, null)
+  await spawn($)
+  const end = $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId: 'T1', agentId: 'a1', reason: 'answer', usage: USAGE })
+  expect(await end.then(() => 'went on', () => 'refused')).toBe('refused')
+  const agent = foldAll(NO_FACTS, log(w, 'a1')?.events ?? []).instances.get('a1')
+  expect([log(w, 'a1')?.events.at(-1)?.type, agent?.tokens.output]).toEqual(['agent_done', 40])
+  expect(roster(w)?.faults).toBe(0)
 })

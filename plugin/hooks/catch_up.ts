@@ -54,12 +54,13 @@ function missing(error: unknown): null {
 
 const slugOf = (path: string): string => path.replace(/[^A-Za-z0-9]/g, '-')
 
-/** The projects root, resolved (a linked `~/.claude` works, D91), or null when there is none. */
+/** The projects root, resolved (a linked `~/.claude` works, D91), or null when it is not there. With neither variable
+ *  set there is no telling where it is: that throws, so the pane says it (ship run #79: it said nothing). */
 async function projectsRoot($: EngineInterface): Promise<string | null> {
   const config = await $.env.get('CLAUDE_CONFIG_DIR')
   const home = await $.env.get('HOME')
   const base = config !== undefined && config !== '' ? config : home !== undefined && home !== '' ? `${home}/.claude` : null
-  if (base === null) return null
+  if (base === null) throw new Error('neither CLAUDE_CONFIG_DIR nor HOME is set')
   const stat = await $.fs.stat(`${base}/projects`, { resolve: true }).catch(missing)
   return stat?.kind === 'dir' && stat.realPath !== undefined ? stat.realPath : null
 }
@@ -165,8 +166,8 @@ export interface Keeper {
 /**
  * Catches up the agents of this session the pane did not see spawn and has not read at their current size and
  * time, newest first, within the pass's bounds. Run when the pane is opened and at an unseen agent's
- * `turn.complete`, so a caught-up agent that was still running is read again once it ends. Throws only what
- * `$` throws: a fault is the caller's to count.
+ * `turn.complete`, so a caught-up agent that was still running is read again once it ends. Throws what `$`
+ * throws, and when no home is set: a fault is the caller's to count.
  */
 export async function catchUpSession($: EngineInterface, keeper: Keeper): Promise<void> {
   const session = await $.session.id()

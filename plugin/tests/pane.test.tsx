@@ -50,14 +50,15 @@ test('/agent-pane opens the pane', async ($, on) => {
   expect(ran.text).toBe('agent-pane opened.')
 })
 
-/** The engine beneath the plugin: each spawn answers with the next id; no transcript store (no home). */
+/** The engine beneath the plugin: each spawn answers with the next id; no transcript store. */
 function engine(on: On): void {
   let n = 0
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: `agent${(n += 1)}` }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: '5ce5fcb2-638e-4f47-8eee-b3a31d44f8ac' }))
   on('session.cwd', () => ({ value: '/repo' }))
-  on('env.get', () => ({ value: undefined }))
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+  on('fs.stat', () => ({ deny: 'stat failed: ENOENT' }))
   on('clock.now', () => ({ value: 1_800_000_000_000 }))
   on('command.register', () => ({ value: { command: 'agent-pane' } }))
 }

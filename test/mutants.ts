@@ -3359,12 +3359,10 @@ function count(value: number): string {
   {
     file: TTY,
     name: `a refused restore step stops the rest`,
-    from: `    } catch {
-      // A dead terminal can refuse any of these; the rest still run, and \`done\` still settles.
-    }`,
-    to: `    } finally {
-      // mutant
-    }`,
+    from: `still run, and \`done\` still settles.
+    } catch {}`,
+    to: `still run, and \`done\` still settles.
+    } finally {}`,
   },
   {
     file: TTY,
@@ -4380,9 +4378,8 @@ function count(value: number): string {
     name: `a broken block throws`,
     from: `      try {
         return JSON.parse(body.slice(start, fences[j])) as Doc;
-      } catch {
-        // Not this closer: a fence inside a JSON string is stepped over.
-      }`,
+        // AUDIT-OK(no_empty_catch): Not this closer: a fence inside a JSON string is stepped over.
+      } catch {}`,
     to: `      return JSON.parse(body.slice(start, fences[j])) as Doc;`,
   },
   {
@@ -8291,7 +8288,7 @@ function count(value: number): string {
   { file: DASH, name: `run #74: a good draw keeps the mark`, from: `        this.viewFailed.delete(inside.row.found.id);\n`, to: `` },
   { file: DASH, name: `run #74: the entered row failing outside its view keeps it entered`, from: `    if (inside === null || (inside.row.failed === undefined && inside.row.pipeline !== undefined)) return false;`, to: `    return false;` },
   { file: ROWS, name: `run #74: the entered row is not kept listed`, from: `(row === this.inside || this.listed(row, now))`, to: `this.listed(row, now)` },
-  { file: ROWS, name: `run #74: a dropped entered row comes back as a new row`, from: `      let row = this.byId.get(one.id) ?? (this.inside?.found.id === one.id ? this.inside : undefined);`, to: `      let row = this.byId.get(one.id);` },
+  { file: ROWS, name: `run #74: a dropped entered row comes back as a new row`, from: `const held = this.byId.get(one.id) ?? (this.inside?.found.id === one.id ? this.inside : undefined);`, to: `const held = this.byId.get(one.id);` },
   { file: DASH, name: `run #74: elsewhere compares rows, not sessions`, from: `if (other.found.id === row.found.id || other.failed !== undefined) return false;`, to: `if (other === row || other.failed !== undefined) return false;`, equivalent: `The entered session has one Row: kept listed while found, and found again as itself ('a dropped entered row comes back as a new row'). The id compare is defence should that change.` },
   { file: ROWS, name: `run #74: re-entry resets the extra pipeline`, from: `    if (this.inside === row && row.pipeline !== undefined) return row.pipeline;\n`, to: `` },
   { file: ROWS, name: `run #74: leaving keeps the entered row's bookkeeping`, from: `      row.grown = false;\n      row.memo = undefined;\n    }`, to: `      row.memo = undefined;\n    }` },
@@ -8555,8 +8552,8 @@ function count(value: number): string {
   { file: COMMAND, name: `PC-5: Node 20 passes`, from: `export const NODE_FLOOR = 22;`, to: `export const NODE_FLOOR = 20;` },
   { file: COMMAND, name: `PC-5: a Node version that can't be read is refused`, from: `return major === undefined || Number(major) >= NODE_FLOOR`, to: `return Number(major) >= NODE_FLOOR` },
   { file: COMMAND, name: `PC-5: an empty listing forgets one of two filters`, from: `if (filters.since && filters.folder) return`, to: `if (false) return` },
-  { file: ROWS, name: `PC-5: an unlisted folder counts as none`, from: `this.any = met || failed.size > 0;`, to: `this.any = met;` },
-  { file: ROWS, name: `PC-5: a session outside the window counts as none`, from: `this.any = met || failed.size > 0;`, to: `this.any = found.length > 0 || failed.size > 0;` },
+  { file: ROWS, name: `PC-5: an unlisted folder counts as none`, from: `this.any = met.length > 0 || failed.size > 0 ||`, to: `this.any = met.length > 0 ||` },
+  { file: ROWS, name: `PC-5: a session outside the window counts as none`, from: `this.any = met.length > 0 ||`, to: `this.any = found.length > 0 ||` },
   { file: VIEW, name: `PC-5: a day's window is told to try a day`, from: `empty.windowMs < DAY_MS ?`, to: `empty.windowMs <= DAY_MS ?` },
   { file: VIEW, name: `PC-5: no sessions yet reads as none in the window`, from: `const said = empty.older
 `, to: `const said = empty.older || true
@@ -8746,4 +8743,19 @@ function count(value: number): string {
   { file: 'src/install.ts', name: `#78: a check that left no marker exits 0`, from: `catch{process.exitCode=1}`, to: `catch{}` },
   { file: 'src/tty.ts', name: `#78: a clock set back holds the next key's frame`, from: `if (wait <= 0 || wait > KEY_DRAW_MS) draw();`, to: `if (wait <= 0) draw();` },
   { file: 'src/tty.ts', name: `#78: a clock set back stops the ages`, from: `since >= DRAW_MS || since < 0`, to: `since >= DRAW_MS` },
+  // Ship run #79's fixes.
+  { file: 'src/sessions.ts', name: `#79: a linked folder is not named`, from: `if (faults !== undefined) for (const folder of linkedFolders`, to: `if (false as boolean) for (const folder of linkedFolders` },
+  { file: 'src/sessions.ts', name: `#79: a link beside its target is named`, from: ` && dirname(target) !== projects;`, to: `;` },
+  { file: 'src/sessions.ts', name: `#79: the older copy is listed`, from: `one.mtimeMs > held.mtimeMs ||`, to: `one.mtimeMs < held.mtimeMs ||` },
+  { file: 'src/sessions.ts', name: `#79: both copies are listed`, from: `return newestCopies(found).sort(newestFirst);`, to: `return found.sort(newestFirst);` },
+  { file: ROWS, name: `#79: discovery finds both copies`, from: `const found = newestCopies(met)`, to: `const found = met` },
+  { file: ROWS, name: `#79: first lines are kept by id`, from: `const shallow = this.shallowOf(transcript);`, to: `const shallow = this.shallowOf(join(this.projects, id));` },
+  { file: ROWS, name: `#79: a linked folder lets the list say there are none`, from: ` || this.linked.length > 0;`, to: `;` },
+  { file: ROWS, name: `#79: a row reads the copy left behind`, from: `held.found.transcript !== one.transcript) {`, to: `(false as boolean)) {` },
+  { file: ROWS, name: `#79: the row you are in changes copies`, from: `if (held === this.inside || failed.has(held.found.slug)) continue;`, to: `if (failed.has(held.found.slug)) continue;` },
+  { file: ROWS, name: `#79: a copy not read this run is dropped`, from: `if (held === this.inside || failed.has(held.found.slug)) continue;`, to: `if (held === this.inside) continue;` },
+  { file: VIEW, name: `#79: folders not read are not said`, from: `view.foldersUnread > 0) return`, to: `view.foldersUnread > 99) return` },
+  { file: DASH, name: `#79: linked folders are not counted`, from: ` + (discovery.linked?.length ?? 0)`, to: `` },
+  { file: DASH, name: `#79: refused folders are not counted`, from: `foldersUnread: discovery.failed.size + `, to: `foldersUnread: ` },
+  { file: 'src/cli.ts', name: `#79: follow trusts HOME as it stands`, from: `roots: resolveRoots(process.env, spool.homeFolder()),`, to: `roots: resolveRoots(process.env, process.env['HOME'] ?? ''),` },
 ];

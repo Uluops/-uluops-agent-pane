@@ -388,7 +388,7 @@ export class Dashboard implements View {
     const empty = { older: discovery.any ?? true, windowMs, offer: this.surround.offered, configGone: this.options.configGone?.() ?? false };
     const frameAt = (cursor: string | null) =>
       listFrame(
-        { rows, since: this.options.since, empty, promptsUnseen, promptsUnsure, promptsEarlier, turnsUnseen, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },
+        { rows, since: this.options.since, empty, promptsUnseen, promptsUnsure, foldersUnread: discovery.failed.size + (discovery.linked?.length ?? 0), promptsEarlier, turnsUnseen, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },
         viewport.cols,
         viewport.rows,
       );

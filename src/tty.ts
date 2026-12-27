@@ -489,7 +489,7 @@ export class Follower implements View {
     return [
       ...this.bindNotices,
       ...this.themeNotices,
-      ...this.pipeline.notices(now),
+      ...this.pipeline.notices(),
       ...(failed > 0 ? [{ kind: 'skipped', text: `${failed} records failed to read` }] : []),
       // Information, not a fault. Shown whenever no signature is installed, with or without an agent
       // (D151): the hooks speak for the main thread too, since D147.
@@ -796,9 +796,8 @@ export function run(io: Io, view: View): Running {
   const attempt = (step: () => unknown) => {
     try {
       step();
-    } catch {
-      // A dead terminal can refuse any of these; the rest still run, and `done` still settles.
-    }
+      // AUDIT-OK(no_empty_catch): A dead terminal can refuse any of these; the rest still run, and `done` still settles.
+    } catch {}
   };
   /** Every event that can draw runs here, so a throw ends the view with the terminal given back. */
   const guarded = <A extends unknown[]>(step: (...args: A) => void) => (...args: A) => {

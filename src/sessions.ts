@@ -48,7 +48,7 @@ export function realpathOrSelf(path: string): string {
   }
 }
 
-/** A folder that is there and could not be read: its slug, or '' for the projects folder itself, and the error's code. */
+/** A folder that is there and was not read: its slug, or '' for the projects folder itself, and the error's code or `a link`. */
 export interface ReadFault {
   readonly folder: string;
   readonly code: string;
@@ -79,13 +79,45 @@ export function sessionsIn(roots: Roots, slug: string, faults?: ReadFault[]): Se
 
 const newestFirst = (a: Session, b: Session): number => b.mtimeMs - a.mtimeMs || a.id.localeCompare(b.id);
 
+/**
+ * The linked project folders whose sessions no list holds (ship run #79). A link is not read (D113), so one to a folder
+ * outside the root is as unread as one that refuses, and is named with them. One to a project folder beside it hides
+ * nothing: that folder is listed under its own name.
+ */
+export function linkedFolders(projects: string, entries: readonly { readonly name: string; isSymbolicLink(): boolean }[]): string[] {
+  return entries
+    .filter((entry) => entry.isSymbolicLink() && SLUG.test(entry.name))
+    .map((entry) => entry.name)
+    .filter((slug) => {
+      const target = realpathOrSelf(join(projects, slug));
+      try {
+        return statSync(target).isDirectory() && dirname(target) !== projects;
+      } catch {
+        return false; // It leads nowhere, so nothing is hidden behind it.
+      }
+    });
+}
+
+/** The newest copy of each session: a folder renamed or copied leaves the same id in two, and it is one session, the one
+ *  still being written (ship run #79). Equal times go to the path, so the choice is stable. */
+export function newestCopies<T extends Pick<Session, 'id' | 'transcript' | 'mtimeMs'>>(sessions: readonly T[]): T[] {
+  const kept = new Map<string, T>();
+  for (const one of sessions) {
+    const held = kept.get(one.id);
+    if (held === undefined || one.mtimeMs > held.mtimeMs || (one.mtimeMs === held.mtimeMs && one.transcript < held.transcript)) kept.set(one.id, one);
+  }
+  return [...kept.values()];
+}
+
 /** Every session under the root, newest first; equal times fall back to the id, so order is stable. `faults` collects
- *  the folders that could not be read, whose sessions are missing from the list (review run #55). */
+ *  the folders that were not read, whose sessions are missing from the list (review run #55). */
 export function listSessions(roots: Roots, faults?: ReadFault[]): Session[] {
-  return entries(roots.projects, (code) => faults?.push({ folder: '', code }))
+  const folders = entries(roots.projects, (code) => faults?.push({ folder: '', code }));
+  if (faults !== undefined) for (const folder of linkedFolders(roots.projects, folders)) faults.push({ folder, code: 'a link' });
+  const found = folders
     .filter((entry) => entry.isDirectory() && SLUG.test(entry.name))
-    .flatMap((entry) => sessionsIn(roots, entry.name, faults))
-    .sort(newestFirst);
+    .flatMap((entry) => sessionsIn(roots, entry.name, faults));
+  return newestCopies(found).sort(newestFirst);
 }
 
 /**

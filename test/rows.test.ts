@@ -487,3 +487,33 @@ test('DA-3: bytes written during a read count as unread for the grown rule', () 
   w.run(t, 1);
   assert.equal(w.row('a', t).readSize, 100);
 });
+
+test('ship run #79: when another copy of a session becomes the newest, its row reads that one', () => {
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  let t = w.run(NOW, 1);
+  const old = w.pipes.get('a');
+  const moved = found('a', NOW, { slug: '-x', transcript: '/y/a.jsonl' });
+  // The folder of the copy it has could not be read this run: nothing says that copy is the older one.
+  w.options.discovery.failed = new Set(['-w']);
+  w.list.set('a', moved);
+  t = w.run(t, 1);
+  assert.deepEqual([w.row('a', t)?.pipeline === old, w.row('a', t)?.found.slug], [true, '-w']);
+  w.options.discovery.failed = new Set();
+  t = w.run(t, 2);
+  const row = w.row('a', t);
+  assert.deepEqual([w.opened, row?.found.transcript, row?.pipeline === w.pipes.get('a')], [['a', 'a'], '/y/a.jsonl', true]);
+});
+
+test('ship run #79: the row you are in keeps the copy it reads until you leave', () => {
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  let t = w.run(NOW, 1);
+  const pipe = w.rows.enter('a', t);
+  w.list.set('a', found('a', NOW, { slug: '-x', transcript: '/y/a.jsonl' }));
+  t = w.run(t, 1);
+  assert.deepEqual([w.row('a', t)?.pipeline === pipe, w.row('a', t)?.found.slug], [true, '-w']);
+  w.rows.leave(t);
+  t = w.run(t, 1);
+  assert.equal(w.row('a', t)?.found.slug, '-x');
+});

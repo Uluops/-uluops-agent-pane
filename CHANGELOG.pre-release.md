@@ -13,6 +13,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Sessions a list leaves out are said; one session is one row** (ship run #79).
+  - A project folder that is a link to a folder elsewhere was skipped in silence, under `nothing waiting` or `no Claude
+    Code sessions yet`. `sessions` names it, as it names a folder it can't read, and the dashboard counts both kinds.
+  - A session whose file is in two project folders showed the older copy, whose answered prompt could still ask. The
+    newest copy is the session now, in the dashboard, `sessions` and `--session`, which refused such an id as ambiguous.
+  - An agent whose turn's end was refused further down the plugin chain read as working for good. Its end is recorded.
+  - With neither `HOME` nor `CLAUDE_CONFIG_DIR` set, the session's pane left out agents it had not seen spawn and said
+    nothing. It counts an event not recorded.
+  - The theme package is 0.2.1: a crafted theme file could stall its check.
+  - CI installs with no install scripts while the npm token is set.
 - **The hook finds the home folder with `HOME` not set** (ship run #78).
   - The installed entry passed on an empty `HOME`, so the hook wrote its records under the session's own folder, where no
     view looks. A `HOME` that is no absolute path now gives way to the account's own home, in the hook, the entry's check

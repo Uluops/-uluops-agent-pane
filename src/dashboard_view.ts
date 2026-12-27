@@ -148,6 +148,9 @@ export const PROMPTS_UNSURE = 'nobody seen asking · the hooks may be missing so
  *  in was never recorded (ship run #75). */
 export const PROMPTS_EARLIER = 'nobody seen asking · one from before the hooks went in would not show';
 
+/** The same with project folders whose sessions are not read: refused, or behind a link (ship run #79). */
+export const foldersUnread = (n: number): string => `nobody seen asking · ${n} project folder${n === 1 ? '' : 's'} not read: agent-pane sessions`;
+
 /** The same over `n` sessions the header counts `unknown`: not read yet, failed, or a hook fault (ship run #75). */
 export const promptsUnknown = (n: number): string => `nobody seen asking · ${n} session${n === 1 ? '' : 's'} unknown`;
 
@@ -178,6 +181,8 @@ export interface ListView {
   readonly promptsUnseen?: boolean;
   /** A hook may be missing prompts, so an empty waiting zone says so. */
   readonly promptsUnsure?: boolean;
+  /** Project folders discovery did not read. */
+  readonly foldersUnread?: number;
   /** A session listed, not ended, that last moved before the hooks went in. */
   readonly promptsEarlier?: boolean;
   /** A session listed, not ended, that can't show `›` (`ListRow.turnUnseen`). */
@@ -751,6 +756,7 @@ function quietWords(view: ListView): string {
   if (view.promptsUnseen === true) return PROMPTS_UNSEEN;
   if (view.promptsUnsure === true) return PROMPTS_UNSURE;
   if (unknown > 0) return promptsUnknown(unknown);
+  if (view.foldersUnread !== undefined && view.foldersUnread > 0) return foldersUnread(view.foldersUnread);
   if (view.promptsEarlier === true) return PROMPTS_EARLIER;
   return view.turnsUnseen === true ? TURNS_UNSEEN : W.nothingWaiting;
 }

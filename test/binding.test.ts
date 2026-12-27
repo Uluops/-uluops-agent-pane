@@ -261,3 +261,10 @@ test('ship run #58: from a deleted folder a guess is refused by name; a session 
   assert.match(REFUSAL_TEXT.cwd_gone, /has been deleted.*--session <id>/);
   assert.equal(bind({ roots: s.roots, cwd: undefined, session: A }).ok, true);
 });
+
+test('ship run #79: a session in two folders binds by its id, whole or a prefix, to the newest copy', () => {
+  const { roots, touch } = store();
+  touch(SLUG, A, 100);
+  const newest = touch('-other', A, 200);
+  for (const session of [A, A.slice(0, 8)]) assert.equal(bound(bind({ roots, cwd: '/', session })).transcript, newest);
+});

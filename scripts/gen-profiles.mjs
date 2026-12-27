@@ -92,7 +92,10 @@ function generate(corpus) {
   }
   if (problems.length > 0) throw new Error(`refused, nothing written\n  ${problems.join('\n  ')}`);
   let commit = 'unknown';
-  try { commit = execFileSync('git', ['-C', corpus, 'rev-parse', '--short', 'HEAD']).toString().trim(); } catch { /* not a checkout */ }
+  try {
+    commit = execFileSync('git', ['-C', corpus, 'rev-parse', '--short', 'HEAD']).toString().trim();
+    // AUDIT-OK(no_empty_catch): not a checkout: the commit stays unknown.
+  } catch {}
   const sorted = Object.fromEntries(Object.keys(agents).sort().map((n) => [n, agents[n]]));
   return { spec: SPEC, source: { repo: 'uluops-agent-workflows', path: 'udl/adl/v3', commit }, agents: sorted };
 }

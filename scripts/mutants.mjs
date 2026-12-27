@@ -44,9 +44,8 @@ function checkoutHash() {
       const path = join(dir, String(name));
       try {
         hash.update(path).update(readFileSync(path));
-      } catch {
-        // A folder.
-      }
+        // AUDIT-OK(no_empty_catch): A folder.
+      } catch {}
     }
   }
   return hash.digest('hex');

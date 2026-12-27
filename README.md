@@ -245,7 +245,8 @@ session listed that can't show your turn, it says `nobody asking` and why (see b
 prompt (not installed, not running, or `disableAllHooks` set in your settings) it says `can't see who is asking: hooks
 are off` instead, unless every session listed has ended. In the same place, `nobody seen asking` comes with the reason
 it can't be sure: `the hooks may be missing some` (the header says `hooks changed` or `hooks unknown`), `n sessions unknown`
-(not read yet, failed to read, or with a hook fault), or `one from before the hooks went in would not show` (a session listed
+(not read yet, failed to read, or with a hook fault), `n project folders not read: agent-pane sessions`
+(refused, or a link to a folder elsewhere; that command names them), or `one from before the hooks went in would not show` (a session listed
 has written nothing since `settings.json` last changed, and a question it already had up was not recorded). The dashboard does
 not see the prompts the [in-session pane](#the-in-session-pane) shows. `EVERYTHING ELSE`
 holds the rest, ended sessions folded into one line at its foot. A row's first cell is its mark:
@@ -606,8 +607,9 @@ matches the whole folder name, never part of it: a scratchpad's folder name cont
 so a part match on a project's name would list every scratchpad too. The path is resolved through
 links and to the case on disk, as Claude Code names the folder, and a folder since deleted still
 matches. It reads `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set,
-and only names and file times, never a transcript's content. A folder there that can't be read is named on
-stderr with the reason; when that leaves nothing to list, it exits 2. So does a `CLAUDE_CONFIG_DIR` that names a
+and only names and file times, never a transcript's content. A folder there that can't be read, or that is
+a link to a folder elsewhere (its sessions are never read), is named on stderr with the reason; when that leaves
+nothing to list, it exits 2. A session whose file is in two project folders is listed once, as the copy last written. So does a `CLAUDE_CONFIG_DIR` that names a
 folder that does not exist, which the dashboard and `follow` name too.
 
 ## Hooks
@@ -685,6 +687,7 @@ shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the 
 result, an interrupt, a new request, or the session's end. A Yes is read
 from the line Claude Code 2.1.354 writes when the approved call starts, matched by tool. 2.1.316 writes
 none, so there `BLOCKED` stands until the call returns: for as long as an approved command runs.
+Neither writes that line for a subagent's call, so an agent's `BLOCKED` stands until its call returns too.
 An `AskUserQuestion` clears as soon as it is answered. Any result after the prompt not already matched
 to one is taken for its answer, so a call still running from an earlier message, or one made in
 parallel with the asking call in the same message, can clear a prompt early when it returns. The hook
@@ -860,7 +863,7 @@ agent-pane preview ~/.uluops/panes/my-reviewer.theme.json
                                        # none works in a printed frame
 ```
 
-`init` takes lower-case letters, digits, `_` and `-`, at most 64, since the name is both the theme's
+`init` takes lower-case letters, digits, `_` and `-`, starting with a letter or digit, at most 64, since the name is both the theme's
 and the agent's. The glyph is the name's first letter (`2fa-auditor` draws `f`), or the pane's own
 `o` when the name has none. It writes the file 0600, makes the folder 0700 if it is missing, and never
 overwrites; if the write fails, it removes the file it made. A file that isn't JSON gets one more line
@@ -1097,7 +1100,8 @@ agent's name and task, `⏸`, `⚠` and `~` are drawn as `�`, so only the stat
 main thread is not an agent here. A hook that fails to record an event counts it and lets the spawn, tool
 call or turn go on. It does wait for each write to be answered, so an engine slow to answer holds the call up;
 no live session has been seen to do that. Each write holds the agent's whole record, so it grows with the agent's
-length. The plugin was last run live on Claude Code 2.1.316; on later versions only its tests have run.
+length: in Claude Code's plugin test runtime, an agent's first 100 tool calls took 0.6 s of writing in all, 400 took
+8 s and 1,200 took 67 s. The cost in a live session has not been measured. The plugin was last run live on Claude Code 2.1.316; on later versions only its tests have run.
 
 A pane gets no raw keys, so its keys differ from the terminal's (D321). Give the pane the keyboard
 (click it, or ctrl+x tab), then:

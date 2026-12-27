@@ -43,7 +43,8 @@ jobs:
             exit 1
           fi
           echo '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' >> ~/.npmrc
-      - run: npm ci
+      # No install script runs while the token is in the environment (ship run #79); nothing in the tree needs one.
+      - run: npm ci --ignore-scripts
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
       # `npm run verify` in its two halves: the tests and typechecks run code from every dependency and need no token.

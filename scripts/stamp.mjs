@@ -39,9 +39,8 @@ try {
   const git = (...args) => execFileSync('git', args, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
   const sha = git('rev-parse', '--short=7', 'HEAD');
   if (/^[0-9a-f]{7,40}$/.test(sha)) commit = `${sha}${git('status', '--porcelain') === '' ? '' : '.dirty'}.`;
-} catch {
-  // Not a git checkout: the digest alone.
-}
+  // AUDIT-OK(no_empty_catch): Not a git checkout: the digest alone.
+} catch {}
 
 writeFileSync(
   join(DIST, STAMP),

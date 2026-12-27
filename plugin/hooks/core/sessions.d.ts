@@ -18,15 +18,27 @@ export declare function resolveRoots(env: NodeJS.ProcessEnv, home: string): Root
  *  has not run yet. Any other fault is left to the read, which names it. */
 export declare function configDirGone(env: NodeJS.ProcessEnv): boolean;
 export declare function realpathOrSelf(path: string): string;
-/** A folder that is there and could not be read: its slug, or '' for the projects folder itself, and the error's code. */
+/** A folder that is there and was not read: its slug, or '' for the projects folder itself, and the error's code or `a link`. */
 export interface ReadFault {
     readonly folder: string;
     readonly code: string;
 }
 /** Sessions in one project folder. `isFile()` is false for a symlink, so one is never listed. */
 export declare function sessionsIn(roots: Roots, slug: string, faults?: ReadFault[]): Session[];
+/**
+ * The linked project folders whose sessions no list holds (ship run #79). A link is not read (D113), so one to a folder
+ * outside the root is as unread as one that refuses, and is named with them. One to a project folder beside it hides
+ * nothing: that folder is listed under its own name.
+ */
+export declare function linkedFolders(projects: string, entries: readonly {
+    readonly name: string;
+    isSymbolicLink(): boolean;
+}[]): string[];
+/** The newest copy of each session: a folder renamed or copied leaves the same id in two, and it is one session, the one
+ *  still being written (ship run #79). Equal times go to the path, so the choice is stable. */
+export declare function newestCopies<T extends Pick<Session, 'id' | 'transcript' | 'mtimeMs'>>(sessions: readonly T[]): T[];
 /** Every session under the root, newest first; equal times fall back to the id, so order is stable. `faults` collects
- *  the folders that could not be read, whose sessions are missing from the list (review run #55). */
+ *  the folders that were not read, whose sessions are missing from the list (review run #55). */
 export declare function listSessions(roots: Roots, faults?: ReadFault[]): Session[];
 /**
  * The same sessions dated as the dashboard dates them (`Discovery`, dashboard spec §5.1): the newest of the

@@ -344,6 +344,28 @@ function measure(n: unknown): number {
   return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0
 }
 
+/** An agent's turn has ended: its end and its report. `result` is null when the chain beneath failed. */
+async function ended($: EngineInterface, id: string, e: { readonly turnId: string; readonly reason: Extract<EngineEvent, { kind: 'complete' }>['reason']; readonly usage?: unknown }, result: { readonly text?: unknown; readonly usage?: unknown } | null): Promise<void> {
+  // `unread`: the state refused the question, which is not "not Adapter A's" (ship run #72: taken for that, the
+  // agent's end was lost, uncounted). `take` asks again and counts its own fault, and catch-up skips an agent that
+  // is Adapter A's.
+  const held = await again($, () => read($, memberOf(agentLog, { requestId: id }))).catch((): 'unread' => 'unread')
+  if (held === 'unread' || held.carry !== null || held.early !== undefined) {
+    const usage = usageOf(e.usage) ?? usageOf(result?.usage)
+    // The subagent's report is its result `text` (R3-0: the field is `answer` on the input, `text` here). The end and
+    // its report are one write, so the report never stands without the end (ship run #73).
+    const text = typeof result?.text === 'string' ? result.text : ''
+    await take(
+      $,
+      id,
+      async () => ({ kind: 'complete', t: await $.clock.now(), agentId: id, turnId: e.turnId, reason: e.reason, ...(usage === null ? {} : { usage }) }),
+      async t => (text === '' ? [] : keepReport($, id, text, t)),
+    )
+  }
+  // Not Adapter A's: an agent caught up, or one from before the load. Its transcript now holds its end.
+  if (held === 'unread' || held.carry === null) await catchUpQuietly($)
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     try {
@@ -453,33 +475,17 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     const id = e.agentId
-    let result: Awaited<ReturnType<typeof next>>
+    if (id === undefined) return next(e)
+    let result: Awaited<ReturnType<typeof next>> | null = null
     try {
       result = await next(e)
+      return result
     } finally {
-      if (id !== undefined) await settle($, id, REQUEST)
+      await settle($, id, REQUEST)
+      // A chain that fails ends the turn too, so the end is recorded, without what its result would have carried
+      // (ship run #79: the agent read as working for good, with nothing said).
+      await ended($, id, e, result)
     }
-    if (id === undefined) return result
-    // `unread`: the state refused the question, which is not "not Adapter A's" (ship run #72: taken for that, the
-    // agent's end was lost, uncounted). `take` asks again and counts its own fault, and catch-up skips an agent that
-    // is Adapter A's.
-    const held = await again($, () => read($, memberOf(agentLog, { requestId: id }))).catch((): 'unread' => 'unread')
-    if (held === 'unread' || held.carry !== null || held.early !== undefined) {
-      const usage = usageOf(e.usage) ?? usageOf(result.usage)
-      // The subagent's report is its result `text` (R3-0: the field is `answer` on the input, `text` here). The end and
-      // its report are one write, so the report never stands without the end (ship run #73).
-      const text = typeof result.text === 'string' ? result.text : ''
-      await take(
-        $,
-        id,
-        async () => ({ kind: 'complete', t: await $.clock.now(), agentId: id, turnId: e.turnId, reason: e.reason, ...(usage === null ? {} : { usage }) }),
-        async t => (text === '' ? [] : keepReport($, id, text, t)),
-      )
-    }
-    // Not Adapter A's: an agent caught up, or one from before the load. Its transcript now holds its end.
-    if (held === 'unread' || held.carry === null) await catchUpQuietly($)
-
-    return result
   })
 
   // A person is about to be asked (R3-0: the event fires only then; an auto-mode call the classifier allows raises

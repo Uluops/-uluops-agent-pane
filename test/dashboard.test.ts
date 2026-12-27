@@ -1073,3 +1073,12 @@ test('ship run #70: the list does not claim nothing waiting over a session that 
   assert.ok(zone('cli').includes('nothing waiting'), 'control: a terminal session writes its turn ends');
   assert.ok(zone('claude-desktop', 'ended').includes('nothing waiting'), 'an ended session has no turn to show');
 });
+
+test('ship run #79: the list counts the folders discovery refused and the linked ones', () => {
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  const options = { ...w.options, discovery: { ...w.options.discovery, failed: new Set(['-p']), linked: ['-q', '-r'] } };
+  const d = new Dashboard({ clock: () => NOW, since: '1h', rows: options, health: () => HEALTHY, enter: (p, seed) => new FakeView(p, seed) });
+  d.step();
+  assert.match(d.draw(VIEW, NOW).join('\n'), /3 project folders not read/);
+});

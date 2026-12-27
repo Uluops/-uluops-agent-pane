@@ -804,3 +804,11 @@ test('ship run #71: only an open interactive session known not to be a terminal 
   assert.equal(unseen({ entrypoint: 'sdk-cli', headless: true }), false, 'a headless one has nobody whose turn it is');
   assert.equal(unseen({ entrypoint: 'claude-desktop' }, { ...NO_TURN, endedAt: NOW - 60_000 }), false, 'it did write one');
 });
+
+test('ship run #79: project folders not read take the place of nothing waiting, with what names them', () => {
+  const said = (over: object, rows = [row({ id: sid('01010101') })]) => frame({ ...view(rows), ...over }).lines[2]?.trim();
+  assert.equal(said({ foldersUnread: 0 }), 'nothing waiting');
+  assert.equal(said({ foldersUnread: 1, promptsEarlier: true }), 'nobody seen asking · 1 project folder not read: agent-pane sessions');
+  assert.equal(said({ foldersUnread: 2 }, []), 'nobody seen asking · 2 project folders not read: agent-pane sessions');
+  assert.equal(said({ foldersUnread: 1, promptsUnseen: true }), "can't see who is asking: hooks are off");
+});

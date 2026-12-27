@@ -82,9 +82,8 @@ export function typesFor(version, { laid = LAID, tmpRoots = defaultTmpRoots() } 
   if (fromLaid.length > 0) {
     try {
       if (versionOf(fromLaid) === version) return { source: laid, files: fromLaid, layout: 'laid' };
-    } catch {
-      // a half-written folder: fall through to the skill's copy
-    }
+      // AUDIT-OK(no_empty_catch): a half-written folder: fall through to the skill's copy
+    } catch {}
   }
   for (const root of tmpRoots) {
     const builds = join(root, 'bundled-skills', version);

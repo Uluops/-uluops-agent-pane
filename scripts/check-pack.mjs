@@ -44,7 +44,7 @@ const dir = mkdtempSync(join(tmpdir(), 'agent-pane-pack-'));
 const env = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.toLowerCase().startsWith('npm_config_')),
 );
-const npm = (...args) => execFileSync('npm', args, { encoding: 'utf8', env });
+const npm = (...args) => execFileSync('npm', args, { encoding: 'utf8', env, timeout: 300_000 }); // A registry that never answers must not hold a publish.
 // A global install reads no project `.npmrc`, so the dependency would resolve from npmjs even while this
 // checkout opts in to the local registry to validate an unpromoted `@uluops` release (the per-project Verdaccio
 // `.npmrc`). The install takes that scope's registry from the project file, so it resolves what the checkout does.

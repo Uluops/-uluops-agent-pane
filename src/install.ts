@@ -92,9 +92,8 @@ export function workTreeOf(cwd: string): string | undefined {
   for (let dir = real(cwd) ?? cwd; ; dir = dirname(dir)) {
     try {
       if (lstatSync(join(dir, '.git'), { throwIfNoEntry: false }) !== undefined) return dir;
-    } catch {
-      // Unreadable: not evidence of a work tree.
-    }
+      // AUDIT-OK(no_empty_catch): Unreadable: not evidence of a work tree.
+    } catch {}
     if (dirname(dir) === dir) return undefined;
   }
 }

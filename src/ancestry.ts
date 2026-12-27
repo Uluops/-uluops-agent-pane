@@ -63,9 +63,8 @@ export function procLookup(root = '/proc'): Lookup {
       let args = '';
       try {
         args = readFileSync(join(root, String(pid), 'cmdline'), 'utf8').replace(/\0+$/, '').replace(/\0/g, ' ');
-      } catch {
-        // A process that has gone, or one whose cmdline this user can't read: its name still counts.
-      }
+        // AUDIT-OK(no_empty_catch): A process that has gone, or one whose cmdline this user can't read: its name still counts.
+      } catch {}
       return { ppid, name: stat.slice(open + 1, close), args };
     } catch {
       return undefined;

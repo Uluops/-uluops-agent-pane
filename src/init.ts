@@ -73,9 +73,8 @@ export function initTheme(folder: string, name: string): InitResult {
       at += took;
     }
     written = true;
-  } catch {
-    // Reported below.
-  }
+    // AUDIT-OK(no_empty_catch): Reported below.
+  } catch {}
   try {
     closeSync(fd);
   } catch {

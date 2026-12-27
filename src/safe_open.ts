@@ -30,9 +30,8 @@ function refusalFor(code: string | undefined): OpenRefusal {
 export function closeQuietly(fd: number): void {
   try {
     closeSync(fd);
-  } catch {
-    // The descriptor is gone either way.
-  }
+    // AUDIT-OK(no_empty_catch): The descriptor is gone either way.
+  } catch {}
 }
 
 /** Never throws: `poll` reads every file through here, and one throw loses every record it holds. */

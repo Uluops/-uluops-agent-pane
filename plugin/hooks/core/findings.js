@@ -48,10 +48,9 @@ export function lastJsonBlock(body) {
         for (let j = i + 1; j < fences.length; j += 1) {
             try {
                 return JSON.parse(body.slice(start, fences[j]));
+                // AUDIT-OK(no_empty_catch): Not this closer: a fence inside a JSON string is stepped over.
             }
-            catch {
-                // Not this closer: a fence inside a JSON string is stepped over.
-            }
+            catch { }
         }
     }
     return undefined;
