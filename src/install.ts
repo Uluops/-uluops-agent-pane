@@ -662,13 +662,15 @@ export function serialize(value: Json): string {
  * A temp file beside the target, then a rename over it: a reader sees the old file or the new, never half.
  * Every byte is written before the rename (a write may take fewer than offered, and a short file renamed
  * over `settings.json` would cut the person's settings), and the temp file is removed on any failure.
+ * `still` is asked last, right before the rename: when it says no, nothing is replaced and this returns false.
  * `write` is `writeSync`'s shape, a parameter so a test can make writes short.
  */
-export function writeAtomic(path: string, text: string, fileMode: number, write: (fd: number, bytes: Buffer, at: number) => number = writeSync): void {
+export function writeAtomic(path: string, text: string, fileMode: number, write: (fd: number, bytes: Buffer, at: number) => number = writeSync, still: () => boolean = () => true): boolean {
   const temp = join(dirname(path), `.${basename(path)}.agent-pane-${process.pid}-${Date.now()}`);
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   // The first failure is the one reported: a close or a cleanup that fails after it must not replace it.
   let failure: { readonly error: unknown } | undefined;
+  let refused = false;
   try {
     const bytes = Buffer.from(text, 'utf8');
     for (let at = 0; at < bytes.length; ) {
@@ -688,8 +690,11 @@ export function writeAtomic(path: string, text: string, fileMode: number, write:
   if (failure === undefined) {
     try {
       chmodSync(temp, fileMode);
-      renameSync(temp, path);
-      return;
+      if (still()) {
+        renameSync(temp, path);
+        return true;
+      }
+      refused = true;
     } catch (error) {
       failure = { error };
     }
@@ -697,8 +702,10 @@ export function writeAtomic(path: string, text: string, fileMode: number, write:
   try {
     rmSync(temp, { force: true }); // O_EXCL made the temp file for this call: nothing of the person's.
   } catch (cleanup) {
+    if (failure === undefined) throw cleanup;
     throw new AggregateError([failure.error, cleanup], `${String(failure.error)}; the temp file ${basename(temp)} is left beside it`);
   }
+  if (refused || failure === undefined) return false;
   throw failure.error;
 }
 
@@ -754,16 +761,15 @@ function currentText(path: string): string | undefined | null {
  * Writes `next` unless it serializes to what is there; an absent file is created `0600`. Just before
  * the rename the target is read again and compared with what `read` saw: an edit made in between (a
  * session writing its own permissions while install hashed `node`, up to ~119 MB on a static node) is not overwritten, it
- * is refused as `conflict`. That narrows the window to the gap between this read and the rename; it
+ * is refused as `conflict`. It is read once the new file is whole on disk (ship run #81: it was read before that, and a
+ * save during the write was lost). That narrows the window to the gap between this read and the rename; it
  * does not close it, since a rename cannot be made conditional on the old bytes.
  */
-export function writeSettings(read: Extract<SettingsRead, { ok: true }>, next: Json): Change {
+export function writeSettings(read: Extract<SettingsRead, { ok: true }>, next: Json, write?: Parameters<typeof writeAtomic>[3]): Change {
   const text = serialize(next);
   if (read.value === next || read.text === text) return 'unchanged';
   if (read.text !== undefined && !survives(read.text)) return 'lossy';
-  if (currentText(read.path) !== read.text) return 'conflict';
-  writeAtomic(read.path, text, read.mode ?? 0o600);
-  return 'written';
+  return writeAtomic(read.path, text, read.mode ?? 0o600, write, () => currentText(read.path) === read.text) ? 'written' : 'conflict';
 }
 
 /** What a view knows of the install (§5.3): nothing, a live entry, a dead one, or one whose bytes moved. */

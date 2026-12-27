@@ -2667,3 +2667,18 @@ test('ship run #78: a data root owned by someone else takes no record', (t) => {
   assert.deepEqual(readdirSync(join(panes, 'data')), [], 'refused at the folder, before anything is made in it');
   assert.equal(appendSpool(panes, SID, '{}\n'), true, 'control');
 });
+
+test('ship run #81: a save made while the new settings are being written is kept, and the change refused', () => {
+  const dir = realpathSync(tempDir('agent-pane-race-'));
+  const path = join(dir, 'settings.json');
+  writeFileSync(path, '{"a":1}');
+  const read = readSettings(path);
+  assert.ok(read.ok);
+  const change = writeSettings(read, { a: 1, hooks: {} }, (fd, bytes, at) => {
+    writeFileSync(path, '{"a":2}'); // Another program's save, once our temp file is open.
+    return writeSync(fd, bytes, at);
+  });
+  assert.equal(change, 'conflict');
+  assert.equal(readFileSync(path, 'utf8'), '{"a":2}');
+  assert.deepEqual(readdirSync(dir), ['settings.json'], 'no temp file is left');
+});

@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A settings save made while `hooks install` writes is kept** (ship run #81). The file was compared before the new one
+  was written out, so a save in those few milliseconds was lost. It is compared right before the swap, and a change is
+  refused. A save between that check and the swap can still be lost; the README says so.
 - **The session's pane records an agent of any length** (ship run #80).
   - An agent's record was one value in the engine's state, written whole at every event. Past the engine's 4 MiB, some
     3,000 to 4,000 tool calls, nothing more was recorded: the agent read as running for good, its later spend lost.

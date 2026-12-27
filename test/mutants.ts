@@ -4974,9 +4974,8 @@ function count(value: number): string {
   {
     file: INSTALL,
     name: `a settings write over a changed file`,
-    from: `  if (currentText(read.path) !== read.text) return 'conflict';
-`,
-    to: ``,
+    from: `() => currentText(read.path) === read.text)`,
+    to: `() => true)`,
   },
   {
     file: SPOOL,
@@ -8758,4 +8757,6 @@ function count(value: number): string {
   { file: DASH, name: `#79: linked folders are not counted`, from: ` + (discovery.linked?.length ?? 0)`, to: `` },
   { file: DASH, name: `#79: refused folders are not counted`, from: `foldersUnread: discovery.failed.size + `, to: `foldersUnread: ` },
   { file: 'src/cli.ts', name: `#79: follow trusts HOME as it stands`, from: `roots: resolveRoots(process.env, spool.homeFolder()),`, to: `roots: resolveRoots(process.env, process.env['HOME'] ?? ''),` },
+  // Ship run #81's fix.
+  { file: INSTALL, name: `#81: a save during the write is lost`, from: `if (still()) {`, to: `if (true as boolean) {` },
 ];

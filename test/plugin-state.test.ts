@@ -70,3 +70,9 @@ test('ship run #77: the id rules the plugin restates are the originals', () => {
     assert.equal(rule('plugin/hooks/catch_up.ts', name), rule(original, name), name);
   }
 });
+
+test('ship run #81: the folder a session is filed under is named by one rule, restated twice', () => {
+  const rule = (file: string) => /slugOf\b[^\n]*\n?[^\n]*?\.replace\((\/[^\n]+?\/g), '-'\)/.exec(readFileSync(file, 'utf8'))?.[1];
+  assert.equal(rule('src/sessions.ts'), '/[^A-Za-z0-9]/g');
+  assert.equal(rule('plugin/hooks/catch_up.ts'), rule('src/sessions.ts'));
+});
