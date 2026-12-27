@@ -9,6 +9,14 @@ export type Doc = Record<string, unknown>;
 
 export type Source = 'lines' | 'tokens' | 'tools' | 'names';
 
+/** What a view can't do while a source is stopped, in the order both views say it. */
+export const STOPPED_SOURCES: readonly (readonly [Source, string])[] = [
+  ['lines', 'read transcript lines'],
+  ['tokens', 'read token counts'],
+  ['tools', 'read tool calls'],
+  ['names', 'read agent names'],
+];
+
 const COUNTERS = [
   'input_tokens',
   'output_tokens',

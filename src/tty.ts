@@ -71,7 +71,7 @@ const HOOKS_NEED_GLOBAL: ViewNotice = { kind: 'hooks', text: 'no hooks · needs 
 /** A copy `hooks install` refuses for another reason: the command names it, with what fixes it (PC-5). */
 const HOOKS_NEED_FIX: ViewNotice = { kind: 'hooks', text: 'no hooks · agent-pane hooks install says how to fix it' };
 /** `h` worked (PC-5). The offer used to vanish and nothing said why; this stands for `HOOKS_ON_MS`, then goes. */
-const HOOKS_ON: ViewNotice = { kind: 'hooks', text: 'hooks on · a session asking you something shows ⏸' };
+const HOOKS_ON: ViewNotice = { kind: 'hooks', text: 'hooks on · the next question a session asks you shows ⏸' };
 export const HOOKS_ON_MS = 8000;
 /** D314 (1): `h` was pressed and the install refused or failed; its own words wait until the view has quit. */
 const HOOKS_NOT_INSTALLED: ViewNotice = { kind: 'hooks', text: 'hooks not installed: the reason prints when you quit' };

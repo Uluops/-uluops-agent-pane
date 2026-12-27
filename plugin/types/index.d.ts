@@ -27,23 +27,37 @@ export type PaneEvent = {
   readonly source?: { readonly inferred: true }
 }
 
+/** `Early` (src/adapter_a.ts): what was heard of an agent before its spawn was answered. */
+export type Early = { readonly carry: AgentCarry; readonly events: PaneEvent[]; readonly since: number; readonly heard: number }
+
 /** One agent's carry and the events Adapter A made for it, in the order made. The `session` member holds
  *  `session_ended` and no carry. An agent caught up from its transcript (R3-3) has no carry either, and its
- *  events are `catchUp`'s. Folding a member's events gives its facts. */
-export type AgentLog = { carry: AgentCarry | null; events: PaneEvent[] }
+ *  events are `catchUp`'s. Folding a member's events gives its facts. `early`: not drawn, and only until the spawn is
+ *  answered. `agent-log-2` (`early` added, ship run #75). */
+export type AgentLog = { carry: AgentCarry | null; events: PaneEvent[]; early?: Early }
 
 /** The agents Adapter A has seen spawn, in spawn order, and how many engine events it failed to take. */
 export type Roster = { ids: string[]; faults: number }
 
 /** One agent caught up from its transcript (R3-3, D316), at the size and time it was read, and its meta.json's
  *  time then (null: none), since that file alone may tell its end. `over`: the file
- *  was over 4 MiB and was not read, so its facts are unknown and it is drawn `~` with a notice. */
-export type Caught = { name: string | null; size: number; mtimeMs: number; metaMs: number | null; over: boolean }
+ *  was over 4 MiB and was not read, so its facts are unknown and it is drawn `~` with a notice. `skipped` lines and
+ *  `lost` tool blocks, and each source the shape gate `stopped` with the field that stopped it: its totals are short. */
+export type Caught = {
+  name: string | null
+  size: number
+  mtimeMs: number
+  metaMs: number | null
+  over: boolean
+  skipped: number
+  lost: number
+  stopped: Readonly<Record<string, string>>
+}
 
 /** The agents caught up from transcripts, by id; the session's `subagents` folder they were read from; at the
  *  last pass, how many were refused (agent files that are a link, not a regular file or not at their own
  *  path, plus 1 when the session folder itself was refused); and how many agent files the pass's bounds left
- *  for a later pass. `transcripts-3` (`unread` added, run #47; `metaMs`, run #73). */
+ *  for a later pass. `transcripts-3` (`unread` added, run #47; `metaMs`, run #73). `transcripts-4`: what a read left out (ship run #75). */
 export type Transcripts = { agents: Record<string, Caught>; folder: string | null; refused: number; unread: number }
 
 /** `HeldBody` (src/body.ts): a report's body as held, cut to 1 MiB on a character's edge, with its whole size. */

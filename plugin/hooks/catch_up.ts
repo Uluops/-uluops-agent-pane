@@ -222,7 +222,7 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
       const { meta, metaMtimeMs } = await metaOf($, folder, entry.id)
       if (got === 'over') {
         await keeper.keep(entry.id, [], null)
-        caught[entry.id] = { name: nameOf(meta), size: entry.size, mtimeMs: entry.mtimeMs, metaMs: entry.metaMs, over: true }
+        caught[entry.id] = { name: nameOf(meta), size: entry.size, mtimeMs: entry.mtimeMs, metaMs: entry.metaMs, over: true, skipped: 0, lost: 0, stopped: {} }
         continue
       }
       bytes += entry.size
@@ -230,7 +230,8 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
       // A stopped agent's report, as the follower makes it from the same bytes (R3-5).
       const report = result.done && result.body !== null && result.bodyText !== null ? await reportReady(session, entry.id, result.body.source, result.bodyText, result.reportAt) : []
       await keeper.keep(entry.id, [...result.events, ...report], result.body)
-      caught[entry.id] = { name: result.name, size: entry.size, mtimeMs: entry.mtimeMs, metaMs: entry.metaMs, over: false }
+      const lost = Object.values(result.lostBlocks).reduce((sum, n) => sum + n, 0)
+      caught[entry.id] = { name: result.name, size: entry.size, mtimeMs: entry.mtimeMs, metaMs: entry.metaMs, over: false, skipped: result.skipped, lost, stopped: result.stopped }
     }
     left = 0
   } catch (error) {

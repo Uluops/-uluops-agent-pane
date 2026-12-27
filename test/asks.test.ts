@@ -148,7 +148,7 @@ test('D319: a caught-up agent\'s ask is folded with its transcript\'s events; an
   const held = {
     roster: { ids: [], faults: 0 },
     logs: new Map([[AGENT, { carry: null, events: agentEvents() }]]),
-    transcripts: { agents: { [AGENT]: { name: 'code-auditor', mtimeMs: T0, over: false } }, refused: 0, unread: 0 },
+    transcripts: { agents: { [AGENT]: { name: 'code-auditor', mtimeMs: T0, over: false, skipped: 0, lost: 0, stopped: {} } }, refused: 0, unread: 0 },
     asks,
   };
   const facts = foldAll(NO_FACTS, heldEvents(held));

@@ -46,6 +46,8 @@ jobs:
       - run: npm ci
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - run: npm run verify
+      # `npm run verify` in its two halves: the tests and typechecks run code from every dependency and need no token.
+      - run: npm run verify:code
+      - run: npm run check:pack
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

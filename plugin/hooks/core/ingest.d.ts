@@ -96,6 +96,8 @@ export declare class Ingest {
     /** D147: the main thread's prompts and what ends them. Rebuilt when a file restarts. */
     private mainBlocks;
     private mainEnded;
+    /** Every main prompt the spool holds, for `silent`: a transcript that starts over clears `mainBlocks`, not this. */
+    private mainRecorded;
     private mainCalls;
     private mainStarts;
     /** Each main prompt's tool, by its time (DB-138). */

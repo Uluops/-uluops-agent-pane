@@ -1,6 +1,7 @@
 import { type HeldBody } from './body.js';
 import { type PaneEvent } from './normalize.js';
-/** `$.fs.read` rejects a file over 4 MiB (Claude Code 2.1.316): a larger transcript cannot be caught up. */
+/** One `$.fs.read` takes at most 4 MiB. 2.1.354 can read a larger file by ranges; this reads none, so a larger transcript is
+ *  not caught up. */
 export declare const TRANSCRIPT_CAP: number;
 /** What one agent file and its meta.json came to. */
 export interface CaughtUp {

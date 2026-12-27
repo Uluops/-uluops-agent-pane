@@ -7,7 +7,7 @@
 // It follows `Ingest`'s path for one agent file read to its end (`src/ingest.ts`: `takeLine`, `pass`,
 // `readMeta`), so the events it makes are the events the follower makes from the same bytes, and the test
 // holds the two equal. What differs, and why:
-//   - The file comes whole (`$.fs.read` has no offset read). There is no tail to hold back: every line up to
+//   - The file comes whole, in one `$.fs.read`. There is no tail to hold back: every line up to
 //     the last newline is passed on, marked with its message's last stamp (D279) over the whole read.
 //   - meta.json is read first, so the start line is named when it is read and no late start is sent.
 //   - A file over `TRANSCRIPT_CAP` is never read (`$.fs.read` rejects it): the plugin draws that agent `~`
@@ -19,7 +19,8 @@ import { carriesUsage, isDoc, isRead, lostBlocks, ShapeGate } from './gate.js';
 import { forkStep, isStart, marked } from './lines.js';
 import { collapse, EMPTY_CARRY, normalize } from './normalize.js';
 import { clean } from './sanitize.js';
-/** `$.fs.read` rejects a file over 4 MiB (Claude Code 2.1.316): a larger transcript cannot be caught up. */
+/** One `$.fs.read` takes at most 4 MiB. 2.1.354 can read a larger file by ranges; this reads none, so a larger transcript is
+ *  not caught up. */
 export const TRANSCRIPT_CAP = 4 * 1024 * 1024;
 function parse(text) {
     try {

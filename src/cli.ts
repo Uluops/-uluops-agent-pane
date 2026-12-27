@@ -39,9 +39,8 @@ function version(): string {
   const url = new URL('../package.json', import.meta.url);
   try {
     const manifest: unknown = JSON.parse(readFileSync(url, 'utf8'));
-    if (typeof manifest === 'object' && manifest !== null && typeof (manifest as Record<string, unknown>)['version'] === 'string') {
-      return (manifest as Record<string, string>)['version'] as string;
-    }
+    const read = typeof manifest === 'object' && manifest !== null ? (manifest as Record<string, unknown>)['version'] : undefined;
+    if (typeof read === 'string') return read;
   } catch {
     // A deleted manifest. An unparseable one stops Node before this runs, so it never gets here.
   }
@@ -508,7 +507,7 @@ function finish(code: number): void {
  * only if `hook.js` failed to load after this module did, so its record is lost, and it leaves the
  * machine marker as `hook()` does, with 1 only when none could be left (D216; the installed entry
  * discards the status). A failure before this module runs, in the entry's `CHECK` or loading `cli.js`
- * itself, never reaches here and leaves no marker (ship run #26): `CHECK` swallows it by design.
+ * itself, never reaches here: `CHECK` leaves the machine marker for it (ship run #74).
  */
 async function failed(error: unknown): Promise<number> {
   if (process.argv[2] === 'hook') return hookLost();

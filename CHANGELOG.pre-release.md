@@ -13,6 +13,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **What a view leaves out, it says; an edited hook and a shared folder are caught** (ship run #75).
+  - The session's pane threw away how many lines and tool blocks an agent's transcript read had lost, and which sources
+    the shape gate had stopped, so it drew short totals as exact. It now says them in the terminal's words and marks the
+    totals `~` (`transcripts-4`).
+  - A resumed agent that was read from its transcript lost everything it had shown: the resume was taken for a new
+    spawn. It is left to its transcript, and read again.
+  - An agent's events heard before its spawn was answered were dropped, uncounted. They are held apart, 64 at most, and
+    follow the spawn (`agent-log-2`). Whether a live engine ever orders them so is not known.
+  - A hook entry with our command whole but a `matcher`, an `if`, another `type` or a second hook beside it read `ok`,
+    though it might never run. Anything but what install wrote is now `hooks changed`.
+  - `hooks install` checks every folder above `node`, not only its own. A folder with the sticky bit passes, and macOS's
+    `admin` group may write to one. An install that passed before can be refused now, under umask 002 above all.
+  - The list says `nobody seen asking · n sessions unknown` over a session it has not read, that failed, or whose hooks
+    did, and `one from before the hooks went in would not show` over one quiet since then. It said `nothing waiting`.
+  - `hooks silent` came up falsely for an answer whose prompt the 7-day sweep had removed, and for every recorded prompt
+    after the main transcript was read again from its start.
+  - `typecheck:plugin` checks declaration files. A misspelled type in the plugin's state contract was `any`, unsaid.
+  - CI gives `NPM_TOKEN` to the steps that install, not to the tests (`verify:code`, `check:pack`).
 - **The list says `nothing waiting` only when it can know** (ship run #74).
   - Under `hooks changed` and `hooks unknown` the empty zone reads `nobody seen asking · the hooks may be missing some`.
     The header warned, and the list below it said all was quiet.

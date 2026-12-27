@@ -27,6 +27,7 @@ import { atEnd, derive, finished } from './derive.js';
 import { foldAll, NO_FACTS } from './fold.js';
 import { frame } from './frame.js';
 import { interact } from './interact.js';
+import { STOPPED_SOURCES } from './gate.js';
 import { clean } from './sanitize.js';
 import { cellChar, styleOf } from './style.js';
 import { BODY_HEADS } from './agent-pane-theme/words.js';
@@ -116,10 +117,18 @@ export function heldNotices(held) {
     const t = held.transcripts;
     const over = Object.values(t.agents).filter((c) => c.over).length;
     const unread = (held.unread ?? []).filter((id) => id !== SESSION_MEMBER).length;
+    // The terminal's own words, from the same read (ship run #75: the pane said nothing, and drew short totals as exact).
+    const read = Object.values(t.agents);
+    const stopped = STOPPED_SOURCES.filter(([source]) => read.some((c) => Object.hasOwn(c.stopped, source)));
+    const skipped = read.reduce((sum, c) => sum + c.skipped, 0);
+    const lost = read.reduce((sum, c) => sum + c.lost, 0);
     return [
         ...(unread > 0 ? [{ kind: 'source', text: `${unread} agent${unread === 1 ? '' : 's'} could not be read` }] : []),
         ...(held.unread?.includes(SESSION_MEMBER) === true ? [{ kind: 'source', text: "the session's end could not be read" }] : []),
         ...(over > 0 ? [{ kind: 'source', text: `${over} over 4 MiB: agent-pane in a shell reads them` }] : []),
+        ...stopped.map(([, what]) => ({ kind: 'source', text: `can't ${what} · agent-pane may need an update` })),
+        ...(skipped > 0 ? [{ kind: 'skipped', text: `${skipped} transcript line${skipped === 1 ? '' : 's'} skipped` }] : []),
+        ...(lost > 0 ? [{ kind: 'skipped', text: `${lost} tool block${lost === 1 ? '' : 's'} lost` }] : []),
         ...(t.refused > 0 ? [{ kind: 'source', text: `${t.refused} transcript file${t.refused === 1 ? '' : 's'} refused` }] : []),
         ...(held.roster.faults > 0 ? [{ kind: 'drift', text: `${held.roster.faults} event${held.roster.faults === 1 ? '' : 's'} not recorded` }] : []),
         ...(t.unread > 0 ? [{ kind: 'skipped', text: `${t.unread} transcript${t.unread === 1 ? '' : 's'} not read yet` }] : []),
@@ -139,10 +148,10 @@ function askNotices(held) {
 }
 /** The shell's word on its sources. `hooks` true (R3-5): a person-asked prompt is recorded by the pane's own
  *  `PermissionRequest` hook, so `waited` is a measure it can vouch for (D124). An over-cap agent's tokens are
- *  short, so it prints `~`. */
+ *  short, so it prints `~`, and so does one whose read left something out. */
 export function heldHealth(held) {
-    const over = Object.entries(held.transcripts?.agents ?? {}).filter(([id, c]) => c.over && (held.logs.get(id)?.events.length ?? 0) === 0);
-    return { tokens: true, hooks: true, skipped: new Map(over.map(([id]) => [id, 1])), lostBlocks: new Map(), versions: new Map() };
+    const short = Object.entries(held.transcripts?.agents ?? {}).filter(([id, c]) => (c.over && (held.logs.get(id)?.events.length ?? 0) === 0) || c.skipped + c.lost > 0 || ['lines', 'tokens', 'tools'].some((source) => Object.hasOwn(c.stopped, source)));
+    return { tokens: true, hooks: true, skipped: new Map(short.map(([id]) => [id, 1])), lostBlocks: new Map(), versions: new Map() };
 }
 /** The open pane's body when nothing is held for it: a live agent's turn ended with no text. */
 export const NO_TEXT = 'no report text';

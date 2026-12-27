@@ -184,7 +184,7 @@ test('run #77: retainSpools reports what it could not clear, after sweeping the 
   try {
     assert.throws(
       () => retainSpools(panes, Date.now(), new Set()),
-      (error: unknown) => errorCode(error) === 'EACCES',
+      (error: unknown) => errorCode(error) === 'EACCES' && errorCode((error as Error).cause) === 'EACCES',
     );
     assert.equal(existsSync(plain), false, 'the rest was swept before it threw');
     assert.equal(existsSync(join(foreign, 'notes.txt')), true, 'what is not ours is left');

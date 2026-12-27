@@ -126,6 +126,27 @@ function step(carry, event) {
         }
     }
 }
+/** How many events of one agent are held before its spawn is answered. An agent from before the load never has one, so
+ *  this is also all it costs. */
+export const EARLY_CAP = 64;
+export const tooEarly = (held) => held !== undefined && held.heard > EARLY_CAP;
+/** Holds one event of an agent not known yet. `cwd`: the session's, which a spawn that names none has too. */
+export function early(held, event, session, cwd) {
+    const before = held ?? { carry: { name: 'unknown', task: '', cwd, turns: [], spent: {} }, events: [], since: event.t, heard: 0 };
+    const heard = Math.min(before.heard + 1, EARLY_CAP + 1);
+    if (heard > EARLY_CAP)
+        return { ...before, events: [], heard };
+    const made = adapt({ agents: { [event.agentId]: before.carry } }, event, session);
+    return { carry: made.carry.agents[event.agentId] ?? before.carry, events: [...before.events, ...made.events], since: Math.min(before.since, event.t), heard };
+}
+/** The spawn, then what was heard before its answer: dated no later than that, so it is still the agent's first event. */
+export function spawnedOver(held, event, session) {
+    const made = adapt(EMPTY_ADAPTER, held === undefined ? event : { ...event, t: Math.min(event.t, held.since) }, session);
+    const carry = made.carry.agents[event.agentId] ?? null;
+    if (held === undefined || carry === null)
+        return { carry, events: made.events };
+    return { carry: { ...carry, turns: held.carry.turns, spent: held.carry.spent }, events: [...made.events, ...held.events] };
+}
 /** One engine event and the carry in, the next carry and its event-0.3 events out. */
 export function adapt(carry, event, session) {
     const result = step(carry, event);

@@ -170,10 +170,11 @@ export function ownerRefusal(s: { readonly uid: number; readonly mode: number })
 const MACOS_ADMIN = 80;
 
 /**
- * The same for the folder `node` is in, where a second account could rename its own `node` into place, and the hook
- * runs `node` before it checks anything (ship run #74). One allowance: Homebrew makes its `bin` writable by `admin`.
+ * The same for every folder `node` is in, up to the root, where a second account could rename its own into place, and
+ * the hook runs `node` before it checks anything (ship runs #74, #75). One allowance: Homebrew's folders are writable by `admin`.
  */
 function folderRefusal(s: ReturnType<OwnerStat>): OwnerRefusal | undefined {
+  if ((s.mode & 0o1000) !== 0) return ownerRefusal({ uid: s.uid, mode: 0 }); // Sticky: nobody can rename what isn't theirs.
   const admins = process.platform === 'darwin' && s.gid === MACOS_ADMIN;
   return ownerRefusal(admins ? { uid: s.uid, mode: s.mode & ~0o020 } : s);
 }
@@ -205,7 +206,7 @@ export const ownerGuard: SignGuard = (fd, member) => {
  * D295: every path the hook runs, `node` and the package's `package.json` and `dist/*.js` with the folders
  * that hold them, and the theme package's the same way (D338), passes `ownerRefusal`. This is not §5.2's rejected "writable by a sandboxed agent": that
  * writer is the same uid, which mode bits can't tell apart; another uid is exactly what they express. The
- * folder `node` is in is checked too (`folderRefusal`); no folder above that or above the package is, which
+ * folders `node` is in are checked too, to the root (`folderRefusal`); those above the package are not, which
  * README says: only root can give a file to another user, so what another user plants before an install is
  * theirs and fails here. A package swapped in after install no longer matches D150's pin; a swapped `node`
  * runs before any check, and only the watch's node signature reports it, as drift. A path that can't be
@@ -227,11 +228,12 @@ function ownedSafely(node: string, pkg: string, stat: OwnerStat): { readonly ref
     }
   }
   const found: { readonly refusal: OwnerRefusal; readonly member: OwnerMember }[] = [];
-  const bin = dirname(node);
-  for (const [path, member] of [...paths, [bin, 'node'] as [string, OwnerMember]]) {
+  const above = new Set<string>();
+  for (let dir = dirname(node); !above.has(dir); dir = dirname(dir)) above.add(dir);
+  for (const [path, member] of [...paths, ...[...above].map((dir): [string, OwnerMember] => [dir, 'node'])]) {
     let refusal: OwnerRefusal | undefined;
     try {
-      refusal = path === bin ? folderRefusal(stat(path)) : ownerRefusal(stat(path));
+      refusal = above.has(path) ? folderRefusal(stat(path)) : ownerRefusal(stat(path));
     } catch {
       continue; // Left to signing, as above.
     }
@@ -493,6 +495,8 @@ export interface Parsed {
   readonly legacy?: true;
   /** An entry in the `/2` format (D338, amended): ours, parsed whole, its pin the `/2` pin (`pinOfV2`). */
   readonly v2?: true;
+  /** Our command, in a group that is not what install wrote (`asWritten`). */
+  readonly altered?: true;
   readonly node: string;
   readonly script: string;
   readonly signature: Signature;
@@ -577,11 +581,23 @@ export function hooksMisshapen(settings: Json): boolean {
 /** `disableAllHooks` in the person's own settings: Claude Code runs none, ours included (review run #56). */
 export const hooksDisabled = (settings: Json): boolean => settings['disableAllHooks'] === true;
 
+/** The group install writes for `command`. */
+const ourGroup = (command: string) => ({ hooks: [{ type: 'command', command, async: true }] });
+
+/** `group` is what install wrote and no more: a `matcher`, `if` or another `type` beside our command can keep it from
+ *  running while the command itself reads as whole (ship run #75). */
+function asWritten(group: unknown): boolean {
+  const [hook, ...rest] = isObject(group) && Array.isArray(group['hooks']) ? (group['hooks'] as unknown[]) : [];
+  if (!isObject(group) || !isObject(hook) || rest.length > 0 || Object.keys(group).length !== 1) return false;
+  const wrote: Json = ourGroup('').hooks[0] as Json;
+  return Object.keys(hook).length === Object.keys(wrote).length && Object.keys(wrote).every((key) => key === 'command' || hook[key] === wrote[key]);
+}
+
 /** One group per event, ours, after whatever was there (D72: agent-metrics and autosave keep theirs). */
 export function withOurs(settings: Json, command: string): Json {
   const base = withoutOurs(settings);
   const hooks: Json = isObject(base['hooks']) ? { ...base['hooks'] } : {};
-  const group = { hooks: [{ type: 'command', command, async: true }] };
+  const group = ourGroup(command);
   for (const event of EVENTS) {
     const existing = hooks[event];
     hooks[event] = [...(Array.isArray(existing) ? existing : []), group];
@@ -824,7 +840,7 @@ export class HookWatch {
     if (this.entries.length < EVENTS.length) return 'none';
     const [first] = this.entries as [Parsed, ...Parsed[]];
     if (this.entries.some((e) => e.legacy === true)) return 'outdated'; // D154: the old format is not drift.
-    if (this.entries.some((e) => e.node === '')) return 'drift'; // Ours, but not as install wrote it.
+    if (this.entries.some((e) => e.node === '' || e.altered === true)) return 'drift'; // Ours, but not as install wrote it.
     // Both events' entries must name the same target, in one format: an edit to one is drift on its own.
     if (this.entries.some((e) => e.v2 !== first.v2 || e.node !== first.node || e.script !== first.script || !sameSignature(e.signature, first.signature))) return 'drift';
     const packageDir = dirname(dirname(first.script));
@@ -934,7 +950,7 @@ export function upgradeDue(settings: Json, target: Pick<Target, 'script' | 'node
   if (found.length < EVENTS.length) return undefined;
   const [first] = found as [Parsed, ...Parsed[]];
   const from = first.signature.ver;
-  const same = found.every((e) => e.legacy !== true && e.node !== '' && e.node === target.node && e.script === target.script && e.signature.ver === from);
+  const same = found.every((e) => e.legacy !== true && e.altered !== true && e.node !== '' && e.node === target.node && e.script === target.script && e.signature.ver === from);
   return same && from !== '' && from !== ver ? from : undefined;
 }
 
@@ -956,7 +972,7 @@ function oursIn(settings: Json): Parsed[] {
     }
     const parsed = only === undefined ? undefined : parseCommand(only);
     // Two groups, or a command edited out of shape: not what install wrote.
-    found.push(parsed ?? { node: '', script: '', signature: { pin: '', node: '', uid: -1, smode: -1, nmode: -1, ver: '' } });
+    found.push(parsed !== undefined ? { ...parsed, ...(ours.every(asWritten) ? {} : { altered: true as const }) } : { node: '', script: '', signature: { pin: '', node: '', uid: -1, smode: -1, nmode: -1, ver: '' } });
   }
   return found;
 }

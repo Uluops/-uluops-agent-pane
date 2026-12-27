@@ -362,6 +362,67 @@ test("an agent caught up and then seen spawning is Adapter A's from the spawn: i
   expect(says(await paneText($), '· 1 running · 0 finished')).toBe(true)
 })
 
+test('ship run #75: an agent resumed keeps what its transcript showed, and is read again', async ($, on) => {
+  const disk = baseDisk()
+  const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  disk[path] = { kind: 'file', text: transcript(146), mtimeMs: 10 }
+  const w = engine(on, disk)
+  await open($)
+
+  await $.agent.spawn({ ...SPAWN, resume: { agentId: 'aaaaaaaa01' } })
+
+  expect([facts(w, 'aaaaaaaa01')?.tokens.output, facts(w, 'aaaaaaaa01')?.tools.count]).toEqual([146, 1])
+  expect(w.roster()).toBe(undefined)
+  disk[path] = { kind: 'file', text: transcript(500), mtimeMs: 20 }
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'T2', agentId: 'aaaaaaaa01', reason: 'answer' })
+  expect(facts(w, 'aaaaaaaa01')?.tokens.output).toBe(500)
+})
+
+test('ship run #75: an agent of the pane\'s own keeps its events when it is resumed', async ($, on) => {
+  const w = engine(on, baseDisk())
+  await $.agent.spawn(SPAWN)
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'aaaaaaaa01' })
+  const before = (w.log('aaaaaaaa01')?.events ?? []).map(e => e.type)
+  expect(before).toEqual(['agent_spawned', 'tool_call', 'tool_call'])
+
+  await $.agent.spawn({ ...SPAWN, resume: { agentId: 'aaaaaaaa01' } })
+
+  expect((w.log('aaaaaaaa01')?.events ?? []).map(e => e.type)).toEqual(before)
+})
+
+test('ship run #75: a transcript line that can\'t be read, and a renamed counter, are said', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(146) + '{"broken\n' }
+  disk[`${FOLDER}/agent-bbbbbbbb02.jsonl`] = { kind: 'file', text: transcript(7).replaceAll('output_tokens', 'tokens_out') }
+  const w = engine(on, disk)
+
+  await open($)
+
+  expect([w.caught()?.agents['aaaaaaaa01']?.skipped, w.caught()?.agents['bbbbbbbb02']?.skipped]).toEqual([1, 0])
+  expect(Object.keys(w.caught()?.agents['bbbbbbbb02']?.stopped ?? {})).toEqual(['tokens'])
+  expect(says(await paneText($), "can't read token counts")).toBe(true)
+})
+
+test('ship run #75: a state write is made eight times, and the eighth can still land', async ($, on) => {
+  let left = 7
+  let made = 0
+  const w = engine(on, baseDisk(), {
+    refuseWrite: name => {
+      if (name !== 'agent:aaaaaaaa01') return false
+      made += 1
+      return made <= left
+    },
+  })
+  await $.agent.spawn(SPAWN)
+  expect([made, w.log('aaaaaaaa01')?.events.length, w.roster()?.faults]).toEqual([8, 1, 0])
+
+  made = 0
+  left = 8
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'aaaaaaaa01' })
+  expect(w.roster()?.faults).toBe(1) // The start gave up at eight; the end landed.
+  expect(w.log('aaaaaaaa01')?.events.length).toBe(2)
+})
+
 test('a file is read again when its size moves, or its time moves; not when neither does', async ($, on) => {
   const disk = baseDisk()
   const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`

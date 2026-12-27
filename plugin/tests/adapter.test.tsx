@@ -106,15 +106,37 @@ test('a subagent run reaches $.state as event-0.3 events, and a session.start mi
   expect((roster(w))?.faults).toBe(0)
 })
 
-test('an agent spawned before the pane loaded is left to the transcript: nothing in $.state', async ($, on) => {
+test('an agent spawned before the pane loaded is left to the transcript: what is heard of it is held apart, drawn nowhere', async ($, on) => {
   mock.clock(on, { now: T0 })
   const w = engine(on, 'a1')
   await step($, 'old', 0)
   await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'old' })
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'T1', agentId: 'old', reason: 'answer' })
 
-  expect(log(w, 'old')).toBe(undefined)
+  expect([log(w, 'old')?.carry, log(w, 'old')?.events]).toEqual([null, []])
   expect(roster(w)).toBe(undefined)
+  for (let n = 0; n < 40; n += 1) await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'old' })
+  expect([log(w, 'old')?.early?.heard, log(w, 'old')?.early?.events]).toEqual([65, []]) // Past 64, none is held.
+})
+
+test('ship run #75: events before the spawn is answered are kept, after it', async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1')
+  await $.turn.start({ text: 'Audit the fold', turnId: 'T1', agentId: 'a1' })
+  await $.tool.call({ tool: 'Read', file_path: '/repo/src/fold.ts', agentId: 'a1' })
+  expect(roster(w)).toBe(undefined) // Not listed, so not drawn, until the spawn names it.
+  await clock.set(T0 + 500)
+  await spawn($)
+  await $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId: 'T1', agentId: 'a1', reason: 'answer', usage: USAGE })
+
+  const held = log(w, 'a1')
+  expect((held?.events ?? []).map(e => e.type)).toEqual(['agent_spawned', 'tool_call', 'file_touched', 'tool_call', 'token_delta', 'agent_done', 'report_ready'])
+  expect(held?.events[0]?.t_ms).toBe(T0) // No later than what it did first.
+  expect(held?.early).toBe(undefined)
+  expect(roster(w)?.ids).toEqual(['a1'])
+  expect(roster(w)?.faults ?? 0).toBe(0)
+  const facts = foldAll(NO_FACTS, held?.events ?? []).instances.get('a1')
+  expect([facts?.tokens.output, facts?.tools.count]).toEqual([40, 1])
 })
 
 test('a fault is counted and never fails the spawn or the tool call it came from', async ($, on) => {

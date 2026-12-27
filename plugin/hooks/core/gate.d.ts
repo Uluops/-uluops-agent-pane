@@ -1,5 +1,7 @@
 export type Doc = Record<string, unknown>;
 export type Source = 'lines' | 'tokens' | 'tools' | 'names';
+/** What a view can't do while a source is stopped, in the order both views say it. */
+export declare const STOPPED_SOURCES: readonly (readonly [Source, string])[];
 export declare function isDoc(value: unknown): value is Doc;
 export declare function blocksOf(line: Doc): Doc[];
 /** The only types `normalize` reads. */

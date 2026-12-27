@@ -9,13 +9,13 @@ import { basename, dirname, join } from 'node:path';
 import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
 import { SILENT_GRACE_MS, unrecordedAnswers, type MainCall, type MainFacts, type MainResult, type MainStart } from './derive.js';
-import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, type Doc, type Source } from './gate.js';
+import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, STOPPED_SOURCES, type Doc, type Source } from './gate.js';
 import { forkStep, isStart, marked, messageOf, type ForkRead } from './lines.js';
 import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
 import { clean, toolKey } from './sanitize.js';
 import { AGENT_FILE, realpathOrSelf, SESSION_ID } from './sessions.js';
-import { HOOK_EVENTS } from './spool.js';
+import { HOOK_EVENTS, RETENTION_MS } from './spool.js';
 import { LINE_CAP, READ_BUDGET, Tail, type TailRead } from './tail.js';
 
 export interface Joined {
@@ -245,6 +245,8 @@ export class Ingest {
   /** D147: the main thread's prompts and what ends them. Rebuilt when a file restarts. */
   private mainBlocks: number[] = [];
   private mainEnded: number | null = null;
+  /** Every main prompt the spool holds, for `silent`: a transcript that starts over clears `mainBlocks`, not this. */
+  private mainRecorded: number[] = [];
   private mainCalls: MainCall[] = [];
   private mainStarts: MainStart[] = [];
   /** Each main prompt's tool, by its time (DB-138). */
@@ -334,10 +336,10 @@ export class Ingest {
         kind: 'source',
         text: `can't ${what} · agent-pane may need an update (${version === 'unknown' ? 'version unknown' : version}${field === undefined ? '' : ` ${field}`})`,
       });
-    if (lost !== undefined || stopped.has('lines')) source('read transcript lines', stopped.get('lines') ?? lost);
-    if (stopped.has('tokens')) source('read token counts', stopped.get('tokens'));
-    if (stopped.has('tools')) source('read tool calls', stopped.get('tools'));
-    if (stopped.has('names')) source('read agent names', stopped.get('names'));
+    for (const [name, what] of STOPPED_SOURCES) {
+      const field = stopped.get(name) ?? (name === 'lines' ? lost : undefined);
+      if (field !== undefined) source(what, field);
+    }
     if (this.agentsUnfound) source('find subagent files');
     const skipped = [...this.skippedLines.values()].reduce((sum, n) => sum + n, 0);
     if (skipped > 0) notices.push({ kind: 'skipped', text: `${skipped} transcript line${skipped === 1 ? '' : 's'} skipped` });
@@ -428,6 +430,7 @@ export class Ingest {
         this.mainBlocks = [];
         this.mainTools = new Map();
         this.agentPrompts.clear();
+        this.mainRecorded = [];
         this.mainEnded = null;
       }
       if (read.skipped > 0) this.skippedLines.set(SPOOL_SKIPS, (this.skippedLines.get(SPOOL_SKIPS) ?? 0) + read.skipped);
@@ -504,13 +507,14 @@ export class Ingest {
     // (D291): only an answer whose call began at or after the install counts. A call whose line was never
     // read has no known start, so its answer's own time stands in, as before D291. Pairing and the grace
     // still run on the answer's time. The dialog does not wait for the hook (PROBE-RESULTS §19, T-4), so a prompt
-    // can be recorded just after its answer: pairing allows for it (D299).
+    // can be recorded just after its answer: pairing allows for it (D299). An answer older than the retention may have
+    // had its prompt swept with the spool, so it is no witness either (ship run #75).
     const missed = (who: string | null, prompts: readonly number[]): boolean =>
       unrecordedAnswers(
         (this.answered.get(who) ?? []).filter((a) => (a.call === null ? a.t : (this.callStart.get(who)?.get(a.call) ?? a.t)) >= since).map((a) => a.t),
         prompts,
-      ).some((t) => now - t > SILENT_GRACE_MS);
-    if (missed(null, this.mainBlocks)) return true;
+      ).some((t) => now - t > SILENT_GRACE_MS && now - t <= RETENTION_MS);
+    if (missed(null, this.mainRecorded)) return true;
     return [...this.answered.keys()].some((who) => who !== null && missed(who, this.agentPrompts.get(who) ?? []));
   }
 
@@ -869,6 +873,7 @@ export class Ingest {
       this.agentPrompts.set(payload['agent_id'], times);
     } else {
       this.mainBlocks.push(t * 1000);
+      this.mainRecorded.push(t * 1000);
       if (typeof payload['tool_name'] === 'string') this.mainTools.set(t * 1000, toolKey(payload['tool_name']));
     }
     records.push({ event, t_recv: t, payload });

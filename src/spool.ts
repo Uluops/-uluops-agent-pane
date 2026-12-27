@@ -215,6 +215,8 @@ export function hookFailures(panes: string, sessionId?: string): HookFailures {
  */
 export interface SweepFault {
   code: string | null;
+  /** The failure `code` names. */
+  cause?: unknown;
 }
 
 const NOT_FAILURES: readonly string[] = ['ENOENT', 'ENOTEMPTY'];
@@ -223,7 +225,9 @@ function noteFault(fault: SweepFault | undefined, error: unknown): void {
   if (fault === undefined || fault.code !== null) return;
   const code = (error as { code?: unknown } | null)?.code;
   const text = typeof code === 'string' ? code : 'unknown';
-  if (!NOT_FAILURES.includes(text)) fault.code = text;
+  if (NOT_FAILURES.includes(text)) return;
+  fault.code = text;
+  fault.cause = error;
 }
 
 /** Removes one session's spool folder: the spool and its marker if each is a regular file, then the folder if empty. */
@@ -340,7 +344,7 @@ export function retainSpools(panes: string, nowMs: number, keep: ReadonlySet<str
   const fault: SweepFault = { code: null };
   keepFresh(panes, keep, nowMs, fault);
   const removed = sweepSpools(panes, nowMs, RETENTION_MS, keep, fault);
-  if (fault.code !== null) throw Object.assign(new Error(`spool sweep left records (${fault.code})`), { code: fault.code });
+  if (fault.code !== null) throw Object.assign(new Error(`spool sweep left records (${fault.code})`, { cause: fault.cause }), { code: fault.code });
   return removed;
 }
 

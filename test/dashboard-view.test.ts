@@ -98,6 +98,18 @@ test('ship run #74: hooks that may be missing prompts take the place of nothing 
   assert.equal(said({ promptsUnsure: true, promptsUnseen: true }), "can't see who is asking: hooks are off");
 });
 
+test('ship run #75: a session the header counts unknown takes the place of nothing waiting', () => {
+  const said = (rows: Parameters<typeof view>[0], over: object = {}) => frame({ ...view(rows), ...over }).lines[2]?.trim();
+  const calm = row({ id: sid('01010101') });
+  for (const over of [{ settled: false }, { failed: true }, { hookFault: 'hooks silent' }]) {
+    assert.equal(said([calm, row({ id: sid('02020202'), ...over })]), 'nobody seen asking · 1 session unknown', JSON.stringify(over));
+  }
+  const failed = (id: string) => row({ id: sid(id), failed: true });
+  assert.equal(said([failed('02020202'), failed('03030303')], { promptsEarlier: true, turnsUnseen: true }), 'nobody seen asking · 2 sessions unknown');
+  assert.equal(said([calm], { promptsEarlier: true, turnsUnseen: true }), 'nobody seen asking · one from before the hooks went in would not show');
+  assert.equal(said([calm, row({ id: sid('02020202'), failed: true, state: 'ended' })]), 'nothing waiting', 'an ended one asks nothing');
+});
+
 test('DA-4: WAITING ON YOU is bold with a waiting row and muted with none; EVERYTHING ELSE is muted (DB-94)', () => {
   const calm = frame(view([row()]));
   assert.deepEqual(spansAt(calm, 1)[0]?.mark, { emphasis: 'muted' });
@@ -517,7 +529,7 @@ test('PC-5: every hook notice shows whole in the header at 80 columns, the time 
   // Control: with information going with the title (DB-117) none of these was drawn at 80.
   const at = (text: string) => frame(view([], { notices: [{ kind: 'hooks', text }] }), 80).lines[0] as string;
   for (const text of [
-    'hooks on · a session asking you something shows ⏸',
+    'hooks on · the next question a session asks you shows ⏸',
     'no hooks · needs npm install -g @uluops/agent-pane',
     'no hooks · agent-pane hooks install says how to fix it',
     'hooks not installed: run claude once, then press h again',

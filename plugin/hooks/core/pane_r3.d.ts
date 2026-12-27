@@ -27,6 +27,10 @@ export interface HeldCaught {
     readonly name: string | null;
     readonly mtimeMs: number;
     readonly over: boolean;
+    /** Lines and tool blocks its read left out, and the sources the shape gate stopped, by name. */
+    readonly skipped: number;
+    readonly lost: number;
+    readonly stopped: Readonly<Record<string, string>>;
 }
 /** What the plugin holds in `$.state`, as the view reads it. A value that could not be read is null. */
 export interface Held {
@@ -76,7 +80,7 @@ export declare function heldEvents(held: Held): PaneEvent[];
 export declare function heldNotices(held: Held): ViewNotice[];
 /** The shell's word on its sources. `hooks` true (R3-5): a person-asked prompt is recorded by the pane's own
  *  `PermissionRequest` hook, so `waited` is a measure it can vouch for (D124). An over-cap agent's tokens are
- *  short, so it prints `~`. */
+ *  short, so it prints `~`, and so does one whose read left something out. */
 export declare function heldHealth(held: Held): ViewHealth;
 /** The open pane's body when nothing is held for it: a live agent's turn ended with no text. */
 export declare const NO_TEXT = "no report text";

@@ -239,6 +239,40 @@ function step(carry: AdapterCarry, event: EngineEvent): { carry: AdapterCarry; m
   }
 }
 
+/** How many events of one agent are held before its spawn is answered. An agent from before the load never has one, so
+ *  this is also all it costs. */
+export const EARLY_CAP = 64;
+
+/** What was heard of an agent whose spawn is not answered yet: the engine does not say that no turn, call or end comes
+ *  first (ship run #75: they were dropped, uncounted). Drawn nowhere until `spawnedOver` puts the spawn before it. */
+export interface Early {
+  readonly carry: AgentCarry;
+  readonly events: PaneEvent[];
+  /** The first event's time. */
+  readonly since: number;
+  /** Events heard. Past `EARLY_CAP` none is kept, and the agent is its transcript's. */
+  readonly heard: number;
+}
+
+export const tooEarly = (held: Early | undefined): boolean => held !== undefined && held.heard > EARLY_CAP;
+
+/** Holds one event of an agent not known yet. `cwd`: the session's, which a spawn that names none has too. */
+export function early(held: Early | undefined, event: Exclude<EngineEvent, SpawnEvent | SessionEndEvent>, session: string, cwd: string): Early {
+  const before = held ?? { carry: { name: 'unknown', task: '', cwd, turns: [], spent: {} }, events: [], since: event.t, heard: 0 };
+  const heard = Math.min(before.heard + 1, EARLY_CAP + 1);
+  if (heard > EARLY_CAP) return { ...before, events: [], heard };
+  const made = adapt({ agents: { [event.agentId]: before.carry } }, event, session);
+  return { carry: made.carry.agents[event.agentId] ?? before.carry, events: [...before.events, ...made.events], since: Math.min(before.since, event.t), heard };
+}
+
+/** The spawn, then what was heard before its answer: dated no later than that, so it is still the agent's first event. */
+export function spawnedOver(held: Early | undefined, event: SpawnEvent, session: string): { carry: AgentCarry | null; events: PaneEvent[] } {
+  const made = adapt(EMPTY_ADAPTER, held === undefined ? event : { ...event, t: Math.min(event.t, held.since) }, session);
+  const carry = made.carry.agents[event.agentId] ?? null;
+  if (held === undefined || carry === null) return { carry, events: made.events };
+  return { carry: { ...carry, turns: held.carry.turns, spent: held.carry.spent }, events: [...made.events, ...held.events] };
+}
+
 /** One engine event and the carry in, the next carry and its event-0.3 events out. */
 export function adapt(carry: AdapterCarry, event: EngineEvent, session: string): { carry: AdapterCarry; events: PaneEvent[] } {
   const result = step(carry, event);

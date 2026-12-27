@@ -144,6 +144,13 @@ export const PROMPTS_UNSEEN = "can't see who is asking: hooks are off";
 /** The same where the hooks may run or may not: changed since install, or settings that can't be read (ship run #74). */
 export const PROMPTS_UNSURE = 'nobody seen asking · the hooks may be missing some';
 
+/** The same where a session listed has not moved since the settings last changed: a question it asked before the hooks went
+ *  in was never recorded (ship run #75). */
+export const PROMPTS_EARLIER = 'nobody seen asking · one from before the hooks went in would not show';
+
+/** The same over `n` sessions the header counts `unknown`: not read yet, failed, or a hook fault (ship run #75). */
+export const promptsUnknown = (n: number): string => `nobody seen asking · ${n} session${n === 1 ? '' : 's'} unknown`;
+
 /** The same where a session listed can't show `›`: it runs somewhere that writes no turn-end line (ship run #70), or the line is gone. */
 export const TURNS_UNSEEN = "nobody asking · some sessions here can't show your turn";
 
@@ -171,6 +178,8 @@ export interface ListView {
   readonly promptsUnseen?: boolean;
   /** A hook may be missing prompts, so an empty waiting zone says so. */
   readonly promptsUnsure?: boolean;
+  /** A session listed, not ended, that last moved before the hooks went in. */
+  readonly promptsEarlier?: boolean;
   /** A session listed, not ended, that can't show `›` (`ListRow.turnUnseen`). */
   readonly turnsUnseen?: boolean;
   /** What an empty list says next (PC-5). Absent, only that nothing is in the window. */
@@ -220,6 +229,8 @@ const ATTENTION: HeaderMark = { state: 'attention' };
 const rank = (state: ListState) => GROUPS.indexOf(state);
 const worst = (rows: readonly ListRow[]): ListState => GROUPS[Math.min(...rows.map((r) => rank(r.state)))] as ListState;
 const faulty = (row: ListRow) => row.failed || row.hookFault !== null;
+/** The header counts it `unknown`. */
+const unvouched = (row: ListRow) => !row.settled || faulty(row);
 const newest = (rows: readonly ListRow[]) => Math.max(...rows.map((r) => r.firstLineAt ?? -Infinity));
 
 function stateOf(unit: Unit): ListState {
@@ -623,7 +634,7 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
   const askingRows = listed.filter((r) => r.state === 'asking' && !r.failed);
   const newestPrompt = [...askingRows].sort((a, b) => (b.promptAt ?? -Infinity) - (a.promptAt ?? -Infinity))[0];
   const turns = listed.filter((r) => r.state === 'your-turn' && !r.failed).length;
-  const unknown = listed.filter((r) => !r.settled || faulty(r)).length;
+  const unknown = listed.filter(unvouched).length;
   const strip = all
     .filter((u) => !(u.kind === 'row' && u.expanded) && u.kind !== 'fold' && stateOf(u) !== 'ended')
     .map((u) => glyph(u.kind === 'row' ? [u.row] : u.rows));
@@ -734,6 +745,16 @@ function rule(words: string, cols: number, mark: HeaderMark): Cell {
   return { text, spans: [{ at: 0, cells: cells(text), mark }] };
 }
 
+/** What an empty waiting zone says: `nothing waiting` only where every row that could wait is one the list can vouch for. */
+function quietWords(view: ListView): string {
+  const unknown = view.rows.filter((row) => row.state !== 'ended' && unvouched(row)).length;
+  if (view.promptsUnseen === true) return PROMPTS_UNSEEN;
+  if (view.promptsUnsure === true) return PROMPTS_UNSURE;
+  if (unknown > 0) return promptsUnknown(unknown);
+  if (view.promptsEarlier === true) return PROMPTS_EARLIER;
+  return view.turnsUnseen === true ? TURNS_UNSEEN : W.nothingWaiting;
+}
+
 /**
  * The list screen (§5.1, §5.2): the header on row 0, then the two zones, or the key while `?` is open. Door lines
  * show all, your turn's only, or none, by what fits the height (DB-83, DB-114); the cursor's row is kept in view.
@@ -753,7 +774,7 @@ export function listFrame(view: ListView, cols: number, height: number): ListFra
   // door line). Its door line needs no keeping: door lines draw only when every waiting row and its door line fit in
   // body lines 1 to height − 3 (the height rule above), so with the cursor's row in view its door line is too.
   let cursorAt = -1;
-  const quiet = plain(`${' '.repeat(INDENT)}${view.promptsUnseen === true ? PROMPTS_UNSEEN : view.promptsUnsure === true ? PROMPTS_UNSURE : view.turnsUnseen === true ? TURNS_UNSEEN : W.nothingWaiting}`);
+  const quiet = plain(`${' '.repeat(INDENT)}${quietWords(view)}`);
   if (view.key) {
     body.push(...LIST_KEY.map(plain));
   } else if (view.rows.length === 0) {

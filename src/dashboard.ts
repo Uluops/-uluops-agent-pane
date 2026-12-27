@@ -378,6 +378,8 @@ export class Dashboard implements View {
     const unseen = rows.length === 0 || rows.some((row) => row.state !== 'ended');
     const promptsUnseen = this.surround.promptsUnseen && unseen;
     const promptsUnsure = this.surround.promptsUnsure && unseen;
+    const since = this.surround.hooksNow === 'ok' ? this.surround.installedAt() : undefined;
+    const promptsEarlier = since !== undefined && rows.some((row) => row.state !== 'ended' && row.recency < since);
     const turnsUnseen = rows.some((row) => row.turnUnseen && row.state !== 'ended');
     // A theme that didn't load is the machine's fault, as a hook's is, so the header says it too (PC-7, amending DB-34).
     // Faults only: what a loaded theme dropped or overrode is `follow`'s and `validate`'s to say.
@@ -386,7 +388,7 @@ export class Dashboard implements View {
     const empty = { older: discovery.any ?? true, windowMs, offer: this.surround.offered, configGone: this.options.configGone?.() ?? false };
     const frameAt = (cursor: string | null) =>
       listFrame(
-        { rows, since: this.options.since, empty, promptsUnseen, promptsUnsure, turnsUnseen, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },
+        { rows, since: this.options.since, empty, promptsUnseen, promptsUnsure, promptsEarlier, turnsUnseen, notices, turn: Math.floor(now / TURN_MS), clock: clockForms(now), cursor, headlessOpen: this.headlessOpen, foldOpen: this.foldOpen, key: this.key, scroll: this.scroll },
         viewport.cols,
         viewport.rows,
       );

@@ -845,9 +845,10 @@ test('DA-5: the header shows machine-wide hook notices; a session’s own failur
   assert.match(drift.tick(1)[0] ?? '', /hooks changed · if that was you/, 'a machine-wide notice is the header’s');
   const unreadable = dash(w, { state: () => 'unreadable', failures });
   assert.match(unreadable.tick(1)[0] ?? '', /⚠ hooks unknown: can't read Claude Code's settings\.json/, 'PC-7: and so is settings it cannot read');
-  // Ship run #74: under either, the list does not say that nothing waits. Control: with sound hooks it does.
+  // Ship run #74: under either, the list does not say that nothing waits, nor over one session's fault (run #75).
   for (const d of [drift, unreadable]) assert.match(d.tick(1).join('\n'), /nobody seen asking · the hooks may be missing some/);
-  assert.match(lines.join('\n'), /nothing waiting/);
+  assert.match(lines.join('\n'), /nobody seen asking · 1 session unknown/);
+  assert.match(dash(w, { state: () => 'ok' }).tick(1).join('\n'), /nothing waiting/, 'control: sound hooks, no fault');
 });
 
 test('PC-7: the header shows a theme that did not load, as follow does; what a loaded theme lost stays with follow', () => {
@@ -960,6 +961,70 @@ test('run #57, A2: with no hook to record a prompt the waiting zone says so; an 
   w.add(found('e', NOW - MIN), 'ended');
   const over = dash(w, { state: () => 'none' }).tick(2).join('\n');
   assert.ok(over.includes('nothing waiting') && !over.includes(unseen), 'every session listed has ended');
+});
+
+test('ship run #75: a session quiet since before the hooks went in is not vouched for', () => {
+  const zone = (installed: number, state: 'open' | 'ended' = 'open', hooks: 'ok' | 'none' = 'ok') => {
+    const w = world();
+    w.add(found('a', NOW - MIN), state);
+    return dash(w, { state: () => hooks, installedAt: () => installed }).tick(2).join('\n');
+  };
+  const early = /nobody seen asking · one from before the hooks went in would not show/;
+  assert.match(zone(NOW - MIN + 1), early);
+  assert.match(zone(NOW - MIN), /nothing waiting/, 'control: it has written since');
+  assert.match(zone(NOW, 'ended'), /nothing waiting/);
+  assert.match(zone(NOW, 'open', 'none'), /can't see who is asking: hooks are off/);
+});
+
+test('ship run #75: with no `enter` given, a session opens in the real view over its own pipeline', () => {
+  // Control: the dashboard's own factory replaced with a throw left the suite green.
+  const dir = realpathSync(tempDir('agent-pane-dash-'));
+  const sid = 'cccccccc-0000-4000-8000-00000000000b';
+  const transcript = join(dir, `${sid}.jsonl`);
+  writeFileSync(transcript, '');
+  const w = world();
+  w.add({ ...found(sid, NOW - MIN), transcript });
+  let t = NOW;
+  const open = (f: Found) => new Pipeline({ source: 'flag', sessionId: f.id, label: f.slug, transcript: f.transcript, present: true });
+  const d = new Dashboard({ clock: () => t, since: '1h', rows: { ...w.options, open } });
+  const tick = () => {
+    t += DEEP_MS;
+    d.step();
+    return d.draw(VIEW, t).join('\n');
+  };
+  assert.match(tick(), /EVERYTHING ELSE/, 'the list');
+  d.press('open');
+  assert.equal(d.inside, sid);
+  const inside = tick();
+  assert.match(inside, /cccccccc.*0 running · 0 finished/);
+  assert.doesNotMatch(inside, /EVERYTHING ELSE/);
+  assert.equal(d.replaying, false);
+  d.press('close');
+  assert.equal(d.inside, null);
+});
+
+test('ship run #75: a view that cannot be built fails its row and gives the pipeline back', () => {
+  const w = world();
+  w.add(found('a', NOW - MIN));
+  let t = NOW;
+  let broken = true;
+  const enter: ConstructorParameters<typeof Dashboard>[0]['enter'] = (pipeline, seed) => {
+    if (broken) throw new Error('no view');
+    return Object.defineProperty(new FakeView(pipeline, seed), 'replaying', { value: true });
+  };
+  const d = new Dashboard({ clock: () => t, since: '1h', rows: w.options, health: () => HEALTHY, enter });
+  t += DEEP_MS;
+  d.step();
+  d.draw(VIEW, t);
+  d.press('open');
+  assert.equal(d.inside, null);
+  assert.equal(d.rows.rows(t).find((r) => r.found.id === 'a')?.pipeline, undefined, 'not kept for a view that is not there');
+  assert.match(d.draw(VIEW, t).join('\n'), /failed to read/);
+  assert.equal(d.replaying, false, 'the list replays nothing');
+  broken = false;
+  d.press('open');
+  assert.equal(d.inside, 'a');
+  assert.equal(d.replaying, true, 'the entered view\'s own word');
 });
 
 test('run #55: with a fault in the header\'s slot, an empty list still offers h, and h works there', () => {

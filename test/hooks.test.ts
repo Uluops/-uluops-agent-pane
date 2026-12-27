@@ -962,6 +962,12 @@ test('provenance: D295 refuses foreign_owner and shared_writable, naming node or
   assert.equal(outcome(faking({ [bin]: { mode: 0o040775, gid: 80 } })), process.platform === 'darwin' ? 'ok' : 'shared_writable/node');
   assert.equal(outcome(faking({ [bin]: { mode: 0o040777, gid: 80 } })), 'shared_writable/node', 'anyone, not only admin');
   assert.equal(outcome(faking({ [node]: { mode: 0o100775, gid: 80 } })), 'shared_writable/node', 'node itself has no allowance');
+  // Ship run #75: and every folder above it. A sticky one lets nobody rename what isn't theirs, but its owner still can.
+  const above = dirname(dirname(bin));
+  for (const dir of [dirname(bin), above, '/']) assert.equal(outcome(faking({ [dir]: { mode: 0o040777 } })), 'shared_writable/node', dir);
+  assert.equal(outcome(faking({ [above]: { uid: uid + 1 } })), 'foreign_owner/node');
+  assert.equal(outcome(faking({ [above]: { mode: 0o041777 } })), 'ok', 'sticky, as /tmp');
+  assert.equal(outcome(faking({ [above]: { mode: 0o041777, uid: uid + 1 } })), 'foreign_owner/node', "sticky, and another user's");
   assert.equal(outcome(faking({ [join(g.pkg, 'package.json')]: { uid: uid + 1 } })), 'foreign_owner/package', 'package.json is walked');
   assert.equal(outcome(faking({ [join(g.pkg, 'dist')]: { mode: 0o040777 } })), 'shared_writable/package', 'dist itself is walked');
   assert.equal(outcome(faking({ [g.pkg]: { uid: uid + 1 } })), 'foreign_owner/package', 'the package folder is walked');
@@ -1062,7 +1068,7 @@ test('hooks install refuses a group-writable node with a chmod route covering it
   chmodSync(w.node, 0o775);
   assert.deepEqual(install(), {
     ok: false,
-    text: 'not installed: node, or the folder it is in, can be written by its group or by others (usual under umask 002); if you installed it that way, run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", then install the hooks again',
+    text: 'not installed: node, or a folder it is in, can be written by its group or by others (usual under umask 002); if you installed it that way, run n="$(realpath "$(command -v node)")"; chmod go-w "$n" "$(dirname "$n")", and the same for a folder above those, then install the hooks again',
   });
   assert.equal(existsSync(w.settings), false);
   // Control: the same stand-in without the group's write bit installs, so the bit is what refused it.
@@ -1248,6 +1254,24 @@ test('the watch: none, ok, then drift on a changed package byte, a changed mode,
   const text = readFileSync(w.settings, 'utf8');
   writeFileSync(w.settings, text.replaceAll(' --input-type=module', ' --input-type=commonjs')); // Both entries, alike.
   assert.equal(new HookWatch(w.settings).state(), 'drift');
+  writeFileSync(w.settings, text);
+  // Ship run #75: our command whole, in a group that keeps it from running. It read ok.
+  const edited = (change: (group: Record<string, unknown>, hook: Record<string, unknown>) => void) => {
+    const settings = JSON.parse(text) as { hooks: Record<string, { hooks: Record<string, unknown>[] }[]> };
+    for (const event of ['PermissionRequest', 'SessionEnd']) {
+      const group = settings.hooks[event]!.find(isOurs)!;
+      change(group, group.hooks[0]!);
+    }
+    writeFileSync(w.settings, JSON.stringify(settings));
+    return new HookWatch(w.settings).state();
+  };
+  assert.equal(edited(() => undefined), 'ok', 'control: only laid out another way');
+  assert.equal(edited((group) => { group['matcher'] = 'NoSuchTool'; }), 'drift');
+  assert.equal(edited((_, hook) => { hook['if'] = 'Bash(never)'; }), 'drift');
+  assert.equal(edited((_, hook) => { hook['type'] = 'prompt'; }), 'drift');
+  assert.equal(edited((_, hook) => { delete hook['async']; }), 'drift');
+  assert.equal(edited((group) => { (group['hooks'] as unknown[]).push({ type: 'command', command: 'true' }); }), 'drift');
+  assert.equal(edited((group) => { (group['hooks'] as unknown[]).push('x'); }), 'drift', 'an item that is no hook');
   writeFileSync(w.settings, text);
   renameSync(w.cli, `${w.cli}.gone`);
   assert.equal(new HookWatch(w.settings).state(), 'dead');

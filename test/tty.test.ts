@@ -1660,6 +1660,24 @@ test('a matching spool prompt at or before the answer keeps it from reading sile
   assert.equal(silentAt(f4, 600).length, 1);
 });
 
+test('ship run #75: a swept spool or a transcript read again does not make a recorded prompt read as silent', () => {
+  const week = 7 * 24 * 60 * 60;
+  const swept = session();
+  mainSays(swept, mainResult(5, 'w1', 'user_temporary'));
+  const f1 = follower(swept, { spool: spoolOf(swept), plain: true, hooks: hooksAre('ok') });
+  settle(f1);
+  assert.equal(silentAt(f1, 5 + week).length, 1, 'control: inside the retention its prompt would still be there');
+  assert.equal(silentAt(f1, 5 + week + 1).length, 0, 'past it, the sweep may have taken the prompt');
+  const again = session();
+  mainSays(again, mainResult(5, 'w1', 'user_temporary'), mainResult(9, 'w9', undefined));
+  const f2 = follower(again, { spool: spoolOf(again, mainPrompt(4)), plain: true, hooks: hooksAre('ok') });
+  settle(f2);
+  assert.equal(silentAt(f2, 600).length, 0);
+  writeFileSync(mainFile(again), `${JSON.stringify(mainResult(5, 'w1', 'user_temporary'))}\n`); // Shorter: read from its start.
+  f2.step();
+  assert.equal(silentAt(f2, 600).length, 0, 'the prompt is still in the spool');
+});
+
 test('only a measured answer counts: a source that merely starts with user is no prompt (D151)', () => {
   // A decision a rule made fires no PermissionRequest, so its result has no prompt to pair with.
   for (const source of ['user_reject', 'userSettings', 'user']) {
@@ -2389,7 +2407,7 @@ test('D314: with no hooks and a copy that can install them, the line offers h; h
   sees(f, OFFER);
   f.press('hooks');
   assert.equal(o.installs(), 1);
-  assert.deepEqual(hookTexts(f), ['hooks on · a session asking you something shows ⏸'], 'read again on the press, not a tick later');
+  assert.deepEqual(hookTexts(f), ['hooks on · the next question a session asks you shows ⏸'], 'read again on the press, not a tick later');
   assert.equal(f.health().hooks, true);
   f.press('hooks');
   assert.equal(o.installs(), 1, 'with hooks of ours, h does nothing');
@@ -2455,7 +2473,7 @@ test('D314: a refused h says so on the line and keeps hooks install\'s words for
   fail = false;
   h.press('hooks');
   assert.equal(h.installRefused, null);
-  assert.deepEqual(hookTexts(h), ['hooks on · a session asking you something shows ⏸']);
+  assert.deepEqual(hookTexts(h), ['hooks on · the next question a session asks you shows ⏸']);
 });
 
 test('D314: the header\'s machine notices carry the offer too', () => {
@@ -2465,7 +2483,7 @@ test('D314: the header\'s machine notices carry the offer too', () => {
   assert.deepEqual(machineNotices(surround, 0).map((n) => n.text), ['hooks: off · h installs them']);
   surround.drew([OFFER]);
   surround.installHooks();
-  assert.deepEqual(machineNotices(surround, 0).map((n) => n.text), ['hooks on · a session asking you something shows ⏸']);
+  assert.deepEqual(machineNotices(surround, 0).map((n) => n.text), ['hooks on · the next question a session asks you shows ⏸']);
   assert.deepEqual(machineNotices(surround, HOOKS_ON_MS), []);
 });
 
@@ -2545,7 +2563,7 @@ test('run #46, A5: h asks the upgrade again on the press, so entries rewritten w
 // --- PC-5: what a new user is told -----------------------------------------------------------------------------
 
 test('PC-5: h that worked says so from the first draw after it, for HOOKS_ON_MS, and only while the hooks run', () => {
-  const on = 'hooks on · a session asking you something shows ⏸';
+  const on = 'hooks on · the next question a session asks you shows ⏸';
   const said = (s: Surround, at: number) => s.justOn(at).map((n) => n.text);
   const o = offered('none');
   const s = new Surround(o.hooks, undefined, 0, o.offer);

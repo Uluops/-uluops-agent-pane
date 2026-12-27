@@ -2,7 +2,8 @@
 
 A pane per subagent of a Claude Code session, in the terminal: who it is, its status, tokens, what
 it has read and written, and what it is doing now. Over them, a list of your recent sessions that says
-which ones wait on you. A theme gives any agent its own look (`init theme`, `validate`, `preview`).
+which ones wait on you. It is also a Claude Code plugin, whose `/agent-pane` draws the same pane inside a session.
+A theme gives any agent its own look (`init theme`, `validate`, `preview`).
 
 ## Quickstart
 
@@ -242,7 +243,10 @@ what the pane shows, never what the session does.
 none, its rule stays and says `nothing waiting`, so the list below does not jump. With a
 session listed that can't show your turn, it says `nobody asking` and why (see below). When no hook can record a
 prompt (not installed, not running, or `disableAllHooks` set in your settings) it says `can't see who is asking: hooks
-are off` instead, unless every session listed has ended. The dashboard does
+are off` instead, unless every session listed has ended. In the same place, `nobody seen asking` comes with the reason
+it can't be sure: `the hooks may be missing some` (the header says `hooks changed` or `hooks unknown`), `n sessions unknown`
+(not read yet, failed to read, or with a hook fault), or `one from before the hooks went in would not show` (a session listed
+has written nothing since `settings.json` last changed, and a question it already had up was not recorded). The dashboard does
 not see the prompts the [in-session pane](#the-in-session-pane) shows. `EVERYTHING ELSE`
 holds the rest, ended sessions folded into one line at its foot. A row's first cell is its mark:
 
@@ -266,6 +270,9 @@ The header counts asking only. These marks read silence and the transcript, so t
 - Claude Code Desktop, VS Code and Remote Control sessions write no turn-end line: they never show `›`,
   and after each turn read `●` for 10 minutes, then open. With one listed and nothing waiting, the list says
   `nobody asking · some sessions here can't show your turn` (with hooks off, it says they are off instead).
+- `⏸` in the main thread can go early: with two calls in one message, the result of the one that needed no
+  permission is taken for the answer to the other's prompt (see [Hooks](#hooks)). Until you answer it, that session
+  does not read as asking.
 - A reply you stop with `esc` may write no turn-end line either, so that session may not show `›`.
 - A quiet header also reads quiet when prompts are approved unread or permissions are widened: it
   counts prompts standing, not risk taken. An agent looping on a failing command keeps writing and
@@ -532,7 +539,7 @@ alone, `16:42`, and a narrower terminal or a long notice drops it.
 | `⚠ if you just upgraded, h re-pins hooks` | the hooks don't run: the package is a different version from the one they were pinned to. `h` tells the hooks to trust the code that is there now, so press it only after an upgrade you made; otherwise find out what changed it (see [Upgrade](#upgrade)) |
 | `hooks not re-pinned: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks: off · h installs them` | no hook entry is installed, so `BLOCKED` can't show, and a session's end shows only when its transcript records one (see [Hooks](#hooks)). `h` runs `agent-pane hooks install`, with its checks, and the line goes. It shows with or without a subagent: the hooks speak for the main thread too |
-| `hooks on · a session asking you something shows ⏸` | `h` worked; it stands for 8 s |
+| `hooks on · the next question a session asks you shows ⏸` | `h` worked; it stands for 8 s |
 | `no hooks · needs npm install -g @uluops/agent-pane` | the same, from a copy that can't install them (`npx`, a linked checkout) |
 | `no hooks · agent-pane hooks install says how to fix it`, `⚠ hooks refused: <reason>` | this copy is one `hooks install` refuses (writable by its group or others, owned by another user, inside a git work tree, or started from a folder since deleted), so nothing is offered; `agent-pane hooks install` says it in full, with the fix. Before you apply that fix, make sure you are the one who changed it |
 | `hooks not installed: run claude once, then press h again` | Claude Code has never run here, so it has no settings folder to write to |
@@ -668,11 +675,10 @@ installed entry always exits 0. The marker is written by the same hook, in the s
 line it stands for, so a full disk, an unwritable `~/.uluops`, or a hook killed mid-run loses both:
 then only `hooks silent` is left, and it sees only prompts someone answered Yes after `settings.json`
 last changed, since an answer before that had no hook to record it. Any edit to that file, by you or
-by another tool's install, starts that window again. Nor does a failure before the hook's own code
-runs leave a marker: the entry checks the package against what install pinned, reads it to do so, and
-loads it, and any of those failing does nothing, by design (see the list below). One that repeats, a
-changed package or `node`, shows as `hooks refused` or `hooks changed`; a passing read
-error there shows as nothing.
+by another tool's install, starts that window again. Before the hook's own code runs, the entry
+checks the package against what install pinned. A package that fails the check does nothing, by design (see the
+list below), and the view shows `hooks refused` or `hooks changed`. A check that can't finish, on a passing read error
+say, leaves the `hook-failed` in `~/.uluops/panes`.
 
 Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
 shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: a
@@ -724,10 +730,11 @@ you run install from: inside `~/.nvm` or `/opt/homebrew` it still refuses. Insta
 refuses a `node` or package that another user could change: owned by someone other than you or root,
 or writable by its group or by others. The second is what umask 002 (common on Linux, with a group of
 your own) gives an npm install; the refusal prints the `chmod go-w` that fixes it, since installing
-again under the same umask writes the same modes. The folder `node` is in is held to the same rule, except that
-macOS's `admin` group may write to it, as Homebrew sets it up. The folders above that one, and above the package,
-are not checked: another admin on the same Mac can still replace Homebrew's `node` through `/opt/homebrew/Cellar`,
-which is group-writable for `admin`.
+again under the same umask writes the same modes. Every folder `node` is in, up to the root, is held to the same rule, with two
+exceptions: macOS's `admin` group may write to one, as Homebrew sets its own up, and one with the sticky bit passes, as
+`/tmp` has, since nobody can rename another's file there. So another admin on the same Mac can still replace Homebrew's
+`node`. The folders above the package are not checked: a package swapped in there no longer matches what install
+pinned, and the entry does not run it.
 
 Running install again over our entry re-pins only when the package's version changed since the last
 pin. The same version with different code is refused, since re-pinning would bless whatever changed
@@ -994,13 +1001,13 @@ The event and layout schemas are drafts, and so is the theme format. These files
 contract starts here. The theme schema (`https://uluops.ai/schemas/agent-pane/theme/0.3.json`) is
 `@uluops/agent-pane-theme`'s, with the validator. The theme format freezes at the public release, not before.
 
-To load a schema, import it with its type: `import event from '@uluops/agent-pane/schemas/event-0.3.schema.json' with { type: 'json' }`.
+To load a schema, install this package in your project (`npm install @uluops/agent-pane`) and import it with its type: `import event from '@uluops/agent-pane/schemas/event-0.3.schema.json' with { type: 'json' }`.
 
 ## Develop
 
 ```bash
 npm ci
-npm run verify   # typechecks, build, tests, the engine types, then a real pack-install-run of the tarball
+npm run verify   # typechecks, build, tests, the engine types, and a real pack-install-run of the tarball
 npm run test:mutants   # the hand mutants, on a temp copy: run when a stage changes
 ```
 
@@ -1076,7 +1083,7 @@ the engine reported is never read from its file.
 
 Catch-up reads the session's folder under `$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects` when
 that is unset. One pass reads at most 64 agent files and 32 MiB, newest first, and leaves the rest for
-the next pass. `$.fs.read` takes at most 4 MiB, so a larger transcript is never read here; the terminal's
+the next pass. One `$.fs.read` takes at most 4 MiB and the plugin makes one a file, so a larger transcript is never read here; the terminal's
 `agent-pane` reads it by offset. An agent file that is a link, a FIFO, or resolves anywhere but its own
 path is refused, and so is a session folder that resolves elsewhere.
 
@@ -1084,11 +1091,13 @@ The pane draws the terminal dashboard's own frame (`src/pane_r3.ts`, R3-4): the 
 open pane and colours, fitted to the pane's body, down to the 28 columns VS Code docks it at. Colours
 are passed as hex and the host reduces them to its depth. The view line says what was counted and could
 not be shown: transcripts too large to read, files left for a later pass, refused files, and events the
-plugin failed to record. An agent read from its transcript says `from transcript:` before its task. In an
+plugin failed to record. For an agent read from its transcript it also says, as the terminal does, how many lines were
+skipped, how many tool blocks were lost, and what a changed format hides; that agent's totals then read `~`. An agent read from its transcript says `from transcript:` before its task. In an
 agent's name and task, `⏸`, `⚠` and `~` are drawn as `�`, so only the state cell carries them (D320). The
 main thread is not an agent here. A hook that fails to record an event counts it and lets the spawn, tool
 call or turn go on. It does wait for each write to be answered, so an engine slow to answer holds the call up;
-no live session has been seen to do that.
+no live session has been seen to do that. Each write holds the agent's whole record, so it grows with the agent's
+length. The plugin was last run live on Claude Code 2.1.316; on later versions only its tests have run.
 
 A pane gets no raw keys, so its keys differ from the terminal's (D321). Give the pane the keyboard
 (click it, or ctrl+x tab), then:

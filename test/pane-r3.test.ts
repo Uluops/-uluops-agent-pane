@@ -221,8 +221,29 @@ test('D320 control: without the replacement, the planted glyph reaches the canva
   assert.equal(neutral('a ~ b'), `a ${NEUTRAL} b`);
 });
 
+/** A read that left nothing out. */
+const WHOLE = { skipped: 0, lost: 0, stopped: {} };
+
+test('ship run #75: what an agent\'s read left out is said in the terminal\'s words, and its totals read short', () => {
+  const base = { name: 'nietzsche-analyst', mtimeMs: NOW - 500, over: false, ...WHOLE };
+  const of = (over: object, other: object = {}) => heldOfEvents(EVENTS, { agents: { ag_n: { ...base, ...over }, ag_s: { ...base, ...other } }, refused: 0, unread: 0 });
+  const said = (over: object, other?: object) => heldNotices(of(over, other)).map((n) => `${n.kind}: ${n.text}`);
+  assert.deepEqual(said({}), [], 'control: a whole read');
+  assert.equal(heldHealth(of({})).skipped.size, 0);
+  assert.deepEqual(said({ skipped: 1 }), ['skipped: 1 transcript line skipped']);
+  assert.deepEqual(said({ skipped: 1, lost: 1 }, { skipped: 2 }), ['skipped: 3 transcript lines skipped', 'skipped: 1 tool block lost']);
+  assert.deepEqual(said({ stopped: { tokens: 'usage.output_tokens' } }, { stopped: { tokens: 'x', names: 'y' } }), [
+    "source: can't read token counts · agent-pane may need an update",
+    "source: can't read agent names · agent-pane may need an update",
+  ]);
+  for (const over of [{ skipped: 1 }, { lost: 1 }, { stopped: { lines: 'type' } }, { stopped: { tokens: 'u' } }, { stopped: { tools: 'n' } }]) {
+    assert.deepEqual([...heldHealth(of(over)).skipped.keys()], ['ag_n'], JSON.stringify(over));
+  }
+  assert.equal(heldHealth(of({ stopped: { names: 'y' } })).skipped.size, 0, 'a name is no total');
+});
+
 test('a caught-up agent says so in its task; an over-cap one is drawn ~ with a notice, its events unknown', () => {
-  const caught = { ag_n: { name: 'nietzsche-analyst', mtimeMs: NOW - 500, over: false }, ag_x: { name: '⚠big', mtimeMs: NOW - 400, over: true } };
+  const caught = { ag_n: { name: 'nietzsche-analyst', mtimeMs: NOW - 500, over: false, ...WHOLE }, ag_x: { name: '⚠big', mtimeMs: NOW - 400, over: true, ...WHOLE } };
   const held = heldOfEvents(EVENTS, { agents: caught, refused: 2, unread: 1 });
   const events = heldEvents(held);
   const spawned = events.filter((e) => e.type === 'agent_spawned');

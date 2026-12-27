@@ -94,7 +94,7 @@ function held(list: PaneEvent[], caught = false, over = false, body?: HeldBody):
   return {
     roster: { ids: caught ? [] : [AGENT], faults: 0 },
     logs: new Map([[AGENT, { carry: caught ? null : {}, events: list }]]),
-    transcripts: { agents: caught ? { [AGENT]: { name: 'code-auditor', mtimeMs: 1, over } } : {}, refused: 0, unread: 0 },
+    transcripts: { agents: caught ? { [AGENT]: { name: 'code-auditor', mtimeMs: 1, over, skipped: 0, lost: 0, stopped: {} } } : {}, refused: 0, unread: 0 },
     ...(body === undefined ? {} : { bodies: new Map([[AGENT, body]]) }),
   };
 }
