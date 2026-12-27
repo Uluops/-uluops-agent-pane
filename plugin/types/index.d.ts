@@ -30,11 +30,15 @@ export type PaneEvent = {
 /** `Early` (src/adapter_a.ts): what was heard of an agent before its spawn was answered. */
 export type Early = { readonly carry: AgentCarry; readonly events: PaneEvent[]; readonly since: number; readonly heard: number }
 
+/** The size and times of the file a catch-up read was made from (meta.json's time null: none). */
+export type ReadAt = { readonly size: number; readonly mtimeMs: number; readonly metaMs: number | null }
+
 /** One agent's carry and the events Adapter A made for it, in the order made. The `session` member holds
  *  `session_ended` and no carry. An agent caught up from its transcript (R3-3) has no carry either, and its
  *  events are `catchUp`'s. Folding a member's events gives its facts. `early`: not drawn, and only until the spawn is
- *  answered. `agent-log-2` (`early` added, ship run #75). */
-export type AgentLog = { carry: AgentCarry | null; events: PaneEvent[]; early?: Early }
+ *  answered (`agent-log-2`, ship run #75). `read`: the file its caught-up events came from, so an older read never
+ *  replaces a newer one (`agent-log-3`, ship run #77). */
+export type AgentLog = { carry: AgentCarry | null; events: PaneEvent[]; early?: Early; read?: ReadAt }
 
 /** The agents Adapter A has seen spawn, in spawn order, and how many engine events it failed to take. */
 export type Roster = { ids: string[]; faults: number }
@@ -70,8 +74,8 @@ export type HeldBody = {
 
 /** One agent's report body (R3-5): a live agent's from its `turn.complete` text, a caught-up agent's from its
  *  transcript. Read only for the open pane. `report`: the id of the report the body is, null when no report was told of.
- *  `report-2`. */
-export type ReportBody = { body: HeldBody | null; report: string | null }
+ *  `report-2`. `read`, as `AgentLog`'s: `report-3`. */
+export type ReportBody = { body: HeldBody | null; report: string | null; read?: ReadAt }
 
 /** `Ask` (src/asks.ts): one person-asked prompt, and when it ended (null: open). */
 export type Ask = { readonly id: string; readonly t: number; readonly tool: string; readonly key: string; readonly cleared: number | null }

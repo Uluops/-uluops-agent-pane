@@ -28,7 +28,6 @@
   },
   "files": [
     "dist/**/*.js",
-    "dist/**/*.d.ts",
     "themes/*.theme.json",
     "schemas/*.schema.json",
     "README.md",

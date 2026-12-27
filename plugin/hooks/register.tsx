@@ -31,7 +31,7 @@
 import { atom, memberOf, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AgentLog, Caught, HeldAsks, PaneUi, PaneView, ReportBody, Roster, Transcripts } from '../types'
+import type { AgentLog, Caught, HeldAsks, PaneUi, PaneView, ReportBody, Roster, Transcripts, ReadAt } from '../types'
 import { catchUpSession, type Keeper } from './catch_up.js'
 import { adapt, early, spawnedOver, tooEarly, type AdapterCarry, type EngineEvent, type EngineUsage } from './core/adapter_a.js'
 import { allSettled, askKey, hasOpen, settled, withAsk, type Settle } from './core/asks.js'
@@ -71,11 +71,11 @@ function usageOf(usage: unknown): EngineUsage | null {
 /** The agents Adapter A has seen spawn, and the faults counted. */
 const roster = atom({ plugin: 'agent-pane', key: 'roster' } as const, { ids: [], faults: 0 }, { shape: 'roster-1' })
 /** One member per agent, keyed by its id (`memberOf` keys a family by `requestId`; here, the agent's). */
-const agentLog = atom({ plugin: 'agent-pane', key: 'agent' } as const, { carry: null, events: [] }, { shape: 'agent-log-2' })
+const agentLog = atom({ plugin: 'agent-pane', key: 'agent' } as const, { carry: null, events: [] }, { shape: 'agent-log-3' })
 /** The agents caught up from transcripts (R3-3), the folder they were read from, and refusals. */
 const transcripts = atom({ plugin: 'agent-pane', key: 'transcripts' } as const, { agents: {}, folder: null, refused: 0, unread: 0 }, { shape: 'transcripts-4' })
 /** One member per agent: its report body (R3-5), read only for the open pane. */
-const reportBody = atom({ plugin: 'agent-pane', key: 'report' } as const, { body: null, report: null }, { shape: 'report-2' })
+const reportBody = atom({ plugin: 'agent-pane', key: 'report' } as const, { body: null, report: null }, { shape: 'report-3' })
 /** Every prompt a person was asked for a subagent, held apart from the agents' events (R3-5, D319). */
 const asks = atom({ plugin: 'agent-pane', key: 'asks' } as const, { agents: {}, dropped: 0, lost: 0 }, { shape: 'asks-4' })
 /** What the cursor is on, the open pane and its scroll (R3-4, D321). */
@@ -107,6 +107,10 @@ async function again<T>($: EngineInterface, call: () => Promise<T>): Promise<T> 
   }
 }
 
+/** Whether `a` was read from an older file than `b`: two passes can overlap, and the one that began first can end last. */
+const older = (a: ReadAt, b: ReadAt | undefined): boolean =>
+  b !== undefined && (a.mtimeMs - b.mtimeMs || a.size - b.size || (a.metaMs ?? 0) - (b.metaMs ?? 0)) < 0
+
 /** The catch-up reader's view of the values kept here (`catch_up.ts` touches no `$.state` itself). */
 function keeper($: EngineInterface): Keeper {
   return {
@@ -114,14 +118,14 @@ function keeper($: EngineInterface): Keeper {
       const [r, t] = await Promise.all([again($, () => read($, roster)), again($, () => read($, transcripts))])
       return { folder: t.folder, adapters: new Set(r.ids), prior: t.agents }
     },
-    keep: async (id, events, body) => {
+    keep: async (id, events, body, at) => {
       // Adapter A may have seen it spawn during the read: then it is Adapter A's, and nothing here is kept.
       let kept = false
       await again($, () => update($, memberOf(agentLog, { requestId: id }), (log: AgentLog): AgentLog => {
-        kept = log.carry === null
-        return kept ? { ...log, events } : log
+        kept = log.carry === null && !older(at, log.read)
+        return kept ? { ...log, events, read: at } : log
       }))
-      if (kept) await again($, () => update($, memberOf(reportBody, { requestId: id }), (): ReportBody => ({ body, report: reportOf(events) })))
+      if (kept) await again($, () => update($, memberOf(reportBody, { requestId: id }), (b: ReportBody): ReportBody => (older(at, b.read) ? b : { body, report: reportOf(events), read: at })))
     },
     done: async result => {
       // One write per pass. An agent Adapter A took during the pass is left out, and dropped if held before.
@@ -129,7 +133,7 @@ function keeper($: EngineInterface): Keeper {
       await again($, () => update($, transcripts, (t: Transcripts): Transcripts => {
         const agents: Record<string, Caught> = {}
         for (const [id, caught] of [...Object.entries(t.agents), ...Object.entries(result.caught)]) {
-          if (!listed.has(id)) agents[id] = caught
+          if (!listed.has(id) && !older(caught, agents[id])) agents[id] = caught
         }
         return { agents, folder: result.folder ?? t.folder, refused: result.refused, unread: result.unread }
       }))

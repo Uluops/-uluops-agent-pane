@@ -14,7 +14,7 @@ import { atEnd, derive, finished, mainActivityAt, mainBlock } from './derive.js'
 import { frame, type Frame, type Looks } from './frame.js';
 import type { HookState } from './install.js';
 import type { HookFailures } from './spool.js';
-import { keys, type Action, type Ui } from './interact.js';
+import { keys, type Action, type Ui, unfinishedAt } from './interact.js';
 import { pressOn } from './press.js';
 import type { ReportView } from './paint.js';
 import type { Pipeline } from './pipeline.js';
@@ -585,6 +585,8 @@ export interface Io {
   readonly later: (run: () => void, ms: number) => { readonly cancel: () => void };
   /** Mouse reporting on, for the wheel (D177). `follow` turns it on unless `--no-mouse`. */
   readonly mouse?: boolean;
+  /** Waits without letting anything else run, as the view ends; a test's own. */
+  readonly block?: (ms: number) => void;
 }
 
 /** A write error that means the terminal is gone, not that something failed: the view ends as SIGHUP's. */
@@ -674,8 +676,17 @@ export const FLUSH_MS = 2;
  * is seen.
  */
 export const KEY_DRAW_MS = 16;
+/** How long a key sequence cut short by its chunk waits for the rest. An `ESC` pressed comes alone and never waits, so
+ *  this can be long enough for a slow link. */
+export const CUT_KEY_MS = 100;
 /** At the end, the terminal is given back even behind a frame it hasn't taken: tried this many times. */
 const LEAVE_TRIES = 10_000;
+/** Of those, this many that wrote nothing, each followed by a wait: about a second in all. With no wait the tries were
+ *  over in 0.1 s, and on Linux a paused terminal kept the alternate screen, no cursor and mouse reports (ship run #77). */
+const LEAVE_STUCK = 200;
+const LEAVE_WAIT_MS = 5;
+/** Blocks the thread: the view is ending, and nothing else may run before the terminal is given back. */
+const block = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 const ENTER = '\u001b[?1049h\u001b[?25l';
 const LEAVE = '\u001b[?25h\u001b[?1049l';
@@ -749,6 +760,9 @@ export function run(io: Io, view: View): Running {
   let flushing: { cancel: () => void } | undefined;
   /** A key draw held back by `KEY_DRAW_MS`, waiting for its turn. */
   let keyDraw: { cancel: () => void } | undefined;
+  /** A sequence the last chunk cut short: it waits `CUT_KEY_MS` for the rest, then is read as it stands. */
+  let cut = '';
+  let cutKey: { readonly cancel: () => void } | undefined;
   /** The rows last handed to the screen: a frame the same as it is not sent again (the wheel past a pane's end). */
   let lastRows: string | undefined;
   let finish: (code: number) => void = () => undefined;
@@ -801,9 +815,10 @@ export function run(io: Io, view: View): Running {
     }
   };
   // Key by key, in order: keys before a quit still act, and nothing after it does.
-  const onKey = guarded((chunk: Buffer | string) => {
+  const pressed = (text: string, alone: boolean) => {
     let moved = false;
-    for (const press of keys(String(chunk))) {
+    for (const press of keys(text)) {
+      if (press === 'hooks' && !alone) continue;
       if (press === 'quit') {
         stop(0);
         return;
@@ -812,6 +827,20 @@ export function run(io: Io, view: View): Running {
       moved = true;
     }
     if (moved) drawSoon();
+  };
+  const onKey = guarded((chunk: Buffer | string) => {
+    cutKey?.cancel();
+    const text = cut + String(chunk);
+    // An `ESC` that came alone is the key, pressed: it never waits.
+    const at = text === '\u001b' ? text.length : unfinishedAt(text);
+    cut = text.slice(at);
+    pressed(text.slice(0, at), text === 'h');
+    if (cut === '' || over) return;
+    cutKey = io.later(guarded(() => {
+      const rest = cut;
+      cut = '';
+      pressed(rest, false);
+    }), CUT_KEY_MS);
   });
   /** A key's frame: now when the last draw is `KEY_DRAW_MS` old, otherwise once it is, with whatever state is newest then. */
   const drawSoon = () => {
@@ -838,6 +867,7 @@ export function run(io: Io, view: View): Running {
     over = true;
     attempt(() => pending?.cancel());
     attempt(() => keyDraw?.cancel());
+    attempt(() => cutKey?.cancel());
     attempt(() => flushing?.cancel());
     attempt(() => keyboard.off('data', onKey));
     attempt(() => keyboard.off('end', onGone));
@@ -849,7 +879,13 @@ export function run(io: Io, view: View): Running {
     // leave the terminal on the alternate screen with no cursor: finish the frame, then leave, here.
     attempt(() => {
       screen.write(io.mouse === true ? MOUSE_OFF + LEAVE : LEAVE);
-      for (let n = 0; n < LEAVE_TRIES && screen.flush !== undefined && screen.flush() !== 'done'; n++);
+      for (let n = 0, stuck = 0; n < LEAVE_TRIES && stuck < LEAVE_STUCK && screen.flush !== undefined; n++) {
+        const flushed = screen.flush();
+        if (flushed === 'done') break;
+        if (flushed !== 'stuck') continue;
+        stuck += 1;
+        (io.block ?? block)(LEAVE_WAIT_MS);
+      }
     });
     finish(code);
   }

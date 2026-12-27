@@ -52,6 +52,7 @@ test('a held body is shown as R1 shows the read body: cleaned, and a cut says so
   const big = 'x'.repeat(BODY_CAP + 10);
   const cut: HeldBody = { source: 'final_text', ...capped(big), lastMs: 1 };
   assert.deepEqual(heldView(cut, true).lines, cleanBody(big));
+  assert.deepEqual([cleanBody('abcd', 4).length, cleanBody('abcde', 4).length], [1, 2], 'one byte over is cut, and says so');
   // A source the fact names that is not the one held: not found, never the held text under its word.
   assert.deepEqual(heldView(held, true, 'handback'), { label: 'report unavailable: source not found', lines: [] });
 });

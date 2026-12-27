@@ -10,7 +10,7 @@ import type { Binding, Notice } from './binding.js';
 import { viewNow } from './clock.js';
 import { SILENT_GRACE_MS, unrecordedAnswers, type MainCall, type MainFacts, type MainResult, type MainStart } from './derive.js';
 import { blocksOf, carriesUsage, isDoc, isRead, lineTime, lostBlocks, ShapeGate, STOPPED_SOURCES, type Doc, type Source } from './gate.js';
-import { forkStep, isStart, marked, messageOf, type ForkRead } from './lines.js';
+import { forkStep, isStart, marked, messageOf, type ForkRead, opensFork } from './lines.js';
 import { interrupted, type HookRecord } from './normalize.js';
 import { closeQuietly, safeOpen, statOf, type OpenRefusal } from './safe_open.js';
 import { clean, toolKey } from './sanitize.js';
@@ -168,6 +168,8 @@ interface Agent {
   finished: boolean;
   /** `meta.json`'s `isFork`, and where the reading stands on a fork's inherited lines (D298, D355). */
   isFork: boolean;
+  /** Read from its first line as no fork: wrong if it turns out to be one (`Ingest.misread`). */
+  whole: boolean;
   fork: ForkRead;
   /** The first start, sent unnamed. Holds its ids and time only, never the prompt. */
   unnamedStart?: Doc;
@@ -287,9 +289,15 @@ export class Ingest {
   /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
   private readonly spool: Tail | undefined;
 
+  /** Agents read whole that turned out to be forks: their parent's lines were counted as theirs, and no record takes an
+   *  event back, so the owner reads the session again with these as `forks` (ship run #77). */
+  readonly misread = new Set<string>();
+
   constructor(
     private readonly binding: Binding,
     spoolPath?: string,
+    /** Agents known to be forks before their meta.json is read. */
+    private readonly forks: ReadonlySet<string> = new Set(),
   ) {
     const { transcript } = binding;
     this.folder = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
@@ -410,6 +418,7 @@ export class Ingest {
         this.blocksLost.delete(agent.id);
         agent.held = []; // And so are the held ones.
         agent.fork = 'unread';
+        agent.whole = false;
       }
       this.count(agent, read.skipped);
       const fresh: Held[] = [];
@@ -710,7 +719,7 @@ export class Ingest {
       if (this.agents.has(id)) continue; // Its tail refuses what changes later.
       const tail = new Tail(join(this.folder, entry.name)); // A link or a FIFO is refused at its first read.
       const metaPath = join(this.folder, `agent-${id}.meta.json`);
-      this.agents.set(id, { id, tail, metaPath, finished: false, isFork: false, fork: 'unread', held: [] });
+      this.agents.set(id, { id, tail, metaPath, finished: false, isFork: this.forks.has(id), whole: false, fork: 'unread', held: [] });
     }
     return true;
   }
@@ -776,7 +785,8 @@ export class Ingest {
     this.gate.checkMeta(value);
     if (!isDoc(value)) return;
     const { agentType, description, finished } = value;
-    agent.isFork = value['isFork'] === true;
+    agent.isFork = value['isFork'] === true || this.forks.has(agent.id);
+    if (agent.isFork && agent.whole) this.misread.add(agent.id);
     if (typeof agentType === 'string') {
       agent.joined = {
         agent: { name: agentType },
@@ -813,7 +823,10 @@ export class Ingest {
     let parsed = parse(text);
     if (parsed !== undefined) {
       const step = forkStep(agent.fork, parsed, agent.isFork);
+      if (agent.fork === 'unread' && step.state === 'own') agent.whole = !agent.isFork;
       agent.fork = step.state;
+      // With no meta.json to say so, its own prompt does.
+      if (agent.whole && agent.metaKey === undefined && opensFork(parsed)) this.misread.add(agent.id);
       if (step.line === undefined) return; // The parent's line, counted on the parent (D298).
       parsed = step.line;
     }

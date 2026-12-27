@@ -18,6 +18,8 @@ export class Pipeline {
   private folded: Facts = NO_FACTS;
   /** Records `normalize` threw on, per agent: skipped and counted, never fatal (D81). */
   private readonly failures = new Map<string, number>();
+  /** Agents found to be forks after they were read as none: at most one more read of the session each. */
+  private readonly forks = new Set<string>();
   /** How far each agent's file had been read when its report was: read again when it grows (§5.2.5). */
   private readonly readAt = new Map<string, number>();
   /** The session's own folder: every report resolves under it (§7.1, D101). */
@@ -25,9 +27,9 @@ export class Pipeline {
 
   constructor(
     readonly binding: Binding,
-    spool?: string,
+    private readonly spool?: string,
     /** The reader of its files: a parameter so a test can hand over a record no file produces. */
-    private readonly ingest: Ingest = new Ingest(binding, spool),
+    private ingest: Ingest = new Ingest(binding, spool),
   ) {
     this.folder = binding.transcript.slice(0, -'.jsonl'.length);
   }
@@ -60,6 +62,10 @@ export class Pipeline {
   /** One poll of at most `budget` bytes. `more` says there is more to read now; `changed`, that something arrived. */
   step(budget: number = READ_BUDGET): { readonly more: boolean; readonly changed: boolean; readonly bytes: number } {
     const { records, more, bytes } = this.ingest.poll(budget);
+    if (this.ingest.misread.size > 0) {
+      this.startOver(this.ingest.misread);
+      return { more: true, changed: true, bytes };
+    }
     const events: PaneEvent[] = [];
     for (const record of records) {
       try {
@@ -77,6 +83,17 @@ export class Pipeline {
     // Reports are read once the poll has caught up, so a replay reads each once, not per chunk.
     if (!more) this.readReports();
     return { more, changed: records.length > 0, bytes };
+  }
+
+  /** Reads the session again from its files, with `forks` known. The fold has no way to take an event back, and a fork
+   *  read whole has counted its parent's spend as its own (ship run #77). The view says `catching up` meanwhile. */
+  private startOver(forks: Iterable<string>): void {
+    for (const id of forks) this.forks.add(id);
+    this.ingest = new Ingest(this.binding, this.spool, this.forks);
+    this.carry = EMPTY_CARRY;
+    this.folded = NO_FACTS;
+    this.failures.clear();
+    this.readAt.clear();
   }
 
   /** A report is read after a stop has landed, and again if the file grows after it, or if the last read

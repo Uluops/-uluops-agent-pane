@@ -73,6 +73,8 @@ export interface Health {
 }
 export declare class Ingest {
     private readonly binding;
+    /** Agents known to be forks before their meta.json is read. */
+    private readonly forks;
     private readonly agents;
     private readonly folder;
     /** Where `folder` must really be: its project folder is what `bind` checked (§5.3, D113). */
@@ -136,7 +138,12 @@ export declare class Ingest {
     private endLost;
     /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
     private readonly spool;
-    constructor(binding: Binding, spoolPath?: string);
+    /** Agents read whole that turned out to be forks: their parent's lines were counted as theirs, and no record takes an
+     *  event back, so the owner reads the session again with these as `forks` (ship run #77). */
+    readonly misread: Set<string>;
+    constructor(binding: Binding, spoolPath?: string, 
+    /** Agents known to be forks before their meta.json is read. */
+    forks?: ReadonlySet<string>);
     /** Until every file has been read to its end once: the view line says `catching up` (§5.3). */
     get replaying(): boolean;
     /** How far an agent's file has been read, so a report can be read again when it grows (§5.2.5).

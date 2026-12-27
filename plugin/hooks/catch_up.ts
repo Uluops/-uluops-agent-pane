@@ -30,7 +30,7 @@
 // hooks module keeps the values and hands this reader the questions and writes it needs (`Keeper`).
 import type { EngineInterface } from 'claude-code'
 
-import type { AgentLog, Caught, ReportBody } from '../types'
+import type { AgentLog, Caught, ReportBody, ReadAt } from '../types'
 import { reportReady } from './core/body.js'
 import { catchUp, nameOf, TRANSCRIPT_CAP } from './core/catch_up.js'
 
@@ -122,12 +122,13 @@ function parsed(text: string): unknown {
   }
 }
 
-/** meta.json, parsed, and its mtime; nothing when it is absent, refused or unreadable. */
+/** meta.json, parsed, and its mtime; nothing when it is absent. One refused or unreadable is null, which the shape gate
+ *  says (`can't read names`), so it is never taken for none (ship run #77). */
 async function metaOf($: EngineInterface, folder: string, id: string): Promise<{ meta?: unknown; metaMtimeMs?: number }> {
   const got = await readOwn($, `${folder}/agent-${id}.meta.json`, META_CAP)
-  if (typeof got === 'string') return {}
-  const meta = parsed(got.text)
-  return meta === undefined ? {} : { meta, metaMtimeMs: got.mtimeMs }
+  if (got === 'missing') return {}
+  const meta = typeof got === 'string' ? undefined : parsed(got.text)
+  return typeof got === 'string' || meta === undefined ? { meta: null } : { meta, metaMtimeMs: got.mtimeMs }
 }
 
 
@@ -155,8 +156,8 @@ export interface PassResult {
 /** What the reader asks of, and hands to, the values the hooks module keeps. */
 export interface Keeper {
   readonly held: () => Promise<Held>
-  /** Keeps one agent's events and its body (null: none read), unless Adapter A took it meanwhile. */
-  readonly keep: (id: string, events: AgentLog['events'], body: ReportBody['body']) => Promise<void>
+  /** Keeps one agent's events and its body (null: none read), unless Adapter A took it or another pass kept a newer read. */
+  readonly keep: (id: string, events: AgentLog['events'], body: ReportBody['body'], at: ReadAt) => Promise<void>
   /** The pass is done. The keeper drops any agent Adapter A took meanwhile. */
   readonly done: (result: PassResult) => Promise<void>
 }
@@ -205,8 +206,9 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
   let left = 0
   let failure: { readonly error: unknown } | null = null
   try {
-    for (const [at, entry] of waiting.entries()) {
-      left = waiting.length - at
+    for (const [n, entry] of waiting.entries()) {
+      left = waiting.length - n
+      const at: ReadAt = { size: entry.size, mtimeMs: entry.mtimeMs, metaMs: entry.metaMs }
       const over = entry.size > TRANSCRIPT_CAP
       if (files >= PASS_FILES || (!over && bytes + entry.size > PASS_BYTES)) {
         unread += 1
@@ -221,17 +223,17 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
       }
       const { meta, metaMtimeMs } = await metaOf($, folder, entry.id)
       if (got === 'over') {
-        await keeper.keep(entry.id, [], null)
-        caught[entry.id] = { name: nameOf(meta), size: entry.size, mtimeMs: entry.mtimeMs, metaMs: entry.metaMs, over: true, skipped: 0, lost: 0, stopped: {} }
+        await keeper.keep(entry.id, [], null, at)
+        caught[entry.id] = { name: nameOf(meta), ...at, over: true, skipped: 0, lost: 0, stopped: {} }
         continue
       }
       bytes += entry.size
       const result = catchUp({ session, agent: entry.id, text: got.text, ...(meta === undefined ? {} : { meta }), ...(metaMtimeMs === undefined ? {} : { metaMtimeMs }) })
       // A stopped agent's report, as the follower makes it from the same bytes (R3-5).
       const report = result.done && result.body !== null && result.bodyText !== null ? await reportReady(session, entry.id, result.body.source, result.bodyText, result.reportAt) : []
-      await keeper.keep(entry.id, [...result.events, ...report], result.body)
+      await keeper.keep(entry.id, [...result.events, ...report], result.body, at)
       const lost = Object.values(result.lostBlocks).reduce((sum, n) => sum + n, 0)
-      caught[entry.id] = { name: result.name, size: entry.size, mtimeMs: entry.mtimeMs, metaMs: entry.metaMs, over: false, skipped: result.skipped, lost, stopped: result.stopped }
+      caught[entry.id] = { name: result.name, ...at, over: false, skipped: result.skipped, lost, stopped: result.stopped }
     }
     left = 0
   } catch (error) {

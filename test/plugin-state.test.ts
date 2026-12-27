@@ -62,3 +62,11 @@ test('R3-2 control: a module variable, a mutable const and a top-level call are 
     assert.deepEqual(heldState(`${source}\n${planted}\n`), [planted], planted);
   }
 });
+
+test('ship run #77: the id rules the plugin restates are the originals', () => {
+  const rule = (file: string, name: string) => new RegExp(`const ${name} = (/.*/);?\\n`).exec(readFileSync(file, 'utf8'))?.[1];
+  for (const [name, original] of [['AGENT_FILE', 'src/sessions.ts'], ['SESSION_ID', 'src/ids.ts'], ['SLUG', 'src/sessions.ts']] as const) {
+    assert.ok(rule('plugin/hooks/catch_up.ts', name), name);
+    assert.equal(rule('plugin/hooks/catch_up.ts', name), rule(original, name), name);
+  }
+});

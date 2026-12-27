@@ -16,7 +16,7 @@ import { bodyOf, capped } from './body.js';
 import { atEnd, finished as stoppedLife, stoppedAt } from './derive.js';
 import { foldAll, NO_FACTS } from './fold.js';
 import { carriesUsage, isDoc, isRead, lostBlocks, ShapeGate } from './gate.js';
-import { forkStep, isStart, marked } from './lines.js';
+import { FORK_PROMPT, forkStep, isStart, marked, opensFork } from './lines.js';
 import { collapse, EMPTY_CARRY, normalize } from './normalize.js';
 import { clean } from './sanitize.js';
 /** One `$.fs.read` takes at most 4 MiB. 2.1.354 can read a larger file by ranges; this reads none, so a larger transcript is
@@ -66,7 +66,12 @@ export function catchUp(input) {
     const lost = {};
     let skipped = 0;
     // A fork's inherited lines are its parent's (D298, D355): they make nothing here, its body included.
-    const isFork = isDoc(input.meta) && input.meta['isFork'] === true;
+    // With no meta.json to say so, its own prompt does (ship run #77).
+    const opens = (text) => {
+        const line = text.includes(FORK_PROMPT) ? parse(text) : undefined;
+        return line !== undefined && opensFork(line);
+    };
+    const isFork = isDoc(input.meta) ? input.meta['isFork'] === true : whole.split('\n').some(opens);
     let fork = 'unread';
     const own = [];
     // A split on the newline character is a split on its byte: 0x0A never occurs inside a UTF-8 sequence.

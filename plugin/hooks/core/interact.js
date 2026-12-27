@@ -84,6 +84,14 @@ function csiEnd(chunk, from) {
     }
     return chunk.length;
 }
+/** A sequence's opening, cut before it says what it is: `ESC`, `ESC O`, `ESC [` and its parameters, `ESC [ M` short of its three bytes. */
+const CUT = /^\u001b(?:O?|\[(?:M[^]{0,2}|[^@-~]{0,64}))$/;
+/** Where the chunk's last sequence starts if the chunk cuts it short, else the chunk's length. A read takes what the
+ *  terminal's queue holds, so a fast wheel can be cut anywhere, and an `ESC` cut from its report read as `esc` (ship run #77). */
+export function unfinishedAt(chunk) {
+    const at = chunk.lastIndexOf('\u001b');
+    return at !== -1 && CUT.test(chunk.slice(at)) ? at : chunk.length;
+}
 /**
  * A chunk of raw-mode input, key by key. Every sequence is read whole, so a key this doesn't know is
  * skipped as one key, and its bytes can't be read as others: `ESC [ 1 ; 5 q` is ctrl-something, not a

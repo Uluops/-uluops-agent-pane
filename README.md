@@ -1,4 +1,4 @@
-# @uluops/agent-pane
+# @uluops/agent-pane: a dashboard of your Claude Code sessions, and a pane per subagent
 
 A pane per subagent of a Claude Code session, in the terminal: who it is, its status, tokens, what
 it has read and written, and what it is doing now. Over them, a list of your recent sessions that says

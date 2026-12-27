@@ -8,7 +8,7 @@
 import type { On } from 'claude-code'
 import { expect, test, type Engine } from 'claude-code/testing'
 
-import type { AgentLog, Roster, Transcripts } from '../types'
+import type { AgentLog, ReportBody, Roster, Transcripts } from '../types'
 import { cells } from '../hooks/core/agent-pane-theme/width.js'
 import { foldAll, NO_FACTS } from '../hooks/core/fold.js'
 
@@ -74,6 +74,7 @@ type Setup = {
    *  that throws is skipped, and the read beneath it answers. */
   refuseRead?: (name: string) => boolean
   refuseWrite?: (name: string, value: unknown) => boolean
+  beforeWrite?: (name: string) => Promise<void>
   /** Paths `$.fs.stat` fails for, with the code. A path not on the disk is ENOENT. */
   statFails?: Record<string, string>
 }
@@ -85,7 +86,8 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
   const written = new Map<string, unknown>()
   const env = setup.env ?? { HOME: '/home/u' }
   on('state.get', (_, e, next) => (setup.refuseRead?.(`${e.key}:${e.id ?? ''}`) === true ? { deny: 'state refused' } : next(e)))
-  on('state.set', (_, e, next) => {
+  on('state.set', async (_, e, next) => {
+    if (setup.beforeWrite !== undefined) await setup.beforeWrite(`${e.key}:${e.id ?? ''}`)
     const value = (e.value as { value: unknown }).value
     if (setup.refuseWrite?.(`${e.key}:${e.id ?? ''}`, value) === true) return { deny: 'state refused' }
     written.set(`${e.key}:${e.id ?? ''}`, value)
@@ -139,6 +141,7 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
     roster: () => written.get('roster:') as Roster | undefined,
     caught: () => written.get('transcripts:') as Transcripts | undefined,
     log: (id: string) => written.get(`agent:${id}`) as AgentLog | undefined,
+    body: (id: string) => written.get(`report:${id}`) as ReportBody | undefined,
   }
 }
 
@@ -389,6 +392,98 @@ test('ship run #76: past 64 events before its spawn, an agent is left to its tra
   await $.agent.spawn(SPAWN)
   expect([w.log('aaaaaaaa01')?.carry, w.log('aaaaaaaa01')?.events, w.log('aaaaaaaa01')?.early?.events]).toEqual([null, [], []])
   expect(w.roster()).toBe(undefined)
+})
+
+const FORKED = [
+  { type: 'user', uuid: 'f1', timestamp: '2026-11-08T17:28:00.000Z', version: '2.1.316', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_2' }, { type: 'text', text: '<fork-boilerplate>go' }] } },
+  { type: 'assistant', uuid: 'f2', timestamp: '2026-11-08T17:28:01.000Z', version: '2.1.316', attributionAgent: 'fork', message: { id: 'msg_f', usage: { input_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 20 }, content: [{ type: 'text', text: 'y' }] } },
+].map(line => JSON.stringify(line)).join('\n').concat('\n')
+
+test('ship run #77: a fork whose meta.json can\'t be read is not counted with its parent\'s tokens, and it is said', async ($, on) => {
+  const whole = JSON.stringify({ agentType: 'fork', isFork: true })
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(146) + FORKED }
+  disk[`${FOLDER}/agent-aaaaaaaa01.meta.json`] = { kind: 'file', text: whole.slice(0, 12) }
+  const w = engine(on, disk)
+  await open($)
+  expect([facts(w, 'aaaaaaaa01')?.tokens.output, facts(w, 'aaaaaaaa01')?.tools.count]).toEqual([20, 0])
+  expect(w.caught()?.agents['aaaaaaaa01']?.stopped).toEqual({ names: 'meta.json shape' })
+  expect(says(await paneText($), "can't read")).toBe(true)
+})
+
+test('ship run #77: a pass that read an older file never replaces a newer read', async ($, on) => {
+  const disk = baseDisk()
+  const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  const told = `${FOLDER}/agent-aaaaaaaa01.meta.json`
+  disk[path] = { kind: 'file', text: transcript(5), mtimeMs: 10 }
+  disk[told] = meta('code-auditor')
+  let release = () => {}
+  let reached = () => {}
+  const held = new Promise<void>(done => { release = done })
+  const waiting = new Promise<void>(done => { reached = done })
+  let first = true
+  const w = engine(on, disk, {
+    beforeRead: async at => {
+      if (at !== told || !first) return
+      first = false
+      reached()
+      await held // The first pass has read the transcript, and stops here.
+    },
+  })
+  const slow = open($)
+  await waiting
+  disk[path] = { kind: 'file', text: transcript(905), mtimeMs: 20 }
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'T1', agentId: 'aaaaaaaa01', reason: 'answer' })
+  expect(facts(w, 'aaaaaaaa01')?.tokens.output).toBe(905)
+  release()
+  await slow
+  expect(facts(w, 'aaaaaaaa01')?.tokens.output).toBe(905)
+  expect(w.caught()?.agents['aaaaaaaa01']?.mtimeMs).toBe(20)
+})
+
+test('ship run #77: a transcript that grows past 4 MiB as it is read is over, not refused', async ($, on) => {
+  const disk = baseDisk()
+  const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  disk[path] = { kind: 'file', text: transcript(5) }
+  const w = engine(on, disk, { beforeRead: async at => { if (at === path) disk[path] = { kind: 'file', text: transcript(5), size: CAP + 1 } } })
+  await open($)
+  expect([w.caught()?.agents['aaaaaaaa01']?.over, w.caught()?.refused]).toEqual([true, 0])
+})
+
+test('ship run #77: a resume whose state can\'t be read is not taken for a new spawn', async ($, on) => {
+  const disk = baseDisk()
+  disk[`${FOLDER}/agent-aaaaaaaa01.jsonl`] = { kind: 'file', text: transcript(146) }
+  let refusals = 8 // Every try of the first read, and none after.
+  const w = engine(on, disk, { refuseRead: name => name === 'agent:aaaaaaaa01' && refusals-- > 0 })
+  await $.agent.spawn({ ...SPAWN, resume: { agentId: 'aaaaaaaa01' } })
+  expect(refusals < 0).toBe(true)
+  expect([facts(w, 'aaaaaaaa01')?.tokens.output, w.roster()?.ids ?? []]).toEqual([146, []])
+})
+
+test('ship run #77: a body kept late by an older pass never replaces a newer one', async ($, on) => {
+  const disk = baseDisk()
+  const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  disk[path] = { kind: 'file', text: transcript(5), mtimeMs: 10 }
+  let release = () => {}
+  let reached = () => {}
+  const held = new Promise<void>(done => { release = done })
+  const waiting = new Promise<void>(done => { reached = done })
+  let first = true
+  const w = engine(on, disk, {
+    beforeWrite: async name => {
+      if (name !== 'report:aaaaaaaa01' || !first) return
+      first = false
+      reached()
+      await held // The first pass has kept its events, and stops at its body.
+    },
+  })
+  const slow = open($)
+  await waiting
+  disk[path] = { kind: 'file', text: transcript(905), mtimeMs: 20 }
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'T1', agentId: 'aaaaaaaa01', reason: 'answer' })
+  release()
+  await slow
+  expect([w.log('aaaaaaaa01')?.read?.mtimeMs, w.body('aaaaaaaa01')?.read?.mtimeMs]).toEqual([20, 20])
 })
 
 test('ship run #75: an agent resumed keeps what its transcript showed, and is read again', async ($, on) => {

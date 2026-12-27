@@ -447,6 +447,11 @@ function main(args: readonly string[]): number | Promise<number> {
     process.stdout.write(USAGE);
     return 0;
   }
+  if (first === 'hook' && args.length === 1 && process.stdin.isTTY) {
+    // Typed by hand it waited for input, and none left the mark of a failed hook (ship run #77).
+    process.stderr.write('agent-pane: hook is what Claude Code runs; to install the hooks, run agent-pane hooks install\n');
+    return 2;
+  }
   if (first === 'hook' && args.length === 1) return import('./hook.js').then(({ hook }) => hook(process.stdin));
   // No arguments, or flags: the dashboard, which prints usage off a terminal with none (§5.5, DB-10).
   return import('./command.js').then(({ asksHelp, forDashboard, nodeRefusal }) => {

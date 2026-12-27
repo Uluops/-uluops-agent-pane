@@ -12,6 +12,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
 import { catchUp, nameOf, TRANSCRIPT_CAP } from '../src/catch_up.js';
+import { Pipeline } from '../src/pipeline.js';
 import { Ingest, type SourceRecord } from '../src/ingest.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from '../src/normalize.js';
 
@@ -230,4 +231,63 @@ test('a fork\'s file that starts over is read as a fork again', () => {
   assert.equal(ingest.poll().records.length, 2);
   writeFileSync(file, lines(FROM_AGENT.slice(0, 4)));
   assert.equal(ingest.poll().records.length, 0, 'shorter, so read again from the top: the parent\'s lines alone');
+});
+
+/** A session whose one agent is `FROM_AGENT`'s fork, and a pipeline over it with a spool. */
+function forkSession(text: string) {
+  const dir = realpathSync(tempDir('agent-pane-late-fork-'));
+  const folder = join(dir, SID, 'subagents');
+  mkdirSync(folder, { recursive: true });
+  const spool = join(dir, 'spool.jsonl');
+  writeFileSync(spool, `${JSON.stringify({ event: 'PermissionRequest', t_recv: 1_765_000_001, payload: { session_id: SID, tool_name: 'Bash' } })}\n`);
+  writeFileSync(join(folder, `agent-${AGENT}.jsonl`), text);
+  const transcript = join(dir, `${SID}.jsonl`);
+  writeFileSync(transcript, '');
+  const pipeline = new Pipeline({ source: 'flag', sessionId: SID, label: '-x', transcript, present: true }, spool);
+  const settle = () => { for (let n = 0; n < 6; n += 1) pipeline.step(); };
+  const told = () => { const a = pipeline.facts.instances.get(AGENT); return [a?.tokens.output, a?.tools.count]; };
+  return { pipeline, settle, told, meta: join(folder, `agent-${AGENT}.meta.json`), file: join(folder, `agent-${AGENT}.jsonl`) };
+}
+
+test('ship run #77: a fork whose meta.json comes late, or half-written, is not left with its parent\'s tokens', () => {
+  // Its own prompt not written yet, so only the late meta.json can tell.
+  for (const [name, early] of [['absent', undefined], ['half-written', JSON.stringify(FORK).slice(0, 12)]] as const) {
+    const s = forkSession(lines(FROM_AGENT.slice(0, 4)));
+    if (early !== undefined) writeFileSync(s.meta, early);
+    s.settle();
+    assert.deepEqual(s.told(), [14, 2], `${name}: control, the parent's lines were counted`);
+    writeFileSync(s.meta, JSON.stringify({ ...FORK, finished: true }));
+    writeFileSync(s.file, lines(FROM_AGENT));
+    assert.equal(s.pipeline.step().more, true, `${name}: read again at once`);
+    s.settle();
+    assert.deepEqual(s.told(), [7, 0], name);
+    assert.equal(s.pipeline.caughtUp, true);
+    assert.equal(s.pipeline.mainThread.blocks.length, 1, `${name}: the hooks' records are read again too`);
+    assert.ok(s.pipeline.facts.instances.get(AGENT)?.report, `${name}: and its report`);
+  }
+});
+
+test('ship run #77: a fork told of after its report was read keeps its report, with not one byte more in its file', () => {
+  const s = forkSession(lines(FROM_AGENT));
+  writeFileSync(s.meta, JSON.stringify({ agentType: 'x', finished: true }));
+  s.settle();
+  assert.deepEqual(s.told(), [21, 2], 'control: read as no fork');
+  assert.ok(s.pipeline.facts.instances.get(AGENT)?.report, 'control: its report was read');
+  writeFileSync(s.meta, JSON.stringify({ ...FORK, finished: true }));
+  s.settle();
+  assert.deepEqual(s.told(), [7, 0]);
+  assert.ok(s.pipeline.facts.instances.get(AGENT)?.report, 'read again, at the same size');
+});
+
+test('ship run #77: a fork with no meta.json is known by its own prompt; a meta.json that says otherwise is believed', () => {
+  const s = forkSession(lines(FROM_AGENT));
+  s.settle();
+  assert.deepEqual(s.told(), [7, 0]);
+  assert.deepEqual(seen(caught(lines(FROM_AGENT), NO_META).events), ALONE, 'catch-up agrees');
+  assert.deepEqual(seen(caught(lines(FROM_AGENT), null).events), ALONE, 'and with one it could not read');
+  assert.equal(caught(lines(FROM_AGENT), null).stopped['names'], 'meta.json shape');
+  const plain = forkSession(lines(FROM_AGENT));
+  writeFileSync(plain.meta, JSON.stringify({ agentType: 'x' }));
+  plain.settle();
+  assert.deepEqual(plain.told(), [21, 2]);
 });

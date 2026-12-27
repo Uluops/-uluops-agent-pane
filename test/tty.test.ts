@@ -16,7 +16,7 @@ import { Ingest, type IngestRead } from '../src/ingest.js';
 import { mainActiveAt } from '../src/derive.js';
 import type { HookFailures } from '../src/spool.js';
 import { Pipeline } from '../src/pipeline.js';
-import { descriptorScreen, DRAW_MS, FLUSH_MS, Follower, KEY_DRAW_MS, machineNotices, paintScreen, POLL_MS, run, HOOKS_ON_MS, Surround, terminalGone, TURN_MS, viewOf, type FollowerSeed, type FollowOptions, type HookOffer, type Io, type View } from '../src/tty.js';
+import { CUT_KEY_MS, descriptorScreen, DRAW_MS, FLUSH_MS, Follower, KEY_DRAW_MS, machineNotices, paintScreen, POLL_MS, run, HOOKS_ON_MS, Surround, terminalGone, TURN_MS, viewOf, type FollowerSeed, type FollowOptions, type HookOffer, type Io, type View } from '../src/tty.js';
 
 const LEAVE = '\u001b[?25h\u001b[?1049l';
 
@@ -469,6 +469,48 @@ test('keys reach the follower through the view, and a quit ends it', async () =>
   assert.equal(await view.done, 0);
   assert.ok(screen.written.slice(before).at(-1)?.endsWith(LEAVE), 'the terminal is given back');
   assert.equal(keyboard.raw, false);
+});
+
+test('ship run #77: a key sequence cut between two reads is one key, and an esc left alone still closes', () => {
+  const { io, keyboard, queue, due } = fakeIo();
+  const f = follower(session());
+  let installs = 0;
+  const press = f.press.bind(f);
+  Object.defineProperty(f, 'press', { value: (key: Parameters<typeof press>[0]) => { if (key === 'hooks') installs += 1; else press(key); } });
+  const view = run(io, f);
+  keyboard.emit('data', '\r');
+  keyboard.emit('data', '\u001b[<65;1;1M\u001b');
+  keyboard.emit('data', '[<65;1;1M');
+  assert.equal(f.selection.selected, AGENT, 'the wheel closed nothing');
+  keyboard.emit('data', '\u001b[M');
+  keyboard.emit('data', ' q!');
+  due(CUT_KEY_MS);
+  assert.equal(f.selection.selected, AGENT, 'nor did the time for one that was completed, and a click is no quit');
+  keyboard.emit('data', 'h\u001b');
+  assert.equal(installs, 0, 'an h among other bytes installs nothing');
+  assert.equal(f.selection.selected, AGENT, 'it may be a cut sequence');
+  due(CUT_KEY_MS);
+  assert.equal(f.selection.selected, null, 'nothing followed, so it was the key');
+  keyboard.emit('data', 'h');
+  assert.equal(installs, 1, 'control');
+  const from = queue.length;
+  keyboard.emit('data', '\u001b[<65;1');
+  keyboard.emit('data', ';1M\u001b[<65;1');
+  assert.equal(queue.slice(from).filter((item) => item.live && item.ms === CUT_KEY_MS).length, 1, 'the wait for a cut that was completed does not run out on the next one');
+  view.stop(0);
+});
+
+test('ship run #77: quitting waits for a terminal that has stopped reading, and not forever', async () => {
+  for (const [name, takes] of [['reads again after 50 waits', 50], ['never reads', Infinity]] as const) {
+    const { io, screen, keyboard } = fakeIo();
+    let waits = 0;
+    let given = false;
+    const slow = Object.assign(screen, { flush: () => { given = waits >= takes; return given ? 'done' as const : 'stuck' as const; } });
+    const view = run({ ...io, screen: slow, block: () => { waits += 1; if (waits > 5_000) throw new Error('waited forever'); } }, follower(session()));
+    keyboard.emit('data', 'q');
+    assert.equal(await view.done, 0, name);
+    assert.deepEqual([given, waits], takes === 50 ? [true, 50] : [false, 200], name);
+  }
 });
 
 test('a resize draws at once, at the new size', () => {

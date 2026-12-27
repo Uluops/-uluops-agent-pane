@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { interact, keys, type Action } from '../src/interact.js';
+import { interact, keys, type Action, unfinishedAt } from '../src/interact.js';
 
 const ids = ['a', 'b', 'c'];
 const shape = { lines: 10, page: 4 };
@@ -73,6 +73,11 @@ test('keys: each key read whole, in order', () => {
   assert.deepEqual(keys('\u001b[Ah'), ['up'], 'nor an h riding with another sequence');
   assert.deepEqual(keys('H'), [], 'H is not: a caps-lock press installs nothing');
   assert.deepEqual(keys('Q\u0003'), ['quit', 'quit']);
+});
+
+test('ship run #77: a chunk that ends inside a sequence says where', () => {
+  for (const cut of ['\u001b', '\u001bO', '\u001b[', '\u001b[<65;1', '\u001b[M', '\u001b[M q']) assert.equal(unfinishedAt(`q${cut}`), 1, JSON.stringify(cut));
+  for (const whole of ['', 'q', '\u001b[A', '\u001bOA', '\u001b[<65;1;1M', '\u001b[M q!', '\u001bq', `\u001b[${'1'.repeat(65)}`]) assert.equal(unfinishedAt(whole), whole.length, JSON.stringify(whole));
 });
 
 test('keys: esc alone or before another esc closes; before anything else it is an alt chord, skipped', () => {

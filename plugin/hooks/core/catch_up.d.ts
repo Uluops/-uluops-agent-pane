@@ -24,7 +24,7 @@ export interface CaughtUp {
     readonly done: boolean;
     readonly reportAt: number;
 }
-/** The input: the agent's file as text, and its meta.json as parsed (undefined when absent or unreadable). */
+/** The input: the agent's file as text, and its meta.json as parsed: undefined when absent, null when it could not be read. */
 export interface CatchUpInput {
     readonly session: string;
     readonly agent: string;

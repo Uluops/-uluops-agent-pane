@@ -17,7 +17,7 @@ import { atEnd, finished as stoppedLife, stoppedAt } from './derive.js';
 import { foldAll, NO_FACTS } from './fold.js';
 import { carriesUsage, isDoc, isRead, lostBlocks, ShapeGate, type Doc } from './gate.js';
 import type { FinishedRecord, Joined, LineRecord } from './ingest.js';
-import { forkStep, isStart, marked, type ForkRead } from './lines.js';
+import { FORK_PROMPT, forkStep, isStart, marked, opensFork, type ForkRead } from './lines.js';
 import { collapse, EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
 import { clean } from './sanitize.js';
 
@@ -47,7 +47,7 @@ export interface CaughtUp {
   readonly reportAt: number;
 }
 
-/** The input: the agent's file as text, and its meta.json as parsed (undefined when absent or unreadable). */
+/** The input: the agent's file as text, and its meta.json as parsed: undefined when absent, null when it could not be read. */
 export interface CatchUpInput {
   readonly session: string;
   readonly agent: string;
@@ -103,7 +103,12 @@ export function catchUp(input: CatchUpInput): CaughtUp {
   const lost: Record<string, number> = {};
   let skipped = 0;
   // A fork's inherited lines are its parent's (D298, D355): they make nothing here, its body included.
-  const isFork = isDoc(input.meta) && input.meta['isFork'] === true;
+  // With no meta.json to say so, its own prompt does (ship run #77).
+  const opens = (text: string) => {
+    const line = text.includes(FORK_PROMPT) ? parse(text) : undefined;
+    return line !== undefined && opensFork(line);
+  };
+  const isFork = isDoc(input.meta) ? input.meta['isFork'] === true : whole.split('\n').some(opens);
   let fork: ForkRead = 'unread';
   const own: string[] = [];
   // A split on the newline character is a split on its byte: 0x0A never occurs inside a UTF-8 sequence.

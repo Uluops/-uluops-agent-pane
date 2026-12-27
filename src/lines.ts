@@ -36,7 +36,11 @@ export function marked(records: readonly LineRecord[]): LineRecord[] {
 export type ForkRead = 'unread' | 'inherited' | 'own';
 
 /** The harness's own opening of a fork's prompt: the line that ends the inherited lines (T-6: 21 of 21 forks, 0 of 5,038 others). */
-const FORK_PROMPT = '<fork-boilerplate>';
+export const FORK_PROMPT = '<fork-boilerplate>';
+
+/** Whether a line is a fork's own prompt. */
+export const opensFork = (line: Doc): boolean =>
+  line['type'] === 'user' && blocksOf(line).some((b) => b['type'] === 'text' && typeof b['text'] === 'string' && b['text'].startsWith(FORK_PROMPT));
 
 /**
  * A fork's transcript opens with copies of its parent's lines, already counted on the parent, so they make no
@@ -48,17 +52,15 @@ const FORK_PROMPT = '<fork-boilerplate>';
  * taken off and what is left is the fork's start. Should the prompt's opening change, the first reply
  * attributed to the fork ends them too, so an unknown shape loses the start and not the agent.
  *
- * Limits: with no meta.json at the first line, a subagent's fork is read whole, as before. The marks are
+ * With no meta.json at the first line a subagent's fork is read whole. What finds that out, the late meta.json or the
+ * fork's own prompt (`opensFork`), has it read again as a fork (`Ingest.misread`; ship run #77). The marks are
  * undocumented: re-run `probe/census/fork_census.py` per Claude Code version.
  */
 export function forkStep(state: ForkRead, line: Doc, isFork: boolean): { readonly state: ForkRead; readonly line: Doc | undefined } {
   if (state === 'own' || (state === 'unread' && !isFork && line['type'] !== 'fork-context-ref')) return { state: 'own', line };
-  if (line['type'] === 'user') {
-    const blocks = blocksOf(line);
-    if (blocks.some((b) => b['type'] === 'text' && typeof b['text'] === 'string' && b['text'].startsWith(FORK_PROMPT))) {
-      const message = line['message'] as Doc;
-      return { state: 'own', line: { ...line, message: { ...message, content: blocks.filter((b) => b['type'] !== 'tool_result') } } };
-    }
+  if (opensFork(line)) {
+    const message = line['message'] as Doc;
+    return { state: 'own', line: { ...line, message: { ...message, content: blocksOf(line).filter((b) => b['type'] !== 'tool_result') } } };
   }
   if (line['type'] === 'assistant' && line['attributionAgent'] === 'fork') return { state: 'own', line };
   return { state: 'inherited', line: undefined };

@@ -27,5 +27,6 @@ Linux, with Node 22 or later.
   against later builds it is type-checked and run in the plugin test runtime.
 - `agent-pane sessions`, `init theme`, `validate` and `preview`: list sessions, start a theme of your own, check it,
   and see a sample frame drawn with it.
+- The event and layout schemas, importable as `@uluops/agent-pane/schemas/*`.
 - Themes for 57 UluOps agents and families, and your own from `~/.uluops/panes/`. The theme 0.3 format is a draft and
   may change before the public release; so may the event and layout schemas.

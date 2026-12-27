@@ -13,6 +13,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A fork is never counted with its parent's tokens** (ship run #77).
+  - A subagent's fork whose `meta.json` came late, or could not be read, counted its parent's lines as its own and drew
+    the total as exact. The terminal reads the session again once it learns of the fork; the plugin learns it from the
+    transcript, and says when a `meta.json` can't be read.
+  - Two catch-up passes that overlapped could leave an agent on the older read for good. An older read no longer
+    replaces a newer one.
+  - A key sequence cut between two reads is put together again: a fast wheel could close the open pane.
+  - Quitting while the terminal is not reading waits up to a second for it, so Linux shells get their screen back.
+  - `agent-pane hook` typed by hand is refused. Declaration files are no longer in the package.
 - **The first source to hold an agent keeps it** (ship run #76).
   - An agent whose transcript was read while its spawn was unanswered lost everything shown when the answer came. It
     stays its transcript's, and is read again when its turn ends.

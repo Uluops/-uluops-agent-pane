@@ -98,3 +98,9 @@ for (const [name, args, drawn] of VIEWS) {
     assert.ok(!on([...args, '--no-mouse'], 'q', drawn).out.includes(MOUSE));
   });
 }
+
+test('ship run #77: hook typed at a terminal is refused, with the command that was meant', { skip }, () => {
+  const r = on(['hook'], 'q', 'hooks install');
+  assert.equal(r.code, 2, r.out);
+  assert.ok(r.out.includes('run agent-pane hooks install'));
+});

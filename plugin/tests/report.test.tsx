@@ -19,9 +19,9 @@ const REPORT = ['The fold is sound.', '```json', JSON.stringify({ decision: 'PAS
 type Node = { kind: 'file' | 'dir'; text?: string; size?: number; mtimeMs?: number }
 
 /** The engine beneath the plugin: a planted disk for catch-up, and what the plugin writes to `$.state`. */
-function engine(on: On, disk: Record<string, Node> = {}, refuseReport = false) {
+function engine(on: On, disk: Record<string, Node> = {}, refuseReport: () => boolean = () => false) {
   const written = new Map<string, unknown>()
-  on('state.get', (_, e, next) => (refuseReport && e.key === 'report' ? { deny: 'state refused' } : next(e)))
+  on('state.get', (_, e, next) => (refuseReport() && e.key === 'report' ? { deny: 'state refused' } : next(e)))
   on('state.set', (_, e, next) => {
     written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
     return next(e)
@@ -132,11 +132,23 @@ test('a caught-up agent whose transcript is over 4 MiB: the open pane says so an
 })
 
 test('ship run #72: a report that is held and cannot be read says so, never that there is none', async ($, on) => {
-  engine(on, {}, true)
+  engine(on, {}, () => true)
   await $.agent.spawn(SPAWN)
   await complete($, REPORT)
   await open($)
 
+  const texts = await opened($)
+  expect(says(texts, 'the report could not be read')).toBe(true)
+  expect(says(texts, 'no report text')).toBe(false)
+})
+
+test('ship run #77: a body that cannot be read says so for an agent with no report told of', async ($, on) => {
+  let refusing = false
+  engine(on, {}, () => refusing)
+  await $.agent.spawn(SPAWN)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'T1', agentId: 'aaaaaaaa01', reason: 'answer' })
+  refusing = true
+  await open($)
   const texts = await opened($)
   expect(says(texts, 'the report could not be read')).toBe(true)
   expect(says(texts, 'no report text')).toBe(false)
