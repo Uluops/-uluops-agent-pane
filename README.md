@@ -240,7 +240,8 @@ what the pane shows, never what the session does.
 | `q`, ctrl-c | quit |
 
 **What waits on you.** `WAITING ON YOU` holds the sessions asking and those whose turn it is; with
-none, its rule stays and says `nothing waiting`, so the list below does not jump. With a
+none, its rule stays and says `nothing waiting in the last 1h` (your `--since`), so the list below does not jump. A
+session quiet for longer than that is not listed, and may be waiting for your next message. With a
 session listed that can't show your turn, it says `nobody asking` and why (see below). When no hook can record a
 prompt (not installed, not running, or `disableAllHooks` set in your settings) it says `can't see who is asking: hooks
 are off` instead, unless every session listed has ended. In the same place, `nobody seen asking` comes with the reason
@@ -269,12 +270,13 @@ The header counts asking only. These marks read silence and the transcript, so t
   scheduled task, or a background command older than 10 minutes. A younger background command holds
   `›` off, so a server started in the background delays it by up to 10 minutes.
 - Claude Code Desktop, VS Code and Remote Control sessions write no turn-end line: they never show `›`,
-  and after each turn read `●` for 10 minutes, then open. With one listed and nothing waiting, the list says
+  and after each turn read `●` for 10 minutes, then open. With one listed and none waiting, the list says
   `nobody asking · some sessions here can't show your turn` (with hooks off, it says they are off instead).
 - `⏸` in the main thread can go early: with two calls in one message, the result of the one that needed no
   permission is taken for the answer to the other's prompt (see [Hooks](#hooks)). Until you answer it, that session
   does not read as asking.
-- A reply you stop with `esc` may write no turn-end line either, so that session may not show `›`.
+- A reply you stop with `esc` may write no turn-end line either, so that session may not show `›`. Until its next
+  prompt or reply the list says `nobody asking · some sessions here can't show your turn`.
 - A quiet header also reads quiet when prompts are approved unread or permissions are widened: it
   counts prompts standing, not risk taken. An agent looping on a failing command keeps writing and
   reads `●`.
@@ -1104,6 +1106,11 @@ call or turn go on. It does wait for each write to be answered, so an engine slo
 no live session has been seen to do that. A write holds an agent's latest events, 200 at
 most, and older ones are kept in pages, so its cost does not grow with the agent's length: about 3 ms a tool call in
 Claude Code's plugin test runtime, from the first call to the 4,000th. The cost in a live session has not been measured. The plugin was last run live on Claude Code 2.1.316; on later versions only its tests have run.
+
+The pane draws again when something happens and, while an agent runs, every 10 seconds, so an agent that has gone
+quiet reads `STALLED` in time and its ages move. The terminal draws every second. Each draw reads every event held: in the
+plugin test runtime about 5 to 8 ms at 2,000 events and 200 ms at 160,000. With no agent running it draws on events only,
+so how long ago one finished can lag.
 
 A pane gets no raw keys, so its keys differ from the terminal's (D321). Give the pane the keyboard
 (click it, or ctrl+x tab), then:

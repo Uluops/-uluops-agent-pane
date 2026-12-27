@@ -49,7 +49,7 @@ const MIN = 60_000;
 const HEALTHY: ViewHealth = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map() };
 const TITLES: Titles = { themes: [], archetypes: new Map([['default', { theme_id: 'archetype/default' }]]) };
 const QUIET: MainFacts = { blocks: [], tools: new Map(), starts: [], calls: [], results: [], interrupts: [], ticks: [], ended: null };
-const NO_TURN: TurnFacts = { endedAt: null, agentsPending: false, tasks: new Map(), promptAt: null, endLost: false };
+const NO_TURN: TurnFacts = { endedAt: null, agentsPending: false, tasks: new Map(), promptAt: null, endLost: false, interrupted: false };
 const factsOf = (...events: PaneEvent[]): Facts => foldAll(NO_FACTS, events);
 const row = (facts: Facts, over: { main?: Partial<MainFacts>; turn?: Partial<TurnFacts> } = {}): Readable => ({
   facts,

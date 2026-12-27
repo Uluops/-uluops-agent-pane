@@ -269,3 +269,47 @@ test('ship run #80: pages that cannot be written lose nothing: later events move
   expect(new Set([...pages.flat(), ...(log(w, 'a1')?.events ?? [])].map(e => e.event_id)).size).toBe(1 + 320 * 3 + 3)
   expect(roster(w)?.faults).toBe(0)
 })
+
+const PANE = { plugin: 'agent-pane', component: 'Pane', requestId: 'agent-pane', props: { title: 'Agents', isFocused: false, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }, surface: 'terminal' } as const
+
+test('ship run #83: the pane draws again as time passes while an agent runs, and not once all have ended', { timeoutMs: 60_000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1')
+  const ticked = () => (w.get('tick:') as { at: number } | undefined)?.at
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await clock.advance(30_000)
+  expect(ticked()).toBe(undefined) // No agent: nothing to draw again for.
+  await spawn($)
+  const ui = await $.ui.mount(PANE)
+  const drawn = async () => (await ui.findAll({ type: 'Text' })).map(t => t.text).join('\n')
+  const first = await drawn()
+  // Not one event comes: the agent hangs.
+  await clock.advance(20 * 60_000)
+  const later = await drawn()
+  expect(first).toContain('WORKING')
+  expect(later).not.toContain('WORKING')
+  expect(ticked()).toBe(T0 + 30_000 + 20 * 60_000)
+  // A second session.start (a reload runs one) leaves one timer, not two.
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId: 'T1', agentId: 'a1', reason: 'answer', usage: USAGE })
+  const at = ticked()
+  await clock.advance(60_000)
+  expect(ticked()).toBe(at)
+  await ui.unmount()
+})
+
+test('ship run #83: an agent with a page missing is said to be unread, never drawn short', { timeoutMs: 60_000 }, async ($, on) => {
+  let gone = false
+  // Never written, as the engine answers one: read as a page with no events.
+  on('state.get', (_, e, next) => (gone && e.key === 'page' ? { value: { value: undefined, version: 0 } } : next(e)))
+  await longRun($, on, 200, () => false)
+  const ui = await $.ui.mount(PANE)
+  const drawn = async () => (await ui.findAll({ type: 'Text' })).map(t => t.text).join('\n')
+  expect(await drawn()).not.toContain('could not be read')
+  await ui.unmount()
+  gone = true
+  const short = await $.ui.mount(PANE)
+  const text = (await short.findAll({ type: 'Text' })).map(t => t.text).join('\n')
+  expect(text).toContain('1 agent could not be read')
+  await short.unmount()
+})

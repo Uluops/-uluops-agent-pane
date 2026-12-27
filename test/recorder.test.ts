@@ -1,6 +1,7 @@
 // The open pane's band (recorder spec §3, §4, checks b1–b7). `stripCells` is tested on hand-built nodes,
 // so each mark's case is the only thing in its band; b1 then draws real panes through `paint` and `frame`.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { applyLayout, STATE_GLYPHS, type Layout, type RecorderNode, type Severity } from '../src/apply_layout.js';
@@ -556,4 +557,16 @@ test('the band\'s own try: a throw costs it one line, never the pane', () => {
   const failed = lines.filter((l) => l.startsWith('recorder failed: '));
   assert.equal(failed.length, 1, lines.join('\n'));
   assert.ok(lines.some((l) => l.includes('TOKENS')), 'the rest of the pane still paints');
+});
+
+test('ship run #83: a strip whose span has no end stops, whatever it draws', () => {
+  // In a process of its own: the loop it guards never gives the thread back, so no timeout here could stop it.
+  const url = new URL('../src/recorder.js', import.meta.url).href;
+  const strip = { start: T0, end: Infinity, live: true };
+  const run = `import { gridOf } from ${JSON.stringify(url)};
+    const node = { ...${JSON.stringify(node())}, born: ${T0} };
+    try { gridOf(node, { ...${JSON.stringify(strip)}, end: Infinity }, 40); } catch {}
+    process.stdout.write('stopped');`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', run], { encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL' });
+  assert.equal(r.stdout, 'stopped', `${String(r.signal)} ${r.stderr}`);
 });

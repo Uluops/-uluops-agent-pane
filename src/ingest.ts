@@ -124,6 +124,8 @@ export interface TurnFacts {
   /** The main thread finished a turn and a prompt was typed after it, with no turn-end line between: Claude Code no
    *  longer writes the line this reads, so `endedAt` says nothing (ship run #74). */
   readonly endLost: boolean;
+  /** The last reply was stopped by the person (`esc`), and no turn-end line or reply has come since. */
+  readonly interrupted: boolean;
 }
 
 /** Where a spool skip is counted: no agent's totals are short for it, but the view line says so. */
@@ -223,6 +225,18 @@ interface Answer {
   readonly call: string | null;
 }
 
+/** The latest time a `Date` can hold. A hook line past it is no time: one of 1e306 s overflowed to Infinity, which no
+ *  loop over a strip's span ever reaches, so `follow` spun and answered neither `q` nor SIGTERM (ship run #83). */
+const LAST_MS = 8.64e15;
+
+/** Claude Code's own line for a reply stopped with `esc`: `[Request interrupted by user]`, or `... for tool use]`. */
+const STOPPED = '[Request interrupted by user';
+function stoppedByPerson(line: Doc): boolean {
+  const content = isDoc(line['message']) ? line['message']['content'] : undefined;
+  if (typeof content === 'string') return content.startsWith(STOPPED);
+  return blocksOf(line).some((block) => block['type'] === 'text' && typeof block['text'] === 'string' && block['text'].startsWith(STOPPED));
+}
+
 export class Ingest {
   private readonly agents = new Map<string, Agent>();
   private readonly folder: string;
@@ -285,6 +299,7 @@ export class Ingest {
   private endDue = false;
   /** A typed prompt came while one was due. Measured 2026-12-26: 0 of 1,513 such prompts in terminal sessions. */
   private endLost = false;
+  private interrupted = false;
 
   /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
   private readonly spool: Tail | undefined;
@@ -481,7 +496,7 @@ export class Ingest {
   /** Your turn's facts (dashboard DB-59): read for every session, drawn only by the dashboard. */
   get turn(): TurnFacts {
     const { turnEnd } = this;
-    return { endedAt: turnEnd?.t ?? null, agentsPending: turnEnd?.agentsPending ?? false, tasks: new Map(this.tasks), promptAt: this.promptAt, endLost: this.endLost };
+    return { endedAt: turnEnd?.t ?? null, agentsPending: turnEnd?.agentsPending ?? false, tasks: new Map(this.tasks), promptAt: this.promptAt, endLost: this.endLost, interrupted: this.interrupted };
   }
 
   /** A main transcript that starts over took the answers with it, so the prompts they answered go
@@ -507,6 +522,7 @@ export class Ingest {
     this.promptAt = null;
     this.endDue = false;
     this.endLost = false;
+    this.interrupted = false;
   }
 
   /** D151: the follower's witness that a hook ran. A person's answer in a transcript with no prompt
@@ -638,7 +654,10 @@ export class Ingest {
     if (type === 'system' && line['subtype'] === 'turn_duration') {
       this.endDue = false;
       this.endLost = false;
+      this.interrupted = false;
     }
+    if (type === 'user' && stoppedByPerson(line)) this.interrupted = true;
+    else if (type === 'assistant' || typedPrompt(line)) this.interrupted = false;
     if (type === 'assistant') this.endDue = isDoc(line['message']) && line['message']['stop_reason'] === 'end_turn';
     if (typedPrompt(line)) {
       if (this.endDue) this.endLost = true;
@@ -868,8 +887,8 @@ export class Ingest {
       typeof event === 'string' &&
       HOOK_EVENTS.includes(event) &&
       typeof t === 'number' &&
-      Number.isFinite(t) &&
       t > 0 &&
+      t * 1000 <= LAST_MS &&
       isDoc(payload) &&
       payload['session_id'] === this.binding.sessionId &&
       (payload['agent_id'] === undefined || (typeof payload['agent_id'] === 'string' && SESSION_ID.test(payload['agent_id'])));

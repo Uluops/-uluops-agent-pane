@@ -99,6 +99,9 @@ export type PaneUi = { readonly cursor?: string | null; readonly selected?: stri
  *  it draws. `view-1`. */
 export type PaneView = { ui: PaneUi }
 
+/** When the pane was last asked to draw again for the time alone. `tick-1`. */
+export type Tick = { at: number }
+
 declare module 'claude-code' {
   interface PluginState {
     'agent-pane': {
@@ -107,6 +110,7 @@ declare module 'claude-code' {
       page: StateFamily<Shaped<AgentPage>>
       transcripts: Shaped<Transcripts>
       view: Shaped<PaneView>
+      tick: Shaped<Tick>
       report: StateFamily<Shaped<ReportBody>>
       asks: Shaped<HeldAsks>
     }

@@ -5033,17 +5033,17 @@ function count(value: number): string {
   {
     file: INGEST,
     name: `a spool line at time zero is read`,
-    from: `Number.isFinite(t) &&
+    from: `typeof t === 'number' &&
       t > 0 &&`,
-    to: `Number.isFinite(t) &&
+    to: `typeof t === 'number' &&
       t >= 0 &&`,
   },
   {
     file: INGEST,
     name: `a spool line before time zero is read`,
-    from: `Number.isFinite(t) &&
+    from: `typeof t === 'number' &&
       t > 0 &&`,
-    to: `Number.isFinite(t) &&`,
+    to: `typeof t === 'number' &&`,
   },
   { file: SPOOL, name: `retention keeps a folder exactly at the limit`, from: `?? -Infinity) < olderThanMs`, to: `?? -Infinity) <= olderThanMs` },
   {
@@ -6985,8 +6985,8 @@ function count(value: number): string {
   {
     file: RECORDER,
     name: `the display level one too coarse (f9, D270)`,
-    from: `while (BASE * 2 ** (level + 1) * n <= T) level += 1;`,
-    to: `while (BASE * 2 ** level * n <= T) level += 1;`,
+    from: `BASE * 2 ** (level + 1) * n <= T) level += 1;`,
+    to: `BASE * 2 ** level * n <= T) level += 1;`,
   },
   {
     file: RECORDER,
@@ -8601,7 +8601,7 @@ function count(value: number): string {
   { file: INSTALL, name: `#70: a failed check of the hooks is kept`, from: `this.checked = sure ? { key: joined, state } : undefined;`, to: `this.checked = { key: joined, state };` },
   { file: NORMALIZE, name: `#70: the cwd itself is an empty path`, from: `path.slice(cwd.length + 1) || '.'`, to: `path.slice(cwd.length + 1)` },
   { file: ASKS, name: `#70: a call ends its ask before it was asked`, from: `return { ...ask, cleared: Math.max(t, ask.t) };`, to: `return { ...ask, cleared: t };` },
-  { file: VIEW, name: `#70: a session that never shows your turn is not said`, from: `view.turnsUnseen === true ? TURNS_UNSEEN : W.nothingWaiting`, to: `W.nothingWaiting` },
+  { file: VIEW, name: `#70: a session that never shows your turn is not said`, from: `view.turnsUnseen === true ? TURNS_UNSEEN : `, to: `` },
   { file: DASH, name: `#70: an ended session cannot show your turn`, from: `row.turnUnseen && row.state !== 'ended'`, to: `row.turnUnseen` },
   { file: ROWS, name: `#70: a terminal session cannot show your turn`, from: `found.entrypoint !== 'cli' && `, to: `` },
   { file: ROWS, name: `#71: an unknown entrypoint cannot show your turn`, from: `typeof found.entrypoint === 'string' && found.entrypoint !== 'cli'`, to: `found.entrypoint !== 'cli'` },
@@ -8687,7 +8687,7 @@ function count(value: number): string {
   { file: INSTALL, name: `#74: a folder admin can write is refused`, from: `ownerRefusal(admins ?`, to: `ownerRefusal(false ?` },
   { file: INSTALL, name: `#74: a check that fails leaves no marker`, from: `w(o(p+"/hook-failed"`, to: `void(o(p+"/hook-failed"` },
   { file: INGEST, name: `#74: a turn's end that never came is not noticed`, from: `if (this.endDue) this.endLost = true;`, to: `` },
-  { file: INGEST, name: `#74: a turn's end seen again clears nothing`, from: `      this.endDue = false;\n      this.endLost = false;\n    }\n    if (type`, to: `      this.endDue = false;\n    }\n    if (type` },
+  { file: INGEST, name: `#74: a turn's end seen again clears nothing`, from: `      this.endDue = false;\n      this.endLost = false;\n      this.interrupted`, to: `      this.endDue = false;\n      this.interrupted` },
   { file: 'src/cli.ts', name: `#74: a signal does not stop the view`, from: `process.once(signal, () => stop(code));`, to: `process.once(signal, () => undefined);` },
   { file: 'src/cli.ts', name: `#74: the dashboard ignores --no-mouse`, from: `drawn('dashboard', view, call.mouse)`, to: `drawn('dashboard', view, true)` },
   { file: 'src/cli.ts', name: `#74: follow ignores --no-mouse`, from: `drawn('follow', follower, !given.has('--no-mouse'))`, to: `drawn('follow', follower, true)` },
@@ -8759,4 +8759,12 @@ function count(value: number): string {
   { file: 'src/cli.ts', name: `#79: follow trusts HOME as it stands`, from: `roots: resolveRoots(process.env, spool.homeFolder()),`, to: `roots: resolveRoots(process.env, process.env['HOME'] ?? ''),` },
   // Ship run #81's fix.
   { file: INSTALL, name: `#81: a save during the write is lost`, from: `if (still()) {`, to: `if (true as boolean) {` },
+  // Ship run #83's fixes.
+  { file: INGEST, name: `#83: a hook time past any clock is read`, from: `      t * 1000 <= LAST_MS &&\n`, to: `` },
+  { file: RECORDER, name: `#83: a span with no end is measured for good`, from: `while (level < 1023 && BASE`, to: `while (BASE` },
+  { file: INGEST, name: `#83: a stopped reply is not known`, from: `if (type === 'user' && stoppedByPerson(line)) this.interrupted = true;\n    else if`, to: `if` },
+  { file: INGEST, name: `#83: a stopped reply is never over`, from: `else if (type === 'assistant' || typedPrompt(line)) this.interrupted = false;`, to: `` },
+  { file: INGEST, name: `#83: a turn-end line leaves the reply stopped`, from: `      this.endLost = false;\n      this.interrupted = false;`, to: `      this.endLost = false;` },
+  { file: ROWS, name: `#83: a stopped reply is not said`, from: ` || needs?.turn.interrupted === true`, to: `` },
+  { file: VIEW, name: `#83: nothing waiting is claimed past the window`, from: '`${W.nothingWaiting} in the last ${clean(view.since)}`', to: `W.nothingWaiting` },
 ];

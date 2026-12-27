@@ -84,6 +84,16 @@ function listedName(folder: string, raw: string, path: string): string {
   return names.find((entry) => same(idOf(join(folder, entry)), self)) ?? raw;
 }
 
+/** Whether a theme's icon paints both roles, read through its legend. No icon, or a malformed one, paints neither. */
+function paintsBoth(theme: Theme, one: string, other: string): boolean {
+  const rows: unknown = theme.sprite?.icon;
+  const legend: unknown = theme.sprite?.legend;
+  if (!Array.isArray(rows) || legend === null || typeof legend !== 'object') return false;
+  const roles = new Set<unknown>();
+  for (const row of rows) if (typeof row === 'string') for (const char of row) if (Object.hasOwn(legend, char)) roles.add((legend as Record<string, unknown>)[char]);
+  return roles.has(one) && roles.has(other);
+}
+
 /**
  * What the palette leaves undrawn, under `loads` in D233's shape (recorder spec §7.4). Neither is a refusal:
  * the theme is valid and draws everywhere, so `validate` still exits 0. Every value printed is a number.
@@ -95,16 +105,6 @@ function listedName(folder: string, raw: string, path: string): string {
  *   when the theme's icon paints both accent and ink, which then draw alike; and a
  *   `ground:` line when the theme is light (D238, D261). Empty for a theme with neither.
  */
-/** Whether a theme's icon paints both roles, read through its legend. No icon, or a malformed one, paints neither. */
-function paintsBoth(theme: Theme, one: string, other: string): boolean {
-  const rows: unknown = theme.sprite?.icon;
-  const legend: unknown = theme.sprite?.legend;
-  if (!Array.isArray(rows) || legend === null || typeof legend !== 'object') return false;
-  const roles = new Set<unknown>();
-  for (const row of rows) if (typeof row === 'string') for (const char of row) if (Object.hasOwn(legend, char)) roles.add((legend as Record<string, unknown>)[char]);
-  return roles.has(one) && roles.has(other);
-}
-
 export function paletteLines(theme: Theme): string[] {
   const palette = paletteOf(theme);
   if (palette === null) return [];

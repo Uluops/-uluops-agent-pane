@@ -271,6 +271,7 @@ async function follow(args: readonly string[]): Promise<number> {
   // One pipeline, one view over it (dashboard spec §3): the view's start and its hooks are its own.
   const follower = new Follower(new Pipeline(result.binding, spoolPath), bindingNotices(result), options);
   const code = await drawn('follow', follower, !given.has('--no-mouse'));
+  if (code === HUNG_UP) return code;
   saidAfter(follower);
   if (sweepFailed !== null) process.stderr.write(`agent-pane: ${(await import('./command.js')).sweepFailedText(sweepFailed)}\n`);
   return code;
@@ -301,6 +302,10 @@ async function looks(panes: string, plain: boolean): Promise<import('./tty.js').
   };
 }
 
+/** The code a view ends with when its terminal went away, as SIGHUP's. Nothing is said after it: nobody is there to read
+ *  it, and a write to a terminal that is gone has been seen to block for good (`descriptorScreen`; ship run #83). */
+const HUNG_UP = 129;
+
 /** After the terminal is back: what the last `h` was refused with, in `hooks install`'s words (D314). */
 function saidAfter(view: { readonly installRefused: string | null }): void {
   if (view.installRefused !== null) process.stderr.write(`agent-pane: ${view.installRefused}\n`);
@@ -327,7 +332,7 @@ async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View
   // handler runs only once this synchronous code has returned, so `shell` is set by then.
   let shell: import('./tty.js').Running | undefined;
   const stop = (code: number) => shell?.stop(code);
-  const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]];
+  const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', HUNG_UP]];
   for (const [signal, code] of signals) process.once(signal, () => stop(code));
   // A backstop for any way out that skipped the rest: the terminal is given back once, whatever ran first.
   process.once('exit', () => stop(1));
@@ -384,6 +389,7 @@ async function dashboard(args: readonly string[]): Promise<number> {
     }),
   });
   const code = await drawn('dashboard', view, call.mouse);
+  if (code === HUNG_UP) return code;
   saidAfter(view);
   // After the terminal is restored, so it stays on screen (review run #76).
   if (view.sweepFailed !== null) process.stderr.write(`agent-pane: ${sweepFailedText(view.sweepFailed)}\n`);

@@ -50,6 +50,8 @@ export interface TurnFacts {
     /** The main thread finished a turn and a prompt was typed after it, with no turn-end line between: Claude Code no
      *  longer writes the line this reads, so `endedAt` says nothing (ship run #74). */
     readonly endLost: boolean;
+    /** The last reply was stopped by the person (`esc`), and no turn-end line or reply has come since. */
+    readonly interrupted: boolean;
 }
 /** Where a spool skip is counted: no agent's totals are short for it, but the view line says so. */
 export declare const SPOOL_SKIPS = "spool";
@@ -136,6 +138,7 @@ export declare class Ingest {
     private endDue;
     /** A typed prompt came while one was due. Measured 2026-12-26: 0 of 1,513 such prompts in terminal sessions. */
     private endLost;
+    private interrupted;
     /** The hooks' spool for this session (U17). Absent, nothing is read: no hooks, or a test. */
     private readonly spool;
     /** Agents read whole that turned out to be forks: their parent's lines were counted as theirs, and no record takes an

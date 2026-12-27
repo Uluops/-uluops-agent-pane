@@ -29,9 +29,9 @@
 // width, so a scroll's clamp rides in the tree: padded below the window by the open pane's scroll room, which
 // `ui.scroll` hands back as `contentRows − bodyRows` (`scrollUi`). What the cursor is on lives in `$.state` (`view`).
 import { atom, memberOf, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AgentLog, AgentPage, Caught, HeldAsks, PaneUi, PaneView, ReportBody, Roster, Transcripts, ReadAt } from '../types'
+import type { AgentLog, AgentPage, Caught, HeldAsks, PaneUi, PaneView, ReportBody, Roster, Tick, Transcripts, ReadAt } from '../types'
 import { catchUpSession, type Keeper } from './catch_up.js'
 import { adapt, early, spawnedOver, tooEarly, type AdapterCarry, type EngineEvent, type EngineUsage } from './core/adapter_a.js'
 import { allSettled, askKey, hasOpen, settled, withAsk, type Settle } from './core/asks.js'
@@ -82,6 +82,8 @@ const reportBody = atom({ plugin: 'agent-pane', key: 'report' } as const, { body
 const asks = atom({ plugin: 'agent-pane', key: 'asks' } as const, { agents: {}, dropped: 0, lost: 0 }, { shape: 'asks-4' })
 /** What the cursor is on, the open pane and its scroll (R3-4, D321). */
 const paneView = atom({ plugin: 'agent-pane', key: 'view' } as const, { ui: {} }, { shape: 'view-1' })
+/** When the pane was last asked to draw again for the time alone (ship run #83). */
+const tick = atom({ plugin: 'agent-pane', key: 'tick' } as const, { at: 0 }, { shape: 'tick-1' })
 
 /** `agents` without `id`. */
 function dropped<V>(agents: Record<string, V>, id: string): Record<string, V> {
@@ -108,6 +110,7 @@ async function again<T>($: EngineInterface, call: () => Promise<T>): Promise<T> 
     } catch (error) {
       if (tried >= TRIES) throw error
       // At once at first, which a burst needs, then a little longer each time: 2, 4, 8, 16 ms (ship run #74).
+      // AUDIT-OK(no_empty_catch): a wait that fails only makes the next try sooner; the call's own refusal is still thrown.
       if (tried > AT_ONCE) await $.clock.sleep(2 ** (tried - AT_ONCE)).catch(() => undefined)
     }
   }
@@ -362,6 +365,37 @@ async function frameAt($: EngineInterface, ui: PaneUi, cols: number, rows: numbe
   }
 }
 
+/** How often the pane draws again while an agent runs. The engine draws it when a value it read changes, and an agent that
+ *  hangs changes none: its pane read `WORKING` for as long as it hung (ship run #83). Each draw folds every event held,
+ *  so this is slower than the terminal's second. */
+const TICK_MS = 10_000
+
+/** Whether an agent has not ended, by the last event held for it; a report comes after the end. */
+const unended = ({ events }: AgentLog): boolean => events.filter(e => e.type !== 'report_ready').at(-1)?.type !== 'agent_done'
+
+/** Has the pane drawn again when an agent runs, by a write of `tick`, which its render reads. */
+async function redraw($: EngineInterface): Promise<void> {
+  try {
+    const [r, t] = await Promise.all([read($, roster), read($, transcripts)])
+    const logs = await Promise.all([...r.ids, ...Object.keys(t.agents)].map(id => read($, memberOf(agentLog, { requestId: id }))))
+    if (!logs.some(unended)) return
+    const at = await $.clock.now()
+    await update($, tick, (): Tick => ({ at }))
+  } catch {
+    return // Nothing is lost: the next one asks again.
+  }
+}
+
+/** Starts the timer over, `held` stopped first, so one runs however often a session starts. None where the engine gives none. */
+function keepTime($: EngineInterface, held: Timer | undefined): Timer | undefined {
+  try {
+    held?.cancel()
+    return $.clock.every(TICK_MS, () => void redraw($))
+  } catch {
+    return undefined
+  }
+}
+
 /** A change to what the pane shows, from a Button or a scroll. A fault is counted, never thrown: a key must not
  *  fail the pane. */
 async function move($: EngineInterface, fn: (ui: PaneUi) => PaneUi): Promise<void> {
@@ -403,7 +437,11 @@ async function ended($: EngineInterface, id: string, e: { readonly turnId: strin
 }
 
 export const register: Register = on => {
+  // Not state: a reload stops the timer and starts this over together, and `session.start` runs again.
+  let ticking: Timer | undefined
+
   on('session.start', async ($, e, next) => {
+    ticking = keepTime($, ticking)
     try {
       await $.command.register({ name: 'agent-pane', description: "Show this session's subagents in a pane" })
     } catch {
@@ -416,6 +454,7 @@ export const register: Register = on => {
   on('command.run', { command: 'agent-pane' }, async $ => {
     // `isPlaced: false` is never final (§11.1, R3-0): the pane is drawn whenever a render comes.
     await $.ui.open({ id: PANE, title: TITLE })
+    ticking = keepTime($, ticking)
     // Agents already running were not seen spawning (a session from before the load or a reload): their
     // transcripts are read now, when someone asks to see them, never at the session's start.
     await catchUpQuietly($)
@@ -580,7 +619,8 @@ export const register: Register = on => {
     if (cols < 1 || body < 1) return <Box />
     // The frame takes every row but the button row's; one row at least, so the view line shows.
     const rows = Math.max(1, body - 1)
-    const view = await read($, paneView).catch(() => null)
+    // `tick` is read for its write alone, which draws this again as time passes.
+    const [view] = await Promise.all([read($, paneView).catch(() => null), read($, tick).catch(() => null)])
     const ui = view?.ui ?? {}
     const last = await frameAt($, ui, cols, rows)
     if (last === null) {

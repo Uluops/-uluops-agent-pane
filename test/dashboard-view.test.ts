@@ -76,7 +76,7 @@ test('DA-4: asking and your turn sit under WAITING ON YOU, a stalled row never d
 test('DA-4: an empty waiting zone keeps its rule and says nothing waiting (control: the rule dropped, the second zone moves up)', () => {
   const f = frame(view([row({ id: sid('01010101') })]));
   assert.equal(rule(f, 'WAITING ON YOU'), 1);
-  assert.equal(f.lines[2], `${' '.repeat(INDENT)}nothing waiting`);
+  assert.equal(f.lines[2], `${' '.repeat(INDENT)}nothing waiting in the last 1h`);
   assert.equal(rule(f, 'EVERYTHING ELSE'), 3);
 });
 
@@ -107,7 +107,7 @@ test('ship run #75: a session the header counts unknown takes the place of nothi
   const failed = (id: string) => row({ id: sid(id), failed: true });
   assert.equal(said([failed('02020202'), failed('03030303')], { promptsEarlier: true, turnsUnseen: true }), 'nobody seen asking · 2 sessions unknown');
   assert.equal(said([calm], { promptsEarlier: true, turnsUnseen: true }), 'nobody seen asking · one from before the hooks went in would not show');
-  assert.equal(said([calm, row({ id: sid('02020202'), failed: true, state: 'ended' })]), 'nothing waiting', 'an ended one asks nothing');
+  assert.equal(said([calm, row({ id: sid('02020202'), failed: true, state: 'ended' })]), 'nothing waiting in the last 1h', 'an ended one asks nothing');
 });
 
 test('DA-4: WAITING ON YOU is bold with a waiting row and muted with none; EVERYTHING ELSE is muted (DB-94)', () => {
@@ -124,7 +124,7 @@ test('DA-4: WAITING ON YOU is bold with a waiting row and muted with none; EVERY
 test('DA-4: an empty window keeps both rules and reads no sessions in the last <since> (DB-77; run #73: rules dropped)', () => {
   const f = frame(view([], { since: '3d' }));
   assert.equal(rule(f, 'WAITING ON YOU'), 1);
-  assert.equal(f.lines[2], `${' '.repeat(INDENT)}nothing waiting`);
+  assert.equal(f.lines[2], `${' '.repeat(INDENT)}nothing waiting in the last 3d`);
   assert.equal(rule(f, 'EVERYTHING ELSE'), 3);
   assert.equal(f.lines[4], `${' '.repeat(INDENT)}no sessions in the last 3d`);
   assert.deepEqual(f.stops, []);
@@ -302,7 +302,7 @@ test('DA-4: an asking headless session puts the headless row in the waiting zone
   const f = frame(view([row({ id: sid('d1d1d1d1'), headless: true, state: 'asking', ages: { agentBlocked: '9s' } }), row({ id: sid('d2d2d2d2'), headless: true, state: 'open' })]));
   const at = f.lines.findIndex((l) => l.includes('2 headless'));
   assert.ok(at > rule(f, 'WAITING ON YOU') && at < rule(f, 'EVERYTHING ELSE'));
-  assert.ok(!f.lines.includes(`${' '.repeat(INDENT)}nothing waiting`));
+  assert.ok(!f.lines.some((l) => l.includes('nothing waiting')));
   assert.match(f.lines[0] as string, /⚠ 1 asking/);
   assert.equal(f.lines[at + 1]?.startsWith(' EVERYTHING'), true, 'the headless row draws no door line');
 });
@@ -591,7 +591,7 @@ test('DA-4 (DB-104): a span past the width is cut with the line, and the cut\'s 
 // --- The builder (listRowOf) ---------------------------------------------------------------------------------------
 
 const NOW = Date.parse('2026-12-07T12:00:00.000Z');
-const NO_TURN: TurnFacts = { endedAt: null, agentsPending: false, tasks: new Map(), promptAt: null, endLost: false };
+const NO_TURN: TurnFacts = { endedAt: null, agentsPending: false, tasks: new Map(), promptAt: null, endLost: false, interrupted: false };
 const needs = (over: Partial<Needs> = {}): Needs => ({ ended: null, mainPrompts: [], agentPrompts: [], stalls: [], turn: NO_TURN, mainActiveAt: null, ...over });
 const settledOf = (n: Needs): Settled => ({ needs: n, running: 1, finished: 2, spend: { total: 5, estimated: false, available: true }, title: 'T', door: NO_DOOR, error: false });
 const foundOf = (over: Partial<Found> = {}): Found => ({ id: sid('0b0b0b0b'), slug: '-w', transcript: '/x/a.jsonl', recency: NOW - 60_000, inWindow: true, agents: 2, entrypoint: 'cli', headless: false, firstLineAt: NOW - 3_600_000, prompts: [], candidates: [], spool: undefined, ...over });
@@ -807,8 +807,15 @@ test('ship run #71: only an open interactive session known not to be a terminal 
 
 test('ship run #79: project folders not read take the place of nothing waiting, with what names them', () => {
   const said = (over: object, rows = [row({ id: sid('01010101') })]) => frame({ ...view(rows), ...over }).lines[2]?.trim();
-  assert.equal(said({ foldersUnread: 0 }), 'nothing waiting');
+  assert.equal(said({ foldersUnread: 0 }), 'nothing waiting in the last 1h');
   assert.equal(said({ foldersUnread: 1, promptsEarlier: true }), 'nobody seen asking · 1 project folder not read: agent-pane sessions');
   assert.equal(said({ foldersUnread: 2 }, []), 'nobody seen asking · 2 project folders not read: agent-pane sessions');
   assert.equal(said({ foldersUnread: 1, promptsUnseen: true }), "can't see who is asking: hooks are off");
+});
+
+test('ship run #83: a reply stopped with esc is a turn the list cannot show', () => {
+  const unseen = (turn: Partial<TurnFacts>, over: Partial<Found> = {}) => listRowOf(new Row(foundOf(over)), settledOf(needs({ turn: { ...NO_TURN, ...turn } })), NOW, OK).turnUnseen;
+  assert.equal(unseen({ interrupted: true }), true);
+  assert.equal(unseen({}), false, 'control');
+  assert.equal(unseen({ interrupted: true }, { headless: true }), false, 'a headless one has no turn of yours');
 });

@@ -251,7 +251,8 @@ export function gridOf(node: RecorderNode, strip: StripSpan, n: number): Grid {
 
   // The display level (D270): the coarsest bucket no wider than a cell, or the trace's own if coarser.
   let level = 0;
-  while (BASE * 2 ** (level + 1) * n <= T) level += 1;
+  // Bounded for a span with no end, which no time that `ingest` takes can make: it would never stop (ship run #83).
+  while (level < 1023 && BASE * 2 ** (level + 1) * n <= T) level += 1;
   level = Math.max(node.trace.level, level);
   const w = BASE * 2 ** level;
   const born = Math.floor(node.born);

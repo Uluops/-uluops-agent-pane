@@ -750,7 +750,8 @@ function rule(words: string, cols: number, mark: HeaderMark): Cell {
   return { text, spans: [{ at: 0, cells: cells(text), mark }] };
 }
 
-/** What an empty waiting zone says: `nothing waiting` only where every row that could wait is one the list can vouch for. */
+/** What an empty waiting zone says: `nothing waiting` only where every row that could wait is one the list can vouch for,
+ *  and only of its window, since a session quiet for longer may wait too and is no row (ship run #83). */
 function quietWords(view: ListView): string {
   const unknown = view.rows.filter((row) => row.state !== 'ended' && unvouched(row)).length;
   if (view.promptsUnseen === true) return PROMPTS_UNSEEN;
@@ -758,7 +759,7 @@ function quietWords(view: ListView): string {
   if (unknown > 0) return promptsUnknown(unknown);
   if (view.foldersUnread !== undefined && view.foldersUnread > 0) return foldersUnread(view.foldersUnread);
   if (view.promptsEarlier === true) return PROMPTS_EARLIER;
-  return view.turnsUnseen === true ? TURNS_UNSEEN : W.nothingWaiting;
+  return view.turnsUnseen === true ? TURNS_UNSEEN : `${W.nothingWaiting} in the last ${clean(view.since)}`;
 }
 
 /**

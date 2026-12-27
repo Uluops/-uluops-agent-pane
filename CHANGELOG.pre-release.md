@@ -13,6 +13,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A hook line cannot hang `follow`; the session's pane moves while nothing happens** (ship run #83).
+  - A session end in the hooks' file with a time no clock reaches (1e306 s, Infinity in ms) made `follow` measure a strip
+    with no end: it spun, and answered neither `q` nor SIGTERM. Such a line is skipped and counted, as other bad ones
+    are, and the measuring stops by itself. Nothing Claude Code writes holds such a time; another program's write could.
+  - The session's pane drew only when an event came, so an agent that hung read `WORKING` for as long as it hung. While
+    an agent runs it draws every 10 seconds too.
+  - `nothing waiting` names its window, `nothing waiting in the last 1h`: a session quiet for longer may be waiting and is
+    not listed. A session whose reply you stopped with `esc` is counted among those that can't show your turn.
+  - A view whose terminal went away says nothing after it: the closing note could block on a terminal that is gone.
 - **A settings save made while `hooks install` writes is kept** (ship run #81). The file was compared before the new one
   was written out, so a save in those few milliseconds was lost. It is compared right before the swap, and a change is
   refused. A save between that check and the swap can still be lost; the README says so.

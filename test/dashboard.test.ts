@@ -953,14 +953,14 @@ test('run #57, A2: with no hook to record a prompt the waiting zone says so; an 
   };
   const unseen = "can't see who is asking: hooks are off";
   const off = zone('none', {});
-  assert.ok(off.includes(unseen) && !off.includes('nothing waiting'), off.join('\n'));
+  assert.ok(off.includes(unseen) && !off.includes('nothing waiting in the last 1h'), off.join('\n'));
   const on = zone('ok', {});
-  assert.ok(on.includes('nothing waiting') && !on.includes(unseen), 'control: hooks on');
+  assert.ok(on.includes('nothing waiting in the last 1h') && !on.includes(unseen), 'control: hooks on');
   assert.ok(zone('none').includes(unseen), 'an empty list');
   const w = world();
   w.add(found('e', NOW - MIN), 'ended');
   const over = dash(w, { state: () => 'none' }).tick(2).join('\n');
-  assert.ok(over.includes('nothing waiting') && !over.includes(unseen), 'every session listed has ended');
+  assert.ok(over.includes('nothing waiting in the last 1h') && !over.includes(unseen), 'every session listed has ended');
 });
 
 test('ship run #75: a session quiet since before the hooks went in is not vouched for', () => {
@@ -1068,10 +1068,10 @@ test('ship run #70: the list does not claim nothing waiting over a session that 
   const unseen = "nobody asking · some sessions here can't show your turn";
   for (const kind of ['claude-desktop', 'claude-vscode', 'remote-control']) {
     const lines = zone(kind);
-    assert.ok(lines.includes(unseen) && !lines.includes('nothing waiting'), kind);
+    assert.ok(lines.includes(unseen) && !lines.includes('nothing waiting in the last 1h'), kind);
   }
-  assert.ok(zone('cli').includes('nothing waiting'), 'control: a terminal session writes its turn ends');
-  assert.ok(zone('claude-desktop', 'ended').includes('nothing waiting'), 'an ended session has no turn to show');
+  assert.ok(zone('cli').includes('nothing waiting in the last 1h'), 'control: a terminal session writes its turn ends');
+  assert.ok(zone('claude-desktop', 'ended').includes('nothing waiting in the last 1h'), 'an ended session has no turn to show');
 });
 
 test('ship run #79: the list counts the folders discovery refused and the linked ones', () => {

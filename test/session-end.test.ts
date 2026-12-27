@@ -535,3 +535,24 @@ test('DA-2: a main restart clears the last typed prompt', () => {
   settled(p);
   assert.equal(p.turn.promptAt, null);
 });
+
+test('ship run #83: a reply stopped with esc is known until the next prompt, reply or turn-end line', () => {
+  const stopped = (ms: number, content: unknown) => ({ type: 'user', uuid: `i-${ms}`, timestamp: at(ms), message: { content } });
+  const text = (words: string) => [{ type: 'text', text: words }];
+  const interrupted = (...lines: object[]) => {
+    const s = session();
+    s.main(...lines);
+    const p = new Pipeline(s.binding);
+    settled(p);
+    return p.turn.interrupted;
+  };
+  const begun = [typed(500), reply(1000, 'm1')];
+  assert.equal(interrupted(...begun, stopped(1500, text('[Request interrupted by user]\n'))), true, 'as Claude Code writes it');
+  assert.equal(interrupted(...begun, stopped(1500, text('[Request interrupted by user for tool use]'))), true);
+  assert.equal(interrupted(...begun, stopped(1500, '[Request interrupted by user]')), true);
+  assert.equal(interrupted(...begun), false, 'control: nothing stopped it');
+  assert.equal(interrupted(...begun, stopped(1500, text('why [Request interrupted by user]?'))), false, 'a prompt that quotes it');
+  for (const next of [typed(2000), reply(2000, 'm2'), turnEnd(2000)]) {
+    assert.equal(interrupted(...begun, stopped(1500, text('[Request interrupted by user]')), next), false, next.type);
+  }
+});
