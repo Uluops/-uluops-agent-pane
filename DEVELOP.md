@@ -8,6 +8,7 @@ npm run verify   # typechecks, build, tests, the engine types, and a real pack-i
 npm run test:mutants   # the hand mutants, on a temp copy: run when a stage changes; all of them take most of a day
 npm run test:mutants -- src/fold.ts      # one file's, or any whose name holds the text
 npm run test:mutants -- --shard=1/4      # the first of four parts, to run side by side
+npm run test:mutants -- --log=m1.jsonl    # writes each result as it lands; the same command goes on after a stop
 ```
 
 ## Shipped data
