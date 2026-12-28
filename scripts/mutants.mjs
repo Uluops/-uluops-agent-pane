@@ -52,6 +52,14 @@ function checkoutHash() {
   return hash.digest('hex');
 }
 
+/** `--shard=2/4`: the second of four parts of the list sorted by file, so parts run side by side cover it once between them. */
+const shardArg = process.argv.slice(2).find((arg) => arg.startsWith('--'));
+const shard = shardArg === undefined ? null : /^--shard=(\d+)\/(\d+)$/.exec(shardArg)?.slice(1).map(Number);
+if (shard === undefined || (shard !== null && (shard[0] < 1 || shard[0] > shard[1]))) {
+  console.error(`mutants: ${shardArg}: want --shard=<part>/<parts>, part from 1`);
+  process.exit(2);
+}
+
 const before = checkoutHash();
 const work = mkdtempSync(join(realpathSync(tmpdir()), 'agent-pane-mutants-'));
 // Every suite run gets this as its TMPDIR, emptied after each run and removed below, so what the
@@ -131,8 +139,15 @@ try {
   if (!baseline.green) {
     throw new Error(`the baseline is red: no result here would mean anything\n${baseline.failing.join('\n')}`);
   }
-  const wanted = process.argv.slice(2);
-  const chosen = MUTANTS.filter((m) => wanted.length === 0 || wanted.some((text) => m.name.includes(text) || m.file === text));
+  const wanted = process.argv.slice(2).filter((arg) => arg !== shardArg);
+  const matched = MUTANTS.filter((m) => wanted.length === 0 || wanted.some((text) => m.name.includes(text) || m.file === text));
+  // Sorted by file, so few files need their controls in two parts. Names are checked over the whole list: a part would
+  // miss a name used again in another.
+  const twice = MUTANTS.map((m) => m.name).filter((name, n, all) => all.indexOf(name) !== n);
+  if (twice.length > 0) throw new Error(`two mutants of one name: ${twice.join(', ')}`);
+  const size = shard === null ? matched.length : Math.ceil(matched.length / shard[1]);
+  const byFile = [...matched].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  const chosen = shard === null ? matched : byFile.slice((shard[0] - 1) * size, shard[0] * size);
   if (chosen.length === 0) throw new Error('no mutant matches');
   // The controls prove the suite reads each file a chosen mutant edits; a file no chosen mutant edits proves
   // nothing here. Until 2026-12-20 every file was controlled on every run, so a one-mutant rerun cost ~40 min.
@@ -180,7 +195,7 @@ try {
     else tally.killed += 1;
   }
   if (!suite().green) throw new Error('the copy is red after the run: a mutant was left applied');
-  const scope = chosen.length === MUTANTS.length ? `${chosen.length} mutants` : `FILTERED ${chosen.length} of ${MUTANTS.length} mutants`;
+  const scope = shard !== null ? `PART ${shard[0]} of ${shard[1]}, ${chosen.length} of ${matched.length} mutants` : chosen.length === MUTANTS.length ? `${chosen.length} mutants` : `FILTERED ${chosen.length} of ${MUTANTS.length} mutants`;
   console.log(`${baseline.passed} tests · ${scope}: ${tally.killed} killed (${tally.timedOut} by timeout), ${tally.equivalent} equivalent, ${bad.length} bad`);
   for (const line of bad) console.log(`  ${line}`);
   // Counted killed, not bad: a hang is a failing suite. Named so a reader can judge each one.

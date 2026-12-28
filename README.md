@@ -213,8 +213,9 @@ The dashboard and follow draw to a terminal. They exit 0, 2 on a refusal, 1 on a
 failure, 128+n on signal n.
 ```
 
-Off a terminal, `agent-pane` with no arguments prints this and exits 0. With other arguments it is
-refused, exit 2, and points at `agent-pane sessions`, which lists to a pipe.
+Off a terminal, `agent-pane` with no arguments prints this and exits 0. With `--since` or another of
+its own flags it is refused, exit 2, and points at `agent-pane sessions`, which lists to a pipe. A flag it doesn't have is
+refused by name.
 
 ### The dashboard
 

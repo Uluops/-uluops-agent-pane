@@ -12,8 +12,8 @@
 // runs). So any change to what runs moves the version, nobody bumps it by hand, and two installs with one version
 // run the same files. `npm run build:plugin` writes it; `test/plugin-manifest.test.ts` fails when it is stale.
 //
-// Limit: a hash is not ordered. Claude Code 2.1.316 is taken to update on a version that differs, not one that
-// is greater [VERIFY on the first push that moves it].
+// Limit: a hash is not ordered. Claude Code 2.1.354 updates to any version that differs, not only a greater one
+// (measured on a local marketplace, 2026-12-27, ship run #84).
 //
 // Usage: node scripts/plugin-version.mjs [--write]   prints the derived version; --write stores it in plugin.json.
 import { createHash } from 'node:crypto';

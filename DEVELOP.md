@@ -5,7 +5,9 @@ For someone changing agent-pane. This file is not in the npm package.
 ```bash
 npm ci
 npm run verify   # typechecks, build, tests, the engine types, and a real pack-install-run of the tarball
-npm run test:mutants   # the hand mutants, on a temp copy: run when a stage changes
+npm run test:mutants   # the hand mutants, on a temp copy: run when a stage changes; all of them take most of a day
+npm run test:mutants -- src/fold.ts      # one file's, or any whose name holds the text
+npm run test:mutants -- --shard=1/4      # the first of four parts, to run side by side
 ```
 
 ## Shipped data
@@ -20,7 +22,9 @@ npm run gen:shipped                      # src/shipped.ts from profiles.json, ar
 
 `take-handoff` refuses a hand-off whose files don't match its manifest, or that lists an entry the
 studio has not published or whose gates did not pass, and writes nothing then. After a take, the new
-manifest's hash goes in `test/shipped.test.ts`, which pins the one this package acknowledged.
+manifest's hash goes in `test/shipped.test.ts`, which pins the one this package acknowledged. Two steps are in other
+repositories, and nothing here can see whether they were done: the spec's row D326, and `@uluops/sprites`, which is bumped to
+the same hand-off. The script prints both.
 `build:plugin` refuses while `src/shipped.ts` is stale against its sources, and `test/shipped.test.ts`
 fails then too: run `npm run gen:shipped`.
 
@@ -31,7 +35,7 @@ units are its §11. What the code cites:
 
 | Citation | Where it is |
 |---|---|
-| `D123` | a row of the main spec's decision table |
+| `D123` | a row of the main spec's decision table, or, for some, of the recorder's: the two share one count |
 | `DB-12` | a row of the dashboard spec's |
 | `recorder spec §6`, `layout §5` | the sibling specs in that folder |
 | `PC-4`, `U20`, `R3-5` | build units of the checklist there |

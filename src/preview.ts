@@ -3,6 +3,7 @@
 // the theme: two agents bound to the theme's own key, one working and one finished with findings.
 import type { Viewport } from './compose.js';
 import { DEFAULT_LAYOUT } from './default_layout.js';
+import type { ViewHealth } from './project.js';
 import { foldAll, NO_FACTS } from './fold.js';
 import { frame } from './frame.js';
 import type { PaneEvent } from './normalize.js';
@@ -88,7 +89,7 @@ export function previewRows(theme: Theme, cols: number, depth: Depth): readonly 
   const now = T0 + 3000;
   const viewport: Viewport = { cols, rows: PREVIEW_ROWS };
   // A version and a model on both agents, so a theme author sees row 1 cut as the live pane cuts it (D285).
-  const health = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map([['p_done', VERSION], ['p_work', VERSION]]) };
+  const health: ViewHealth = { tokens: true, hooks: true, skipped: new Map(), lostBlocks: new Map(), versions: new Map([['p_done', VERSION], ['p_work', VERSION]]) };
   // No key works in a printed frame, so the view line offers none (§7.5).
   const status = { session: SESSION, label: 'preview', replaying: false, notices: [], keys: false };
   const looks = { layout: DEFAULT_LAYOUT, themes: [{ source: 'user' as const, theme }], archetypes: ARCHETYPES };
