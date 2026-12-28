@@ -37,8 +37,8 @@ const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsco
 const NOT_COPIED = [join('plugin', 'hooks', 'core'), join('plugin', '.claude-plugin', 'types')];
 /** One suite's limit, several times what it takes on a quiet machine: under load a pass of 60 s read as red. */
 const RUN_MS = 240_000;
-/** The limit for the tests nearest a mutant: a true hang costs two of these, not two whole suites' worth. */
-const NEAR_MS = 90_000;
+/** The nearest tests are tried first only where they take less than this unmutated: `hooks.test.ts` takes 86 s. */
+const NEAR_MS = 40_000;
 
 function checkoutHash() {
   const hash = createHash('sha256');
@@ -216,10 +216,19 @@ try {
   const files = [...new Set(chosen.filter((m) => !done.has(m.name)).map((m) => m.file))];
   const sources = new Map(files.map((file) => [file, readFileSync(join(work, file), 'utf8')]));
 
+  const nearest = new Map();
   for (const [file, source] of sources) {
     place(file, source);
     const noop = await controlSuite();
     if (!noop.green) throw new Error(`no-op control died on ${file}: transpiling alone changed behaviour${noop.timedOut ? ' (timed out)' : ''}\n${noop.failing.join('\n')}\n${noop.tail}`);
+    // The nearest tests, unmutated: how long they take sets their limit. A fixed 90 s cut off `hooks.test.ts`, and five
+    // mutants no test had judged were counted killed (2026-12-28).
+    const only = near(file);
+    if (only.length > 0) {
+      const from = performance.now();
+      const run = await suite({ only, limit: NEAR_MS });
+      if (run.green) nearest.set(file, { only, limit: Math.max(20_000, 5 * (performance.now() - from)) });
+    }
     place(file, `${source}\nthrow new Error('must die');\n`);
     if ((await suite({ bail: true })).green) throw new Error(`must-die control survived on ${file}: the suite isn't reading it`);
     place(file, source);
@@ -245,13 +254,10 @@ try {
     // shards run side by side on 2026-12-19 (load 9 to 11) timed out 562 of 2,126 mutants, each tallied a kill
     // and none named, and turned 15 `equivalent` mutants STALE. A repeated one is named below, so a pass can
     // tell its hangs from its load.
-      const first = near(file);
-      if (first.length > 0) {
-        result = await suite({ bail: true, only: first, limit: NEAR_MS });
-        if (result.timedOut) result = await suite({ bail: true, only: first, limit: NEAR_MS });
-      }
-      // Green there is no result: only the whole suite can say a mutant survived.
-      if (result === undefined || result.green) {
+      const first = nearest.get(file);
+      if (first !== undefined) result = await suite({ bail: true, ...first });
+      // Only a test that failed there is a result: the whole suite says whether a mutant survived, or hangs.
+      if (result === undefined || result.green || result.timedOut) {
         result = await suite({ bail: true });
         if (result.timedOut) result = await suite({ bail: true });
       }
