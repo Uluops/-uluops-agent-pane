@@ -37,6 +37,8 @@ const COPIED = ['src', 'test', 'schemas', 'package.json', 'tsconfig.json', 'tsco
 const NOT_COPIED = [join('plugin', 'hooks', 'core'), join('plugin', '.claude-plugin', 'types')];
 /** One suite's limit, several times what it takes on a quiet machine: under load a pass of 60 s read as red. */
 const RUN_MS = 240_000;
+/** The limit for the tests nearest a mutant: a true hang costs two of these, not two whole suites' worth. */
+const NEAR_MS = 90_000;
 
 function checkoutHash() {
   const hash = createHash('sha256');
@@ -128,16 +130,21 @@ try {
     .filter((name) => name !== 'mutant-anchors.test.js')
     .map((name) => join('dist-test/test', name));
 
+  const texts = new Map(tests.map((name) => [name, readFileSync(join(work, name), 'utf8')]));
+  /** The tests that import `file`: they catch most of its mutants in a second or two. `node --test` prints in file order,
+   *  so with every file given at once a kill waited behind slow tests that had nothing to do with it. */
+  const near = (file) => tests.filter((name) => texts.get(name).includes(`/${file.replace(/\.ts$/, '.js')}'`));
+
   /** One run of the suite, in its own process group and its own temp directory. With `bail` it stops at the first
    *  failing test: one is a kill, and the rest is an hour of load. */
-  async function suite({ bail = false } = {}) {
+  async function suite({ bail = false, only = tests, limit = RUN_MS } = {}) {
     const tmp = mkdtempSync(join(tmpdir(), 'agent-pane-mt-'));
     // Without CLAUDE_CODE_SESSION_ID, as from a terminal: test/binding.test.ts's canary checks the live session,
     // not the code, and its `ps -A` has 2 s (src/ancestry.ts). Under a session's own Bash tool at load 5 it ran
     // out and sank a no-op control twice (2026-12-20), and a pass's result should not depend on where it runs.
     const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'CLAUDE_CODE_SESSION_ID')), TMPDIR: tmp };
     const run = await new Promise((resolve) => {
-      const child = spawn(process.execPath, ['--test', ...tests], { cwd: work, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(process.execPath, ['--test', ...only], { cwd: work, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
       let [stdout, stderr, stopped] = ['', '', null];
       const stop = (why) => {
         if (stopped !== null) return;
@@ -147,7 +154,7 @@ try {
           // AUDIT-OK(no_empty_catch): It ended by itself.
         } catch {}
       };
-      const timer = setTimeout(() => stop('timeout'), RUN_MS);
+      const timer = setTimeout(() => stop('timeout'), limit);
       child.stdout.setEncoding('utf8').on('data', (text) => {
         stdout += text;
         if (bail && /^✖ .*\n/m.test(stdout)) stop('bail');
@@ -238,8 +245,16 @@ try {
     // shards run side by side on 2026-12-19 (load 9 to 11) timed out 562 of 2,126 mutants, each tallied a kill
     // and none named, and turned 15 `equivalent` mutants STALE. A repeated one is named below, so a pass can
     // tell its hangs from its load.
-      result = await suite({ bail: true });
-      if (result.timedOut) result = await suite({ bail: true });
+      const first = near(file);
+      if (first.length > 0) {
+        result = await suite({ bail: true, only: first, limit: NEAR_MS });
+        if (result.timedOut) result = await suite({ bail: true, only: first, limit: NEAR_MS });
+      }
+      // Green there is no result: only the whole suite can say a mutant survived.
+      if (result === undefined || result.green) {
+        result = await suite({ bail: true });
+        if (result.timedOut) result = await suite({ bail: true });
+      }
       place(file, source);
       if (log !== null) appendFileSync(log, `${JSON.stringify({ name, file, green: result.green, timedOut: result.timedOut, failing: result.failing })}\n`);
     }
