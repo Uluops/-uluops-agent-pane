@@ -45,7 +45,7 @@ export const opensFork = (line) => line['type'] === 'user' && blocksOf(line).som
  *
  * With no meta.json at the first line a subagent's fork is read whole. What finds that out, the late meta.json or the
  * fork's own prompt (`opensFork`), has it read again as a fork (`Ingest.misread`; ship run #77). The marks are
- * undocumented: re-run `probe/census/fork_census.py` per Claude Code version.
+ * undocumented: re-run `probe/census/fork_census.py` per Claude Code version (in the spec's folder: DEVELOP.md, Reading the comments).
  */
 export function forkStep(state, line, isFork) {
     if (state === 'own' || (state === 'unread' && !isFork && line['type'] !== 'fork-context-ref'))

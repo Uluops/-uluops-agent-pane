@@ -30,6 +30,7 @@
     "dist/**/*.js",
     "themes/*.theme.json",
     "schemas/*.schema.json",
+    "docs/*.md",
     "README.md",
     "CHANGELOG.md"
   ],
@@ -46,13 +47,14 @@
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "typecheck:plugin": "node -e \"require('fs').existsSync('plugin/hooks/core/frame.js') || (console.error('plugin/hooks/core is missing: run npm run build:plugin'), process.exit(1))\" && tsc -p plugin",
     "test": "npm run build && tsc -p tsconfig.test.json && node scripts/run-tests.mjs",
+    "check:pushed": "node scripts/check-pushed.mjs",
     "check:pack": "node scripts/check-pack.mjs",
     "check:engine": "node scripts/engine-types.mjs check",
     "pin:engine-types": "node scripts/engine-types.mjs pin",
     "test:mutants": "node scripts/mutants.mjs",
     "verify": "npm run verify:code && npm run check:pack",
     "verify:code": "npm run typecheck && npm test && npm run typecheck:plugin && npm run check:engine",
-    "prepublishOnly": "npm run verify && node scripts/engine-types.mjs check --strict && claude plugin test plugin",
+    "prepublishOnly": "npm run check:pushed && npm run verify && node scripts/engine-types.mjs check --strict && claude plugin test plugin",
     "build:plugin": "npm run build && node scripts/gen-shipped.mjs --check && node scripts/build-plugin.mjs",
     "gen:profiles": "node scripts/gen-profiles.mjs",
     "gen:shipped": "npm run build && node scripts/gen-shipped.mjs && npm run build"

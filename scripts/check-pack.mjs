@@ -12,6 +12,8 @@ const REQUIRED = [
   'package.json',
   'README.md',
   'CHANGELOG.md',
+  'docs/HOOKS.md',
+  'docs/THEMES.md',
   'schemas/event-0.3.schema.json',
   'schemas/layout-0.2.schema.json',
 ];
@@ -19,7 +21,7 @@ const REQUIRED = [
 const GONE = ['dist/validate.js', 'dist/validate.d.ts', 'schemas/theme-0.3.schema.json'];
 // The pre-release changelog is the repository's development record and never ships: npm's packer
 // can add changelog-named files whatever `files` says, so this is checked, not assumed.
-const FORBIDDEN = /(^|\/)(src|test|dist-test|scripts)\/|\.test\.|\.map$|(^|\/)CHANGELOG\.pre-release\.md$/;
+const FORBIDDEN = /(^|\/)(src|test|dist-test|scripts)\/|\.test\.|\.map$|(^|\/)(CHANGELOG\.pre-release|DEVELOP)\.md$/;
 
 // `dist` is gitignored, so a checkout moved to another commit keeps its last build, and this packed it:
 // ship run #26 passed check:pack on a build a day older than the source it claimed to check.

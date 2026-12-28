@@ -192,7 +192,7 @@ test('e10: in a frame a row\'s glyph and name draw its theme\'s accent, its fact
   // The frame reads its own palette, so colours are compared by value.
   const fg = (mark: CellMark | null) => (mark === null ? undefined : styleOf(mark, 'truecolor').fg?.truecolor);
   assert.ok(palette.kept.truecolor, 'Socrates keeps its accent on the terminal at truecolor');
-  assert.ok(text.includes('? Socrates  '), text);
+  assert.ok(text.includes('? Socrates #2  '), text);
   assert.equal(fg(markAt('Socrates')), palette.accent.truecolor, 'the name, through the pane\'s paint');
   assert.equal(fg(markAt('? Socrates')), palette.accent.truecolor, 'the glyph');
   assert.equal(styleOf(markAt('Socrates') as CellMark, 'truecolor').bg, undefined, 'a row stands on the terminal\'s background');

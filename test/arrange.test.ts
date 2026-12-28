@@ -203,7 +203,7 @@ test('spawn order is by source time, whichever arrived first, and ties go by id'
 
 test('agents sharing a definition are numbered from the second, in spawn order', () => {
   const facts = foldAll(NO_FACTS, [spawned('c', 3, 'x'), spawned('a', 1, 'x'), spawned('b', 2, 'y'), spawned('d', 4, 'x')]);
-  assert.deepEqual([...ordinals(facts.instances)], [['a', null], ['b', null], ['c', 2], ['d', 3]]);
+  assert.deepEqual([...ordinals(facts.instances, (id) => facts.instances.get(id)?.identity['name'] as string)], [['a', null], ['b', null], ['c', 2], ['d', 3]]);
 });
 
 test('the list order: attention first, then the rest working in spawn order, then finished newest first (D173)', () => {

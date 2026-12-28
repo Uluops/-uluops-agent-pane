@@ -1,4 +1,4 @@
-# Scroll lag, measured from outside (README, Develop, "When scrolling lags"): drives a real agent-pane binary in a
+# Scroll lag, measured from outside (DEVELOP.md, "When scrolling lags"): drives a real agent-pane binary in a
 # pty, opens a pane, sends a burst of SGR wheel reports, and prints frames and bytes written and how long the output
 # took to settle after the last report. CHUNK (bytes per read) and NAP (seconds between reads) throttle the reader to
 # stand in for a terminal that drains slowly; the default reads as fast as it can, which is what iTerm2 does.

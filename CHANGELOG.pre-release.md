@@ -13,6 +13,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A long agent no longer stalls the views; a session opens on the agent that asks** (ship run #84).
+  - Each agent's files, open calls, prompts and times were copied whole at every event, so the work grew with the square
+    of its events. An agent of 32,000 calls took over 20 s to read, and `follow` answered neither `q` nor SIGTERM
+    meanwhile. A batch now copies each list once: 32,000 calls take about 50 ms. The session's pane folds the same way:
+    160,000 events draw in under 100 ms in Node. The facts are the same; 400 random runs were compared with the old fold.
+  - On entering a session the cursor stood on the first agent spawned. It stands on one that asks, when one does, until a
+    key moves it.
+  - At 80 columns a long notice took the dashboard header's title and counts. The clock and the keys now give way first,
+    then the notice is cut, or left out where fewer than 16 cells are free. **This reverses PC-5's order**, where a hook notice
+    outranked the title: it still shows whole at 80 columns when nothing asks. A fault still goes last.
+  - `#2` counted the harness's names, so `hume-analyst` and `hume-explorer`, both titled `Hume`, read alike. It counts titles.
+  - A wait from a time ahead of the clock read `-90s`; it reads `0s`.
+  - The session's pane: `/agent-pane` says so when the pane can't be opened; the 10-second redraw stops for an agent whose end
+    filled its last page of events, and an hour after the last write of one whose transcript was too large to read; a
+    timer the engine refuses is counted as a fault.
+  - `prepublishOnly` starts with `check:pushed`: it refuses unless HEAD is origin's `main`, since the plugin installs from
+    there. Rehearse a publish before the push with `npm run verify`.
+  - The README was 93,960 characters and npm keeps 65,536. Its detail on hooks and themes moved to `docs/HOOKS.md` and
+    `docs/THEMES.md`, which ship, and Develop to `DEVELOP.md`, which does not. A test holds the length and the links.
 - **A hook line cannot hang `follow`; the session's pane moves while nothing happens** (ship run #83).
   - A session end in the hooks' file with a time no clock reaches (1e306 s, Infinity in ms) made `follow` measure a strip
     with no end: it spun, and answered neither `q` nor SIGTERM. Such a line is skipped and counted, as other bad ones

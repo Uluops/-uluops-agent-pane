@@ -608,6 +608,8 @@ export function doorLine(row: ListRow, cols: number): string | null {
 /** The keys, long then short (DB-28, DB-103). */
 const LIST_KEYS = ['   ↑↓ ⏎ ? key  q quit', '   ⏎ ? q'];
 const CLOCK_GAP = 3;
+/** Below this an information notice that would be cut is left out: a few of its words say nothing. */
+const INFO_FLOOR = 16;
 
 /** A strip glyph (DB-86, DB-95, DB-107): asking first, since the header counts it; then a fault, since a failed row never
  *  asks (§5.6) and `n unknown` counts it; then the row's state, the headless row's worst. */
@@ -630,8 +632,9 @@ interface Piece {
  * The header row (§5.2): title, window and `n unknown`, the asking count and the newest prompt's age, `n your turn`,
  * the hook notice, the fleet strip, the keys and the clock. Narrowing (DB-103, DB-117): the keys shorten, then the
  * window, then the clock loses its date, then the strip shortens to `+n` and goes, then `n your turn`, then the title,
- * then the time, then the information notices; the asking part and the faults go last. Until PC-5 information went
- * with the title (DB-117), so at 80 columns a notice of over 40 cells never showed.
+ * then the time; the asking part and the faults go last. With a notice, the clock and the keys go before `n your turn` and
+ * the title, and an information notice is cut, then left out, before either: at 80 columns a long one had left the header
+ * no name and no count (ship run #84). Until PC-5 information went with the title (DB-117), so one of over 40 cells never showed.
  */
 /** The header, and its notice when it is drawn whole: known by where it was put, never by its words. */
 function header(view: ListView, all: readonly Unit[], cols: number): Cell & { readonly said: string | null } {
@@ -653,7 +656,8 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
   // The forms by meaning, not by index: the widest, then the narrowest (the time alone), then none (DB-103).
   const clocks = [given[0], given[given.length - 1]];
 
-  /** One narrowing step: the keys' form, the long window, the clock's form, the strip's glyphs, `n your turn`, the title, information. */
+  /** One narrowing step: the keys' form, the long window, the clock's form, the strip's glyphs, `n your turn`, the title, and the most
+   *  cells an information notice may take, 0 for none. */
   interface Step {
     readonly keys: number;
     readonly window: boolean;
@@ -661,7 +665,7 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
     readonly strip: number;
     readonly turn: boolean;
     readonly title: boolean;
-    readonly info: boolean;
+    readonly info: number;
   }
   const build = (o: Step): Cell & { readonly said: string | null } => {
     const pieces: Piece[][] = [];
@@ -673,7 +677,8 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
     }
     if (o.turn && turns > 0) pieces.push([{ text: `${turns} ${W.yourTurn}`, mark: null }]);
     let noticeAt = -1;
-    if (notice !== null && (o.info || faults.length > 0)) noticeAt = pieces.push([{ text: notice, mark: null }]) - 1;
+    const whole = faults.length > 0 || (notice !== null && cells(notice) <= o.info);
+    if (notice !== null && (whole || o.info > 0)) noticeAt = pieces.push([{ text: whole ? notice : cutLine(notice, o.info), mark: null }]) - 1;
     let text = ' ';
     const spans: HeaderSpan[] = [];
     const add = (p: Piece) => {
@@ -685,7 +690,7 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
       if (i > 0) text += ' · ';
       group.forEach(add);
       // Whole when it ends by the edge: a step with more after it is taken only when all of it fits.
-      if (i === noticeAt && shown !== undefined && cells(text) <= cols) said = shown.text;
+      if (i === noticeAt && whole && shown !== undefined && cells(text) <= cols) said = shown.text;
     });
     if (o.strip > 0 && strip.length > 0) {
       text += '  ';
@@ -702,13 +707,22 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
   };
   const full = Math.min(strip.length, STRIP_MAX);
   const steps: Step[] = [];
-  const base: Step = { keys: 0, window: true, form: 0, strip: full, turn: true, title: true, info: true };
+  const base: Step = { keys: 0, window: true, form: 0, strip: full, turn: true, title: true, info: Infinity };
   steps.push(base, { ...base, keys: 1 }, { ...base, keys: 1, window: false }, { ...base, keys: 1, window: false, form: 1 });
   const narrow: Step = { ...base, keys: 1, window: false, form: 1 };
   for (let n = full - 1; n >= 1; n -= 1) steps.push({ ...narrow, strip: n });
-  steps.push({ ...narrow, strip: 0 }, { ...narrow, strip: 0, turn: false });
-  const bare: Step = { ...narrow, strip: 0, turn: false, title: false };
-  steps.push(bare, { ...bare, form: 2 }, { ...bare, info: false }, { ...bare, info: false, form: 2 }, { ...bare, info: false, form: 2, keys: 2 });
+  const flat: Step = { ...narrow, strip: 0 };
+  steps.push(flat);
+  if (notice !== null) {
+    const plain: Step = { ...flat, form: 2, keys: 2 };
+    steps.push({ ...flat, form: 2 }, plain);
+    const room = cols - cells(build({ ...plain, info: 0 }).text) - cells(' · ');
+    if (faults.length > 0) steps.push({ ...plain, turn: false }, { ...plain, turn: false, title: false });
+    else if (room >= INFO_FLOOR) steps.push({ ...plain, info: room });
+  }
+  const quiet: Step = { ...flat, info: 0 };
+  const bare: Step = { ...quiet, turn: false, title: false };
+  steps.push(quiet, { ...quiet, turn: false }, bare, { ...bare, form: 2 }, { ...bare, form: 2, keys: 2 });
   for (const step of steps) {
     const cell = build(step);
     // A step fits when the clock it asked for is drawn, or it asked for none, and the line is within the width.

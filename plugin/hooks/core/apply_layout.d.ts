@@ -227,5 +227,7 @@ export declare function age(seconds: number | null): string | null;
 /** `claude-opus-5-5` as `opus-5.5`, `claude-haiku-4-5-20251001` as `haiku-4.5`; any other id whole, as
  *  `clean()` left it: the pane never cuts it (D284). */
 export declare function shortModel(id: string): string;
+/** D121: a theme's title, else the harness's name for the agent, so unthemed panes differ. */
+export declare function titleOf(profile: Theme, name: unknown): string;
 export declare function applyLayout(layout: Layout, view: PaneView, profile: Theme, ctx: PaneContext): PaneTree;
 export {};

@@ -150,13 +150,26 @@ machine already holds a git credential for github.com (an SSH key, or `gh auth l
 `gh auth setup-git`); the install never asks for one. The plugin needs neither Node nor the npm package:
 it carries its own copy of the core. It was measured in live sessions on Claude Code 2.1.316; for a newer
 build, the plugin is type-checked against that build's API types and its tests run in Claude Code's plugin
-test runtime, not in a live session (see [The in-session pane](#the-in-session-pane)).
+test runtime, not in a live session.
 
-**Using it.** Click the pane, or press ctrl+x tab, to give it the keyboard: `n` / `p` move between agents,
-`o` opens one, `c` closes it, `k` shows the grid's key, and `↑` `↓` PgUp PgDn scroll the open agent; Escape
-gives the keyboard back. `⏸` shows when one of the session's agents is waiting on your answer, with no hooks
-installed. The plugin writes no files, so the terminal dashboard and `follow` can't see its prompts: for `⏸`
-there, install the [hooks](#hooks). More under [The in-session pane](#the-in-session-pane).
+**Using it.** Click the pane, or press ctrl+x tab, to give it the keyboard, then:
+
+| Key | Does | In the terminal |
+|---|---|---|
+| `n` / `p` | next / previous agent | `→` / `←` |
+| `o` | open the agent under the cursor | `⏎` |
+| `c` | close the open agent | `esc` |
+| `k` | show the grid's key, when strips are drawn | `?` |
+| `↑` `↓` PgUp PgDn, wheel | scroll the open agent | the same |
+
+The keys are also Buttons on the pane's last row, which Tab and Enter reach. Escape gives the keyboard back
+to the prompt.
+
+`⏸` shows when one of the session's agents is waiting on your answer, with no hooks installed; the main thread's own
+prompts are not drawn here. The plugin writes no files, so the terminal dashboard and `follow` can't see its prompts: for
+`⏸` there, install the [hooks](#hooks). A transcript over 4 MiB is not read here: `agent-pane` in a shell reads it. While
+an agent runs the pane draws again every 10 seconds, and at every event. Neither that nor the way it keeps a long
+agent's events has been run in a live session yet, only in the plugin's test runtime.
 
 **Update and remove.** `claude plugin marketplace update uluops-agent-pane`, then
 `claude plugin update agent-pane@uluops-agent-pane`, then restart the session. Remove the plugin with
@@ -249,7 +262,7 @@ it can't be sure: `the hooks may be missing some` (the header says `hooks change
 (not read yet, failed to read, or with a hook fault), `n project folders not read: agent-pane sessions`
 (refused, or a link to a folder elsewhere; that command names them), or `one from before the hooks went in would not show` (a session listed
 has written nothing since `settings.json` last changed, and a question it already had up was not recorded). The dashboard does
-not see the prompts the [in-session pane](#the-in-session-pane) shows. `EVERYTHING ELSE`
+not see the prompts the [in-session pane](#in-a-claude-code-session) shows. `EVERYTHING ELSE`
 holds the rest, ended sessions folded into one line at its foot. A row's first cell is its mark:
 
 | Mark | The session |
@@ -379,7 +392,7 @@ Each region names its glyphs on its own header line. All of them:
   with its theme's emblem over it, the body dimmed when done, red on error, and blinking while it
   waits on you. A theme with an icon draws the icon there instead, at 24 cells by 12 rows when the
   pane is 64 columns or wider inside, and reduced to 12 by 6 narrower; the icon keeps its colours
-  whatever the state, which the state cell says. Beside it, the first row holds the title, `#2` when agents share a name,
+  whatever the state, which the state cell says. Beside it, the first row holds the title, `#2` when agents share a title,
   the name Claude Code reports, the version and the model the agent ran on (`2.5.2 · opus-5.5`, from its
   first response; an id with no short form is drawn whole; an agent that switches model mid-run shows the
   newer one, unmarked), and at its right how long the agent has
@@ -444,7 +457,7 @@ Each region names its glyphs on its own header line. All of them:
 - **A card** draws the agent's sprite as the open pane does. So does a **standard** pane (the size
   between a card and the open pane, when a few agents share a large terminal), with its usual header
   beside the sprite. Beside
-  it: the title (`#2` when agents share a definition), the state, the task in two rows, the tokens
+  it: the title (`#2` when agents share one), the state, the task in two rows, the tokens
   (`46.3k  cache 63%`) and the findings count with a count per mark (`3 reported  ▲1 ●1 ○1`). A mark
   counts every severity that draws it, so `▲2` may be one critical and one high; the least severe
   mark drops first when the row is full, and the count never does. Under the space: the read and
@@ -622,186 +635,37 @@ agent-pane hooks install     # PermissionRequest and SessionEnd, in ~/.claude/se
 agent-pane hooks uninstall   # removes them, every spool, and ~/.uluops/panes once empty
 ```
 
-`uninstall` names what it could not delete, and exits 2. `install` changes nothing when `settings.json` can't be
-read, isn't JSON, or has a `hooks` entry in the wrong shape, and says which. Both change nothing, the spools
-included, when rewriting the file would alter something else in it: a key given twice, a number too long or too large
-to keep exactly, or text that isn't UTF-8. Fix the file, then run the command again.
+Two hooks, both optional: everything else comes from transcripts. They show `BLOCKED` and the session's end, and
+they make `waited` mean something: from the question to the asked call's result. Without them most sessions still
+read `session ended: exit`, from a line Claude Code writes to the transcript. With or without them, a session killed
+with `SIGKILL`, or one that crashes, records no end: it can't be told from one sitting idle.
 
-Two hooks, both optional: everything else comes from transcripts. They show `BLOCKED` and the
-session's end, and they make `waited` mean something: from the question to the asked call's result, so an approved
-command's own run time is in it. Without them a session that closes still reads
-`session ended: exit`, from the `cost-state` line Claude Code writes into the transcript when its
-terminal closes, on `/clear` and on an in-session `/resume` (measured on 2.1.316; it writes none while
-idle, on `/cost`, on `/compact` or on `kill -9`). That line carries no time, so the end is dated by the
-transcript file's time, or 1 ms before the first reply of a session resumed after it; a session resumed
-reads ended until that reply, or, with hooks, its first prompt. The end is recorded when the session ends by
-`/exit`, Ctrl-C twice, Ctrl-D, its terminal closing (`SIGHUP`) or `SIGTERM` (measured through the
-installed entry on Claude Code 2.1.316). A session killed with `SIGKILL`, or one that crashes or loses
-power, runs no hook, so nothing records its end: the view can't tell it from a session sitting idle,
-and if a prompt stood when it died, its `BLOCKED` stays up, its age growing, since nothing in the view
-checks that the session is still alive. Each is `async`, prints nothing, exits 0, and
-appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the ids, the tool
-name, the agent type, `SessionEnd`'s reason, and the time. Nothing you type is recorded, and no tool input and no path. `hooks install`
-leaves every other entry in `settings.json` as it was (agent-metrics, autosave, your own), though it
-writes the whole file again with two-space indents, so a file laid out another way shows as changed; an edit
-another program saves in the instant before `install`, `uninstall` or `h` replaces the file can be lost. It writes
-through a symlinked `settings.json` and keeps its mode, and running it twice changes nothing. No
-account or API key is needed. A session
-already running when you install gets the hooks on its next prompt, with no restart, and one running when
-you uninstall stops firing them at its next (interactive sessions, measured on Claude Code 2.1.354). If one
-doesn't get them, its first answered prompt shows `hooks silent`.
+- **What they record.** Each appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the
+  ids, the tool name, the agent type, the reason a session ended, and the time. Nothing you type is recorded, and no
+  tool input and no path. A spool untouched for seven days is removed. No account or API key is needed.
+- **What install changes.** Two entries in `settings.json`; every other entry stays as it was, though the file is
+  written again with two-space indents. It changes nothing when it can't read the file or would alter something
+  else in it, and says why. An edit another program saves in the instant before the file is replaced can be lost.
+  A session already running gets the hooks on its next prompt.
+- **`h` does the same.** With no hooks installed, the dashboard and `follow` say `hooks: off · h installs them`. Nothing
+  is installed without the key.
+- **Only a global install.** Install refuses `npx`, a linked checkout, a project's `node_modules`, anything inside a
+  git work tree, and a `node` or package another user could change. It prints what is wrong and what fixes it.
+- **They run only the code install pinned.** A changed package does nothing until you pin it again
+  ([Upgrade](#upgrade)), and the view says `hooks refused` or `hooks changed`.
 
-With no hooks installed, the dashboard and `follow` offer them: the header or view line says
-`hooks: off · h installs them`, and `h` runs the same install as `agent-pane hooks install`, with the
-same checks and refusals; a refusal prints its reason once you quit. The offer is made only from a copy
-that is the running `node`'s global install. From `npx` the line says a global install is needed, since
-install refuses that copy. A global install that `hooks install` would refuse (group-writable, owned by
-another user, inside a work tree) is offered nothing either: the line names the refusal, and
-`agent-pane hooks install` prints it in full with what fixes it. Nothing is installed without the key, the key does only what the screen offers
-at that moment, and only a key pressed on its own
-counts: an `h` in pasted text does nothing. The offer never writes `settings.json` on its own, and
-neither does anything else in the views; nor does `sessions`.
+A prompt in the main thread has no pane, so the view line shows `main ⏸ BLOCKED 20s` while one stands. It can clear
+early when a call made in parallel with the asking one returns: Claude Code's hook doesn't say which call asked. An
+agent's `BLOCKED`, and on older builds the main thread's, stands until the approved call returns.
 
-Spools untouched for seven days are removed by whatever reads them: by `follow` when it starts, and
-by the dashboard once it has listed the sessions, then hourly. A reader first marks what it shows as
-fresh (`follow` its session, the dashboard every session it lists), so a session open in one view is
-not cleared by another. If something due could not be removed, or a session could not be marked, the view says so once on stderr when
-it quits, `hook records in ~/.uluops/panes/data could not all be kept or cleared (EACCES); what was shown was
-not affected`; a folder holding files that are not the pane's is left alone and is not a failure. The age is read and
-then the files are removed, so a session idle for seven days that wakes in the instant between can lose the line its
-hook writes then.
+[docs/HOOKS.md](docs/HOOKS.md) has the rest: every case an end is or isn't recorded, what a failed hook leaves behind,
+each thing install checks, and the limits of the pin.
 
-A hook that can't record a line it was due (a payload cut short, one naming no event or no valid
-session, a spool write that failed) leaves a marker the view reads: `hook-failed` in that session's
-spool folder; `hook-failed.<session>` in `~/.uluops/panes` when that folder couldn't take it, one file
-per session, so its views still show it whatever fails after; `hook-failed` in `~/.uluops/panes` when
-the payload named no session. The view line then says `hooks failed to record` and how long ago, so a
-later loss reads as a fresh one. An event the hooks don't keep is not a failure and leaves none. The
-installed entry always exits 0. The marker is written by the same hook, in the same folder, as the
-line it stands for, so a full disk, an unwritable `~/.uluops`, or a hook killed mid-run loses both:
-then only `hooks silent` is left, and it sees only prompts someone answered Yes after `settings.json`
-last changed, since an answer before that had no hook to record it. Any edit to that file, by you or
-by another tool's install, starts that window again. Before the hook's own code runs, the entry
-checks the package against what install pinned. A package that fails the check does nothing, by design (see the
-list below), and the view shows `hooks refused` or `hooks changed`. A check that can't finish, on a passing read error
-say, leaves the `hook-failed` in `~/.uluops/panes`.
+### Hardening (optional)
 
-Panes are for subagents, so a prompt in the main thread has none: while one stands, the view line
-shows `main ⏸ BLOCKED 20s` ahead of anything else it says. It clears when the answer is read: a
-result, an interrupt, a new request, or the session's end. A Yes is read
-from the line Claude Code 2.1.354 writes when the approved call starts, matched by tool. 2.1.316 writes
-none, so there `BLOCKED` stands until the call returns: for as long as an approved command runs.
-Neither writes that line for a subagent's call, so an agent's `BLOCKED` stands until its call returns too.
-An `AskUserQuestion` clears as soon as it is answered. Any result after the prompt not already matched
-to one is taken for its answer, so a call still running from an earlier message, or one made in
-parallel with the asking call in the same message, can clear a prompt early when it returns. The hook
-can't tell them apart: Claude Code's `PermissionRequest` payload carries no call id. The asking call's
-own line can land before the prompt shows, while it stands or only after the answer (all three have been
-measured, on Claude Code 2.1.316 and 2.1.354), so it is not read as an answer.
-
-Claude Code runs a hook outside any sandbox, with no prompt, so install is careful about what the
-entry runs:
-
-- It names the `node` that ran install and this package by absolute path, so nothing on `PATH` is
-  consulted.
-- It runs under `env -i`, with only `HOME`, so a project's `env` setting (a `NODE_OPTIONS` that
-  loads a file) never reaches the hook, and its output goes to `/dev/null`.
-- The entry carries a short check of its own, in `settings.json`, that hashes the package's
-  `package.json` and every `.js` under `dist`, then the same files of the theme package it depends on,
-  read only from inside this package's own `node_modules`, and runs `dist/cli.js` only when the hash is
-  the one install recorded and neither `dist` holds a folder, a link or a `package.json`, which could change what
-  `node` loads without changing the hash. A write to the global install makes the hook do nothing, and the view says so.
-  A removed package does nothing too, and exits 0.
-- It records a digest of the `node` file that ran install, checked by the view, not at every prompt.
-  On a node built with a shared library, as Homebrew's is, that file is a small launcher and the
-  library that holds the runtime isn't covered: the deny rule under [Hardening](#hardening-optional),
-  written for your node's prefix (`//opt/homebrew/**` for Homebrew), is what protects it.
-
-Install refuses, and says why, unless the package is a global install, by real path: not `npx`, a linked
-checkout, or a project's `node_modules`. It need not be under `node`'s own prefix. A Linux distribution's
-npm installs under `/usr/local`, Volta gives each package a folder, and you may have moved npm's prefix;
-there the proof is the link npm makes, `bin/agent-pane` beside `lib/node_modules`, leading to this copy.
-So a copy installed with `npm install -g --prefix <folder>` passes too, outside a git work tree. Homebrew's `node`
-works: it lives in a versioned folder that `/opt/homebrew/bin/node` links to, and the package counts
-as that `node`'s because the prefix's own `bin/node` leads to it. `brew upgrade node` deletes the old
-folder, so after one the view shows `hooks: off · h installs them` until you install again. Install also refuses when
-`node` or the package sits inside a git work tree, judged from their real paths, whichever folder
-you run it from: a `node` inside a project is one a sandboxed Bash can rewrite. nvm's own clone, a
-work tree whose root holds `nvm.sh`, is exempt, since it keeps `versions/` out of git. So is Homebrew's
-prefix on Apple Silicon, which is itself Homebrew's clone (`/opt/homebrew/.git`, holding
-`Library/Homebrew/brew.sh`) and keeps `Cellar/` and `lib/node_modules/` out of git: only when that
-prefix is the one whose `bin/node` leads to the running `node`, or whose `Cellar/` holds it, as a versioned
-formula's (`node@22`) is with no `bin/node`. nodenv, and asdf before 0.16, are git
-clones too and have no exemption: use another `node` there. Neither exemption applies to the folder
-you run install from: inside `~/.nvm` or `/opt/homebrew` it still refuses. Install also
-refuses a `node` or package that another user could change: owned by someone other than you or root,
-or writable by its group or by others. The second is what umask 002 (common on Linux, with a group of
-your own) gives an npm install; the refusal prints the `chmod go-w` that fixes it, since installing
-again under the same umask writes the same modes. Every folder `node` is in, up to the root, is held to the same rule, with two
-exceptions: macOS's `admin` group may write to one, as Homebrew sets its own up, and one with the sticky bit passes, as
-`/tmp` has, since nobody can rename another's file there. So another admin on the same Mac can still replace Homebrew's
-`node`. The folders above the package are not checked: a package swapped in there no longer matches what install
-pinned, and the entry does not run it.
-
-Running install again over our entry re-pins only when the package's version changed since the last
-pin. The same version with different code is refused, since re-pinning would bless whatever changed
-it. `h` in the dashboard and `follow` re-pins on the same terms, when you press it, and only entries
-that name this same install. The version it compares is the package's own claim, so a writer who can
-change the package can also write a new build stamp and get the offer; the offer is what keeps you between
-that writer and a re-pin, so press it only after an upgrade you made. Two limits remain. An edit made
-after a real upgrade and before you press `h` rides that upgrade's offer, and nothing here can tell it
-apart; `hooks install` by hand has the same gap. And `h` is read as a key only when it arrives alone,
-which stops a paste, but not something that can type into your terminal (`tmux send-keys`, say), which
-could run `hooks install` itself. A build of the repository is a new version by its build stamp: see [Upgrade](#upgrade). Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
-refuse to let an agent run `hooks install`, as self-modification: run it yourself, or approve it.
-
-## Hardening (optional)
-
-Nothing here is needed to use the pane. It is for anyone who runs Claude Code under `auto`, where
-Claude Code's file tools can write `settings.json` and the global install directly, with no prompt.
-An agent then never needs `hooks install` to add a hook of its own. That is the harness's permission
-model, and only a deny rule closes it. Measured on Claude Code 2.1.316, a deny rule
-held under `auto`: over an allow, for a subagent, and through a respelled path. A rule for `Edit`
-also stopped the `Write` tool. The rules below, kept in the user file, held against the `Write` tool on
-2.1.354, the `**` forms in a project no rule names included. For example, in `~/.claude/settings.json`:
-
-```json
-{
-  "permissions": { "deny": [
-    "Edit(~/.claude/settings.json)",
-    "Edit(**/.claude/settings*.json)",
-    "Edit(~/.uluops/panes/**)",
-    "Edit(//Users/me/.nvm/versions/node/**)"
-  ] },
-  "sandbox": { "enabled": true, "allowUnsandboxedCommands": false }
-}
-```
-
-- In a permission rule, `~/` starts at your home and `//` at the filesystem root, so
-  `//Users/me/...` is the absolute path `/Users/me/...`. Use your own home path there.
-- The last path stands for your node install's prefix, the folder that holds `bin/node` and
-  `lib/node_modules`, so that it covers `<prefix>/bin/node` as well as the package. It is not the
-  output of `npm root -g`, which stops at `lib/node_modules`.
-- `~/.uluops/panes/**` holds the spools: a line written there can forge a `BLOCKED`. Your themes are there too, so with
-  this rule Claude Code can't edit them for you.
-- `**/.claude/settings*.json` covers every project's `settings.json` and `settings.local.json`. With
-  it, Claude Code can't edit those files for you even when you ask (to add a permission, say): you
-  edit them yourself.
-- Both `sandbox` settings matter. A rule stops a Bash command that names a denied path, but not a script
-  that builds the path itself: with the sandbox off, such a script wrote every target here. With both set,
-  the sandbox refused it the spool, the node prefix and the project's own `settings.local.json`. With
-  `allowUnsandboxedCommands` left at its default, a Bash call that asked to run outside the sandbox did, and
-  under `auto` with Bash allowed it wrote them all with no prompt (measured on 2.1.354).
-
-What these rules do not cover:
-
-- A script run by Bash can still write another project's `.claude/settings*.json`, if that folder is one the
-  session may write (`--add-dir`, say): the sandbox didn't hold the `**` rule there (measured on 2.1.354).
-- It doesn't cover a filesystem-capable MCP server, which writes through its own tools, not `Edit`.
-- A project's `"disableAllHooks": true` silences the hooks. The entries are in `settings.json`,
-  unchanged, and nothing runs them, so `BLOCKED` and the session's end never arrive; the view says
-  `hooks silent` after the first prompt it should have seen. Hooks turned off by your organization's managed
-  settings aren't read either.
+Nothing here is needed to use the pane. Under `auto`, Claude Code's own file tools can write `settings.json` and the
+global install with no prompt, so an agent never needs `hooks install` to add a hook of its own. Only a deny rule
+closes that: [docs/HOOKS.md](docs/HOOKS.md#hardening-optional) has the rules, and what they don't cover.
 
 ## Themes
 
@@ -817,34 +681,6 @@ sprite in rows and grid tiles.
 Of its colours, the open pane draws its ground, ink and muted, and its accent colours a selected
 border, the title, the glyph where it is drawn, and the accent cells of the emblem or icon. A colour
 gives `truecolor` and `ansi16`; `ansi256` can be left out, and is then derived from the hex.
-
-**The icon.** A theme may also carry an `icon`, drawn in place of the body and emblem. It is 24 rows
-of 24 characters through the same `legend` as the emblem, which maps one character to each role:
-
-```json
-"legend": { ".": "transparent", "a": "accent", "i": "ink", "m": "muted" },
-"icon": [
-  "........................",
-  "........aaaaaaaa........",
-  "......aaiiiiiiiiaa......",
-  "… 24 rows of 24 …"
-]
-```
-
-Those four are the only roles: there is no second accent, and `alert` belongs to the error state. The
-sprite studio draws icons with more, and folds them before a theme carries one (a second accent
-becomes accent, a ground becomes transparent). Where it is drawn:
-
-| Where | Icon |
-|---|---|
-| rows, grid tiles | the glyph, as without one |
-| cards, `standard`, a grid's focus panes | reduced to 12 × 12 (6 rows of half-blocks): each 2 × 2 block takes its most common colour, a tie going to a colour over empty, then muted over ink over accent |
-| the open pane, 64 columns or wider inside | whole, 24 × 24 (12 rows) |
-| the open pane, narrower | the 12 × 12 |
-
-The icon keeps its colours whatever the agent's state, which the state cell says. Where the accent is
-dropped on the terminal (below), it draws as ink, so an icon's accent and ink cells draw alike there;
-`agent-pane validate` says so for a theme whose icon paints both. No shipped theme carries an icon yet.
 
 Put a `*.theme.json` directly in `~/.uluops/panes/` and bind it to the name Claude Code reports for
 the agent, the one the pane shows as its title:
@@ -867,131 +703,16 @@ agent-pane preview ~/.uluops/panes/my-reviewer.theme.json
                                        # none works in a printed frame
 ```
 
-`init` takes lower-case letters, digits, `_` and `-`, starting with a letter or digit, at most 64, since the name is both the theme's
-and the agent's. The glyph is the name's first letter (`2fa-auditor` draws `f`), or the pane's own
-`o` when the name has none. It writes the file 0600, makes the folder 0700 if it is missing, and never
-overwrites; if the write fails, it removes the file it made. A file that isn't JSON gets one more line
-from `validate`: empty, not UTF-8, or the parser's message.
+Themes load once, when the dashboard or `follow` starts: restart it to see a change. A file that does not load is named
+on the view line with the reason, and `validate` says more. A field that would read as one of the pane's own facts (a
+number in a caption, `done` as a working word) is dropped, and the rest of the theme loads.
 
-The validator is its own package, `@uluops/agent-pane-theme`, which this one depends on and pins exactly;
-it holds the theme schema, the colour maths, the width count, the hidden-character table and the pane's
-reserved words, so the pane, the sprite studio and the registry run one copy. A global `agent-pane` keeps its copy
-to itself, so add the package to your own project (`npm install @uluops/agent-pane-theme`, with the same npm login) and import it from there:
+The package ships 57 themes, 32 bound to a family of agents (every `socrates-…`) and 25 by name. Yours come first. When
+two of your files bind the same agent, the first in name order wins, so a prefix chooses: `10-socrates.theme.json`
+comes before `socrates.theme.json`.
 
-```js
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { validateTheme } from '@uluops/agent-pane-theme';
-
-const file = join(homedir(), '.uluops/panes/my-reviewer.theme.json'); // what `init theme my-reviewer` writes
-const problems = validateTheme(JSON.parse(readFileSync(file, 'utf8')));
-const loads = problems.every(({ rule }) => rule === 'fence'); // no problem but `fence` means it loads
-for (const { rule, at, detail } of problems) console.log(rule, at, detail);
-```
-
-Each problem has a `rule` (`schema`, `legend`, `glyph`, `data-only`, `status word`, `legibility` or
-`fence`), `at`, a JSON pointer into the file, and `detail`; a `fence` problem also has a `kind`
-(`pane word`, `number` or `pane mark`). Both `at` and `detail` can carry the file's own
-keys, so clean them before showing them to anyone else. The contrast helpers `validate` prints its summary
-from (`contrast`, `FLOOR`, `DEPTHS`, `hexAt`, `xterm256`) are that package's `/colour` subpath; its
-README lists every export.
-
-Themes load once, when the dashboard or `follow` starts: restart it to see a change. A
-file is skipped, and the view line names it with the reason, when it is a symlink, isn't yours, is
-over 256 KiB, isn't JSON, nests more than 32 levels, or fails the validator: the schema, a glyph that isn't one letter or ASCII
-mark other than `~` (never a digit, which beside a title reads as a count), a URL, or a control or
-invisible character anywhere (one the pane would not draw as itself), a `working` or `done` word that
-spells a state (`blocked`, `error`, `interrupted`, `in tool` and the like), or colours under the
-contrast floor. At most 64 files are read. A themes folder that is there but can't be listed is said on the
-view line too, and `validate` exits 2 for a file in it, since nothing there loads; a missing one says
-nothing.
-
-**Shipped themes and profiles.** The package's `themes/` holds 57 themes made in the sprite studio, 32
-bound by profile (a family of agents: every `socrates-…`) and 25 by name, and loads under the same rules. Which UluOps agent belongs to which
-profile and archetype comes from `profiles.json`, generated from the ADL corpus and committed, so an
-agent named `socrates-analyst` takes the `socrates` profile's theme. A name is all the pane has, so your
-own agent given a corpus agent's name takes that agent's profile too. `validate` prints the rung a theme
-binds on, as information: `binds by name: scout (not in the shipped profiles: your own agent, or a
-misspelled one)`, or `binds by profile: socrates (2 agents in the shipped profiles)`.
-
-**The word fence.** Theme text sits where the pane draws facts, so a few things are kept out of it,
-to stop a theme reading as a fact by accident: a number in a caption, the word `done` as a working
-word, a mark such as `·` or `…` in a title. It drops the field, not the theme: the field draws as the
-pane's own (no epigraph, the default caption, the pane's state word, no closing, the agent's name as
-the title), the rest of the theme loads, and the view line says so as information, without `⚠`:
-`theme field dropped: socrates.theme.json voice.labels.findings (pane word)`, or a count for several.
-`validate` lists each under `loads`, with the word it matched, and still exits 0:
-
-```
-socrates.theme.json: loads
-  fence: /voice/labels/findings "reported" is a pane word
-  binds by profile: socrates (2 agents in the shipped profiles)
-```
-
-The last line says how the theme would bind, as information. Its forms: `binds by name: scout (not in
-the shipped profiles: your own agent, or a misspelled one)`, `binds by name: docs-validator (in the
-shipped profiles, archetype validator)`, `binds by profile: socrates (2 agents in the shipped
-profiles)`, `binds by profile: mine (no agent in the shipped profiles carries it)`, and `binds to
-nothing` for a theme with neither key.
-
-**What the palette leaves undrawn.** Only the open pane stands on a theme's ground, so `ground`, `ink`
-and `muted` draw there and nowhere else; every other pane, and every row, stands on the terminal's,
-which is taken to be dark. So `validate` measures the accent against `#1e1e1e` at each depth, and names
-the depths where it falls under 3.0:1, where it is dropped: off the open pane, a selected border draws
-grey instead. On a dark theme's open pane the accent stands on the theme's own ground, which the
-contrast floor already holds it to, so it is drawn there at every depth. A theme whose ground is light
-(luminance over 0.4) is drawn on the terminal's background, its ground, ink and muted unused, and its
-accent, where kept, still marks the cursor and everything else the accent marks. Neither is a problem: the theme loads and `validate` exits 0.
-
-```
-kuhn.theme.json: loads
-  accent: dropped on the terminal at truecolor, ansi256 (2.85:1, 2.97:1; needs 3.0:1 on #1e1e1e)
-  ground: light (luminance 0.87, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used
-  binds by profile: kuhn (2 agents in the shipped profiles)
-```
-
-A sprite off the open pane's ground needs both colours of a half-block cell named, so its outline is a
-fixed light ink, again assuming a dark terminal; on a light one the outline is faint. A dropped accent
-draws as that ink, and where an emblem cell and the body would then share one colour in one cell, the
-emblem's half alone is drawn, so its edge stays apart from the outline. At 16 colours a finished
-agent's body draws in ink, not grey.
-
-`#1e1e1e` is darker than most terminal themes' backgrounds, so an accent just over 3.0:1 can read
-under it on yours; and the 16-colour ratio uses xterm's default sixteen, which terminal themes remap,
-so at 16 colours the line can be wrong either way. At 16 colours the pane draws no grey: borders and labels
-off the open pane take the terminal's own text colour, since some terminal themes (Solarized Dark among
-them) map `bright_black`, the 16-colour grey, to their own background. For the same reason an open
-pane draws its muted words in its `ink` at 16 colours, so a `muted.ansi16` of `bright_black`, as each
-worked theme's is, is not read there.
-
-- **Every drawn field** (the title, epigraph, captions, closing and status words) refuses a number in
-  any script and the pane's marks (`·`, `—`, `…`, `›`, `~`, `#`, `+`, the state and severity glyphs,
-  the band's marks). The glyph has its own rule above, which admits `#` and `+`.
-- **The title, captions and status words** also refuse the words the pane draws as facts, whole words
-  in any case, joined across spaces or hyphens: the state words, `working` and `done`, the default
-  captions (`FINDINGS`, `REPORT`, …), the report's sources (`handback`, `final text`,
-  `transcript tail`), and the count words (`reported`, `pending`, `ready`, `read`, `written`, …). The
-  epigraph and closing are prose and are not checked for words.
-- **A value equal to what the field draws without it passes**: `working: "working"`, a caption equal
-  to its default, a title equal to the bound agent name (as `init` writes it).
-- **What it is not:** a trust boundary. Look-alike letters from other scripts, synonyms (`ALL CLEAR`)
-  and fullwidth letters pass it. The pane vouches for its own marks: the state cell, the rules, and
-  the source in front of every verdict. A themed word or caption is the theme author's text.
-
-When two of your files bind the same agent name, or the same profile, the first in name order wins,
-so a prefix chooses: `10-socrates.theme.json` comes before `socrates.theme.json`. Use two digits, since
-`10-` sorts before `9-`. The order is by character code after Unicode normalization, never your locale,
-so `B` comes before `a` and a folder sorts the same on every machine. The other file still loads, and
-the view line counts it, `1 theme overridden`, without `⚠`. Your own themes come before any other
-source's, whichever key binds them: a profile theme of yours beats a shipped theme for one agent of
-that profile.
-
-A pane prints a definition's version only where agent-metrics is installed and its spawn record says
-the file that ran is under `~/.claude/agents`. A repo's own agent, even one named like yours, prints
-none. The model is read from the transcript, so an agent has one from its first real response: it is
-what the API answered with (`message.model`), not the `model:` the definition or the `Agent` call
-asked for. An agent whose only responses are Claude Code's own `<synthetic>` (API errors) shows none.
+[docs/THEMES.md](docs/THEMES.md) has the rest: icons, which colours are drawn where, the words a theme may not use,
+and checking a theme from your own code with `@uluops/agent-pane-theme`.
 
 ## Contracts
 
@@ -1012,171 +733,5 @@ To load a schema, install this package in your project (`npm install @uluops/age
 
 ## Develop
 
-```bash
-npm ci
-npm run verify   # typechecks, build, tests, the engine types, and a real pack-install-run of the tarball
-npm run test:mutants   # the hand mutants, on a temp copy: run when a stage changes
-```
-
-### Shipped data
-
-The themes, archetype bodies and profiles are generated or taken, never edited here:
-
-```bash
-node scripts/take-handoff.mjs <folder>   # a sprite studio hand-off into themes/, archetypes/, handoff-manifest.json
-npm run gen:profiles -- <checkout>       # profiles.json from an uluops-agent-workflows checkout's ADL corpus; prints who joined or left
-npm run gen:shipped                      # src/shipped.ts from profiles.json, archetypes/ and themes/
-```
-
-`take-handoff` refuses a hand-off whose files don't match its manifest, or that lists an entry the
-studio has not published or whose gates did not pass, and writes nothing then. After a take, the new
-manifest's hash goes in `test/shipped.test.ts`, which pins the one this package acknowledged.
-`build:plugin` refuses while `src/shipped.ts` is stale against its sources, and `test/shipped.test.ts`
-fails then too: run `npm run gen:shipped`.
-
-The design spec is in a private UluOps repository; build units are its §11. The `D` numbers in `CHANGELOG.pre-release.md` and in
-code comments are rows of its decision table.
-
-### The in-session pane
-
-`plugin/` is the second front end (spec §11.1, D313): a Claude Code plugin whose hooks module
-draws the pane beside the chat. A hooks module imports only its own plugin's files and has no
-Node, so the plugin carries a copy of the core, built from `src/`:
-
-```bash
-npm run build:plugin                 # build, then copy the import closure of frame.js, adapter_a.js, catch_up.js, pane_r3.js and press.js to plugin/hooks/core/
-claude plugin validate .             # the marketplace file only: passes with plugin/hooks/core missing
-claude plugin validate plugin        # the plugin: what the engine would refuse; "Validation passed" (an icon warning is expected)
-claude plugin test plugin            # plugin/tests, run in the hooks runtime; "N pass, 0 fail" (`prepublishOnly` runs it too)
-claude --plugin-dir "$PWD/plugin"    # a session with it loaded; then /agent-pane
-```
-
-`plugin/hooks/core/` is build output, and it is committed: a marketplace install reads the plugin
-from git, with no build step. `test/plugin-core-fresh.test.ts` fails when the committed copy is not
-what `build:plugin` makes from the current `src/`, a file missing or extra included, so run
-`npm run build:plugin` and commit `plugin/hooks/core/` with any change to `src/` it reaches. `build:plugin`
-also writes the plugin's version into `plugin/.claude-plugin/plugin.json`, derived from the plugin's files
-(`scripts/plugin-version.mjs`), and `test/plugin-manifest.test.ts` fails when it is stale: `claude plugin
-update` compares versions, not commits, so a plugin change at an unchanged version reaches nobody who
-installed it.
-`build:plugin` derives what it copies by walking imports, and refuses, copying nothing, when the
-closure imports anything but its own files and `@uluops/agent-pane-theme`, holds an `import()`, or names a
-global the hooks runtime lacks (`Buffer`, `process`, `console`, `setTimeout`). A global read through
-`globalThis` is not caught. The theme package is copied too, from this checkout's `node_modules`, into
-`plugin/hooks/core/agent-pane-theme/`, and the copied modules name it by that relative path: the hooks
-module can't install a dependency, and the subfolder keeps its `width.js` apart from the pane's `cells.js`.
-`test/plugin-closure.test.ts` holds those refusals.
-
-The engine's API types are pinned in `engine-types/`, beside `plugin/` so installers do not receive them (the declarations Claude Code 2.1.354
-writes; the build is read from their first line), since the engine writes its own copy only beside a
-plugin it has loaded. `npm run typecheck:plugin` checks `plugin/` against the pin, and `build:plugin`
-takes the runtime's globals from it. The mod API may change between releases, so `npm run check:engine`
-asks `claude --version`, and on a newer build type-checks the plugin against that build's declarations:
-it fails when the plugin no longer fits them, and says so, exiting 0, when they fit or are not on this
-machine yet (`--strict` fails those too). A build's declarations appear once it has loaded the plugin
-(`claude --plugin-dir "$PWD/plugin"`), or the plugin-authoring skill. `npm run pin:engine-types`
-moves the pin to the installed build, after the same check. `npm run verify` runs both; `prepublishOnly`
-also runs `check:engine --strict`, so a publish needs `claude` and that build's types on the machine.
-
-What the pane knows comes from the engine, not the transcripts (Adapter A, spec §5.1, D316):
-`src/adapter_a.ts` turns `agent.spawn`, `turn.start`, `turn.step`, `tool.call`, `turn.complete` and
-`session.end` into the same events `normalize` makes, and the plugin keeps them per agent in `$.state`
-(declared in `plugin/types/index.d.ts`), which outlives a hot reload. An agent that started before the
-plugin loaded, or before a reload, was never seen spawning, so it is caught up from its transcript
-instead (`src/catch_up.ts`, R3-3): read whole over `$.fs`, through the same shape gate and `normalize`
-the terminal dashboard uses, when you open the pane (`/agent-pane`) and again when that agent's turn
-ends. Never at the session's start, which waits for the plugin's hook. Each agent has one source: an agent
-the engine reported is never read from its file.
-
-Catch-up reads the session's folder under `$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects` when
-that is unset. One pass reads at most 64 agent files and 32 MiB, newest first, and leaves the rest for
-the next pass. One `$.fs.read` takes at most 4 MiB and the plugin makes one a file, so a larger transcript is never read here; the terminal's
-`agent-pane` reads it by offset. An agent file that is a link, a FIFO, or resolves anywhere but its own
-path is refused, and so is a session folder that resolves elsewhere.
-
-The pane draws the terminal dashboard's own frame (`src/pane_r3.ts`, R3-4): the same layout, rows,
-open pane and colours, fitted to the pane's body, down to the 28 columns VS Code docks it at. Colours
-are passed as hex and the host reduces them to its depth. The view line says what was counted and could
-not be shown: transcripts too large to read, files left for a later pass, refused files, and events the
-plugin failed to record. For an agent read from its transcript it also says, as the terminal does, how many lines were
-skipped, how many tool blocks were lost, and what a changed format hides; that agent's totals then read `~`. An agent read from its transcript says `from transcript:` before its task. In an
-agent's name and task, `⏸`, `⚠` and `~` are drawn as `�`, so only the state cell carries them (D320). The
-main thread is not an agent here. A hook that fails to record an event counts it and lets the spawn, tool
-call or turn go on. It does wait for each write to be answered, so an engine slow to answer holds the call up;
-no live session has been seen to do that. A write holds an agent's latest events, 200 at
-most, and older ones are kept in pages, so its cost does not grow with the agent's length: about 3 ms a tool call in
-Claude Code's plugin test runtime, from the first call to the 4,000th. The cost in a live session has not been measured. The plugin was last run live on Claude Code 2.1.316; on later versions only its tests have run.
-
-The pane draws again when something happens and, while an agent runs, every 10 seconds, so an agent that has gone
-quiet reads `STALLED` in time and its ages move. The terminal draws every second. Each draw reads every event held: in the
-plugin test runtime about 5 to 8 ms at 2,000 events and 200 ms at 160,000. With no agent running it draws on events only,
-so how long ago one finished can lag.
-
-A pane gets no raw keys, so its keys differ from the terminal's (D321). Give the pane the keyboard
-(click it, or ctrl+x tab), then:
-
-| Key | Does | In the terminal |
-|---|---|---|
-| `n` / `p` | next / previous agent | `→` / `←` |
-| `o` | open the agent under the cursor | `⏎` |
-| `c` | close the open agent | `esc` |
-| `k` | show the grid's key, when strips are drawn | `?` |
-| `↑` `↓` PgUp PgDn, wheel | scroll the open agent | the same |
-
-The keys are also Buttons on the pane's last row, which Tab and Enter reach. Escape gives the keyboard back
-to the prompt.
-
-An open agent shows its report as the terminal's does, once it has stopped (or with no stop, labelled as
-read with no stop, once it stalls): an agent the engine reported takes its report from its turn's result
-text, one read from its transcript from the transcript itself, both cleaned and cut at 1 MiB as the
-terminal cuts them, with the verdict and findings the terminal reads from the same text. The engine gives
-only the result text, so a live agent's report is labelled `final text` even when the agent handed back.
-An agent whose transcript, or what is read from it, is over 4 MiB says `report unavailable: transcript over 4 MiB: agent-pane in a
-shell reads it`.
-
-`⏸` needs no install here: the plugin's own `PermissionRequest` hook records each prompt you are asked,
-on the agent it asked about, including one read from its transcript. A prompt a settings hook of yours
-answers itself is no prompt (nobody was asked), and neither is an `auto` mode call the classifier allows:
-neither shows. `⏸` clears when the asked call finishes (the same tool and input), or at that agent's next
-request; another call finishing does not clear it. So `waited` is counted, from the prompt to the call's
-result, as the terminal counts it, the tool's run included. Main-thread prompts are not drawn here. A prompt
-the plugin failed to record is said on its own, `N asks lost`.
-
-The plugin writes no files. The terminal dashboard and `follow` show a session's `⏸`, and an end no transcript
-records, only from the [hooks](#hooks), with or without the plugin.
-
-### When scrolling lags
-
-Scrolling an open pane with the wheel has lagged three times, from three different causes, each fixed in
-`src/tty.ts` or `src/cells.ts`. The symptom looks the same each time: the pane keeps moving after the wheel
-stops, or moves in chunks. A fourth entry below is not lag but flicker, in the same place and from the same
-kind of wheel traffic. Measure before changing anything, with the two scripts in `scripts/lag/`:
-
-```bash
-node scripts/lag/draw_cost.mjs "$PWD" 200 60          # CPU: the dashboard's step, a draw, a scroll step
-python3 scripts/lag/scroll_burst.py "$(command -v node)" dist/cli.js follow 200 60 600 0.002 <session-id>
-CHUNK=1024 NAP=0.005 python3 scripts/lag/scroll_burst.py …   # the same, behind a terminal that drains slowly
-```
-
-Run `scroll_burst.py` with the installed `dist/cli.js` and a candidate's, on the same pinned session, and compare
-frames, bytes and settle time. Pick a session whose open pane is long enough to scroll. A short pane makes
-every frame equal to the last, and equal frames are not written.
-
-| When | Symptom | Cause | Fix |
-|---|---|---|---|
-| 2026-11-12 | output ran on for seconds after a burst of keys, getting worse the longer they came (iTerm2, 190×40) | a frame the terminal could not take whole was retried with a back-off whenever any of it was still held, so a terminal that drains steadily but slower than one frame per try fell further behind | `descriptorScreen` backs off only when a try wrote nothing, and keeps one frame waiting, the newest |
-| 2026-12-10 | the text near the edge moved at once and the rest followed in chunks | each draw re-wraps the open report, and `wrap` was quadratic in a line's length: a draw took longer than the gap between wheel reports, so reports piled up and each read carried several | `wrap` and `pieces` carry the line's width; `width` skips the regex below U+0300. `draw_cost.mjs` shows it: a scroll step went from 15.5 ms to 2.8 ms |
-| 2026-12-12 | the pane kept scrolling after the wheel stopped, from the dashboard into a session | every wheel report drew a whole frame (about 17 KB at 200×60). A trackpad reports every 2 to 8 ms, so 600 reports wrote 166 frames, 2.7 MB, in 1.3 s. iTerm2 reads that as fast as it comes and paints it later, so the "newest frame wins" rule never engaged and every stale frame was painted. `draw_cost.mjs` read about 2.5 ms a step, and `scroll_burst.py` with a fast reader settled in 35 ms, so neither the CPU nor the pty was behind | key and wheel frames are held to one per `KEY_DRAW_MS` (16 ms), with every key still applied at once and the newest state drawn when the wait ends; a frame equal to the last is not written. The same burst wrote 14 frames, 220 KB |
-| 2026-12-21 | rows below flickered blank at random places on each wheel turn (iTerm2 3.7.7 inside tmux 3.6a) | each row was written as `ESC[2K` and then its text, inside a synchronized update (DEC 2026). tmux's default `terminal-features` has no `sync`, so it dropped the mode and iTerm2 could paint between a row's erase and its text, which shows the row blank. This is the 2026-12-02 bug again where the wrapper does not reach it. Not lag: `draw_cost.mjs` and `scroll_burst.py` read normal | `paintScreen` erases nothing: every row is written to the full width of the screen over the last frame (`screenRows` drops trailing blanks, so it pads them), and the closing `ESC[J` is gone with the erase. No blank state exists, honoured or not. Held by the frames-with-sync-ignored tests in `test/tty.test.ts` |
-
-How to tell them apart: if `draw_cost.mjs` shows a scroll step near or over the gap between wheel reports
-(2 to 8 ms), the cost is CPU, as on 2026-12-10. If the CPU is cheap but `scroll_burst.py` writes about a frame
-per report, the terminal is being flooded, as on 2026-12-12. If the throttled reader settles slowly while the
-fast one does not, look at `descriptorScreen`'s retry, as on 2026-11-12. The 2026-11-12 and 2026-12-12 fixes
-are held by tests in `test/tty.test.ts` and by mutants in `test/mutants.ts` (search `FLUSH_MS` and `scroll
-lag`). The 2026-12-10 fix is not: the wrap tests hold what `wrap` returns, not how long it takes, and a timing
-test would be flaky on a loaded machine, so `draw_cost.mjs` is its only check.
-
-Two changelogs. `CHANGELOG.pre-release.md` is the development record from before the first publish,
-review provenance and all, closed at 0.1.0; it stays in the repository and does not ship. `CHANGELOG.md`
-records changes from the first publish on.
+[DEVELOP.md](DEVELOP.md), in the repository, has the build, the tests, how the plugin is made, and what the numbers in
+code comments refer to. `CHANGELOG.md` records changes from the first publish on.

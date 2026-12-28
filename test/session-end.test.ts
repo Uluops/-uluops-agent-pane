@@ -556,3 +556,14 @@ test('ship run #83: a reply stopped with esc is known until the next prompt, rep
     assert.equal(interrupted(...begun, stopped(1500, text('[Request interrupted by user]')), next), false, next.type);
   }
 });
+
+test('ship run #84: a transcript that starts over forgets that a person stopped the reply before', () => {
+  const s = session();
+  s.main(said(1000, 'go'), reply(2000, 'm1'), said(3000, [{ type: 'text', text: '[Request interrupted by user]' }]));
+  const p = new Pipeline(s.binding);
+  settled(p);
+  assert.equal(p.turn.interrupted, true, 'control: it was stopped');
+  writeFileSync(s.binding.transcript, '');
+  settled(p);
+  assert.equal(p.turn.interrupted, false);
+});

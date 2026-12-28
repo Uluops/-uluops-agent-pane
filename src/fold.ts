@@ -2,9 +2,10 @@
 // here. Times are running maxima, or kept in time order, so `derive` can compare them and which
 // source arrived first decides nothing. Pure from outside: what it's given is never changed.
 //
-// `fold` is `foldAll` of one event. A run is folded in batches because the only cost that grows with
-// the whole session is `seen`, and a batch copies it once: the prototype copied and scanned it per
-// event, which is what made its fold super-linear (MS-6).
+// `fold` is `foldAll` of one event. A run is folded in batches because what grows with the session is
+// `seen` and each agent's lists, and a batch copies each once (`Draft`). Copied per event, `seen` made the
+// prototype's fold super-linear (MS-6), and the lists made this one so: an agent of 32,000 calls took 21 s,
+// and `follow` could not be quit meanwhile (ship run #84).
 import { isDoc, type Doc } from './gate.js';
 import { count, FILE_TOOLS, HANDBACK, NAMES_A_MODEL, type PaneEvent } from './normalize.js';
 import { SEVERITIES, type Severity } from './severity.js';
@@ -370,10 +371,10 @@ function spendSpan(data: Doc, t: number): readonly [number, number] {
  * marks its call busy from its start to its end, clamped to the start (D149); the hand-back writes
  * nothing; spend is one write per 1-second key its generation meets, in whole tokens (D280), and none when it
  * is not positive (see `spread`). Read before
- * the fold changes the agent: the end needs the start `toolFacts` deletes. It throws where the event is
+ * the fold changes the draft: the end needs the start `toolFacts` deletes. It throws where the event is
  * malformed, inside `foldAll`'s `try`, so a failed event moves no fact and no trace.
  */
-function traceWrites({ tools }: AgentFacts, { type, data, t_ms: t }: PaneEvent): readonly TraceWrite[] {
+function traceWrites({ open }: Draft, { type, data, t_ms: t }: PaneEvent): readonly TraceWrite[] {
   if (type === 'token_delta') {
     // The meter's `total_effective` basis (`project`): fresh input, cache writes and output. Thinking is inside output.
     const spend = count(data['input']) - count(data['cached_input']) + count(data['cache_creation']) + count(data['output']);
@@ -390,7 +391,7 @@ function traceWrites({ tools }: AgentFacts, { type, data, t_ms: t }: PaneEvent):
     return tool === HANDBACK ? [] : [{ from: t, to: t, change: STARTED[classOf(tool)] }];
   }
   // An end with no start writes nothing: `lostBlocks` counts the start lost to the gate.
-  const start = tools.open.get(text(data, 'call_id'));
+  const start = open.get(text(data, 'call_id'));
   if (start === undefined || start.tool === HANDBACK) return [];
   return [{ from: start.t, to: Math.max(start.t, t), change: busied }];
 }
@@ -478,37 +479,88 @@ function tokenFacts(agent: AgentFacts, data: Doc, t: number): AgentFacts {
   return { ...agent, tokens: { ...added, accuracy: oneOf(data, 'accuracy', ACCURACIES) }, model: newer ? { t, id: named } : model };
 }
 
-function fileFacts(agent: AgentFacts, data: Doc): AgentFacts {
-  const path = text(data, 'path');
-  const op = text(data, 'op'); // Which ops the contract allows is `traceWrites`' check, on the same event, first.
-  const old = agent.files.find((file) => file.path === path);
-  const rows = agent.files.filter((file) => file.path !== path);
-  const tool = (agent.latest ?? '').split(' ')[0] || op;
+/**
+ * One agent's lists while a batch folds: private to that `foldAll` call and changed in place, then put into
+ * the facts once by `sealed`. The agent's own lists stay as they were until then, so only the draft is read
+ * for them meanwhile. A reader below takes every value it needs before it changes anything, so an event that
+ * throws leaves the draft as it was.
+ */
+interface Draft {
+  readonly open: Map<string, { readonly tool: string; readonly t: number }>;
+  readonly blocks: Map<string, BlockFact>;
+  /** Each path's ops, the path touched last at the end. */
+  readonly files: Map<string, string[]>;
+  /** The times this batch adds, in the order they came: `sealed` sorts them in. */
+  readonly ticks: number[];
+  readonly answers: number[];
+  readonly stops: number[];
+  writes: TraceWrite[];
+}
+
+function draftOf({ tools, blocks, files }: AgentFacts): Draft {
   return {
-    ...agent,
-    files: [{ path, ops: [...(old?.ops ?? []), op] }, ...rows],
-    latest: `${tool} ${path}`,
+    open: new Map(tools.open),
+    blocks: new Map(blocks),
+    files: new Map([...files].reverse().map(({ path, ops }) => [path, [...ops]])),
+    ticks: [],
+    answers: [],
+    stops: [],
+    writes: [],
   };
 }
 
-function toolFacts(agent: AgentFacts, data: Doc, t: number): AgentFacts {
+/** `held` with `added`, in time order whichever came first, so replays give the same facts and not just the same set. */
+function inTime(held: readonly number[], added: readonly number[]): readonly number[] {
+  return added.length === 0 ? held : [...held, ...added].sort((a, b) => a - b);
+}
+
+/** The agent with its draft's lists in it. The draft is not used again. */
+function sealed(agent: AgentFacts, draft: Draft): AgentFacts {
+  const { life, tools, trace } = agent;
+  return {
+    ...agent,
+    files: [...draft.files].reverse().map(([path, ops]) => ({ path, ops })),
+    tools: { ...tools, open: draft.open },
+    blocks: draft.blocks,
+    life: {
+      ...life,
+      ticks: inTime(life.ticks, draft.ticks),
+      answers: inTime(life.answers, draft.answers),
+      stops: draft.stops.length === 0 ? life.stops : [...new Set(inTime(life.stops, draft.stops))],
+    },
+    trace: draft.writes.length === 0 ? trace : written(trace, draft.writes),
+  };
+}
+
+function fileFacts(agent: AgentFacts, data: Doc, { files }: Draft): AgentFacts {
+  const path = text(data, 'path');
+  const op = text(data, 'op'); // Which ops the contract allows is `traceWrites`' check, on the same event, first.
+  const ops = files.get(path) ?? [];
+  ops.push(op);
+  files.delete(path); // Set again, it goes last: the path touched last.
+  files.set(path, ops);
+  const tool = (agent.latest ?? '').split(' ')[0] || op;
+  return { ...agent, latest: `${tool} ${path}` };
+}
+
+function toolFacts(agent: AgentFacts, data: Doc, t: number, { open }: Draft): AgentFacts {
   const { tools } = agent;
   const call = text(data, 'call_id');
-  const open = new Map(tools.open);
   if (data['phase'] !== 'start') {
     open.delete(call);
-    return { ...agent, tools: { ...tools, open } };
+    return agent;
   }
   const tool = text(data, 'tool');
   const bash = isBash(tool);
   const mcp = isMcp(tool);
   const other = !bash && !mcp && !QUIET.has(tool);
+  open.set(call, { tool, t });
   return {
     ...agent,
     // The hand-back is the agent stopping, not something it did, so the latest action stays put (D133).
     latest: tool === HANDBACK ? agent.latest : tool,
     tools: {
-      open: open.set(call, { tool, t }),
+      open: tools.open,
       count: tools.count + 1,
       bash: tools.bash + (bash ? 1 : 0),
       mcp: tools.mcp + (mcp ? 1 : 0),
@@ -538,7 +590,7 @@ function reportFacts(agent: AgentFacts, data: Doc): AgentFacts {
   };
 }
 
-function applied(agent: AgentFacts, event: PaneEvent): AgentFacts {
+function applied(agent: AgentFacts, event: PaneEvent, draft: Draft): AgentFacts {
   const { data, t_ms: t } = event;
   switch (event.type) {
     case 'agent_spawned':
@@ -546,14 +598,12 @@ function applied(agent: AgentFacts, event: PaneEvent): AgentFacts {
     case 'token_delta':
       return tokenFacts(agent, data, t);
     case 'file_touched':
-      return fileFacts(agent, data);
+      return fileFacts(agent, data, draft);
     case 'tool_call':
-      return toolFacts(agent, data, t);
+      return toolFacts(agent, data, t, draft);
     case 'blocked':
-      return {
-        ...agent,
-        blocks: new Map(agent.blocks).set(text(data, 'block_id'), { subject: data['subject'], t }),
-      };
+      draft.blocks.set(text(data, 'block_id'), { subject: data['subject'], t });
+      return agent;
     case 'agent_error':
       // The latest kind rides into the full header's lead slot on `error` (D107).
       return { ...agent, error_kind: text(data, 'kind') };
@@ -568,7 +618,7 @@ function high(held: number | null, t: number): number {
   return held === null ? t : Math.max(held, t);
 }
 
-/** In time order, whichever arrived first, so replays give the same facts and not just the same set. */
+/** `times` with `t` in its place in time order. */
 export function inOrder(times: readonly number[], t: number): readonly number[] {
   let at = times.length;
   while (at > 0 && (times[at - 1] as number) > t) at -= 1;
@@ -599,7 +649,7 @@ export function wakeOf(life: Life, ends: readonly number[]): number | null {
   return null;
 }
 
-function lived(life: Life, event: PaneEvent): Life {
+function lived(life: Life, event: PaneEvent, draft: Draft): Life {
   const { type, data, t_ms: t } = event;
   // A block isn't activity: its stamp is taken by an async hook, and can land after the agent's last
   // line. A real wake needs no help, because a call's own line comes before its prompt (D123).
@@ -620,7 +670,11 @@ function lived(life: Life, event: PaneEvent): Life {
   const user = type === 'agent_spawned' || (type === 'tool_call' && !callStart);
   const answeredAt = type === 'token_delta' ? spendSpan(data, t)[1] : callStart || type === 'file_touched' || type === 'agent_error' ? t : null;
   const line = type === 'agent_spawned' || type === 'token_delta' || type === 'tool_call' || type === 'file_touched';
+  if (moved) draft.ticks.push(t);
+  if (answered) draft.answers.push(t);
+  if (direct) draft.stops.push(t);
   return {
+    ...life,
     born_t: life.born_t === null ? t : Math.min(life.born_t, t),
     last_t: high(life.last_t, t),
     act_t: acts ? high(life.act_t, t) : life.act_t,
@@ -628,12 +682,8 @@ function lived(life: Life, event: PaneEvent): Life {
     start_t: type === 'agent_spawned' ? high(life.start_t, t) : life.start_t,
     done_t: direct ? high(life.done_t, t) : life.done_t,
     interrupt_t: direct && data['interrupted'] === true ? high(life.interrupt_t, t) : life.interrupt_t,
-    end_t: life.end_t,
     flag_t: flag ? high(life.flag_t, t) : life.flag_t,
     error_t: type === 'agent_error' ? high(life.error_t, t) : life.error_t,
-    ticks: moved ? inOrder(life.ticks, t) : life.ticks,
-    answers: answered ? inOrder(life.answers, t) : life.answers,
-    stops: direct ? inSet(life.stops, t) : life.stops,
     user_t: user ? high(life.user_t, t) : life.user_t,
     assistant_t: answeredAt === null ? life.assistant_t : high(life.assistant_t, answeredAt),
     line_t: line ? (life.line_t === null ? t : Math.min(life.line_t, t)) : life.line_t,
@@ -668,7 +718,7 @@ export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
   const seen = new Set(facts.seen);
   const instances = new Map(facts.instances);
   const skipped = new Map(facts.skipped);
-  const writes = new Map<string, TraceWrite[]>();
+  const drafts = new Map<string, Draft>();
   let { ends } = facts;
   for (const event of events) {
     if (seen.has(event.event_id)) continue;
@@ -682,28 +732,26 @@ export function foldAll(facts: Facts, events: readonly PaneEvent[]): Facts {
       continue;
     }
     const agent = instances.get(id) ?? newAgent(id);
+    const draft = drafts.get(id) ?? draftOf(agent);
+    drafts.set(id, draft);
     try {
-      const made = traceWrites(agent, event);
-      instances.set(id, { ...applied(agent, event), life: lived(agent.life, event) });
+      const made = traceWrites(draft, event);
+      const next = applied(agent, event, draft);
+      instances.set(id, { ...next, life: lived(agent.life, event, draft) });
       // Pushed only once the event folded, so a throw anywhere above leaves the trace as it was.
-      if (made.length > 0) {
-        const list = writes.get(id) ?? [];
-        for (const write of made) list.push(write);
-        if (list.length >= HELD_WRITES) {
-          const folded = instances.get(id) as AgentFacts;
-          instances.set(id, { ...folded, trace: written(folded.trace, list) });
-          writes.delete(id);
-        } else {
-          writes.set(id, list);
-        }
+      for (const write of made) draft.writes.push(write);
+      if (draft.writes.length >= HELD_WRITES) {
+        const folded = instances.get(id) as AgentFacts;
+        instances.set(id, { ...folded, trace: written(folded.trace, draft.writes) });
+        draft.writes = [];
       }
     } catch {
       skipped.set(id, (skipped.get(id) ?? 0) + 1); // Never fatal, so one bad event can't stop a restart.
     }
   }
-  for (const [id, list] of writes) {
-    const agent = instances.get(id) as AgentFacts;
-    instances.set(id, { ...agent, trace: written(agent.trace, list) });
+  for (const [id, draft] of drafts) {
+    const agent = instances.get(id);
+    if (agent !== undefined) instances.set(id, sealed(agent, draft)); // None: its every event failed.
   }
   return { seen, instances, ends, skipped };
 }

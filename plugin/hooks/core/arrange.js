@@ -88,12 +88,13 @@ export function spawnOrder(instances) {
     const born = (id) => instances.get(id)?.life.born_t ?? 0;
     return [...instances.keys()].sort((a, b) => born(a) - born(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
-/** `#2`, `#3` for agents sharing a name, in spawn order, so two rows can be told apart (a look proves a name, not a definition). */
-export function ordinals(instances) {
+/** `#2`, `#3` for agents shown under one title, in spawn order, so two rows can be told apart (a look proves a name, not
+ *  a definition). By the title drawn, not the harness's name: one theme can title two agents alike (ship run #84). */
+export function ordinals(instances, titleOf) {
     const seen = new Map();
     const out = new Map();
     for (const id of spawnOrder(instances)) {
-        const name = instances.get(id)?.identity['name'];
+        const name = titleOf(id);
         const count = (seen.get(name) ?? 0) + 1;
         seen.set(name, count);
         out.set(id, count > 1 ? count : null);

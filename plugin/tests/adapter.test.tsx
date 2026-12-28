@@ -25,6 +25,7 @@ function engine(on: On, agentId: string, hold?: () => Promise<void>, result: Rec
     if (hold !== undefined && e.key === 'agent') await hold()
     if (refuse(e.key, (e.value as { value: unknown }).value)) return { deny: 'state refused' }
     written.set(`${e.key}:${e.id ?? ''}`, (e.value as { value: unknown }).value)
+    if (e.key === 'tick') written.set('redraws', redraws(written) + 1)
     return next(e)
   })
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId }))
@@ -55,6 +56,8 @@ function engine(on: On, agentId: string, hold?: () => Promise<void>, result: Rec
 /** What ran beneath the plugin, in order (the tool's own run). */
 const ran: string[] = []
 
+/** How many times the pane was asked to draw again for the time alone. */
+const redraws = (w: Written) => (w.get('redraws') as number | undefined) ?? 0
 const log = (w: Written, id: string) => w.get(`agent:${id}`) as AgentLog | undefined
 const roster = (w: Written) => w.get('roster:') as Roster | undefined
 
@@ -289,13 +292,50 @@ test('ship run #83: the pane draws again as time passes while an agent runs, and
   expect(first).toContain('WORKING')
   expect(later).not.toContain('WORKING')
   expect(ticked()).toBe(T0 + 30_000 + 20 * 60_000)
-  // A second session.start (a reload runs one) leaves one timer, not two.
-  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId: 'T1', agentId: 'a1', reason: 'answer', usage: USAGE })
   const at = ticked()
   await clock.advance(60_000)
   expect(ticked()).toBe(at)
   await ui.unmount()
+})
+
+const command = { command: 'agent-pane', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } } as const
+
+test('ship run #84: one timer runs, however often a session starts or the pane is opened', { timeoutMs: 60_000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const w = engine(on, 'a1')
+  await spawn($)
+  // No session.start reached the plugin (it was loaded mid-session): opening the pane starts the timer.
+  await clock.advance(60_000)
+  expect(redraws(w)).toBe(0)
+  await $.command.run(command)
+  await clock.advance(60_000)
+  expect(redraws(w)).toBe(6)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await $.command.run(command)
+  await clock.advance(60_000)
+  expect(redraws(w)).toBe(12)
+})
+
+test('ship run #84: an agent whose end filled its last page is not drawn for again', { timeoutMs: 60_000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1')
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawn($)
+  for (let i = 0; i < 98; i += 1) await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1', tool_use_id: `c${i}` } as unknown as Parameters<Engine['tool']['call']>[0])
+  await $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId: 'T1', agentId: 'a1', reason: 'answer', usage: USAGE })
+  expect([log(w, 'a1')?.events.length, log(w, 'a1')?.pages]).toEqual([0, 1]) // The case: nothing held outside a page.
+  const before = redraws(w)
+  await clock.advance(60_000)
+  expect(redraws(w)).toBe(before)
+})
+
+test('ship run #84: /agent-pane says so when the pane cannot be opened', async ($, on) => {
+  on('ui.open', () => ({ deny: 'no panes here' }))
+  engine(on, 'a1')
+  expect((await $.command.run(command)).text).toContain('could not be opened')
 })
 
 test('ship run #83: an agent with a page missing is said to be unread, never drawn short', { timeoutMs: 60_000 }, async ($, on) => {

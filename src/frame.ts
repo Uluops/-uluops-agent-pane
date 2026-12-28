@@ -1,7 +1,7 @@
 // One frame: every stage, from facts to screen rows (pipeline §1). Pure, so the shell's only work is
 // reading, timing and writing. A pane that fails to draw shows its title and `pane failed`, alone; it
 // is past `fold`, so it isn't counted as skipped (spec §5.3).
-import { applyLayout, type Layout, type PaneTree, type RecorderNode } from './apply_layout.js';
+import { applyLayout, titleOf, type Layout, type PaneTree, type RecorderNode } from './apply_layout.js';
 import { arrange, listOrder, ordinals, spawnOrder, type Plan } from './arrange.js';
 import { composeCanvas, inner, textOf, type Canvas, type PaintedPane, type Viewport } from './compose.js';
 import { agentCounts, atEnd, derive, standingEnd, stoppedAt, type Signals } from './derive.js';
@@ -129,7 +129,6 @@ export function frame(
   const of = (id: string) => seen.get(id) as Seen;
   const panes = spawnOrder(facts.instances).map((id) => ({ id, signal: of(id).signals.signal, finished_at: stoppedAt(of(id).agent.life) }));
   const plan = arrange(panes, { cols: viewport.cols, rows: viewport.rows - 1 }, ui, looks.layout.tiers);
-  const numbers = ordinals(facts.instances);
   const rowTier = (looks.layout.tiers[0] as { id: string }).id;
   // One binding per agent per frame (run #51): the strip's columns, the trees and the painter all read it.
   const bindings = new Map<string, ReturnType<typeof binding>>();
@@ -140,6 +139,14 @@ export function frame(
     bindings.set(id, made);
     return made;
   };
+  const numbers = ordinals(facts.instances, (id) => {
+    const { name } = of(id).agent.identity;
+    try {
+      return titleOf(boundOf(id).theme, name);
+    } catch {
+      return String(name); // Its pane says `pane failed`, with this name.
+    }
+  });
   const treeOf = (id: string, tier: string) => {
     const { view } = of(id);
     const { theme, ...bound } = boundOf(id);
@@ -289,7 +296,9 @@ export function frame(
     viewport.cols,
   );
   const drawn = plan.placements.map((p) => p.id);
-  const cursor = ui.cursor !== undefined && ui.cursor !== null && drawn.includes(ui.cursor) ? ui.cursor : (drawn[0] ?? null);
+  // Until a key moves it, on a pane that asks: that is what a person entering a session came for (ship run #84).
+  const asking = drawn.find((id) => of(id).signals.signal === 'blocked');
+  const cursor = ui.cursor !== undefined && ui.cursor !== null && drawn.includes(ui.cursor) ? ui.cursor : (asking ?? drawn[0] ?? null);
   const canvas = composeCanvas(placed, line, viewport, cursor);
   return {
     plan,

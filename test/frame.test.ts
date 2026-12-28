@@ -293,3 +293,27 @@ test('run #61: a report of any shape under the 1 MiB cap draws, with its last li
     }
   }
 });
+
+/** Three agents, spawned in the order given. */
+const trio = (names: readonly string[], more: readonly PaneEvent[] = []): Facts =>
+  foldAll(NO_FACTS, [
+    ...names.map((name, k): PaneEvent => ({ spec: 'agent-pane-event/0.3', event_id: `n${k}`, t_ms: end - 5000 + k, session_id: 's', agent_instance_id: `id${k}`, type: 'agent_spawned', data: { agent: { name } } })),
+    ...more,
+  ]);
+
+test('ship run #84: until a key moves it, the cursor is on a pane that asks', () => {
+  const asks: PaneEvent = { spec: 'agent-pane-event/0.3', event_id: 'ask', t_ms: end - 1000, session_id: 's', agent_instance_id: 'id2', type: 'blocked', data: { block_id: 'b' } };
+  const at = (f: Facts, ui = {}) => frame(f, HEALTH, end, { cols: 160, rows: 40 }, ui, STATUS, LOOKS).cursor;
+  assert.equal(at(trio(['a', 'b', 'c'])), 'id0', 'with none asking, the first drawn');
+  assert.equal(at(trio(['a', 'b', 'c'], [asks])), 'id2');
+  assert.equal(at(trio(['a', 'b', 'c'], [asks]), { cursor: 'id1' }), 'id1', 'a cursor a person placed stays');
+});
+
+test('ship run #84: agents one theme titles alike are numbered, though their names differ', () => {
+  const hume = { theme_id: 'hume', agent: { profile: 'hume' }, display: { title: 'Hume' } } as unknown as Theme;
+  const looks: Looks = { ...LOOKS, themes: [{ source: 'shipped', theme: hume }] as unknown as Looks['themes'] };
+  const text = draw({ cols: 160, rows: 40 }, {}, trio(['hume-analyst', 'scout', 'hume-explorer']), looks).rows.join('\n');
+  assert.match(text, /Hume #2/);
+  assert.equal(text.match(/Hume/g)?.length, 2);
+  assert.doesNotMatch(draw({ cols: 160, rows: 40 }, {}, trio(['hume-analyst', 'scout', 'hume-explorer'])).rows.join('\n'), /#2/, 'control: untitled, their names tell them apart');
+});

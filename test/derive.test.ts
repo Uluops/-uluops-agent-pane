@@ -534,3 +534,10 @@ test('each prompt accounts for one answer, oldest first, and none recorded long 
   assert.deepEqual(unrecordedAnswers([10, 20_000], [19_000]), [10], 'the early answer has nothing near it');
   assert.deepEqual(unrecordedAnswers([], [5]), []);
 });
+
+test('a time ahead of the clock has waited no time, never less than none', () => {
+  const s = derive(agentOf([start(0), call(90_000), block(90_000)]), 1000);
+  assert.deepEqual([s.block_s, s.tool_s], [0, 0]);
+  const later = derive(agentOf([start(0), call(90_000), block(90_000)]), 95_500);
+  assert.deepEqual([later.block_s, later.tool_s], [5, 5], 'control');
+});

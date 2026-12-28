@@ -510,7 +510,7 @@ test('DA-4: header narrowing: keys, window, clock, then the strip shortens to +n
   for (const w of widths) assert.ok(cells(at(w)) <= w, `${w}: ${at(w)}`);
 });
 
-test('DA-4: hook notices with the view line\'s kinds: a fault carries ⚠ and goes last; information goes after the title and the time (DB-34, PC-5)', () => {
+test('DA-4: hook notices with the view line\'s kinds: a fault carries ⚠ and goes last; information goes before the title (DB-34, ship run #84)', () => {
   const fault = frame(view([row()], { notices: [{ kind: 'drift', text: 'hooks refused' }, { kind: 'hooks', text: 'no hooks' }] }));
   assert.match(fault.lines[0] as string, /· ⚠ hooks refused/);
   const info = frame(view([row()], { notices: [{ kind: 'hooks', text: 'no hooks' }] }));
@@ -519,10 +519,9 @@ test('DA-4: hook notices with the view line\'s kinds: a fault carries ⚠ and go
   const narrow = (n: ListView['notices'], cols: number) => frame(view(sheet(), { notices: n }), cols).lines[0] as string;
   const hooks = [{ kind: 'hooks', text: 'no hooks' }];
   assert.match(narrow([{ kind: 'drift', text: 'hooks refused' }], 30), /hooks refused/);
-  assert.match(narrow(hooks, 52), /⚠ 1 asking · 40s · no hooks/);
-  assert.doesNotMatch(narrow(hooks, 52), /AGENT PANE/);
+  assert.match(narrow(hooks, 70), /AGENT PANE .*⚠ 1 asking · 40s .*your turn · no hooks/);
   assert.match(narrow(hooks, 44), /⚠ 1 asking · 40s/);
-  assert.doesNotMatch(narrow(hooks, 44), /no hooks/);
+  assert.doesNotMatch(narrow(hooks, 44), /no hooks|·\s*…|·\s{2}/, 'gone whole, its separator too');
 });
 
 test('PC-5: every hook notice shows whole in the header at 80 columns, the time giving way before it does', () => {
@@ -535,6 +534,22 @@ test('PC-5: every hook notice shows whole in the header at 80 columns, the time 
     'hooks not installed: run claude once, then press h again',
   ]) assert.ok(at(text).includes(text), at(text));
   assert.ok(at('hooks: off · h installs them').includes('AGENT PANE'), 'a short one keeps the title');
+});
+
+test('ship run #84: at 80 columns a long notice takes neither the title nor the counts', () => {
+  const long = 'hooks not installed: run claude once, then press h again';
+  const at = (kind: string, rows: readonly ListRow[], cols = 80) => frame(view(rows, { notices: [{ kind, text: long }] }), cols);
+  const busy = at('hooks', sheet());
+  const line = busy.lines[0] as string;
+  for (const part of ['AGENT PANE', '⚠ 1 asking', 'your turn', 'hooks not', '…']) assert.ok(line.includes(part), `${part}: ${line}`);
+  assert.ok(cells(line) <= 80);
+  assert.ok(!busy.said.includes(long), 'one that is cut was not said, so `h` does not act on it');
+  const quiet = at('hooks', []);
+  assert.ok((quiet.lines[0] as string).includes('AGENT PANE') && (quiet.lines[0] as string).includes(long), quiet.lines[0]);
+  assert.ok(quiet.said.includes(long), 'control: whole, it was said');
+  const fault = at('drift', sheet()).lines[0] as string;
+  assert.ok(fault.includes(long), 'a fault is never cut for the title');
+  assert.doesNotMatch(at('hooks', sheet(), 66).lines[0] as string, /your turn · /, 'with no room for a few words of it, it goes');
 });
 
 test('DA-4: n unknown counts counting, failed and hook-fault rows, and stays with the window (DB-61, DB-69)', () => {

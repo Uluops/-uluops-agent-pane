@@ -144,7 +144,7 @@ export declare const NO_FACTS: Facts;
  *  join in `fold`, so both front ends join alike. A `Map` lookup, so a name like `__proto__` joins nothing. A name
  *  is a claim, not a proof (§8.4.1). */
 export declare function withProfile(identity: Doc): Doc;
-/** In time order, whichever arrived first, so replays give the same facts and not just the same set. */
+/** `times` with `t` in its place in time order. */
 export declare function inOrder(times: readonly number[], t: number): readonly number[];
 /**
  * The last wake (recorder spec D213): the first sign of life after a stop that stood `DORMANT_MS` or more,

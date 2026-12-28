@@ -42,5 +42,6 @@ export declare function arrange(panes: readonly PaneRef[], viewport: Viewport, u
 export declare function listOrder(panes: readonly PaneRef[]): string[];
 /** Ids by when each agent first appeared, by source time, so no arrival order shows in the grid. */
 export declare function spawnOrder(instances: ReadonlyMap<string, AgentFacts>): string[];
-/** `#2`, `#3` for agents sharing a name, in spawn order, so two rows can be told apart (a look proves a name, not a definition). */
-export declare function ordinals(instances: ReadonlyMap<string, AgentFacts>): ReadonlyMap<string, number | null>;
+/** `#2`, `#3` for agents shown under one title, in spawn order, so two rows can be told apart (a look proves a name, not
+ *  a definition). By the title drawn, not the harness's name: one theme can title two agents alike (ship run #84). */
+export declare function ordinals(instances: ReadonlyMap<string, AgentFacts>, titleOf: (id: string) => string): ReadonlyMap<string, number | null>;

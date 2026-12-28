@@ -370,28 +370,42 @@ async function frameAt($: EngineInterface, ui: PaneUi, cols: number, rows: numbe
  *  so this is slower than the terminal's second. */
 const TICK_MS = 10_000
 
-/** Whether an agent has not ended, by the last event held for it; a report comes after the end. */
-const unended = ({ events }: AgentLog): boolean => events.filter(e => e.type !== 'report_ready').at(-1)?.type !== 'agent_done'
+/** How long after its last write an agent whose transcript was too large to read is still drawn again. Nothing held says
+ *  whether it ended, so without a limit the pane would draw for it until the session closed (ship run #84). */
+const UNREAD_MS = 60 * 60_000
+
+/** The newest event but a report, which comes after the end. */
+const newest = (events: AgentLog['events']): string | undefined => events.filter(e => e.type !== 'report_ready').at(-1)?.type
+
+/** Whether an agent has events and the last is not its end. They are in its last page when that took all it held: read as
+ *  none, an agent that ended as its page filled was drawn for until the session closed (ship run #84). */
+async function unended($: EngineInterface, id: string): Promise<boolean> {
+  const log = await read($, memberOf(agentLog, { requestId: id }))
+  const last = newest(log.events) ?? (log.pages ? newest((await read($, memberOf(agentPage, { requestId: `${id}/${log.pages - 1}` }))).events) : undefined)
+  return last !== undefined && last !== 'agent_done'
+}
 
 /** Has the pane drawn again when an agent runs, by a write of `tick`, which its render reads. */
 async function redraw($: EngineInterface): Promise<void> {
   try {
     const [r, t] = await Promise.all([read($, roster), read($, transcripts)])
-    const logs = await Promise.all([...r.ids, ...Object.keys(t.agents)].map(id => read($, memberOf(agentLog, { requestId: id }))))
-    if (!logs.some(unended)) return
     const at = await $.clock.now()
+    const unread = Object.values(t.agents).some(c => c.over && at - c.mtimeMs < UNREAD_MS)
+    if (!unread && !(await Promise.all([...r.ids, ...Object.keys(t.agents)].map(id => unended($, id)))).includes(true)) return
     await update($, tick, (): Tick => ({ at }))
   } catch {
     return // Nothing is lost: the next one asks again.
   }
 }
 
-/** Starts the timer over, `held` stopped first, so one runs however often a session starts. None where the engine gives none. */
+/** Starts the timer over, `held` stopped first, so one runs however often a session starts. Where the engine gives none the
+ *  pane still draws at each event, and a fault is counted, so the view line says something was missed. */
 function keepTime($: EngineInterface, held: Timer | undefined): Timer | undefined {
   try {
     held?.cancel()
     return $.clock.every(TICK_MS, () => void redraw($))
   } catch {
+    void fault($)
     return undefined
   }
 }
@@ -453,7 +467,11 @@ export const register: Register = on => {
 
   on('command.run', { command: 'agent-pane' }, async $ => {
     // `isPlaced: false` is never final (§11.1, R3-0): the pane is drawn whenever a render comes.
-    await $.ui.open({ id: PANE, title: TITLE })
+    try {
+      await $.ui.open({ id: PANE, title: TITLE })
+    } catch {
+      return { text: 'The pane could not be opened. Try /agent-pane again, or run agent-pane in a shell.' }
+    }
     ticking = keepTime($, ticking)
     // Agents already running were not seen spawning (a session from before the load or a reload): their
     // transcripts are read now, when someone asks to see them, never at the session's start.

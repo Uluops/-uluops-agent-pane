@@ -130,3 +130,29 @@ test('R3-6: the plugin path check fails on a README without the lines, or one na
   const renamed = readme.replace('`/agent-pane` opens the pane', '`/agent-panes` opens the pane');
   assert.ok(pluginInstallFaults(renamed).some((f) => f.includes('/agent-panes')));
 });
+
+// npm keeps the first 65,536 characters of a README and drops the rest, with no word of it: at 93,960 this one lost its
+// Contracts and Develop sections (ship run #84). Hidden characters are refused because npm's page for the theme package
+// showed no README while its README held two.
+const NPM_README = 65_536;
+const PAGES = ['README.md', 'DEVELOP.md', 'docs/HOOKS.md', 'docs/THEMES.md'];
+const page = (name: string) => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
+const anchors = (markdown: string) => [...markdown.matchAll(/^#+ (.+)$/gm)].map((m) => (m[1] as string).toLowerCase().replace(/[^a-z0-9 _-]/g, '').replaceAll(' ', '-'));
+
+test('the README fits what npm keeps, and no page holds a hidden or replacement character', () => {
+  assert.ok(readme.length < NPM_README, `README.md is ${readme.length} characters; npm keeps ${NPM_README}`);
+  for (const name of PAGES) assert.doesNotMatch(page(name), /[\p{Cf}\ufffd]/u, name);
+});
+
+test('every link between the pages leads to a file and a heading that are there', () => {
+  let links = 0;
+  for (const name of PAGES) {
+    for (const [, file, anchor] of page(name).matchAll(/\]\((?!https?:)([^)#]*)(?:#([^)]+))?\)/g)) {
+      const to = file === '' ? name : new URL(file as string, `file:///${name}`).pathname.slice(1);
+      assert.ok(PAGES.includes(to), `${name} links to ${to}`);
+      if (anchor !== undefined) assert.ok(anchors(page(to)).includes(anchor), `${name}: ${to}#${anchor}`);
+      links += 1;
+    }
+  }
+  assert.ok(links > 20, `links found: ${links}`);
+});

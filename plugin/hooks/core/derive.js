@@ -246,12 +246,14 @@ export function derive(agent, now) {
         working: !stopped && !blocked && !stalled,
     };
     const active = PRECEDENCE.filter((signal) => holds[signal]);
+    // A stamp ahead of `now` (a clock set back, or two machines' clocks) has waited no time, not less than none.
+    const since = (t) => Math.max(0, Math.floor((now - t) / 1000));
     return {
         signal: active[0], // `working` or one of the states that excludes it always holds.
         active,
         age_s: quiet >= AGE_SHOWN_MS && !stopped ? Math.floor(quiet / 1000) : null,
-        tool_s: oldestTool !== null && !stopped ? Math.floor((now - oldestTool) / 1000) : null,
-        block_s: blocked ? Math.floor((now - openBlocks.reduce((least, t) => Math.min(least, t))) / 1000) : null,
+        tool_s: oldestTool !== null && !stopped ? since(oldestTool) : null,
+        block_s: blocked ? since(openBlocks.reduce((least, t) => Math.min(least, t))) : null,
     };
 }
 /** How many agents have stopped and how many have not, after the session's end (`atEnd`): the grid's view

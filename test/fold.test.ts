@@ -567,3 +567,55 @@ test('a flag a wake cleared before the restart is lost to it, and only that (D11
   const calm = ({ flag_t: _flag, ticks, ...life }: AgentFacts['life']) => ({ ...life, ticks: ticks.filter((t) => t !== T0 + 25) });
   assert.deepEqual(calm(b), calm(a));
 });
+
+// Ship run #84: each agent's files, open calls, prompts and times were copied whole at every event, so an agent of N calls
+// cost N squared (8,000: 2.2 s; 32,000: over 20 s), and `follow` answered no key meanwhile. One list grows per case, so
+// putting any one copy back fails its own case.
+const GROWS: Readonly<Record<string, (n: number) => PaneEvent>> = {
+  'open calls': (n) => call(n, 'Read', `c${n}`),
+  files: (n) => event('file_touched', n, { path: `src/${n}`, op: 'read' }),
+  'one file': (n) => event('file_touched', n, { path: 'src/a', op: 'read' }),
+  prompts: (n) => event('blocked', n, { block_id: `b${n}` }),
+  requests: (n) => tokens(n),
+  'requests, newest first': (n) => tokens(1_000_000 - n),
+  answers: (n) => end(n, `c${n}`, { answered: true }),
+  stops: (n) => event('agent_done', n),
+};
+/** The best of three in ms, or the first over 2 s: linear code takes some 20 ms, so that one is no busy machine. */
+const timed = (make: (n: number) => PaneEvent, size: number): number => {
+  const events = Array.from({ length: size }, (_, n) => make(n));
+  let best = Infinity;
+  for (let k = 0; k < 3; k += 1) {
+    const from = performance.now();
+    foldAll(NO_FACTS, events);
+    best = Math.min(best, performance.now() - from);
+    if (best > 2000) break;
+  }
+  return best;
+};
+for (const [what, make] of Object.entries(GROWS)) {
+  test(`a batch of N events costs about N, not N squared: ${what}`, () => {
+    let ratio = Infinity;
+    // Eight times the events. A busy machine slows one side and not the other, so it is measured again (as `normalize-carry` does).
+    for (let round = 0; round < 5 && ratio >= 24; round += 1) {
+      const large = timed(make, 24_000);
+      assert.ok(large < 2000, `24k events took ${large.toFixed(0)} ms`);
+      ratio = large / timed(make, 3000);
+    }
+    assert.ok(ratio < 24, `24k/3k = ${ratio.toFixed(1)}; linear is 8, quadratic 64`);
+  });
+}
+
+test('a batch changes nothing it was given, and an event that fails part way changes nothing at all', () => {
+  const first = [start(0), call(1, 'Read', 'x'), event('file_touched', 2, { path: 'a', op: 'read' }), event('blocked', 3, { block_id: 'b' }), tokens(4), event('agent_done', 5)];
+  const held = foldAll(NO_FACTS, first);
+  const copy = structuredClone(held);
+  const more = [end(6, 'x', { answered: true }), event('file_touched', 7, { path: 'a', op: 'edit' }), event('blocked', 8, { block_id: 'b' }), tokens(9), event('agent_done', 10)];
+  assert.notDeepEqual(foldAll(held, more), copy, 'control: the second batch changes every list');
+  assert.deepEqual(held, copy);
+  const broken = [event('tool_call', 6, { call_id: 'y', phase: 'start' }), event('file_touched', 6, { path: 'z' }), event('token_delta', 6, { accuracy: 'guess' })];
+  const after = foldAll(held, broken);
+  assert.deepEqual(after.instances, held.instances);
+  assert.equal(after.skipped.get('a'), 3);
+  assert.equal(foldAll(NO_FACTS, [event('file_touched', 6, { path: 'z' })]).instances.size, 0, 'an agent whose every event failed is none');
+});

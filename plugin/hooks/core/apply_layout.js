@@ -107,6 +107,10 @@ function iconOf(theme) {
     const icon = bitmapOf(theme, 'icon');
     return icon === null || icon.rows.length === 0 ? null : icon;
 }
+/** D121: a theme's title, else the harness's name for the agent, so unthemed panes differ. */
+export function titleOf(profile, name) {
+    return profile.display?.title || (typeof name !== 'string' || NAMELESS.includes(name) ? 'Agent' : name);
+}
 function header(entry, identity, status, profile, plain, ordinal, ctx) {
     const { signal } = status;
     const state = STATE[signal];
@@ -121,8 +125,7 @@ function header(entry, identity, status, profile, plain, ordinal, ctx) {
         region: 'header',
         mode: entry.mode ?? 'full',
         glyph: profile.sprite?.glyph ?? null,
-        // D121: a theme's title, else the harness's name for the agent, so unthemed panes differ.
-        title: display.title || (NAMELESS.includes(name) ? 'Agent' : name),
+        title: titleOf(profile, name),
         ordinal,
         lead: (signal === 'error' ? status.error_kind : null) || display.epigraph || null,
         name,

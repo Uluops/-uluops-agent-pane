@@ -1,4 +1,4 @@
-// Scroll lag, measured from inside (README, Develop, "When scrolling lags"): builds the dashboard over this machine's
+// Scroll lag, measured from inside (DEVELOP.md, "When scrolling lags"): builds the dashboard over this machine's
 // live sessions as `cli.ts` does, enters a row, opens a pane, and times the dashboard's step, the entered view's
 // draw, and a scroll step with its draw. CPU only: what reaches the terminal is `scroll_burst.py`'s.
 //

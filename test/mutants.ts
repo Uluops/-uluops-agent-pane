@@ -680,8 +680,9 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a call never opens`,
-    from: `open: open.set(call, { tool, t }),`,
-    to: `open,`,
+    from: `  open.set(call, { tool, t });
+`,
+    to: ``,
   },
   {
     file: FOLD,
@@ -714,27 +715,26 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `latest forgets the file`,
-    from: `    latest: \`\${tool} \${path}\`,
-`,
-    to: ``,
+    from: `  return { ...agent, latest: \`\${tool} \${path}\` };`,
+    to: `  return agent;`,
   },
   {
     file: FOLD,
     name: `a file keeps one op`,
-    from: `ops: [...(old?.ops ?? []), op]`,
-    to: `ops: [op]`,
+    from: `const ops = files.get(path) ?? [];`,
+    to: `const ops: string[] = [];`,
   },
   {
     file: FOLD,
     name: `files go oldest first`,
-    from: `files: [{ path, ops: [...(old?.ops ?? []), op] }, ...rows],`,
-    to: `files: [...rows, { path, ops: [...(old?.ops ?? []), op] }],`,
+    from: `files: [...draft.files].reverse().map(`,
+    to: `files: [...draft.files].map(`,
   },
   {
     file: FOLD,
     name: `a path repeats in the ledger`,
-    from: `const rows = agent.files.filter((file) => file.path !== path);`,
-    to: `const rows = agent.files;`,
+    from: `  files.set(path, ops);`,
+    to: `  files.set(\`\${path}\${files.size}\`, ops);`,
   },
   {
     file: FOLD,
@@ -769,8 +769,9 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `answer never recorded`,
-    from: `answers: answered ? inOrder(life.answers, t) : life.answers,`,
-    to: `answers: life.answers,`,
+    from: `  if (answered) draft.answers.push(t);
+`,
+    to: ``,
   },
   {
     file: FOLD,
@@ -787,14 +788,14 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `ticks keep arrival order`,
-    from: `ticks: moved ? inOrder(life.ticks, t) : life.ticks,`,
-    to: `ticks: moved ? [...life.ticks, t] : life.ticks,`,
+    from: `ticks: inTime(life.ticks, draft.ticks),`,
+    to: `ticks: [...life.ticks, ...draft.ticks],`,
   },
   {
     file: FOLD,
     name: `answers keep arrival order`,
-    from: `answers: answered ? inOrder(life.answers, t) : life.answers,`,
-    to: `answers: answered ? [...life.answers, t] : life.answers,`,
+    from: `answers: inTime(life.answers, draft.answers),`,
+    to: `answers: [...life.answers, ...draft.answers],`,
   },
   {
     file: FOLD,
@@ -817,8 +818,8 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `event times are kept`,
-    from: `instances.set(id, { ...applied(agent, event), life: lived(agent.life, event) });`,
-    to: `instances.set(id, { ...applied(agent, event), life: lived(agent.life, event), last_by_type: t } as AgentFacts);`,
+    from: `instances.set(id, { ...next, life: lived(agent.life, event, draft) });`,
+    to: `instances.set(id, { ...next, life: lived(agent.life, event, draft), last_by_type: t } as AgentFacts);`,
   },
   {
     file: FOLD,
@@ -915,14 +916,16 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `a block is not kept`,
-    from: `blocks: new Map(agent.blocks).set(text(data, 'block_id'), { subject: data['subject'], t }),`,
-    to: `blocks: agent.blocks,`,
+    from: `      draft.blocks.set(text(data, 'block_id'), { subject: data['subject'], t });
+`,
+    to: ``,
   },
   {
     file: FOLD,
     name: `a second block replaces the first`,
-    from: `new Map(agent.blocks).set(`,
-    to: `new Map().set(`,
+    from: `      draft.blocks.set(text(`,
+    to: `      draft.blocks.clear();
+      draft.blocks.set(text(`,
   },
   {
     file: FOLD,
@@ -959,14 +962,15 @@ export function foldAll(`,
   {
     file: FOLD,
     name: `facts lose their life`,
-    from: `life: lived(agent.life, event) });`,
-    to: `life: agent.life });`,
+    from: `instances.set(id, { ...next, life: lived(agent.life, event, draft) });`,
+    to: `lived(agent.life, event, draft);
+      instances.set(id, { ...next, life: agent.life });`,
   },
   {
     file: FOLD,
     name: `facts lose their event`,
-    from: `{ ...applied(agent, event), life`,
-    to: `{ ...agent, life`,
+    from: `instances.set(id, { ...next, life: lived(agent.life, event, draft) });`,
+    to: `instances.set(id, { ...agent, life: lived(agent.life, event, draft) });`,
   },
   {
     file: FOLD,
@@ -1089,14 +1093,14 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `block age lost`,
-    from: `block_s: blocked ? Math.floor((now - openBlocks.reduce((least, t) => Math.min(least, t))) / 1000) : null,`,
+    from: `block_s: blocked ? since(openBlocks.reduce((least, t) => Math.min(least, t))) : null,`,
     to: `block_s: null,`,
   },
   {
     file: DERIVE,
     name: `block age from the newest`,
-    from: `Math.floor((now - openBlocks.reduce((least, t) => Math.min(least, t))) / 1000)`,
-    to: `Math.floor((now - openBlocks.reduce((least, t) => Math.max(least, t))) / 1000)`,
+    from: `block_s: blocked ? since(openBlocks.reduce((least, t) => Math.min(least, t))) : null,`,
+    to: `block_s: blocked ? since(openBlocks.reduce((least, t) => Math.max(least, t))) : null,`,
   },
   {
     file: DERIVE,
@@ -1169,9 +1173,9 @@ export function foldAll(`,
   {
     file: DERIVE,
     name: `a change tick returns to derive`,
-    from: `    block_s: blocked ? Math.floor`,
+    from: `    block_s: blocked ? since`,
     to: `    tick: 0,
-    block_s: blocked ? Math.floor`,
+    block_s: blocked ? since`,
   },
   {
     file: DERIVE,
@@ -2234,20 +2238,20 @@ function count(value: number): string {
   {
     file: LAYOUT,
     name: `title ignores the harness name`,
-    from: `title: display.title || (NAMELESS.includes(name) ? 'Agent' : name),`,
-    to: `title: display.title || 'Agent',`,
+    from: `return profile.display?.title || (typeof name !== 'string' || NAMELESS.includes(name) ? 'Agent' : name);`,
+    to: `return profile.display?.title || 'Agent';`,
   },
   {
     file: LAYOUT,
     name: `title prints a placeholder`,
-    from: `title: display.title || (NAMELESS.includes(name) ? 'Agent' : name),`,
-    to: `title: display.title || name,`,
+    from: `return profile.display?.title || (typeof name !== 'string' || NAMELESS.includes(name) ? 'Agent' : name);`,
+    to: `return profile.display?.title || String(name);`,
   },
   {
     file: LAYOUT,
     name: `title beats the theme`,
-    from: `title: display.title || (NAMELESS.includes(name) ? 'Agent' : name),`,
-    to: `title: NAMELESS.includes(name) ? (display.title || 'Agent') : name,`,
+    from: `return profile.display?.title || (typeof name !== 'string' || NAMELESS.includes(name) ? 'Agent' : name);`,
+    to: `return typeof name !== 'string' || NAMELESS.includes(name) ? profile.display?.title || 'Agent' : name;`,
   },
   {
     file: LAYOUT,
@@ -4229,7 +4233,7 @@ function count(value: number): string {
   {
     file: FRAME,
     name: `the cursor never falls back`,
-    from: `: (drawn[0] ?? null);`,
+    from: `: (asking ?? drawn[0] ?? null);`,
     to: `: null;`,
   },
   {
@@ -6702,8 +6706,8 @@ function count(value: number): string {
   {
     file: FOLD,
     name: `a flag stop is a stop for the wake`,
-    from: `stops: direct ? inSet(life.stops, t) : life.stops,`,
-    to: `stops: type === 'agent_done' ? inSet(life.stops, t) : life.stops,`,
+    from: `  if (direct) draft.stops.push(t);`,
+    to: `  if (type === 'agent_done') draft.stops.push(t);`,
   },
   {
     file: FOLD,
@@ -7928,9 +7932,19 @@ function count(value: number): string {
     else if (other !== undefined) break;`, to: `    break;` },
   { file: LINES, name: `P-f1: a message marked with its first stamp, not its last (h4)`, from: `    if (id !== undefined) last.set(id, lineTime(record.line));`, to: `    if (id !== undefined && !last.has(id)) last.set(id, lineTime(record.line));` },
   // Review run #34's follow-ups (security F1; the negative spend).
-  { file: FOLD, name: `P-f1: held writes kept to the batch's end (run #34 F1, the 256 MB heap test)`, from: `if (list.length >= HELD_WRITES) {`, to: `if (false) {` },
-  { file: FOLD, name: `P-f1: a run of held writes applied and then lost (run #34 F1)`, from: `          instances.set(id, { ...folded, trace: written(folded.trace, list) });
-`, to: `` },
+  {
+    file: FOLD,
+    name: `P-f1: held writes kept to the batch's end (run #34 F1, the 256 MB heap test)`,
+    from: `if (draft.writes.length >= HELD_WRITES) {`,
+    to: `if (false) {`,
+  },
+  {
+    file: FOLD,
+    name: `P-f1: a run of held writes applied and then lost (run #34 F1)`,
+    from: `        instances.set(id, { ...folded, trace: written(folded.trace, draft.writes) });
+`,
+    to: ``,
+  },
   { file: SPREAD, name: `P-f1: a negative spend written (run #34)`, from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];`, to: `  if (!Number.isSafeInteger(tokens) || tokens === 0) return [];` },
   { file: SPREAD, name: `P-f1: a spend that is not a whole number written`, from: `  if (!Number.isSafeInteger(tokens) || tokens <= 0) return [];`, to: `  if (tokens <= 0) return [];` },
   // The paint writes over the last frame and erases nothing (Alex 2026-11-30 last column; 2026-12-21 tmux without `sync`).
@@ -8208,9 +8222,18 @@ function count(value: number): string {
   { file: VIEW, name: `DA-4: an expanded headless row takes a second strip glyph (DB-113)`, from: `.filter((u) => !(u.kind === 'row' && u.expanded) && u.kind !== 'fold'`, to: `.filter((u) => u.kind !== 'fold'` },
   { file: VIEW, name: `DA-4: the strip goes whole, never shortening to +n (DB-117)`, from: `for (let n = full - 1; n >= 1; n -= 1) steps.push({ ...narrow, strip: n });`, to: `` },
   { file: VIEW, name: `DA-4: the strip gives way before the clock's date (DB-103)`, from: `const narrow: Step = { ...base, keys: 1, window: false, form: 1 };`, to: `const narrow: Step = { ...base, keys: 1, window: false, form: 0 };` },
-  { file: VIEW, name: `PC-5: information notices go with the title (DB-117)`, from: `if (notice !== null && (o.info || faults.length > 0))`, to: `if (notice !== null && (o.title || faults.length > 0))` },
-  { file: VIEW, name: `PC-5: information notices never give way`, from: `if (notice !== null && (o.info || faults.length > 0))`, to: `if (notice !== null)` },
-  { file: VIEW, name: `PC-5: information gives way before the time`, from: `steps.push(bare, { ...bare, form: 2 }, { ...bare, info: false }`, to: `steps.push(bare, { ...bare, info: false }`},
+  {
+    file: VIEW,
+    name: `PC-5: information notices never give way`,
+    from: `if (notice !== null && (whole || o.info > 0))`,
+    to: `if (notice !== null)`,
+  },
+  {
+    file: VIEW,
+    name: `PC-5: information gives way before the time`,
+    from: `steps.push({ ...flat, form: 2 }, plain);`,
+    to: ``,
+  },
   { file: VIEW, name: `DA-4: n unknown leaves out counting rows`, from: `const unknown = listed.filter(unvouched).length;`, to: `const unknown = listed.filter((r) => faulty(r)).length;` },
   { file: VIEW, name: `DA-4: the headless row sits by DB-6's state, not its worst (DB-97)`, from: `return unit.kind === 'row' ? unit.row.state : unit.kind === 'headless' ? worst(unit.rows) : 'ended';`, to: `return unit.kind === 'row' ? unit.row.state : unit.kind === 'headless' ? 'open' : 'ended';` },
   { file: VIEW, name: `DA-4: a failed ended row goes inside the fold (DB-98)`, from: `if (row.state === 'ended' && !faulty(row)) (expanded ? tucked : folded).push(row);`, to: `if (row.state === 'ended') (expanded ? tucked : folded).push(row);` },
@@ -8767,4 +8790,122 @@ function count(value: number): string {
   { file: INGEST, name: `#83: a turn-end line leaves the reply stopped`, from: `      this.endLost = false;\n      this.interrupted = false;`, to: `      this.endLost = false;` },
   { file: ROWS, name: `#83: a stopped reply is not said`, from: ` || needs?.turn.interrupted === true`, to: `` },
   { file: VIEW, name: `#83: nothing waiting is claimed past the window`, from: '`${W.nothingWaiting} in the last ${clean(view.since)}`', to: `W.nothingWaiting` },
+  {
+    file: FOLD,
+    name: `ship run #84: a file touched again keeps its place`,
+    from: `  files.delete(path); // Set again, it goes last: the path touched last.
+`,
+    to: ``,
+  },
+  {
+    file: FOLD,
+    name: `ship run #84: open calls copied at every event`,
+    from: `  open.set(call, { tool, t });
+`,
+    to: `  open.set(call, { tool, t });
+  new Map(open);
+`,
+  },
+  {
+    file: FOLD,
+    name: `ship run #84: files copied at every event`,
+    from: `  files.set(path, ops);`,
+    to: `  files.set(path, ops);
+  new Map(files);`,
+  },
+  {
+    file: FOLD,
+    name: `ship run #84: a file's ops copied at every event`,
+    from: `  ops.push(op);`,
+    to: `  ops.push(op);
+  files.set(path, [...ops]);`,
+  },
+  {
+    file: FOLD,
+    name: `ship run #84: prompts copied at every event`,
+    from: `      draft.blocks.set(text(`,
+    to: `      new Map(draft.blocks);
+      draft.blocks.set(text(`,
+  },
+  {
+    file: FOLD,
+    name: `ship run #84: times put in order at every event`,
+    from: `  if (moved) draft.ticks.push(t);`,
+    to: `  if (moved) draft.ticks.splice(0, draft.ticks.length, ...inTime(draft.ticks, [t]));`,
+  },
+  {
+    file: FOLD,
+    name: `ship run #84: a batch changes the ops it was given`,
+    from: `[path, [...ops]]))`,
+    to: `[path, ops as string[]]))`,
+  },
+  {
+    file: FOLD,
+    name: `ship run #84: a stop two sources said is held twice`,
+    from: `[...new Set(inTime(life.stops, draft.stops))]`,
+    to: `inTime(life.stops, draft.stops)`,
+  },
+  {
+    file: FOLD,
+    name: `ship run #84: an agent whose every event failed is one`,
+    from: `if (agent !== undefined) instances.set(id, sealed(agent, draft));`,
+    to: `instances.set(id, sealed(agent ?? newAgent(id), draft));`,
+  },
+  {
+    file: DERIVE,
+    name: `ship run #84: a wait below none`,
+    from: `Math.max(0, Math.floor((now - t) / 1000))`,
+    to: `Math.floor((now - t) / 1000)`,
+  },
+  {
+    file: ARRANGE,
+    name: `ship run #84: every agent is the first of its title`,
+    from: `    seen.set(name, count);
+`,
+    to: ``,
+  },
+  {
+    file: FRAME,
+    name: `ship run #84: agents numbered by the harness's name`,
+    from: `return titleOf(boundOf(id).theme, name);`,
+    to: `return String(name);`,
+  },
+  {
+    file: FRAME,
+    name: `ship run #84: the cursor starts on the first drawn`,
+    from: `(asking ?? drawn[0] ?? null)`,
+    to: `(drawn[0] ?? null)`,
+  },
+  {
+    file: FRAME,
+    name: `ship run #84: a pane that asks takes a placed cursor`,
+    from: `&& drawn.includes(ui.cursor) ?`,
+    to: `&& drawn.includes(ui.cursor) && asking === undefined ?`,
+  },
+  {
+    file: VIEW,
+    name: `ship run #84: a long notice is never cut`,
+    from: `    else if (room >= INFO_FLOOR) steps.push({ ...plain, info: room });
+`,
+    to: ``,
+  },
+  {
+    file: VIEW,
+    name: `ship run #84: a stub of a notice is drawn`,
+    from: `room >= INFO_FLOOR`,
+    to: `room >= 1`,
+  },
+  {
+    file: VIEW,
+    name: `ship run #84: a cut notice counts as said`,
+    from: `if (i === noticeAt && whole && shown`,
+    to: `if (i === noticeAt && shown`,
+  },
+  {
+    file: INGEST,
+    name: `ship run #84: a restart keeps the stopped reply`,
+    from: `    this.endLost = false;
+    this.interrupted = false;`,
+    to: `    this.endLost = false;`,
+  },
 ];
