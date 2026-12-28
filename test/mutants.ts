@@ -4795,6 +4795,9 @@ function count(value: number): string {
     name: `a FIFO spool blocks the open`,
     from: `constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK;`,
     to: `constants.O_CREAT | constants.O_NOFOLLOW;`,
+    // Since 312e58b the spool is opened to read and write, and such an open of a FIFO never waits (tried on macOS,
+    // 2026-12-28; a write-only one hung). It is then refused as no regular file. The marker's open is write-only.
+    equivalent: `a read-write open of a FIFO does not wait, so O_NONBLOCK decides nothing here`,
   },
   {
     file: SPOOL,
@@ -4998,7 +5001,6 @@ function count(value: number): string {
     name: `a folder of someone else's is used`,
     from: `stat.isDirectory() && stat.uid === process.getuid?.() && `,
     to: `stat.isDirectory() && `,
-    equivalent: `a folder owned by another user can't be made without root, so the suite can't present one`,
   },
   {
     file: SPOOL,
