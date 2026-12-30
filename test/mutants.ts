@@ -55,6 +55,7 @@ const SPOOL = 'src/spool.ts';
 const INSTALL = 'src/install.ts';
 const RUN = 'src/install_run.ts';
 const INGEST = 'src/ingest.ts';
+const SAFE_OPEN = 'src/safe_open.ts';
 const TAIL = 'src/tail.ts';
 const BINDING = 'src/binding.ts';
 const SESSIONS = 'src/sessions.ts';
@@ -8713,6 +8714,9 @@ function count(value: number): string {
   { file: THEMES, name: `#74: a theme nested too deep reaches the validator`, from: `if (deeperThan(value, THEME_DEPTH))`, to: `if (false)` },
   { file: THEMES, name: `theme 0.3.0: an object at level 32 is not yet too deep`, from: `if (depth >= limit) return true;`, to: `if (depth > limit) return true;` },
   { file: THEMES, name: `theme 0.3.0: a value at level 32 counts as a level`, from: `level = objects(level.flatMap((item) => Object.values(item)));`, to: `level = level.flatMap((item) => Object.values(item)) as object[];` },
+  { file: SAFE_OPEN, name: `#85 F-4: a swap during the open is not looked for`, from: `if (now.dev !== stat.dev || now.ino !== stat.ino) return false;`, to: `` },
+  { file: SAFE_OPEN, name: `#85 F-4: a link left on a canonical path is not looked for`, from: `return !canonical || realpathSync(path) === path;`, to: `return true;` },
+  { file: INGEST, name: `#85 F-4: a transcript is not opened as canonical`, from: `this.main = new Tail(transcript, CANONICAL);`, to: `this.main = new Tail(transcript);` },
   { file: INSTALL, name: `#74: only a failed read of the settings is unknown`, from: `read?.ok === false ? read.reason : undefined`, to: `read?.ok === false && read.reason === 'unreadable' ? read.reason : undefined` },
   { file: INSTALL, name: `#74: the folder node is in is not checked`, from: `for (let dir = dirname(node); !above.has(dir); dir = dirname(dir)) above.add(dir);`, to: `` },
   { file: INSTALL, name: `#74: a folder admin can write is refused`, from: `ownerRefusal(admins ?`, to: `ownerRefusal(false ?` },

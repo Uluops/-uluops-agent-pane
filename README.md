@@ -433,7 +433,9 @@ Each region names its glyphs on its own header line. All of them:
   characters that would hide or move text, cuts each to its place, and says where a verdict was
   found. It does not vouch for any of it. A verdict's prefix says where the text sits in the
   transcript, not that it is true: any process running as you can write to the transcript, and a
-  handback added after the agent stopped is read as its new report.
+  handback added after the agent stopped is read as its new report. A transcript reached through a link, or swapped
+  while it is opened, is refused (`⚠ files can't be read`); one swapped and swapped back between the checks is not
+  caught, which also needs a process running as you.
 - **The recorder** is the open pane's band, under the header, from the agent's first transcript line, so
   its first request draws and the regions below never move down under it: an axis, four lanes over the
   agent's own life, and a key naming the marks drawn. An agent seen only through a hook or a meta flag

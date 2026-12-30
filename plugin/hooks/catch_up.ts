@@ -23,8 +23,11 @@
 //   - a file, or the session folder, that is there and can't be looked at;
 //   - the session folder, when it resolves anywhere but its own spelling under the projects root.
 // A file over `TRANSCRIPT_CAP` is not read at all (`$.fs.read` would reject it): it is kept as `over`, drawn
-// `~` with a notice, never a partial read. Stated limit: the checks and the read are separate calls, so a link
-// swapped in between them is not caught.
+// `~` with a notice, never a partial read. After the read the file is looked at again (ship run #85, F-4): it must
+// still be a file at its own spelling, and what was read must lie between its size before and after, since a
+// transcript only grows. Stated limit: the engine gives no file identity, and these are separate calls, so a writer
+// that swaps in a file of a fitting size, or swaps a link in and back again between each call, is not caught. That
+// needs a same-user writer, which can write what the pane reads anyway (main spec §9.1).
 // Paths are joined with `/`: Windows is not handled (no `HOME`, and `\` spellings).
 // This file touches no `$.state`: the engine reads every state reference off the file that writes it, so the
 // hooks module keeps the values and hands this reader the questions and writes it needs (`Keeper`).
@@ -108,13 +111,26 @@ async function readOwn($: EngineInterface, path: string, cap: number): Promise<{
   if (stat === 'refused') return stat
   if (stat.kind !== 'file' || stat.isLink || stat.realPath !== path) return 'refused'
   if (stat.size > cap) return 'over'
+  let text: string
   try {
-    return { text: await $.fs.read(path), mtimeMs: stat.mtimeMs }
+    text = await $.fs.read(path)
   } catch {
     // Grown past the cap since the stat, or gone: either way nothing partial is kept.
     const again = await $.fs.stat(path).catch(() => undefined)
     return again !== undefined && again.size > cap ? 'over' : 'refused'
   }
+  const after = await $.fs.stat(path, { resolve: true }).catch(() => undefined)
+  if (after === undefined || after.kind !== 'file' || after.isLink || after.realPath !== path) return 'refused'
+  return fits(text, stat.size, after.size) ? { text, mtimeMs: stat.mtimeMs } : 'refused'
+}
+
+/** Whether text read from a file could be what stood there between a size `before` and a size `after`. Text holding
+ *  U+FFFD is let through: the read put one in for bytes that aren't UTF-8, a character cut mid-append among them, so
+ *  its length no longer counts the file's bytes. */
+function fits(text: string, before: number, after: number): boolean {
+  if (text.includes('\uFFFD')) return true
+  const bytes = new TextEncoder().encode(text).length
+  return bytes >= Math.min(before, after) && bytes <= Math.max(before, after)
 }
 
 function parsed(text: string): unknown {

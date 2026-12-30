@@ -18,6 +18,10 @@ import { AGENT_FILE, realpathOrSelf, SESSION_ID } from './sessions.js';
 import { HOOK_EVENTS, RETENTION_MS } from './spool.js';
 import { LINE_CAP, READ_BUDGET, Tail, type TailRead } from './tail.js';
 
+/** Transcripts and meta.json are spelled under the projects root, resolved at start: one that now resolves elsewhere has
+ *  a link on its way and is refused (ship run #85, F-4). The spool's root may not have existed then, so it is not. */
+const CANONICAL = { canonical: true } as const;
+
 export interface Joined {
   readonly agent: { readonly name: string };
   readonly task_summary?: string;
@@ -317,7 +321,7 @@ export class Ingest {
     const { transcript } = binding;
     this.folder = join(transcript.slice(0, -'.jsonl'.length), 'subagents');
     this.mainSeen = binding.present;
-    this.main = new Tail(transcript);
+    this.main = new Tail(transcript, CANONICAL);
     this.spool = spoolPath === undefined ? undefined : new Tail(spoolPath);
   }
 
@@ -736,7 +740,7 @@ export class Ingest {
         continue;
       }
       if (this.agents.has(id)) continue; // Its tail refuses what changes later.
-      const tail = new Tail(join(this.folder, entry.name)); // A link or a FIFO is refused at its first read.
+      const tail = new Tail(join(this.folder, entry.name), CANONICAL); // A link or a FIFO is refused at its first read.
       const metaPath = join(this.folder, `agent-${id}.meta.json`);
       this.agents.set(id, { id, tail, metaPath, finished: false, isFork: this.forks.has(id), whole: false, fork: 'unread', held: [] });
     }
@@ -775,7 +779,7 @@ export class Ingest {
       this.noteRefusal(agent.metaPath, 'unreadable');
       return;
     }
-    const opened = safeOpen(agent.metaPath);
+    const opened = safeOpen(agent.metaPath, CANONICAL);
     if (!opened.ok) {
       this.noteRefusal(agent.metaPath, opened.refusal);
       return;

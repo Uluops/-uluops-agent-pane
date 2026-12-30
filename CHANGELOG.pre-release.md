@@ -13,6 +13,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A file is looked at again after it is opened, so a link swapped in for the open is caught** (ship run #85, F-4;
+  Alex ruled it narrowed, not conceded, 2026-12-30). Both readers checked a file and then read it in separate calls, so a
+  link swapped in between them, at the file or a folder above it, was read (D98 conceded this, §9.1).
+  - Terminal: `safeOpen` now looks the path up again after the open and refuses it as `changed` unless it leads to the
+    same file (device and inode). For transcripts and `meta.json`, spelled under the projects root resolved at start, it
+    also refuses a path that no longer resolves to its own spelling. Not for the spool, themes or install: their roots
+    may not have existed when resolved, and a home reached through a link would see every read refused. A transcript
+    reached through a project folder that is a link to another under the root was read through it; it is now refused,
+    as D113 already said.
+  - Plugin: catch-up stats the file again after the read and refuses it unless it is still a file at its own spelling,
+    and what was read lies between its size before and after (a transcript only grows; text holding U+FFFD is let
+    through, since its length no longer counts bytes). The engine gives no file identity.
+  - Not caught, and stated in README and the code: a swap undone between each of the calls, or a file of a fitting size.
+    Both need a writer running as you, which can write what the pane reads anyway.
+  - Tests swap a folder for a link during the open and back, leave a link on a canonical path, and bind a transcript
+    through a link; the plugin's swaps a file in and back and leaves a link above it. Each failed on the old code; three
+    standing mutants and two hand-run plugin mutants are killed.
 - **A flag the pane does not have is refused by name; the docs say what a title is** (ship run #85).
   - `agent-pane --bogus` got the dashboard's usage and `-x` got `no such command`, neither naming the flag. Both now do,
     on a terminal and off it, exit 2. Only a flag spelled with letters, digits and `-` is echoed (§7.4).

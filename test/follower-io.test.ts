@@ -646,3 +646,70 @@ test('a meta.json read that fails is refused, then tried again', (t) => {
   assert.equal(ingest.poll().records.filter((r) => r.event === 'Finished').length, 1);
   assert.equal(ingest.refused, 0);
 });
+
+// Ship run #85, F-4: a folder above the leaf swapped for a link during the open, and back before anything else looks.
+// The open is the only call that sees the link, so nothing before it could have caught it.
+test('a folder swapped for a link during the open, and back, is refused as changed', (t) => {
+  const root = dir();
+  mkdirSync(join(root, 'd'));
+  mkdirSync(join(root, 'e'));
+  writeFileSync(join(root, 'd', 'f'), 'mine\n');
+  writeFileSync(join(root, 'e', 'f'), 'planted\n');
+  const path = join(root, 'd', 'f');
+  const realOpen = fs.openSync;
+  const closed: number[] = [];
+  const realClose = fs.closeSync;
+  t.mock.method(fs, 'openSync', (p: string, flags: number) => {
+    renameSync(join(root, 'd'), join(root, 'd.kept'));
+    symlinkSync(join(root, 'e'), join(root, 'd'));
+    try {
+      return realOpen(p, flags);
+    } finally {
+      rmSync(join(root, 'd'));
+      renameSync(join(root, 'd.kept'), join(root, 'd'));
+    }
+  });
+  t.mock.method(fs, 'closeSync', (fd: number) => {
+    closed.push(fd);
+    realClose(fd);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  assert.deepEqual(safeOpen(path), { ok: false, refusal: 'changed' });
+  assert.deepEqual(safeOpen(path, { canonical: true }), { ok: false, refusal: 'changed' });
+  assert.equal(closed.length, 2);
+});
+
+test('a link left on the way to a canonical path is refused as changed; without canonical it is read', () => {
+  const root = dir();
+  mkdirSync(join(root, 'real'));
+  writeFileSync(join(root, 'real', 'f'), 'x\n');
+  symlinkSync(join(root, 'real'), join(root, 'via'));
+  const path = join(root, 'via', 'f');
+  assert.deepEqual(safeOpen(path, { canonical: true }), { ok: false, refusal: 'changed' });
+  const plain = safeOpen(path);
+  assert.ok(plain.ok);
+  closeSync(plain.fd);
+  const own = safeOpen(join(root, 'real', 'f'), { canonical: true });
+  assert.ok(own.ok, 'its own spelling still opens');
+  closeSync(own.fd);
+  // A tail of a transcript reads through the same check.
+  assert.equal(new Tail(path, { canonical: true }).read().refusal, 'changed');
+});
+
+test('ship run #85, F-4: a main transcript reached through a link is refused and counted; at its own spelling it is read', () => {
+  const root = dir();
+  mkdirSync(join(root, 'real'));
+  writeFileSync(join(root, 'real', `${SID}.jsonl`), `${JSON.stringify(plain('main'))}\n`);
+  symlinkSync(join(root, 'real'), join(root, 'via'));
+  const at = (folder: string): Binding => ({ source: 'flag', sessionId: SID, label: '-x', transcript: join(root, folder, `${SID}.jsonl`), present: true });
+  const linked = new Ingest(at('via'));
+  linked.poll();
+  assert.equal(linked.refused, 1);
+  const own = new Ingest(at('real'));
+  own.poll();
+  assert.equal(own.refused, 0);
+});

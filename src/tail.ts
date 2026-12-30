@@ -3,7 +3,7 @@
 // through `readline`, which also ends a line at U+2028, U+2029 and a bare CR, all of which JSON
 // allows inside a string. Held bytes stay under the cap, whatever a file does.
 import { readSync } from 'node:fs';
-import { closeQuietly, safeOpen, type OpenRefusal } from './safe_open.js';
+import { closeQuietly, safeOpen, type OpenOptions, type OpenRefusal } from './safe_open.js';
 
 /** D79: the largest real line is 1.3 MB. */
 export const LINE_CAP = 4 * 1024 * 1024;
@@ -39,7 +39,11 @@ export class Tail {
   private heldBytes = 0;
   private overflowed = false;
 
-  constructor(readonly path: string) {}
+  /** `open` goes to every `safeOpen`: `canonical` for a file spelled under a resolved root. */
+  constructor(
+    readonly path: string,
+    private readonly open: OpenOptions = {},
+  ) {}
 
   /** Bytes read so far, through the last whole line. */
   get consumed(): number {
@@ -53,7 +57,7 @@ export class Tail {
    * opened comes back as a `refusal`, and one that fails partway returns the lines it had with `refusal` set.
    */
   read(budget: number = READ_BUDGET): TailRead {
-    const opened = safeOpen(this.path);
+    const opened = safeOpen(this.path, this.open);
     if (!opened.ok) {
       const { refusal } = opened;
       // Something else may stand here now. An unreadable file is the same file, so it picks up where it was.

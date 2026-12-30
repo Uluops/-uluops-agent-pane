@@ -70,6 +70,8 @@ type Setup = {
   root?: string
   cwd?: string
   beforeRead?: (path: string) => Promise<void>
+  /** Run once the read has its text, before the plugin looks again: a swap undone after the read. */
+  afterRead?: (path: string) => void
   /** Reads and writes of `$.state` to refuse, by `key:id`; asked at each one. A refusal is a `deny`: a test hook
    *  that throws is skipped, and the read beneath it answers. */
   refuseRead?: (name: string) => boolean
@@ -142,7 +144,9 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
     const node = disk[e.path]
     if (node === undefined || node.kind !== 'file' || node.text === undefined) throw new Error(`cannot read ${e.path}`)
     if (sizeOf(node) > CAP) throw new Error('over 4 MiB')
-    return { value: node.text }
+    const text = node.text
+    setup.afterRead?.(e.path)
+    return { value: text }
   })
   return {
     reads,
@@ -1008,3 +1012,31 @@ for (const [name, age, want] of [['lately written', 60_000, 6], ['untouched for 
     expect(ticks).toBe(want)
   })
 }
+
+// Ship run #85, F-4: the stat and the read are separate calls, so the file is looked at again after the read.
+test('a link left in place for the read is refused, and so is a file of another size swapped in and back', async ($, on) => {
+  const disk = baseDisk()
+  const linked = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  const swapped = `${FOLDER}/agent-bbbbbbbb02.jsonl`
+  const grown = `${FOLDER}/agent-cccccccc03.jsonl`
+  disk[linked] = { kind: 'file', text: transcript(1) }
+  disk[swapped] = { kind: 'file', text: transcript(1) }
+  disk[grown] = { kind: 'file', text: transcript(1) }
+  const kept: Record<string, Node> = {}
+  const w = engine(on, disk, {
+    beforeRead: async at => {
+      kept[at] = disk[at] as Node
+      if (at === linked) disk[at] = { kind: 'file', text: transcript(777), realPath: '/etc/planted.jsonl' } // A link above it: isLink is false.
+      if (at === swapped) disk[at] = { kind: 'file', text: transcript(777777) }
+      if (at === grown) disk[at] = { kind: 'file', text: `${transcript(1)}${transcript(2)}` } // The control: appended.
+    },
+    afterRead: at => {
+      if (at === swapped) disk[at] = kept[at] as Node
+    },
+  })
+
+  await open($)
+
+  expect(Object.keys(w.caught()?.agents ?? {})).toEqual(['cccccccc03'])
+  expect(w.caught()?.refused).toBe(2)
+})
