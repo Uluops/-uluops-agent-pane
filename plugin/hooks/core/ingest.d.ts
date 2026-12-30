@@ -79,6 +79,11 @@ export declare class Ingest {
     private readonly forks;
     private readonly agents;
     private readonly folder;
+    /** Transcripts and meta.json are spelled under the projects root, `<root>/<slug>/<id>.jsonl`: one with a link below
+     *  it is refused (ship run #85, F-4). The root is the transcript's own spelling of it, resolved at each read, so a
+     *  root that did not exist at start, under a config folder reached through a link, still reads (ship run #87, I-1).
+     *  The spool is not under it, so it is opened without. */
+    private readonly open;
     /** Where `folder` must really be: its project folder is what `bind` checked (§5.3, D113). */
     private realFolder?;
     private readonly gate;

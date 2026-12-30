@@ -39,7 +39,7 @@ export class Tail {
   private heldBytes = 0;
   private overflowed = false;
 
-  /** `open` goes to every `safeOpen`: `canonical` for a file spelled under a resolved root. */
+  /** `open` goes to every `safeOpen`: `canonical` names the root a file is spelled under. */
   constructor(
     readonly path: string,
     private readonly open: OpenOptions = {},

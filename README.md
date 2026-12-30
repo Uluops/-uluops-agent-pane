@@ -433,8 +433,8 @@ Each region names its glyphs on its own header line. All of them:
   characters that would hide or move text, cuts each to its place, and says where a verdict was
   found. It does not vouch for any of it. A verdict's prefix says where the text sits in the
   transcript, not that it is true: any process running as you can write to the transcript, and a
-  handback added after the agent stopped is read as its new report. A transcript reached through a link, or swapped
-  while it is opened, is refused (`⚠ files can't be read`); one swapped and swapped back between the checks is not
+  handback added after the agent stopped is read as its new report. A transcript reached through a link below
+  the projects folder, or swapped while it is opened, is refused (`⚠ files can't be read`); one swapped and swapped back between the checks is not
   caught, which also needs a process running as you.
 - **The recorder** is the open pane's band, under the header, from the agent's first transcript line, so
   its first request draws and the regions below never move down under it: an axis, four lanes over the
@@ -546,7 +546,8 @@ Each region names its glyphs on its own header line. All of them:
 
 `⚠` marks something to look at. With more than one, the slot turns every four seconds and says
 which it shows, `(2/3)`. The rest is information, shown only when nothing is wrong. One too long for the line is cut in its middle, so it
-keeps its start, what to run (the part after its last ` · `) and its `(2/3)`; the dashboard's header cuts one the same way.
+keeps its start, what to run (the part after its last ` · `) and its `(2/3)` where there is room for both; on a narrower
+line, or with no ` · `, it is cut at its end and keeps its `(2/3)`. The dashboard's header cuts one the same way.
 `main ⏸ BLOCKED` and `⚠ n asking elsewhere` are not notices: each shows whenever it holds.
 
 The right edge holds the date and time the screen shows, `2026-11-20 16:42`, in local time. Live it

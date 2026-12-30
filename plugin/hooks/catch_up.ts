@@ -26,7 +26,8 @@
 // `~` with a notice, never a partial read. After the read the file is looked at again (ship run #85, F-4): it must
 // still be a file at its own spelling, and what was read must lie between its size before and after, since a
 // transcript only grows. Stated limit: the engine gives no file identity, and these are separate calls, so a writer
-// that swaps in a file of a fitting size, or swaps a link in and back again between each call, is not caught. That
+// that swaps in a file of a fitting size, or one whose text holds U+FFFD (which skips the size check, see `fits`),
+// or swaps a link in and back again between each call, is not caught. That
 // needs a same-user writer, which can write what the pane reads anyway (main spec §9.1).
 // Paths are joined with `/`: Windows is not handled (no `HOME`, and `\` spellings).
 // This file touches no `$.state`: the engine reads every state reference off the file that writes it, so the

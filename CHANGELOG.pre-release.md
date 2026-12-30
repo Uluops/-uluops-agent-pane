@@ -31,19 +31,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Alex ruled it narrowed, not conceded, 2026-12-30). Both readers checked a file and then read it in separate calls, so a
   link swapped in between them, at the file or a folder above it, was read (D98 conceded this, §9.1).
   - Terminal: `safeOpen` now looks the path up again after the open and refuses it as `changed` unless it leads to the
-    same file (device and inode). For transcripts and `meta.json`, spelled under the projects root resolved at start, it
-    also refuses a path that no longer resolves to its own spelling. Not for the spool, themes or install: their roots
-    may not have existed when resolved, and a home reached through a link would see every read refused. A transcript
+    same file (device and inode). For transcripts and `meta.json`, spelled under the projects root, it
+    also refuses a path with a link below that root: the path must resolve to the root's real path followed by the rest
+    of its own spelling. The root is resolved at each check, because it may be reached through a link (D91) and may not
+    have existed when the dashboard started; the first version of this fix compared against the spelling resolved at
+    start, so a linked config folder with no `projects/` yet saw every transcript refused until a restart (ship run #87,
+    public-interface I-1, reproduced; a test fails on that version). Not for the spool, themes or install. A transcript
     reached through a project folder that is a link to another under the root was read through it; it is now refused,
     as D113 already said.
   - Plugin: catch-up stats the file again after the read and refuses it unless it is still a file at its own spelling,
     and what was read lies between its size before and after (a transcript only grows; text holding U+FFFD is let
     through, since its length no longer counts bytes). The engine gives no file identity.
-  - Not caught, and stated in README and the code: a swap undone between each of the calls, or a file of a fitting size.
+  - Not caught, and stated in README and the code: a swap undone between each of the calls, or a file of a fitting size,
+    or, in the plugin, one whose text holds U+FFFD.
     Both need a writer running as you, which can write what the pane reads anyway.
   - Tests swap a folder for a link during the open and back, leave a link on a canonical path, and bind a transcript
     through a link; the plugin's swaps a file in and back and leaves a link above it. Each failed on the old code; three
-    standing mutants and two hand-run plugin mutants are killed.
+    standing mutants and two hand-run plugin mutants are killed. Ship run #87 added: a root reached through a link or
+    made after start (fails on the first version of the fix), an agent file and a meta.json reached through a link put
+    in after the folder check and taken away after the look again (only the spelling check can see it), and, in the
+    plugin, a test double that sizes files in bytes as a stat does, a non-ASCII transcript, one appended to after the
+    read, and text holding U+FFFD. Four more standing mutants and three hand-run plugin mutants are killed.
 - **A flag the pane does not have is refused by name; the docs say what a title is** (ship run #85).
   - `agent-pane --bogus` got the dashboard's usage and `-x` got `no such command`, neither naming the flag. Both now do,
     on a terminal and off it, exit 2. Only a flag spelled with letters, digits and `-` is echoed (§7.4).

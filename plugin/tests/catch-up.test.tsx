@@ -59,7 +59,10 @@ function baseDisk(root = ROOT): Disk {
   }
 }
 
-const sizeOf = (node: Node) => node.size ?? node.text?.length ?? 0
+/** A stat's size is in bytes, as the engine's is: sized in characters, a check that counts bytes could count anything
+ *  on an ASCII fixture and pass (ship run #87, test-architect I-1). */
+const bytesOf = (text: string) => new TextEncoder().encode(text).length
+const sizeOf = (node: Node) => node.size ?? (node.text === undefined ? 0 : bytesOf(node.text))
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/'))
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
@@ -1039,4 +1042,35 @@ test('a link left in place for the read is refused, and so is a file of another 
 
   expect(Object.keys(w.caught()?.agents ?? {})).toEqual(['cccccccc03'])
   expect(w.caught()?.refused).toBe(2)
+})
+
+test('the size check counts bytes: a non-ASCII transcript is read, and one appended to after the read is kept', async ($, on) => {
+  const disk = baseDisk()
+  const wide = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  const growing = `${FOLDER}/agent-bbbbbbbb02.jsonl`
+  disk[wide] = { kind: 'file', text: transcript(1).replace('"go"', '"gé 日本 — go"') }
+  disk[growing] = { kind: 'file', text: transcript(1) }
+  const w = engine(on, disk, {
+    afterRead: at => {
+      if (at === growing) disk[at] = { kind: 'file', text: `${transcript(1)}${transcript(2)}` } // The live case: it grew after the read.
+    },
+  })
+
+  await open($)
+
+  expect(Object.keys(w.caught()?.agents ?? {}).sort()).toEqual(['aaaaaaaa01', 'bbbbbbbb02'])
+  expect(w.caught()?.refused).toBe(0)
+})
+
+test('text holding U+FFFD skips the size check: bytes that are not UTF-8 read as more than the file holds', async ($, on) => {
+  const disk = baseDisk()
+  const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  const text = transcript(1).replace('"go"', '"g\uFFFD go"')
+  disk[path] = { kind: 'file', text, size: bytesOf(text) - 2 } // One byte on disk read as three.
+  const w = engine(on, disk)
+
+  await open($)
+
+  expect(Object.keys(w.caught()?.agents ?? {})).toEqual(['aaaaaaaa01'])
+  expect(w.caught()?.refused).toBe(0)
 })

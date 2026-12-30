@@ -4,6 +4,7 @@ import fs, {
   appendFileSync,
   chmodSync,
   closeSync,
+  cpSync,
   mkdirSync,
   realpathSync,
   renameSync,
@@ -21,6 +22,7 @@ import { tempDir } from './tmp.js';
 import type { Binding } from '../src/binding.js';
 import { Ingest, type LineRecord, type SourceRecord } from '../src/ingest.js';
 import { safeOpen } from '../src/safe_open.js';
+import { resolveRoots } from '../src/sessions.js';
 import { LINE_CAP, Tail } from '../src/tail.js';
 
 const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -679,25 +681,101 @@ test('a folder swapped for a link during the open, and back, is refused as chang
     syncBuiltinESMExports();
   });
   assert.deepEqual(safeOpen(path), { ok: false, refusal: 'changed' });
-  assert.deepEqual(safeOpen(path, { canonical: true }), { ok: false, refusal: 'changed' });
+  assert.deepEqual(safeOpen(path, { canonical: root }), { ok: false, refusal: 'changed' });
   assert.equal(closed.length, 2);
 });
 
-test('a link left on the way to a canonical path is refused as changed; without canonical it is read', () => {
+test('a link left below a canonical root is refused as changed; without canonical it is read', () => {
   const root = dir();
   mkdirSync(join(root, 'real'));
   writeFileSync(join(root, 'real', 'f'), 'x\n');
   symlinkSync(join(root, 'real'), join(root, 'via'));
   const path = join(root, 'via', 'f');
-  assert.deepEqual(safeOpen(path, { canonical: true }), { ok: false, refusal: 'changed' });
+  assert.deepEqual(safeOpen(path, { canonical: root }), { ok: false, refusal: 'changed' });
   const plain = safeOpen(path);
   assert.ok(plain.ok);
   closeSync(plain.fd);
-  const own = safeOpen(join(root, 'real', 'f'), { canonical: true });
+  const own = safeOpen(join(root, 'real', 'f'), { canonical: root });
   assert.ok(own.ok, 'its own spelling still opens');
   closeSync(own.fd);
+  // A path that is not under the root it names is not under it, even where the two resolve alike (names of one length).
+  symlinkSync(join(root, 'real'), join(root, 'link'));
+  assert.deepEqual(safeOpen(join(root, 'real', 'f'), { canonical: join(root, 'link') }), { ok: false, refusal: 'changed' });
   // A tail of a transcript reads through the same check.
-  assert.equal(new Tail(path, { canonical: true }).read().refusal, 'changed');
+  assert.equal(new Tail(path, { canonical: root }).read().refusal, 'changed');
+});
+
+test('ship run #87, I-1: a canonical root reached through a link, or made after start, still reads; a link below it does not', () => {
+  const base = dir();
+  mkdirSync(join(base, 'home'));
+  symlinkSync(join(base, 'home'), join(base, 'linked')); // A config folder reached through a link (D91).
+  const root = join(base, 'linked', 'projects'); // Spelled as resolveRoots leaves it when projects/ is not there yet.
+  mkdirSync(join(base, 'home', 'projects', '-p'), { recursive: true });
+  writeFileSync(join(root, '-p', 'f'), 'x\n');
+  const opened = safeOpen(join(root, '-p', 'f'), { canonical: root });
+  assert.ok(opened.ok, 'the root itself may be reached through a link');
+  closeSync(opened.fd);
+  mkdirSync(join(base, 'home', 'elsewhere'));
+  writeFileSync(join(base, 'home', 'elsewhere', 'f'), 'planted\n');
+  symlinkSync(join(base, 'home', 'elsewhere'), join(root, '-q'));
+  assert.deepEqual(safeOpen(join(root, '-q', 'f'), { canonical: root }), { ok: false, refusal: 'changed' });
+});
+
+test('ship run #87, I-3: an agent file or meta.json reached through a link put in after the folder check is refused', (t) => {
+  for (const which of ['lines', 'meta'] as const) {
+    const s = session();
+    writeFileSync(s.transcript, `${JSON.stringify(plain('main'))}\n`);
+    s.meta(AGENT, named);
+    s.lines(AGENT, plain('p1'));
+    const target = which === 'lines' ? s.file(AGENT) : join(s.folder, `agent-${AGENT}.meta.json`);
+    const planted = join(s.root, 'planted');
+    cpSync(join(s.root, SID), planted, { recursive: true }); // The same names, so only the spelling can tell.
+    const real = join(s.root, SID);
+    const realOpen = fs.openSync;
+    const realReal = fs.realpathSync;
+    let state: 'before' | 'linked' | 'back' = 'before';
+    // The link goes in after `isLinked` looked and before the open, and stays through the look again; it is gone after.
+    t.mock.method(fs, 'openSync', (p: string, flags: number) => {
+      if (state === 'before' && p === target) {
+        renameSync(real, join(s.root, 'kept'));
+        symlinkSync(planted, real);
+        state = 'linked';
+      }
+      return realOpen(p, flags);
+    });
+    t.mock.method(fs, 'realpathSync', (p: string) => {
+      const answer = realReal(p);
+      if (state === 'linked' && p === target) {
+        rmSync(real);
+        renameSync(join(s.root, 'kept'), real);
+        state = 'back';
+      }
+      return answer;
+    });
+    syncBuiltinESMExports();
+    const ingest = new Ingest(s.binding);
+    try {
+      ingest.poll();
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    assert.equal(state, 'back', which);
+    assert.equal(ingest.refused, 1, which);
+  }
+});
+
+test('ship run #87, I-1: a session under a projects folder made after start, in a linked config folder, is read', () => {
+  const base = dir();
+  mkdirSync(join(base, 'home'));
+  symlinkSync(join(base, 'home'), join(base, 'config'));
+  const roots = resolveRoots({ CLAUDE_CONFIG_DIR: join(base, 'config') }, base); // No projects/ yet: left unresolved.
+  assert.equal(roots.projects, join(base, 'config', 'projects'));
+  mkdirSync(join(base, 'home', 'projects', '-p', SID, 'subagents'), { recursive: true });
+  writeFileSync(join(roots.projects, '-p', `${SID}.jsonl`), `${JSON.stringify(plain('main'))}\n`);
+  const ingest = new Ingest({ source: 'flag', sessionId: SID, label: '-p', transcript: join(roots.projects, '-p', `${SID}.jsonl`), present: true });
+  ingest.poll();
+  assert.equal(ingest.refused, 0);
 });
 
 test('ship run #85, F-4: a main transcript reached through a link is refused and counted; at its own spelling it is read', () => {
