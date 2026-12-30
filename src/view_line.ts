@@ -1,7 +1,7 @@
 // The one line that speaks for the view: what is watched, what is wrong, what is off screen (spec §7.5).
 // The session and the worst notice come first, so a narrow terminal keeps them, and counts give way.
 import { cells } from '@uluops/agent-pane-theme/width';
-import { fit, fitTail } from './cells.js';
+import { fit, fitNotice, fitTail } from './cells.js';
 
 /** Most severe first. A kind this list doesn't know ranks last: a notice added later must not stop the line. */
 export const NOTICE_RANK: readonly string[] = ['source', 'drift', 'bind', 'skipped', 'ended', 'session', 'theme', 'file', 'report', 'hooks', 'guess', 'dropped', 'overridden'];
@@ -106,8 +106,14 @@ export function viewLineSaid(view: ViewState, cols: number): { readonly line: st
   const label = cells(view.label) <= budget ? view.label : budget < LABEL_FLOOR ? '' : fitTail(view.label, budget);
   if (titled !== null) parts.unshift(titled === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${titled}`);
   else parts.unshift(label === '' ? view.session.slice(0, 8) : `${view.session.slice(0, 8)} ${label}`);
-  const text = parts.join(' · ');
+  let text = parts.join(' · ');
   const lead = parts.slice(0, upTo + 1).join(' · '); // The session, put in front above, to the notice's end.
+  if (faults.length > 0 && shown !== undefined && cells(text) > cols) {
+    // A fault takes the room the counts had (D135). Cut, it keeps its command and its counter, which a cut from the
+    // end took first (ship run #85, anxiety F1); a line that no longer starts with all of it says nothing (`out`).
+    const before = parts.slice(0, upTo).join(' · ');
+    text = `${before} · ${fitNotice(parts[upTo] as string, cols - cells(before) - cells(' · '))}`;
+  }
   const out = (line: string) => ({ line, said: shown !== undefined && line.startsWith(lead) ? shown.text : null });
   const offers = view.keyHint === true ? HINTED : KEYS;
   const pick = (room: number) => (view.keys === false ? '' : (offers.find((offer) => cells(text + offer) <= room) ?? ''));

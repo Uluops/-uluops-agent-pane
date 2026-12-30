@@ -3,7 +3,7 @@
 // (DA-4 "given precomputed ages and clock forms"), so this reads no clock. A time here only orders; an age is
 // drawn as given. Every string a row carries passes `clean` before it is measured.
 import { cells } from '@uluops/agent-pane-theme/width';
-import { fit, fitTail } from './cells.js';
+import { fit, fitNotice, fitTail } from './cells.js';
 import type { FindingsState } from './project.js';
 import { clean } from './sanitize.js';
 import type { HeaderMark, HeaderSpan } from './style.js';
@@ -666,6 +666,8 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
     readonly turn: boolean;
     readonly title: boolean;
     readonly info: number;
+    /** The most cells a fault may take, cut by `fitNotice`; a fault is otherwise whole (ship run #85, anxiety F1). */
+    readonly cut?: number;
   }
   const build = (o: Step): Cell & { readonly said: string | null } => {
     const pieces: Piece[][] = [];
@@ -678,7 +680,9 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
     if (o.turn && turns > 0) pieces.push([{ text: `${turns} ${W.yourTurn}`, mark: null }]);
     let noticeAt = -1;
     const whole = faults.length > 0 || (notice !== null && cells(notice) <= o.info);
-    if (notice !== null && (whole || o.info > 0)) noticeAt = pieces.push([{ text: whole ? notice : cutLine(notice, o.info), mark: null }]) - 1;
+    const cut = whole && o.cut !== undefined && notice !== null && cells(notice) > o.cut;
+    const drawn = notice === null ? '' : cut ? fitNotice(notice, o.cut as number) : whole ? notice : cutLine(notice, o.info);
+    if (notice !== null && (whole || o.info > 0)) noticeAt = pieces.push([{ text: drawn, mark: null }]) - 1;
     let text = ' ';
     const spans: HeaderSpan[] = [];
     const add = (p: Piece) => {
@@ -690,7 +694,7 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
       if (i > 0) text += ' · ';
       group.forEach(add);
       // Whole when it ends by the edge: a step with more after it is taken only when all of it fits.
-      if (i === noticeAt && whole && shown !== undefined && cells(text) <= cols) said = shown.text;
+      if (i === noticeAt && whole && !cut && shown !== undefined && cells(text) <= cols) said = shown.text;
     });
     if (o.strip > 0 && strip.length > 0) {
       text += '  ';
@@ -723,6 +727,14 @@ function header(view: ListView, all: readonly Unit[], cols: number): Cell & { re
   const quiet: Step = { ...flat, info: 0 };
   const bare: Step = { ...quiet, turn: false, title: false };
   steps.push(quiet, { ...quiet, turn: false }, bare, { ...bare, form: 2 }, { ...bare, form: 2, keys: 2 });
+  if (faults.length > 0 && notice !== null) {
+    // Last, a fault cut to what the rest leaves it, so that it keeps its command and its counter: whole, it ran past the
+    // edge, where the terminal cut both (ship run #85, anxiety F1).
+    // Under INFO_FLOOR cells it would be a stub; the whole one then stays last, its start at least on the line.
+    const least: Step = { ...bare, form: 2, keys: 2 };
+    const room = cols - cells(build({ ...least, cut: 0 }).text);
+    if (room >= INFO_FLOOR) steps.push({ ...least, cut: room });
+  }
   for (const step of steps) {
     const cell = build(step);
     // A step fits when the clock it asked for is drawn, or it asked for none, and the line is within the width.

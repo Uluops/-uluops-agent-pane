@@ -548,8 +548,28 @@ test('ship run #84: at 80 columns a long notice takes neither the title nor the 
   assert.ok((quiet.lines[0] as string).includes('AGENT PANE') && (quiet.lines[0] as string).includes(long), quiet.lines[0]);
   assert.ok(quiet.said.includes(long), 'control: whole, it was said');
   const fault = at('drift', sheet()).lines[0] as string;
-  assert.ok(fault.includes(long), 'a fault is never cut for the title');
+  assert.ok(!fault.includes('AGENT PANE') && fault.includes('⚠ hooks not installed'), 'the title gives way to a fault first');
+  assert.ok(cells(fault) <= 80, 'then the fault is cut at the edge, not past it (ship run #85)');
   assert.doesNotMatch(at('hooks', sheet(), 66).lines[0] as string, /your turn · /, 'with no room for a few words of it, it goes');
+});
+
+test('ship run #85: at 80 columns a fault too long for the header keeps its command and its counter, and the edge', () => {
+  // Anxiety F8: the 80-column tests used notices that fit. These do not: whole, the header ran to 117 cells.
+  const notices = [
+    { kind: 'drift', text: 'hooks refused: code changed · if that was you, run agent-pane hooks install' },
+    { kind: 'theme', text: 'theme not used: my-very-long-agent-name.theme.json (nested too deep) · agent-pane validate says more' },
+  ];
+  for (const turn of [0, 1]) {
+    const f = frame(view(sheet(), { notices, turn }), 80);
+    const line = f.lines[0] as string;
+    assert.ok(cells(line) <= 80, `${cells(line)}: ${line}`);
+    assert.match(line, turn === 0 ? /hooks install \(1\/2\)$/ : /validate says more \(2\/2\)$/, line);
+    assert.match(line, /⚠ 1 asking/, 'what to answer stays ahead of it');
+    assert.deepEqual(f.said, [], 'cut, it is not said');
+  }
+  // Control: wide enough, it is whole.
+  const wide = frame(view(sheet(), { notices, turn: 0 }), 160).lines[0] as string;
+  assert.ok(wide.includes(`⚠ ${notices[0]?.text} (1/2)`), wide);
 });
 
 test('DA-4: n unknown counts counting, failed and hook-fault rows, and stays with the window (DB-61, DB-69)', () => {
@@ -788,8 +808,10 @@ test('ship run #70: the header says a notice was drawn only when it is on the li
   const at = (cols: number) => listFrame({ ...view([row()]), notices: [{ kind: 'drift', text }] }, cols, 20);
   assert.ok((at(160).lines[0] as string).includes(text));
   assert.deepEqual(at(160).said, [text]);
-  // A fault stays in the header however narrow it is, so there the line is cut across it.
-  assert.ok(cells(at(40).lines[0] as string) > 40, 'control: past the edge');
+  // A fault stays in the header however narrow it is. Cut to the edge, it is not said (ship run #85: it ran past the
+  // edge, where the terminal cut what it says to do); under INFO_FLOOR cells left it still does, its start on the line.
+  assert.ok(cells(at(40).lines[0] as string) <= 40 && (at(40).lines[0] as string).includes('⚠ hooks refused'), at(40).lines[0]);
+  assert.ok(cells(at(24).lines[0] as string) > 24, 'control: past the edge with no room for a cut');
   assert.deepEqual(at(40).said, []);
   // At every width it says so exactly when the notice is on the line whole, once the screen has cut the line.
   for (let cols = 20; cols <= 120; cols += 1) {

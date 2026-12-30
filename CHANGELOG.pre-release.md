@@ -13,6 +13,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A fault too long for the line keeps what to run and its counter** (ship run #85, anxiety F1 and F8). At 80 columns
+  the view line cut a long fault from its end, so `⚠ hooks refused: code changed · if that was you, run agent-pane
+  hooks install (1/2)` lost the command, the `(1/2)` and the counts; the dashboard header never cut a fault, so it ran
+  to 117 cells and the terminal cut the same things at the edge.
+  - Both now cut it in its middle (`fitNotice`): the counter whole, the command after the last ` · ` kept to its end,
+    and the head kept from its start, at least 16 cells, ending on a whole word unless that would drop more than a
+    stub (a file's name is kept). With no room for head and command, it is cut from the right and the counter stays.
+  - A fault takes the room the counts had in the view line (D135); in the header it comes after every other narrowing
+    step, and only with 16 cells or more for it (under that the whole one stays, its start on the line, as before).
+  - A cut notice is not said, as before, so `h` never acts on one it did not show whole. Information notices are cut
+    as they were.
+  - The header's 80-column tests used notices that fit (F8). New ones do not, at 80 and in both front ends; two tests
+    that held the old behaviour (a fault past the edge at 40 columns, a fault whole at 80) now hold the cut. Each new
+    test failed on the old code; six standing mutants are killed.
 - **A file is looked at again after it is opened, so a link swapped in for the open is caught** (ship run #85, F-4;
   Alex ruled it narrowed, not conceded, 2026-12-30). Both readers checked a file and then read it in separate calls, so a
   link swapped in between them, at the file or a folder above it, was read (D98 conceded this, §9.1).

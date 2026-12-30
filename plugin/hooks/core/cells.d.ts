@@ -3,6 +3,12 @@ export declare function fit(text: string, limit: number): string;
 /** The same from the right, for a name whose end is the part that tells it apart. */
 export declare function fitTail(text: string, limit: number): string;
 /**
+ * A notice cut to `limit` cells so that what to do survives it (ship run #85, anxiety F1): its counter, `(2/3)`, stays
+ * whole, its command, the part after its last ` · `, keeps its end, where the command itself is, and its head keeps its
+ * start, at least `HEAD_FLOOR` cells. With no room for both, it is cut from the right, and the counter still stays.
+ */
+export declare function fitNotice(text: string, limit: number): string;
+/**
  * One line of prose in lines of at most `width` cells, broken at spaces (layout §7.1: a report reads
  * as prose). A line's leading spaces indent each line it wraps to, so a list item stays one item, up
  * to half the width; a word longer than the room is split. An empty line stays one empty line.

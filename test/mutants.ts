@@ -56,6 +56,7 @@ const INSTALL = 'src/install.ts';
 const RUN = 'src/install_run.ts';
 const INGEST = 'src/ingest.ts';
 const SAFE_OPEN = 'src/safe_open.ts';
+const CELLS_FILE = 'src/cells.ts';
 const TAIL = 'src/tail.ts';
 const BINDING = 'src/binding.ts';
 const SESSIONS = 'src/sessions.ts';
@@ -8714,6 +8715,12 @@ function count(value: number): string {
   { file: THEMES, name: `#74: a theme nested too deep reaches the validator`, from: `if (deeperThan(value, THEME_DEPTH))`, to: `if (false)` },
   { file: THEMES, name: `theme 0.3.0: an object at level 32 is not yet too deep`, from: `if (depth >= limit) return true;`, to: `if (depth > limit) return true;` },
   { file: THEMES, name: `theme 0.3.0: a value at level 32 counts as a level`, from: `level = objects(level.flatMap((item) => Object.values(item)));`, to: `level = level.flatMap((item) => Object.values(item)) as object[];` },
+  { file: CELLS_FILE, name: `#85 F1: a cut notice drops its counter`, from: `const keep = limit - cells(counter);`, to: `const keep = limit; counter.slice(0, 0);` },
+  { file: CELLS_FILE, name: `#85 F1: a cut notice drops its command`, from: `if (at < 0) return \`\${fit(body, keep)}\${counter}\`;`, to: `if (at > -2) return \`\${fit(body, keep)}\${counter}\`;` },
+  { file: CELLS_FILE, name: `#85 F1: a cut head ends mid-word`, from: `return \`\${wordsOf(head, headRoom)} · `, to: `return \`\${fit(head, headRoom)} · ` },
+  { file: CELLS_FILE, name: `#85 F1: a cut head drops a name to end on a word`, from: `cells(kept.slice(space + 1)) < STUB ?`, to: `cells(kept.slice(space + 1)) < Infinity ?` },
+  { file: VIEW_LINE, name: `#85 F1: a long fault in the view line is cut from the end`, from: `if (faults.length > 0 && shown !== undefined && cells(text) > cols) {`, to: `if (false) {` },
+  { file: VIEW, name: `#85 F1: a long fault runs past the header's edge`, from: `if (room >= INFO_FLOOR) steps.push({ ...least, cut: room });`, to: `` },
   { file: SAFE_OPEN, name: `#85 F-4: a swap during the open is not looked for`, from: `if (now.dev !== stat.dev || now.ino !== stat.ino) return false;`, to: `` },
   { file: SAFE_OPEN, name: `#85 F-4: a link left on a canonical path is not looked for`, from: `return !canonical || realpathSync(path) === path;`, to: `return true;` },
   { file: INGEST, name: `#85 F-4: a transcript is not opened as canonical`, from: `this.main = new Tail(transcript, CANONICAL);`, to: `this.main = new Tail(transcript);` },
@@ -8904,15 +8911,17 @@ function count(value: number): string {
   {
     file: VIEW,
     name: `ship run #84: a stub of a notice is drawn`,
-    from: `room >= INFO_FLOOR`,
-    to: `room >= 1`,
+    from: `else if (room >= INFO_FLOOR)`,
+    to: `else if (room >= 1)`,
   },
   {
     file: VIEW,
     name: `ship run #84: a cut notice counts as said`,
-    from: `if (i === noticeAt && whole && shown`,
+    from: `if (i === noticeAt && whole && !cut && shown`,
     to: `if (i === noticeAt && shown`,
   },
+  { file: VIEW, name: `#85 F1: a fault cut in the header counts as said`, from: `whole && !cut && shown`, to: `whole && shown` },
+  { file: VIEW, name: `#85 F1: a stub of a cut fault is drawn`, from: `if (room >= INFO_FLOOR) steps.push({ ...least`, to: `if (room >= 1) steps.push({ ...least` },
   {
     file: INGEST,
     name: `ship run #84: a restart keeps the stopped reply`,

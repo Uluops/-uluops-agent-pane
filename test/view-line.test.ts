@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cells } from '@uluops/agent-pane-theme/width';
-import { fit, fitTail } from '../src/cells.js';
-import { viewLine, type ViewState } from '../src/view_line.js';
+import { fit, fitNotice, fitTail } from '../src/cells.js';
+import { viewLine, viewLineSaid, type ViewState } from '../src/view_line.js';
 
 const view: ViewState = { session: 'abcdef012345', label: '', running: 3, finished: 40, hidden: 37, replaying: false, notices: [] };
 const note = { kind: 'source', text: 'token meter unavailable for Claude Code 2.1.320' };
@@ -231,4 +231,42 @@ test('D345: a guess carries no ⚠, takes turns with the hooks offer, and gives 
   assert.ok(!at(0).includes('⚠') && !at(1).includes('⚠'));
   const faulty = at(0, [guess, offer, { kind: 'drift', text: 'hooks changed since install' }]);
   assert.ok(faulty.includes('⚠ hooks changed since install') && !faulty.includes('newest session'), faulty);
+});
+
+// Ship run #85, anxiety F1: a fault cut at 80 columns lost its command and its counter, which a cut from the end takes first.
+const LONG_FAULTS = [
+  { text: 'hooks refused: code changed · if that was you, run agent-pane hooks install' },
+  { text: 'theme not used: my-very-long-agent-name.theme.json (nested too deep) · agent-pane validate says more' },
+];
+
+test('ship run #85: a fault too long for 80 columns keeps its command, its counter and its head, and is not said', () => {
+  for (const turn of [0, 1]) {
+    const v: ViewState = { ...view, label: '-Users-me-work-repo', notices: LONG_FAULTS, turn, clock: ['2026-12-30 16:42', '16:42'] };
+    const { line, said } = viewLineSaid(v, 80);
+    assert.ok(cells(line) <= 80, line);
+    assert.ok(line.includes(`(${turn + 1}/2)`), `the counter: ${line}`);
+    assert.match(line, turn === 0 ? /hooks install \(1\/2\)/ : /validate says more \(2\/2\)/, 'the command, to its end');
+    assert.match(line, turn === 0 ? /⚠ hooks refused… · / : /⚠ theme not… · /, 'the head, to a whole word');
+    assert.ok(line.includes('-Users-me-work-repo'), 'the label keeps its quarter (D135)');
+    assert.equal(said, null, 'a cut notice is not said, so a key does not act on it');
+  }
+  // Control: with the room, it is whole and said, and the counts come back.
+  const wide = viewLineSaid({ ...view, label: '-Users-me-work-repo', notices: LONG_FAULTS }, 160);
+  assert.ok(wide.line.includes(`⚠ ${LONG_FAULTS[0]?.text} (1/2)`) && wide.line.includes('3 running'), wide.line);
+  assert.equal(wide.said, LONG_FAULTS[0]?.text);
+});
+
+test('fitNotice keeps the counter whole, the command to its end and the head to a whole word', () => {
+  const text = '⚠ hooks refused: code changed · if that was you, run agent-pane hooks install (1/2)';
+  assert.equal(fitNotice(text, 200), text, 'whole when it fits');
+  for (const limit of [37, 40, 49, 60, 79]) {
+    const cut = fitNotice(text, limit);
+    assert.ok(cells(cut) <= limit, `${limit}: ${cut}`);
+    assert.ok(cut.endsWith('install (1/2)'), `${limit}: ${cut}`);
+  }
+  assert.ok(fitNotice(text, 40).includes(' · …hooks install'), 'a cut command starts at a character, not a space');
+  assert.ok(fitNotice(text, 30).endsWith('… (1/2)'), 'under head, separator and a command worth keeping: cut from the right');
+  assert.equal(fitNotice('⚠ no command here at all, only words that run on (3/4)', 30).endsWith(' (3/4)'), true);
+  assert.equal(fitNotice(text, 20), `${fit('⚠ hooks refused: code changed · if that was you, run agent-pane hooks install', 14)} (1/2)`, 'no room for both: cut from the right, the counter kept');
+  assert.equal(fitNotice(text, 3), fit(text, 3), 'no room for the counter either');
 });

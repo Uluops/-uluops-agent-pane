@@ -38,6 +38,47 @@ export function fitTail(text, limit) {
     }
     return `${CUT}${kept}`;
 }
+/** The least a cut notice keeps of its head, `⚠` and a word or two: what went wrong. */
+const HEAD_FLOOR = 16;
+/** The least of its command worth keeping: less is a stub that names nothing to run. */
+const COMMAND_FLOOR = 12;
+/**
+ * A notice cut to `limit` cells so that what to do survives it (ship run #85, anxiety F1): its counter, `(2/3)`, stays
+ * whole, its command, the part after its last ` · `, keeps its end, where the command itself is, and its head keeps its
+ * start, at least `HEAD_FLOOR` cells. With no room for both, it is cut from the right, and the counter still stays.
+ */
+export function fitNotice(text, limit) {
+    if (cells(text) <= limit)
+        return text;
+    const counter = / \(\d+\/\d+\)$/.exec(text)?.[0] ?? '';
+    const body = text.slice(0, text.length - counter.length);
+    const keep = limit - cells(counter);
+    if (keep < 1)
+        return fit(text, limit);
+    const at = body.lastIndexOf(' · ');
+    if (at < 0)
+        return `${fit(body, keep)}${counter}`;
+    const head = body.slice(0, at);
+    const command = body.slice(at + ' · '.length);
+    const headRoom = Math.min(cells(head), Math.max(HEAD_FLOOR, keep - cells(' · ') - cells(command)));
+    const commandRoom = keep - headRoom - cells(' · ');
+    if (commandRoom < COMMAND_FLOOR)
+        return `${fit(body, keep)}${counter}`;
+    return `${wordsOf(head, headRoom)} · ${fitTail(command, commandRoom).replace(`${CUT} `, CUT)}${counter}`;
+}
+/** The longest piece of a word a cut drops to end on a whole one: a stub. A longer one, a file's name say, is kept. */
+const STUB = 6;
+/** `fit`, cut back to the last whole word when what that drops is a stub: `⚠ hooks refused…`, not `⚠ hooks refu…`. */
+function wordsOf(text, limit) {
+    const shown = fit(text, limit);
+    if (shown === text)
+        return text;
+    const kept = shown.slice(0, -CUT.length);
+    if (!/[\p{L}\p{N}]/u.test(text[kept.length] ?? ''))
+        return `${kept.trimEnd()}${CUT}`; // It ends a word.
+    const space = kept.lastIndexOf(' ');
+    return space > kept.indexOf(' ') && cells(kept.slice(space + 1)) < STUB ? `${kept.slice(0, space).trimEnd()}${CUT}` : shown;
+}
 /** A word longer than `width`, in pieces of at most `width` cells. A character wider than the whole
  *  line can't be drawn in it, so it shows as `fit`'s cut mark. */
 function pieces(word, width) {

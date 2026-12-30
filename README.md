@@ -545,7 +545,8 @@ Each region names its glyphs on its own header line. All of them:
 ### The view line
 
 `⚠` marks something to look at. With more than one, the slot turns every four seconds and says
-which it shows, `(2/3)`. The rest is information, shown only when nothing is wrong.
+which it shows, `(2/3)`. The rest is information, shown only when nothing is wrong. One too long for the line is cut in its middle, so it
+keeps its start, what to run (the part after its last ` · `) and its `(2/3)`; the dashboard's header cuts one the same way.
 `main ⏸ BLOCKED` and `⚠ n asking elsewhere` are not notices: each shows whenever it holds.
 
 The right edge holds the date and time the screen shows, `2026-11-20 16:42`, in local time. Live it
