@@ -38,6 +38,22 @@ test('ship run #74: a theme nested too deep is skipped by name, and the rest sti
   assert.deepEqual(got.themes.map((c) => c.theme.theme_id), ['socrates']);
 });
 
+test('the depth guard and the theme validator agree where "too deep" starts: an object at level 32, even empty', () => {
+  // Theme 0.3.0 calls any object at level 32 "nested more than 32 levels deep" (a `schema` problem). The guard used
+  // to wait for a value one level further, so an empty array there was skipped under the validator's name instead.
+  const dir = folder();
+  const at = (levels: number, inner: string) => {
+    const path = join(dir, `${levels}-${inner || 'empty'}.json`);
+    writeFileSync(path, `{"display":${'['.repeat(levels)}${inner}${']'.repeat(levels)}}`);
+    const got = checkFile(path, uid);
+    return 'rule' in got ? got.rule : 'loaded';
+  };
+  assert.equal(at(32, ''), 'nested too deep');
+  assert.equal(at(32, '1'), 'nested too deep');
+  assert.notEqual(at(31, ''), 'nested too deep');
+  assert.notEqual(at(31, '1'), 'nested too deep');
+});
+
 test('no folder loads nothing and says nothing', () => {
   assert.deepEqual(user(join(folder(), 'missing')), { themes: [], skipped: [], overridden: [], dropped: [] });
 });

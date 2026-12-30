@@ -1,10 +1,3 @@
-// Terminal cells, not code points (pane spec §7.4), so a wide title can't push status off the line. Moved from
-// `@uluops/agent-pane`'s `cells.ts` at 463b64a (its lines 9-73), byte for byte but for one word: `width`, one
-// character's cells, is exported here, since the pane's `fit` and `fitTail` stay in the pane and call it. The
-// table is vendored because the module imports nothing but the hidden-character table: East Asian Wide and
-// Fullwidth, as of Unicode 16.0.0, generated from Python's unicodedata. Ambiguous counts as narrow, which
-// terminals disagree on (§14). The pane's `clean` replaces what a terminal would not draw, so a hidden character
-// is measured as the one-cell `�` it is drawn as (recorder spec d13(b)). Pure, and runs in a browser (D339).
 import { HIDDEN, hasHidden } from './hidden.js';
 const WIDE = [
     [0x1100, 0x115f], [0x231a, 0x231b], [0x2329, 0x232a], [0x23e9, 0x23ec], [0x23f0, 0x23f0],
@@ -39,8 +32,6 @@ const WIDE = [
     [0x30000, 0x3134a], [0x31350, 0x323af],
 ];
 const ZERO = /^[\p{Mn}\p{Me}]$/u;
-/** Whether `code` is in a sorted table of disjoint ranges, by binary search: `WIDE`, and `HIDDEN` for a wide code
- *  point (D341), so no regex runs per wide character. */
 function inRows(rows, code) {
     let low = 0;
     let high = rows.length - 1;
@@ -56,35 +47,17 @@ function inRows(rows, code) {
     }
     return false;
 }
-/** Below U+0300 nothing is a combining mark (`ZERO`) or wide (`WIDE` starts at U+1100): one cell, untested. Every
- *  draw measures the open report's text again, and the regex test per character was most of its cost. */
 const PLAIN_BELOW = 0x300;
-/**
- * The cells one code point takes. Exported for the pane's `fit` and `fitTail` (D336).
- *
- * @param char A string; only its first code point is read, not a grapheme.
- * @returns 0 for an empty string or a combining mark that is not hidden; 2 for East Asian Wide or Fullwidth
- *   that is not hidden; 1 otherwise. A hidden character is 1, wide or not, since the pane draws it as a
- *   one-cell `�` (D341: U+115F and U+3164 are in both tables, and measured 2).
- */
 export function width(char) {
     const code = char.codePointAt(0);
     if (code === undefined)
         return 0;
     if (code < PLAIN_BELOW)
         return 1;
-    // A hidden mark (U+034F, U+FE0F, U+180B) is `Mn`, so it measured 0 here while `compose` drew it as `�`:
-    // three of them pushed a state cell three cells off the pane (run #33's finding, d13(b)).
     if (ZERO.test(char))
         return hasHidden(char) ? 1 : 0;
     return inRows(WIDE, code) ? (inRows(HIDDEN, code) ? 1 : 2) : 1;
 }
-/**
- * A string's width in terminal cells: the sum of {@link width} over its code points.
- *
- * @param text Any string.
- * @returns The cells it takes when the pane draws it.
- */
 export function cells(text) {
     let sum = 0;
     for (const char of text)

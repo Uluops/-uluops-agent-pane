@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The theme package is pinned at 0.3.0, which is public** (it was 0.2.1, restricted). Installing the pane still needs
+  an npm login for `@uluops/agent-pane` itself, no longer for its dependency; README Install and `docs/THEMES.md` say so.
+  0.3.0 changes no schema or export (theme CHANGELOG). It adds its own nesting limit: any object at level 32, even an
+  empty one, is `nested more than 32 levels deep`. The pane's guard in front of it waited for a value one level further,
+  so an empty array at level 32 was skipped as `schema` instead of `nested too deep`. The guard now draws the line where
+  the validator does, and a test holds both sides of it.
 - **A long agent no longer stalls the views; a session opens on the agent that asks** (ship run #84).
   - Each agent's files, open calls, prompts and times were copied whole at every event, so the work grew with the square
     of its events. An agent of 32,000 calls took over 20 s to read, and `follow` answered neither `q` nor SIGTERM

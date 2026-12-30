@@ -4,7 +4,7 @@ export type Source = 'handback' | 'final_text' | 'transcript_tail';
 /** Each source as the pane writes it: the verdict's prefix and the body's label (moved from `tty.ts`). */
 export declare const SOURCE_WORDS: Readonly<Record<Source, string>>;
 /** The prefix a verdict carries when its fact names no source, or one that is not ours: never nothing, so
- *  a handback can't be claimed by omission (§6.6, run #34 circumvention A3). */
+ *  a handback can't be claimed by omission (§6.6). */
 export declare const SOURCE_UNKNOWN = "source unknown";
 /** The heads of the report body's labels (`tty.ts`): `no report: transcript tail`, `read with no stop: …`,
  *  `report unavailable: …`. */

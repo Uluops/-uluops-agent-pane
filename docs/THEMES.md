@@ -76,7 +76,7 @@ from `validate`: empty, not UTF-8, or the parser's message.
 The validator is its own package, `@uluops/agent-pane-theme`, which this one depends on and pins exactly;
 it holds the theme schema, the colour maths, the width count, the hidden-character table and the pane's
 reserved words, so the pane, the sprite studio and the registry run one copy. A global `agent-pane` keeps its copy
-to itself, so add the package to your own project (`npm install @uluops/agent-pane-theme`, with the same npm login) and import it from there:
+to itself, so add the package to your own project (`npm install @uluops/agent-pane-theme`; it is public) and import it from there:
 
 ```js
 import { readFileSync } from 'node:fs';

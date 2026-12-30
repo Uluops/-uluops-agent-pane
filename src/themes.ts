@@ -167,12 +167,15 @@ function without(value: unknown, pointers: readonly string[]): unknown {
 /** The most levels a theme file may nest. The format uses under ten. */
 const THEME_DEPTH = 32;
 
-/** Whether `value` nests past `limit` levels. A level at a time, not by recursion, so no depth can overflow it. */
+/** Whether `value` nests past `limit` levels: an object or array, even an empty one, at level `limit` (the root is
+ * level 0). That is where the theme validator's own limit starts (theme 0.3.0), so a file at the edge is skipped
+ * under this name, not as a `schema` problem. A level at a time, not by recursion, so no depth can overflow it. */
 function deeperThan(value: unknown, limit: number): boolean {
-  let level: unknown[] = [value];
+  const objects = (items: readonly unknown[]) => items.filter((item): item is object => typeof item === 'object' && item !== null);
+  let level = objects([value]);
   for (let depth = 0; level.length > 0; depth += 1) {
-    if (depth > limit) return true;
-    level = level.flatMap((item) => (typeof item === 'object' && item !== null ? Object.values(item) : []));
+    if (depth >= limit) return true;
+    level = objects(level.flatMap((item) => Object.values(item)));
   }
   return false;
 }

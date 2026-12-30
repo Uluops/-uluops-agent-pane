@@ -8707,6 +8707,8 @@ function count(value: number): string {
   { file: NORMALIZE, name: `#74: thinking above output is kept`, from: `Math.min(output, count(details['thinking_tokens']))`, to: `count(details['thinking_tokens'])` },
   { file: NORMALIZE, name: `#74: any number is a token count`, from: `Number.isSafeInteger(value) && value >= 0 ? value : 0`, to: `value >= 0 ? value : 0` },
   { file: THEMES, name: `#74: a theme nested too deep reaches the validator`, from: `if (deeperThan(value, THEME_DEPTH))`, to: `if (false)` },
+  { file: THEMES, name: `theme 0.3.0: an object at level 32 is not yet too deep`, from: `if (depth >= limit) return true;`, to: `if (depth > limit) return true;` },
+  { file: THEMES, name: `theme 0.3.0: a value at level 32 counts as a level`, from: `level = objects(level.flatMap((item) => Object.values(item)));`, to: `level = level.flatMap((item) => Object.values(item)) as object[];` },
   { file: INSTALL, name: `#74: only a failed read of the settings is unknown`, from: `read?.ok === false ? read.reason : undefined`, to: `read?.ok === false && read.reason === 'unreadable' ? read.reason : undefined` },
   { file: INSTALL, name: `#74: the folder node is in is not checked`, from: `for (let dir = dirname(node); !above.has(dir); dir = dirname(dir)) above.add(dir);`, to: `` },
   { file: INSTALL, name: `#74: a folder admin can write is refused`, from: `ownerRefusal(admins ?`, to: `ownerRefusal(false ?` },

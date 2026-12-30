@@ -65,6 +65,6 @@
     "typescript": "^5.0.0"
   },
   "dependencies": {
-    "@uluops/agent-pane-theme": "0.2.1"
+    "@uluops/agent-pane-theme": "0.3.0"
   }
 }

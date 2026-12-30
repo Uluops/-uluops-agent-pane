@@ -45,8 +45,8 @@ Needs Node 22 or later and Claude Code (the hooks were measured on 2.1.316 and 2
 name, except for `--help`, `--version` and `hooks uninstall`.
 
 The package is on npm, restricted: log in as an account that can read the `@uluops` scope. Without one npm
-answers 404, as if the package did not exist. The package it depends on, `@uluops/agent-pane-theme`, needs the same
-login.
+answers 404, as if the package did not exist. The package it depends on, `@uluops/agent-pane-theme`, is public and
+needs no login.
 
 ```bash
 npm login                                                  # once; `npm whoami` says who you are
@@ -58,7 +58,7 @@ If your global folder needs `sudo` to write to (a Linux distribution's own `node
 run `sudo npm login` first, or point npm at a folder you own (`npm config set prefix ~/.local`).
 
 Install it globally: `hooks install` refuses anything else (see [Hooks](#hooks)). To run a build of the repository
-instead, install its tarball. It needs the npm login above too, for the theme package:
+instead, install its tarball (no npm login needed: its one dependency is public):
 
 ```bash
 git clone git@github.com:Uluops/-uluops-agent-pane.git    # private for now
