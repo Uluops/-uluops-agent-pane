@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { bodyOf, type BodyRead } from './body.js';
 import type { Source } from '@uluops/agent-pane-theme/words';
 import { Tail } from './tail.js';
+import type { OpenOptions } from './safe_open.js';
 
 export type { Body, BodyRead } from './body.js';
 
@@ -15,10 +16,11 @@ const ID = /^[A-Za-z0-9_-]{8,64}$/;
 /**
  * The body, by §5.2.5's order (`bodyOf`), over the whole file, a `READ_BUDGET` of it at a time: `bodyOf` keeps only
  * what it may show, so a transcript of any size costs one budget of memory (run #68: 300 MB of file was 250 MB held).
- * A file replaced between two reads is gone. The caller reads once a stop has landed.
+ * A file replaced between two reads is gone. The caller reads once a stop has landed. `open` names the root the
+ * path is spelled under, so a link below it is refused as the follower's own reads refuse one (ship run #87, I-1).
  */
-export function readBody(path: string, source?: Source): BodyRead {
-  const tail = new Tail(path);
+export function readBody(path: string, source?: Source, open: OpenOptions = {}): BodyRead {
+  const tail = new Tail(path, open);
   let gone = false;
   function* lines(): Generator<string> {
     for (let more = true; more; ) {

@@ -450,7 +450,7 @@ export class Follower implements View {
     // stop, take the read's own choice and say what it was.
     const asked = stopped ? (agent.report?.source ?? undefined) : undefined;
     const key = `${stopped}:${asked}:${stat?.ino}:${stat?.size}:${stat?.mtimeMs}`;
-    if (this.shown?.id !== id || this.shown.key !== key) this.shown = { id, key, view: viewOf(readBody(path, asked), stopped, asked) };
+    if (this.shown?.id !== id || this.shown.key !== key) this.shown = { id, key, view: viewOf(readBody(path, asked, this.pipeline.open), stopped, asked) };
     return new Map([[id, this.shown.view]]);
   }
 

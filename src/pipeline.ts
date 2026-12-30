@@ -12,6 +12,8 @@ import { Ingest, type Health, type TurnFacts } from './ingest.js';
 import { EMPTY_CARRY, normalize, type Carry, type PaneEvent } from './normalize.js';
 import { locatorPath, measure, readBody } from './report.js';
 import { READ_BUDGET } from './tail.js';
+import type { OpenOptions } from './safe_open.js';
+import { dirname } from 'node:path';
 
 export class Pipeline {
   private carry: Carry = EMPTY_CARRY;
@@ -24,6 +26,8 @@ export class Pipeline {
   private readonly readAt = new Map<string, number>();
   /** The session's own folder: every report resolves under it (§7.1, D101). */
   readonly folder: string;
+  /** The projects folder, as the transcript spells it: a report read through a link below it is refused (ship run #87, I-1). */
+  readonly open: OpenOptions;
 
   constructor(
     readonly binding: Binding,
@@ -32,6 +36,7 @@ export class Pipeline {
     private ingest: Ingest = new Ingest(binding, spool),
   ) {
     this.folder = binding.transcript.slice(0, -'.jsonl'.length);
+    this.open = { canonical: dirname(dirname(this.folder)) };
   }
 
   /** The fold so far. */
@@ -110,7 +115,7 @@ export class Pipeline {
       try {
         const locator = `${sessionId}/${id}`;
         const path = locatorPath(this.folder, sessionId, locator);
-        const read = path === undefined ? undefined : readBody(path);
+        const read = path === undefined ? undefined : readBody(path, undefined, this.open);
         // Marked read once the read reached a verdict about the file. A refused one ('gone') is not a verdict
         // about its content: the next idle poll tries again, where a changed shape is read once per size.
         if (read === undefined || read.ok || read.reason !== 'gone') this.readAt.set(id, consumed);

@@ -1139,6 +1139,32 @@ test('a report whose read was refused is read once the file can be read, nothing
   assert.ok(text.includes('2 reported') && text.includes('REVISE: two gaps'), text);
 });
 
+test('ship run #87, I-1: a subagents/ folder swapped for a link is read through by neither the report read nor the open pane', () => {
+  const home = session([say(3, { type: 'text', text: REPORT })]);
+  const f = replayed(home);
+  const file = agentFile(home);
+  const aside = `${file}.aside`;
+  // The first read is refused (a link at the leaf), so the next idle poll reads the report again, as ce06b9a4 does.
+  renameSync(file, aside);
+  symlinkSync(aside, file);
+  const meta = join(dirname(file), `agent-${AGENT}.meta.json`);
+  writeFileSync(meta, JSON.stringify({ agentType: 'scout', finished: true }));
+  utimesSync(meta, sec(4), sec(4));
+  for (let k = 0; k < 3; k += 1) f.step();
+  assert.ok(/FINDINGS\s+pending/.test(f.draw(bigView, WALL + 60_000).join('\n')), 'the precondition: no report yet');
+  // Now the folder itself: a static link below the projects root, to a folder holding the same agent file name.
+  const planted = 'Planted.\n\n```json\n{"result":{"decision":"PLANTED","summary":"from outside"},"issues":[{"title":"outside gap"}]}\n```';
+  const outside = dirname(agentFile(session([say(3, { type: 'text', text: planted })])));
+  writeFileSync(join(outside, `agent-${AGENT}.meta.json`), JSON.stringify({ agentType: 'scout', finished: true }));
+  rmSync(dirname(file), { recursive: true });
+  symlinkSync(outside, dirname(file));
+  for (let k = 0; k < 3; k += 1) f.step();
+  const text = f.draw(bigView, WALL + 61_000).join('\n');
+  assert.ok(!text.includes('PLANTED') && !text.includes('Planted.') && !text.includes('outside gap'), text);
+  assert.ok(/FINDINGS\s+pending/.test(text) && !text.includes('reported'), 'the report read was refused');
+  assert.ok(text.includes('report unavailable: transcript gone'), 'the open pane says why, from its own refused read');
+});
+
 test('a report String() would throw on is still read, and the follower never throws (ship run #23)', () => {
   const poisoned = 'Done.\n\n```json\n{"issues":[{"title":"odd one","severity":{"toString":1}}]}\n```';
   const f = replayed(session(handedBack(3, poisoned)));

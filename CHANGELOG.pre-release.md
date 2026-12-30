@@ -735,6 +735,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A report, and the open pane's body, are no longer read through a linked `subagents/` folder** (ship run #87,
+  security I-1, reproduced). The F-4 fix gave transcripts and `meta.json` a canonical root, but the report read
+  (`pipeline.ts`) and the open pane's read (`tty.ts`) went through `readBody`, which opened its `Tail` with none. A
+  static link at `<session>/subagents` to a folder holding the same agent file name showed that folder's report in the
+  pane and as the agent's verdict, which README's link promise rules out. `readBody` now takes the open options, and
+  both callers pass the projects root `Ingest` uses. The test fails on the old code (the verdict reads the planted
+  report); each of the two reads fails it on its own; three standing mutants are killed.
+
 - **CI runs again on Linux.** Every run failed from 2026-12-04 to 2026-12-23 (41 runs). First, the hook tests linked
   their `node` to the runner's, which GitHub leaves group-writable, so D295 rightly refused each install; the tests now
   link to a private copy on such a machine. Then, from 12-18, `npm ci` could not read the restricted
