@@ -6,7 +6,7 @@
 // unheld agent's `turn.complete`, never at `session.start` (run #47). Run with `claude plugin test plugin`
 // after `npm run build:plugin`.
 import type { On } from 'claude-code'
-import { expect, test, type Engine } from 'claude-code/testing'
+import { expect, mock, test, type Engine } from 'claude-code/testing'
 
 import type { AgentLog, AgentPage, ReportBody, Roster, Transcripts } from '../types'
 import { cells } from '../hooks/core/agent-pane-theme/width.js'
@@ -78,6 +78,8 @@ type Setup = {
   refuseToast?: boolean
   /** Paths `$.fs.stat` fails for, with the code. A path not on the disk is ENOENT. */
   statFails?: Record<string, string>
+  /** The test has its own clock (`mock.clock`), so `clock.now` is not answered here. */
+  noClock?: boolean
 }
 
 /** Answers `$.fs` and `$.env` from `disk`, records each file read, and keeps what the plugin writes to `$.state`. */
@@ -117,7 +119,7 @@ function engine(on: On, disk: Disk, setup: Setup = {}) {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'aaaaaaaa01' }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
-  on('clock.now', () => ({ value: 1_800_000_000_000 }))
+  if (setup.noClock !== true) on('clock.now', () => ({ value: 1_800_000_000_000 }))
   on('fs.stat', (_, e) => {
     const node = disk[e.path]
     const code = setup.statFails?.[e.path] ?? (node === undefined ? 'ENOENT' : undefined)
@@ -989,4 +991,20 @@ function manyCalls(): string {
     size += (lines.at(-1)?.length ?? 0) + (lines.at(-2)?.length ?? 0) + 2
   }
   return `${lines.join('\n')}\n`
+}
+
+for (const [name, age, want] of [['lately written', 60_000, 6], ['untouched for over an hour', 2 * 3_600_000, 0]] as const) {
+  test(`ship run #85: an over-size agent ${name} is drawn again ${want} times a minute`, async ($, on) => {
+    const now = 1_800_000_000_000
+    const clock = mock.clock(on, { now })
+    let ticks = 0
+    const disk = baseDisk()
+    disk[`${FOLDER}/agent-cccccccc03.jsonl`] = { kind: 'file', size: CAP + 1, mtimeMs: now - age }
+    const w = engine(on, disk, { noClock: true, beforeWrite: async n => { if (n.startsWith('tick:')) ticks += 1 } })
+    await start($)
+    await open($)
+    expect(w.caught()?.agents['cccccccc03']?.over).toBe(true)
+    await clock.advance(60_000)
+    expect(ticks).toBe(want)
+  })
 }

@@ -457,7 +457,7 @@ function main(args: readonly string[]): number | Promise<number> {
   }
   if (first === 'hook' && args.length === 1) return import('./hook.js').then(({ hook }) => hook(process.stdin));
   // No arguments, or flags: the dashboard, which prints usage off a terminal with none (§5.5, DB-10).
-  return import('./command.js').then(({ asksHelp, forDashboard, nodeRefusal }) => {
+  return import('./command.js').then(({ asksHelp, forDashboard, nodeRefusal, unknownFlag }) => {
     // Help still prints, and hooks can still be taken out: neither needs what an older Node lacks.
     const old = nodeRefusal(process.versions.node);
     if (old !== undefined && !asksHelp(args) && !(first === 'hooks' && args[1] === 'uninstall')) {
@@ -469,11 +469,11 @@ function main(args: readonly string[]): number | Promise<number> {
       process.stdout.write(USAGE);
       return 0;
     }
-    return forDashboard(args) ? dashboard(args) : command(args);
+    return forDashboard(args) ? dashboard(args) : command(args, unknownFlag(args.slice(0, 1)));
   });
 }
 
-function command(args: readonly string[]): number | Promise<number> {
+function command(args: readonly string[], flag: string | undefined): number | Promise<number> {
   const [first] = args;
   if (first === 'follow') return follow(args.slice(1));
   if (first === 'hooks') return hooksCommand(args.slice(1));
@@ -481,8 +481,9 @@ function command(args: readonly string[]): number | Promise<number> {
   if (first === 'validate') return validate(args.slice(1));
   if (first === 'preview') return preview(args.slice(1));
   if (first === 'sessions') return sessions(args.slice(1));
-  // The argument is not echoed: nothing here needs it, and fixed text needs no `clean` (§7.4).
-  process.stderr.write('agent-pane: no such command; agent-pane --help lists them\n');
+  // A word is not echoed: nothing here needs it, and fixed text needs no `clean` (§7.4). A flag is named only as
+  // `unknownFlag` admits it.
+  process.stderr.write(`agent-pane: ${flag === undefined ? 'no such command' : `no flag ${flag}`}; agent-pane --help lists them\n`);
   return 2;
 }
 

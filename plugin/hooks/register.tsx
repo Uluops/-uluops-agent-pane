@@ -370,8 +370,11 @@ async function frameAt($: EngineInterface, ui: PaneUi, cols: number, rows: numbe
  *  so this is slower than the terminal's second. */
 const TICK_MS = 10_000
 
-/** How long after its last write an agent whose transcript was too large to read is still drawn again. Nothing held says
- *  whether it ended, so without a limit the pane would draw for it until the session closed (ship run #84). */
+/** How long an agent whose transcript was too large to read is still drawn again, counted from the transcript's mtime as
+ *  catch-up last saw it, not from its last write: catch-up runs on `/agent-pane`, at the end of an agent that is not
+ *  Adapter A's, and on a resume. So a running one stops being drawn an hour after the write catch-up last saw, whatever it
+ *  has written since, and one that has ended may be drawn for up to an hour. Nothing held says whether it ended, so without
+ *  a limit the pane would draw for it until the session closed (ship run #84). */
 const UNREAD_MS = 60 * 60_000
 
 /** The newest event but a report, which comes after the end. */
@@ -405,7 +408,7 @@ function keepTime($: EngineInterface, held: Timer | undefined): Timer | undefine
     held?.cancel()
     return $.clock.every(TICK_MS, () => void redraw($))
   } catch {
-    void fault($)
+    void fault($).catch(() => undefined)
     return undefined
   }
 }

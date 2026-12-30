@@ -213,9 +213,9 @@ The dashboard and follow draw to a terminal. They exit 0, 2 on a refusal, 1 on a
 failure, 128+n on signal n.
 ```
 
-Off a terminal, `agent-pane` with no arguments prints this and exits 0. With `--since` or another of
-its own flags it is refused, exit 2, and points at `agent-pane sessions`, which lists to a pipe. A flag it doesn't have is
-refused by name.
+Off a terminal, `agent-pane` with no arguments prints this and exits 0. With its own flags it is refused, exit 2: one
+given right points at `agent-pane sessions`, which lists to a pipe, and a bad `--since` value is refused for its format.
+A flag it doesn't have is refused by name (one spelled with anything but letters, digits and `-` is not echoed).
 
 ### The dashboard
 
@@ -468,7 +468,9 @@ Each region names its glyphs on its own header line. All of them:
   pane's own (`■ DONE`). A card draws no epigraph, no harness name, no version and no model: open the
   pane for those. A standard pane draws the model after its version only when the pane is about 47
   cells wide or more, so that it does not come and go as the state word changes.
-- **The title** is the name Claude Code reports for the agent. A theme binds to that name.
+- **The title** is the theme's `display.title` when it has one, else the name Claude Code reports for the agent. A theme
+  binds to the reported name, not the title. Where the two differ, the `standard` pane shows the reported name under the
+  title, and the open pane beside it while there is room.
 - **Colour** is drawn at 16, 256 or truecolor by what `TERM` and `COLORTERM` say, and not at all with
   `NO_COLOR` or `TERM=dumb`. `--plain` changes words, not colour. Each colour means one thing:
   - **The state** (`● ◷ ■ ⏸ ◌ ✖`, [above](#reading-a-pane)) has fixed colours, whatever the theme, so a
@@ -643,7 +645,9 @@ with `SIGKILL`, or one that crashes, records no end: it can't be told from one s
 
 - **What they record.** Each appends one line to `~/.uluops/panes/data/<session>/spool.jsonl`: the hook's name, the
   ids, the tool name, the agent type, the reason a session ended, and the time. Nothing you type is recorded, and no
-  tool input and no path. A spool untouched for seven days is removed. No account or API key is needed.
+  tool input and no path. A spool untouched for seven days is removed. The age is read and then
+  the files are removed, so a session idle for seven days that wakes in the instant between can lose the line its hook
+  writes then. No account or API key is needed.
 - **What install changes.** Two entries in `settings.json`; every other entry stays as it was, though the file is
   written again with two-space indents. It changes nothing when it can't read the file or would alter something
   else in it, and says why. An edit another program saves in the instant before the file is replaced can be lost.
@@ -684,7 +688,9 @@ border, the title, the glyph where it is drawn, and the accent cells of the embl
 gives `truecolor` and `ansi16`; `ansi256` can be left out, and is then derived from the hex.
 
 Put a `*.theme.json` directly in `~/.uluops/panes/` and bind it to the name Claude Code reports for
-the agent, the one the pane shows as its title:
+the agent. An unthemed pane shows that name as its title. A themed one is titled by the theme's
+`display.title` when it has one, and its `standard` and open panes show the reported name too, the open
+pane while there is room:
 
 ```json
 "agent": { "name": "my-reviewer" }

@@ -17,6 +17,28 @@ export const SINCE_REFUSED = '--since takes a whole number and m, h or d, as the
 export const DASHBOARD_USAGE =
   "agent-pane alone opens the dashboard, which takes --since <age>, --plain and --no-mouse, each at most once (--all is for sessions); a value can't start with --";
 
+/** A flag spelled as one. Only such a spelling is echoed (§7.4), so no value, path or control byte reaches the terminal. */
+const FLAG_NAME = /^-{1,2}[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
+/** Every flag `agent-pane` has, its commands' too: `no flag` would be false of one of these out of place. */
+const FLAGS_HAD = ['--since', '--plain', '--no-mouse', '--session', '--label', '--folder', '--all', '--version', '-V', '--help', '-h'];
+
+/** The first flag among `args` that `agent-pane` does not have, to be named in the refusal (ship run #85). */
+export function unknownFlag(args: readonly string[]): string | undefined {
+  for (let n = 0; n < args.length; n += 1) {
+    const arg = args[n] as string;
+    // `--since`'s value is not a flag, however it starts.
+    if (arg === '--since' && !(args[n + 1] ?? '--').startsWith('--')) n += 1;
+    else if (!FLAGS_HAD.includes(arg) && FLAG_NAME.test(arg)) return arg;
+  }
+  return undefined;
+}
+
+/** What the dashboard refuses its flags with: a flag `agent-pane` does not have is named, else its usage. */
+function dashboardRefusal(args: readonly string[]): string {
+  const flag = unknownFlag(args);
+  return flag === undefined ? DASHBOARD_USAGE : `agent-pane alone has no flag ${flag}; it opens the dashboard, which takes --since <age>, --plain and --no-mouse, each at most once; a value can't start with --`;
+}
+
 /** No terminal, with arguments (DB-10): the dashboard's own text, so a pipe is pointed at the command that prints. */
 export const DASHBOARD_NO_TTY = 'the dashboard draws to a terminal; stdin and stdout must both be one (agent-pane sessions lists sessions to a pipe)';
 
@@ -141,7 +163,7 @@ export function dashboardCall(args: readonly string[], terminal: boolean, parseS
   // Asked for help among the dashboard's flags (`--plain --help`): help, wherever it stands (DA-7, issue 874c58e3).
   if (asksHelp(args)) return { kind: 'usage' };
   const given = flags(args, ['--since'], ['--plain', '--no-mouse']);
-  if (given === undefined) return { kind: 'refused', text: DASHBOARD_USAGE };
+  if (given === undefined) return { kind: 'refused', text: dashboardRefusal(args) };
   const since = given.get('--since') ?? DEFAULT_WINDOW;
   const windowMs = parseSince(since);
   if (windowMs === undefined) return { kind: 'refused', text: SINCE_REFUSED };

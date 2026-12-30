@@ -47,7 +47,9 @@ dropped on the terminal (below), it draws as ink, so an icon's accent and ink ce
 `agent-pane validate` says so for a theme whose icon paints both. No shipped theme carries an icon yet.
 
 Put a `*.theme.json` directly in `~/.uluops/panes/` and bind it to the name Claude Code reports for
-the agent, the one the pane shows as its title:
+the agent. An unthemed pane shows that name as its title. A themed one is titled by the theme's
+`display.title` when it has one, and its `standard` and open panes show the reported name too, the open
+pane while there is room:
 
 ```json
 "agent": { "name": "my-reviewer" }

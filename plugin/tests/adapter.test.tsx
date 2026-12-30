@@ -332,6 +332,19 @@ test('ship run #84: an agent whose end filled its last page is not drawn for aga
   expect(redraws(w)).toBe(before)
 })
 
+test('ship run #85: a running agent whose page just filled is still drawn again', { timeoutMs: 60_000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: T0 })
+  const w = engine(on, 'a1')
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawn($)
+  await step($, 'a1', 0)
+  for (let i = 0; i < 150 && !(log(w, 'a1')?.pages === 1 && log(w, 'a1')?.events.length === 0); i += 1) await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1', tool_use_id: `c${i}` } as unknown as Parameters<Engine['tool']['call']>[0])
+  expect([log(w, 'a1')?.events.length, log(w, 'a1')?.pages]).toEqual([0, 1]) // Its last event is in the page.
+  const before = redraws(w)
+  await clock.advance(60_000)
+  expect(redraws(w)).toBe(before + 6)
+})
+
 test('ship run #84: /agent-pane says so when the pane cannot be opened', async ($, on) => {
   on('ui.open', () => ({ deny: 'no panes here' }))
   engine(on, 'a1')

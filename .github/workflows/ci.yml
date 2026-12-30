@@ -2,10 +2,8 @@ name: CI
 
 # Pre-merge only. Published by hand, so nothing here publishes. Every branch, because merges here
 # are local and a `branches: [main]` gate would first run on a commit that has already landed.
-# NPM_TOKEN is a read-only npm token: @uluops/agent-pane-theme is a restricted package (spec D336). Only the
-# steps that need it get it, by name in ~/.npmrc, so its value is never written to disk. It goes in ~/.npmrc and
-# not through setup-node's `registry-url`: check:pack drops every npm_config_* variable, and that one names
-# setup-node's file. Every run from 2026-12-18 to this change stopped at `npm ci` with a 404.
+# No npm token: the one runtime dependency, @uluops/agent-pane-theme, is public from 0.3.0. While it was restricted,
+# runs from 2026-12-18 stopped at `npm ci` with a 404.
 on:
   push:
     # mutation/** holds deliberately broken commits; ~200 such runs exhausted the org's Actions
@@ -34,21 +32,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node-version }}
-      - name: Point npm at NPM_TOKEN
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "$NPM_TOKEN" ]; then
-            echo "::error::The NPM_TOKEN secret is missing: add a read-only npm token that can read @uluops/agent-pane-theme."
-            exit 1
-          fi
-          echo '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' >> ~/.npmrc
-      # No install script runs while the token is in the environment (ship run #79); nothing in the tree needs one.
+      # No install script runs (ship run #79); nothing in the tree needs one.
       - run: npm ci --ignore-scripts
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-      # `npm run verify` in its two halves: the tests and typechecks run code from every dependency and need no token.
+      # `npm run verify` in its two halves: the tests and typechecks, then the packed install.
       - run: npm run verify:code
       - run: npm run check:pack
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

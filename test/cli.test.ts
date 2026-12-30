@@ -42,6 +42,18 @@ test('an unknown argument exits 2 and is not echoed', () => {
   assert.ok(!r.stderr.includes('planted'));
 });
 
+// Ship run #85. Control: before, `--bogus` got the dashboard's usage and `-x` got `no such command`, naming neither.
+test('a flag agent-pane does not have is refused by name, and one not spelled as a flag is not echoed (ship run #85)', () => {
+  for (const [args, flag] of [[['--bogus'], '--bogus'], [['--plain', '--bogus'], '--bogus'], [['--since', '--bogus'], '--bogus'], [['--plain', '-x'], '-x'], [['-x'], '-x']] as const) {
+    const r = run(...args);
+    assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '));
+    assert.ok(r.stderr.includes(` no flag ${flag};`), `${args.join(' ')}: ${r.stderr}`);
+  }
+  for (const args of [['--bo\u001b[31mplanted'], ['--token=planted'], ['-\u001b]0;planted']]) assert.doesNotMatch(run(...args).stderr, /planted|\u001b/, args.join(' '));
+  // A flag it has, on a command or out of place, is never said to be missing.
+  for (const args of [['--all'], ['--session', 'x'], ['--folder', '.'], ['--plain', '--plain'], ['--plain', '-V'], ['-V', 'x'], ['--version', 'x']]) assert.doesNotMatch(run(...args).stderr, /no flag/, args.join(' '));
+});
+
 // DA-6 (dashboard spec §5.5, DB-10). Control: before the dashboard, this printed `no such command`.
 test('agent-pane --since 2h off a terminal exits 2 with the dashboard’s own refusal, and no arguments is still usage', () => {
   const r = run('--since', '2h');

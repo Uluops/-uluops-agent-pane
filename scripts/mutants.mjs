@@ -18,7 +18,7 @@
 //                                   a part's filtered pass names the files it touched
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -76,15 +76,32 @@ const before = checkoutHash();
 const done = new Map();
 if (log !== null) {
   if (existsSync(log)) {
-    const [head, ...lines] = readFileSync(log, 'utf8').split('\n').filter((line) => line !== '');
-    if (head !== before) {
+    const text = readFileSync(log, 'utf8');
+    // Numbered as in the file, blank lines counted, so a refusal names the line to look at.
+    const [head, ...lines] = text.split('\n').map((line, n) => ({ line, number: n + 1 })).filter(({ line }) => line !== '');
+    if (head?.line !== before) {
       console.error(`mutants: ${log} is about other code: remove it, or name another`);
       process.exit(2);
     }
-    for (const line of lines) {
-      const result = JSON.parse(line);
+    for (const [n, { line, number }] of lines.entries()) {
+      let result;
+      try {
+        result = JSON.parse(line);
+      } catch {
+        if (n < lines.length - 1) {
+          console.error(`mutants: ${log}: line ${number} is not a result: remove it, or name another log`);
+          process.exit(2);
+        }
+        // The last line, cut by a killed run or a full disk: taken out, so the next result isn't appended to it, and
+        // its mutant runs again.
+        console.error(`mutants: ${log}: line ${number} is cut short; skipped, and its mutant runs again`);
+        truncateSync(log, Buffer.byteLength(text.slice(0, text.lastIndexOf(line))));
+        break;
+      }
       done.set(result.name, result);
     }
+    // A line cut just before its newline still parses; the next result must not join it.
+    if (!readFileSync(log, 'utf8').endsWith('\n')) appendFileSync(log, '\n');
   } else writeFileSync(log, `${before}\n`);
 }
 const work = mkdtempSync(join(realpathSync(tmpdir()), 'agent-pane-mutants-'));

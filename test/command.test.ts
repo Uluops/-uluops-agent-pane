@@ -69,6 +69,15 @@ test('DA-6: a bad window is refused with sessions’ text; a bad flag, a repeat 
   assert.match(DASHBOARD_USAGE, /--all is for sessions/, 'DB-16');
 });
 
+test('a flag the dashboard does not have is named, on a terminal and off it (ship run #85)', () => {
+  const named = (flag: string) => ({ kind: 'refused', text: `agent-pane alone has no flag ${flag}; it opens the dashboard, which takes --since <age>, --plain and --no-mouse, each at most once; a value can't start with --` });
+  for (const terminal of [true, false]) {
+    assert.deepEqual(dashboardCall(['--bogus'], terminal, parseSince), named('--bogus'));
+    // `--since`'s value is not read as a flag.
+    assert.deepEqual(dashboardCall(['--since', '-q', '--nosuch', 'x'], terminal, parseSince), named('--nosuch'));
+  }
+});
+
 // Review run #76 (general-purpose F1): the wiring `cli.ts` used to build inline, where any edit survived the suite.
 test('DA-6: both stdin and stdout must be terminals', () => {
   assert.equal(onTerminal({ isTTY: true }, { isTTY: true }), true);

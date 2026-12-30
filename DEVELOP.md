@@ -59,6 +59,9 @@ claude plugin test plugin            # plugin/tests, run in the hooks runtime; "
 claude --plugin-dir "$PWD/plugin"    # a session with it loaded; then /agent-pane
 ```
 
+`claude plugin test` refuses in a folder Claude Code has not trusted, with a message telling you to run `claude` there
+once. `prepublishOnly` runs it last, so a publish from a fresh clone stops there until you have.
+
 `plugin/hooks/core/` is build output, and it is committed: a marketplace install reads the plugin
 from git, with no build step. `test/plugin-core-fresh.test.ts` fails when the committed copy is not
 what `build:plugin` makes from the current `src/`, a file missing or extra included, so run

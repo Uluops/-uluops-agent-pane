@@ -13,6 +13,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A flag the pane does not have is refused by name; the docs say what a title is** (ship run #85).
+  - `agent-pane --bogus` got the dashboard's usage and `-x` got `no such command`, neither naming the flag. Both now do,
+    on a terminal and off it, exit 2. Only a flag spelled with letters, digits and `-` is echoed (§7.4).
+  - README and `docs/THEMES.md` said the title is the name Claude Code reports and a theme binds to it. A themed pane is
+    titled by the theme's `display.title` when it has one; a theme binds to the reported name.
+  - README said a bad `--since` off a terminal points at `agent-pane sessions`. It is refused for its format.
+  - README's hooks section now says what `docs/HOOKS.md` does: the seven-day removal reads the age and then removes, so
+    a session waking in that instant can lose the line its hook writes.
+  - CI needs no `NPM_TOKEN`: the theme package is public.
 - **The theme package is pinned at 0.3.0, which is public** (it was 0.2.1, restricted). Installing the pane still needs
   an npm login for `@uluops/agent-pane` itself, no longer for its dependency; README Install and `docs/THEMES.md` say so.
   0.3.0 changes no schema or export (theme CHANGELOG). It adds its own nesting limit: any object at level 32, even an
