@@ -1044,6 +1044,23 @@ test('a link left in place for the read is refused, and so is a file of another 
   expect(w.caught()?.refused).toBe(2)
 })
 
+// Ship run #87 (test-architect I-5): the kind is looked at again after the read, not only the spelling and size.
+test('a file that is no longer a regular file after the read is refused, with its size and spelling unchanged', async ($, on) => {
+  const disk = baseDisk()
+  const path = `${FOLDER}/agent-aaaaaaaa01.jsonl`
+  disk[path] = { kind: 'file', text: transcript(1) }
+  const w = engine(on, disk, {
+    afterRead: at => {
+      if (at === path) disk[at] = { kind: 'other', text: transcript(1) } // Same bytes, same spelling, not a file (a FIFO).
+    },
+  })
+
+  await open($)
+
+  expect(Object.keys(w.caught()?.agents ?? {})).toEqual([])
+  expect(w.caught()?.refused).toBe(1)
+})
+
 test('the size check counts bytes: a non-ASCII transcript is read, and one appended to after the read is kept', async ($, on) => {
   const disk = baseDisk()
   const wide = `${FOLDER}/agent-aaaaaaaa01.jsonl`

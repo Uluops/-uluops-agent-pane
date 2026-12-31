@@ -8749,6 +8749,7 @@ function count(value: number): string {
     to: `      if (false) {`,
     equivalent: `A bound on memory only: the carry is joined, never re-split, so it costs no time, and \`line.length > LINE_CAP\` refuses the completed line. Nothing the screen returns changes.`,
   },
+  { file: SAFE_OPEN, name: `#87: a file gone after the open passes`, from: `    return false; // Gone, or a link to nowhere, since the open: not the file that was opened.`, to: `    return true;` },
   { file: INGEST, name: `#85 F-4: a transcript is not opened as canonical`, from: `this.main = new Tail(transcript, this.open);`, to: `this.main = new Tail(transcript);` },
   { file: INGEST, name: `#87 I-3: an agent file is not opened as canonical`, from: `new Tail(join(this.folder, entry.name), this.open)`, to: `new Tail(join(this.folder, entry.name))` },
   { file: INGEST, name: `#87 I-3: a meta.json is not opened as canonical`, from: `safeOpen(agent.metaPath, this.open)`, to: `safeOpen(agent.metaPath)` },

@@ -685,6 +685,25 @@ test('a folder swapped for a link during the open, and back, is refused as chang
   assert.equal(closed.length, 2);
 });
 
+test('ship run #87: a file gone between the open and the look again is refused as changed', (t) => {
+  // Control (mutant "#87: a file gone after the open passes"): the look again throws, and the catch must refuse.
+  const root = dir();
+  const path = join(root, 'f');
+  writeFileSync(path, 'x');
+  const real = fs.statSync;
+  t.mock.method(fs, 'statSync', (...args: Parameters<typeof real>) => {
+    if (args[0] === path) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  assert.deepEqual(safeOpen(path), { ok: false, refusal: 'changed' });
+  assert.deepEqual(safeOpen(path, { canonical: root }), { ok: false, refusal: 'changed' });
+});
+
 test('a link left below a canonical root is refused as changed; without canonical it is read', () => {
   const root = dir();
   mkdirSync(join(root, 'real'));

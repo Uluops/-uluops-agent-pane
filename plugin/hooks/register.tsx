@@ -406,7 +406,9 @@ async function redraw($: EngineInterface): Promise<void> {
 function keepTime($: EngineInterface, held: Timer | undefined): Timer | undefined {
   try {
     held?.cancel()
-    return $.clock.every(TICK_MS, () => void redraw($))
+    // AUDIT-OK(no_empty_catch): redraw and fault never reject (each await is inside its own try); the handlers keep a
+    // later await outside one from rejecting in an engine timer with nothing observing it (ship run #87).
+    return $.clock.every(TICK_MS, () => void redraw($).catch(() => undefined))
   } catch {
     void fault($).catch(() => undefined)
     return undefined
@@ -653,7 +655,8 @@ export const register: Register = on => {
     }
     const has = (id: string) => last.order.includes(id)
     // Folded against this frame, as R1 folds a key against the frame last drawn.
-    const press = (action: Action) => () => void move($, at => pressOn(at, action, last, has))
+    // AUDIT-OK(no_empty_catch): move counts its own fault and never rejects; the handler is for a later change (ship run #87).
+    const press = (action: Action) => () => void move($, at => pressOn(at, action, last, has)).catch(() => undefined)
     // While a pane scrolls, every row is drawn (the window is the room) and the tree is padded below it by the
     // scroll room, which `ui.scroll` hands back; otherwise blank rows under the frame are left out.
     const room = scrollRoom(last)
