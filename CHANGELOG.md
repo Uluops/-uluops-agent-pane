@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-25
+## [0.1.0] - 2026-12-31
 
 The first publish, restricted to the `uluops` npm organization, under the MIT license. Claude Code on macOS and
 Linux, with Node 22 or later.
