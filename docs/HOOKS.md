@@ -100,7 +100,9 @@ entry runs:
   read only from inside this package's own `node_modules`, and runs `dist/cli.js` only when the hash is
   the one install recorded and neither `dist` holds a folder, a link or a `package.json`, which could change what
   `node` loads without changing the hash. A write to the global install makes the hook do nothing, and the view says so.
-  A removed package does nothing too, and exits 0.
+  A removed package runs nothing too, and exits 0, but the check can't read it, so each event leaves the
+  machine's `hook-failed` marker, as any failure of the check does (`~/.uluops/panes`, made again if it has to be).
+  `hooks uninstall` clears it.
 - It records a digest of the `node` file that ran install, checked by the view, not at every prompt.
   On a node built with a shared library, as Homebrew's is, that file is a small launcher and the
   library that holds the runtime isn't covered: the deny rule under [Hardening](#hardening-optional),

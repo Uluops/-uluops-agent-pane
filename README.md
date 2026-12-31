@@ -120,8 +120,9 @@ Run `agent-pane hooks uninstall` first, whether or not you installed the hooks, 
 `~/.uluops/panes` if that leaves it empty; a theme you put there stays. It cleans one `settings.json` and
 names it: if you also installed hooks with another `CLAUDE_CONFIG_DIR`, run it again with that set.
 
-In the other order the entries and the spools stay. The entries do nothing and exit 0, and
-`npx @uluops/agent-pane hooks uninstall` removes both. The in-session pane is removed on its own (see
+In the other order the entries and the spools stay. The entries run nothing and exit 0, but each permission prompt
+and session end finds the package gone and leaves a `hook-failed` marker in `~/.uluops/panes`, making the folder
+again if it has to. `npx @uluops/agent-pane hooks uninstall` removes the entries, the spools and the marker. The in-session pane is removed on its own (see
 [below](#in-a-claude-code-session)).
 
 ### In a Claude Code session
