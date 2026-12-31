@@ -401,7 +401,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     stays empty, so a pipe sees no change.
   - The hook notices, the `settings.json` refusal and `no session` each name the command or act that fixes them, and
     `hooks install` says what is on now; the deny-rule caution it printed is the README's
-    [Hardening](README.md#hardening-optional).
+    [Hardening](docs/HOOKS.md#hardening-optional).
   - **Behaviour: a Node under 22 is refused** by name, exit 2, except for `--help`, `--version`, `hook` and `hooks
     uninstall`. npm only warns; 18 and 20 ran untested and 16 stopped at `structuredClone is not defined`.
   - **Behaviour: a guessed session is information, not a fault** (D345, amending D114): `newest session here ·
@@ -673,6 +673,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A second pass on the rewrite** (review run #93, five readers). The quickstart starts with `npm login`; Status and
+  limits comes before Commands, which is now reference; the recorder's glyph rows moved to `docs/PANES.md`, and the
+  contracts maintainer note to `DEVELOP.md`. `docs/HOOKS.md` and `docs/THEMES.md` are split under headings;
+  `docs/PANES.md` gains the plugin's notices and what is refused off a terminal. Corrected: ctrl-c quits with exit 0,
+  `uninstall` refuses an unreadable `settings.json` and also removes an empty `~/.uluops`, `validate` prints the folder
+  line and at most 40 problems, and only the dashboard and a first-position flag are refused by name.
 - **The README is rewritten for someone installing the package, and its renderer detail is `docs/PANES.md`**
   (consumer-validate run #92: bored-observer 57/100, accurate but tedious). It had grown to 750 lines by accretion.
   - Requirements (macOS or Linux, Node 22, the npm login, the plugin's GitHub access and git credential) now come

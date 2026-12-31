@@ -1,12 +1,16 @@
 # Reading the views
 
 What every part of the dashboard's list, a pane and the view line means, and how each gives way when the terminal is
-small. The README's [What the marks mean](../README.md#what-the-marks-mean) has the glyphs, and its
+small. The README's [What the marks mean](../README.md#what-the-marks-mean) has the glyphs (the recorder's are
+[here](#the-recorder)), and its
 [dashboard](../README.md#the-dashboard) and [follow](../README.md#follow-one-session) sections have the keys.
 
-Each agent is a pane. A pane is drawn at one of five sizes, smallest first: a row (one line), a tile, a card, a
-`standard` pane, and a `focus` pane. An open pane is always a `focus` pane. Below, "on a narrow pane" means the pane's
-own width, whatever the terminal's.
+[Dashboard list](#the-dashboards-list) · [Rows](#rows) · [A pane](#a-pane) · [View line](#the-view-line) ·
+[Sessions](#the-sessions-command) · [Which session](#which-session) · [Off a terminal](#off-a-terminal) ·
+[Plugin notices](#the-plugins-notices)
+
+Each agent is a pane, drawn at one of five [sizes](#size). Below, "on a narrow pane" means the pane's own width,
+whatever the terminal's.
 
 ## The dashboard's list
 
@@ -107,7 +111,8 @@ findings, then the total.
 
 ### Size
 
-Panes take the largest size at which they all fit: rows, tiles, cards, `standard` panes or `focus` panes. Finished
+There are five sizes, smallest first: a row (one line), a tile, a card, a `standard` pane and a `focus` pane. Panes
+take the largest size at which they all fit. Finished
 agents drop to rows below when that gives the live ones a larger size (one that stopped on an error keeps its space,
 because it needs attention), and an open pane is always drawn at `focus`. A pane's size follows the terminal's width
 and height, never what the agent says. When even rows don't all fit, the view line counts the rest.
@@ -137,6 +142,13 @@ epigraph), so the band does not move as numbers grow. An agent quiet for 6 hours
 time end at its last event: the time drops back there, and the state beside it says why (`◌ STALLED 6h`,
 `⏸ BLOCKED 7h`).
 
+A definition's version is printed only where agent-metrics is installed and its spawn record
+(`~/.claude/agent-metrics-spawns.jsonl`) says the file that ran is under `~/.claude/agents`; both are read under `HOME`,
+whatever `CLAUDE_CONFIG_DIR` says. A repo's own agent, even one named like yours, prints none. The model is read from
+the transcript, so an agent has one from its first real response: it is what the API answered with (`message.model`),
+not the `model:` the definition or the `Agent` call asked for. An agent whose only responses are Claude Code's own
+`<synthetic>` (API errors) shows none.
+
 ### Under the band
 
 While the agent runs: the file ledger's rows (its count is on the counts row above), then
@@ -148,7 +160,7 @@ theme's closing line.
 
 **Last, the look rule:** which theme drew the pane and how it was chosen, `— LOOK — socrates · by profile · shipped —`,
 or `— LOOK — default · no theme matched —`. The rung is `by name`, `by profile` or `by archetype` (an archetype's plain
-look, `archetype/analyst`); the source is `your file` (`~/.uluops/panes/`), `injected` or `shipped`. On a narrow pane
+look, `archetype/analyst`); the source is `your file` (`~/.uluops/panes/`) or `shipped`. On a narrow pane
 the source goes first, then the rung; the theme's id stays. When your theme didn't apply, this says what did.
 
 ### Where a verdict was found
@@ -168,7 +180,7 @@ projects folder, or swapped while it is opened, is refused (`⚠ files can't be 
 between the checks is not caught, which also needs a process running as you.
 
 **Opening a stopped agent** shows its report under the rule, with its Markdown tables laid out as columns that fit the
-pane, or as a record per row where columns would be too narrow to read; a table past 64 columns prints as written, and
+pane, or as a record per row where columns would be too narrow to read; a table of more than 64 columns (its own fields, not terminal cells) prints as written, and
 so does one very long: a report's tables may total 100,000 characters, each counted as its rows times the length of
 its heading line. A stalled agent with no stop shows its last text, labelled `read with no stop`.
 
@@ -185,8 +197,7 @@ That block counts the first list it carries, in the order `categories[].findings
 `analysis.records[]`, so issues come before records. Each finding is listed by its `title`, else its `category`; an
 item with neither is named by what it carries to identify it, its id, its kind and where it is, as the agent wrote
 them (`F1, EPI-FAL/H, test/a.test.ts:133`), and is `untitled` only when it carries none of those. `500+` is a report
-cut at 500. What `not counted` says here was measured on the Claude Code versions the README names under
-[Status and limits](../README.md#status-and-limits), and a later one may differ.
+cut at 500. The shapes counted are the ones agent-pane knows today; a later Claude Code may write reports differently.
 
 ### States
 
@@ -205,6 +216,16 @@ The recorder is the open pane's band, under the header, from the agent's first t
 draws and the regions below never move down under it: an axis, four lanes over the agent's own life (`tools`, `texts`,
 `spend`, `waits`), and a key naming the marks drawn. An agent seen only through a hook or a meta flag has no band until
 a line of it is read.
+
+| Glyph | Lane | Means |
+|---|---|---|
+| `R` `W` `B` `M` `A` `O` | `tools` | a call of this class started here: read, write, bash, MCP, agent, the rest; a cell shows the highest of them, write first |
+| `▬` | `tools` | a call was open here; one still open runs to `now`, or to the stop |
+| `▲` `●` `○` `■` | `tools` | the worst finding, once the agent has stopped and its findings are read, then `■`, the stop |
+| `·` `∘` `✻` `▪` `█` | `texts` | the tape's marks, the highest op in the cell |
+| `▁`…`▇` | `spend` | tokens spent in the cell, per second of it; the key's rate (`▇ 9.8k/s`) is the full height |
+| `⋯` | `spend` | the open pane only: a request is open and no call is |
+| `⏸` `═` `┄` `≈` | `waits` | a block starts here; held until an answer was recorded; until the next sign of life; still held. `no hooks` when nothing could record one |
 
 The lanes fill the width: once the agent stops, its life is spread across every column, and while it runs the band
 steps out about 6.5% at a time as it grows, so marks hold still between steps. A band never draws a cell under a
@@ -289,7 +310,7 @@ Where those colours come from depends on what the pane stands on:
   when its theme is light or it has none. There the text colour is the terminal's own, muted is a fixed grey, borders
   are grey, and the theme's `ground`, `ink` and `muted` are not used. A terminal does not say what its background is,
   so it is taken to be dark, and a theme's accent is drawn there only where it reads at least 3.0:1 against a dark
-  reference (see [docs/THEMES.md](THEMES.md#the-format)). Where it doesn't, the accent's words and marks take the text
+  reference (see [docs/THEMES.md](THEMES.md#what-the-palette-leaves-undrawn)). Where it doesn't, the accent's words and marks take the text
   colour and the cursor's border and `▸` take grey; the cursor's pane still shows by its `━` border. A pane with no
   theme has no accent and is drawn the same way. On a light terminal the same colours are drawn, but the check was made
   against the wrong background, so an accent it kept may read faint.
@@ -316,7 +337,7 @@ drops it.
 | `main ⏸ BLOCKED 20s` | a prompt in the main thread, which has no pane; shown ahead of anything else (see [docs/HOOKS.md](HOOKS.md#what-they-do)) |
 | `⚠ 2 asking elsewhere` | in a session entered from the dashboard: how many other listed sessions are asking. It follows `main ⏸ BLOCKED` and comes before any notice. They are at the top of the list, which `esc` returns to once no pane is open |
 | `⚠ if you just upgraded, h re-pins hooks` | the hooks don't run: the package is a different version from the one they were pinned to. `h` tells the hooks to trust the code that is there now, so press it only after an upgrade you made; otherwise find out what changed it (see [Upgrade](../README.md#upgrade)) |
-| `hooks not re-pinned: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
+| `⚠ hooks not re-pinned: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks: off · h installs them` | no hook entry is installed, so `BLOCKED` can't show, and a session's end shows only when its transcript records one. `h` runs `agent-pane hooks install`, with its checks, and the line goes. It shows with or without a subagent: the hooks speak for the main thread too |
 | `hooks on · the next question a session asks you shows ⏸` | `h` worked; it stands for 8 s |
 | `no hooks · needs npm install -g @uluops/agent-pane` | the same, from a copy that can't install them (`npx`, a linked checkout) |
@@ -325,8 +346,8 @@ drops it.
 | `hooks not installed: the reason prints when you quit` | `h` was refused; the reason, in `hooks install`'s words, prints after the view |
 | `hooks outdated: …` | the entry is in an older format and still runs. An entry from before the theme package that no longer matches this install reads `if you just upgraded, h re-pins hooks` instead, since it runs nothing |
 | `hooks off: disableAllHooks is set in settings.json` | your own Claude Code settings turn every hook off, so `BLOCKED` can't show, whether or not these are installed. Take `disableAllHooks` out to have them run. A project's own `disableAllHooks` is not read: see `hooks silent` |
-| `n themes overridden` | see [docs/THEMES.md](THEMES.md#the-format) |
-| `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [docs/THEMES.md](THEMES.md#the-format)) |
+| `n themes overridden` | see [docs/THEMES.md](THEMES.md#writing-and-checking-a-theme) |
+| `theme field dropped: …`, `n theme fields dropped` | a theme loaded without a field the word fence refused, which draws as the pane's own; `validate` names it (see [docs/THEMES.md](THEMES.md#the-word-fence)) |
 | `⚠ hooks refused: code changed · if that was you, run agent-pane hooks install` | the code the hooks were pinned to is not the code there now, and it isn't an upgrade of this copy, so the hooks do nothing and no re-pin is offered. Find out what changed it before you run the command. For this copy at the same version it refuses, and says how to go on; for hooks another install wrote (a second `node`, or seen through `npx`) it moves them to the copy you run, which trusts that copy's code (see [Upgrade](../README.md#upgrade)) |
 | `⚠ hooks changed · if that was you, run agent-pane hooks install` | `node`'s digest or mode moved, the owner or mode of the hooks' own `cli.js` moved, the entry was edited, or a file it needs is not a plain file. With only `node` changed, the hooks still run it on every prompt until you act; in the other cases they may record nothing, so a `BLOCKED` can be missing. After `brew upgrade node` or an nvm change, run `agent-pane hooks install`; otherwise find out what changed it, and install will refuse if another user can now change it |
 | `⚠ hooks unknown: can't read Claude Code's settings.json` | the file is there and can't be made out: no permission, not a plain file, or not a JSON object in UTF-8. Whether the hooks are installed is not known. `agent-pane hooks install` says which it is and changes nothing |
@@ -338,7 +359,7 @@ drops it.
 | `⚠ 2 files can't be read` | transcript files were refused or could not be opened, so those agents, or part of them, are missing |
 | `⚠ transcript gone · showing what was read` | the session's transcript was deleted or moved while open; nothing new will arrive |
 | `⚠ 5 records failed to read` | records were read and could not be used. The rest still shows |
-| `⚠ theme not used: <file> (<rule>) · agent-pane validate says more` | a theme file did not load, so its agent draws as the pane's own. The dashboard's header says it too (see [docs/THEMES.md](THEMES.md#the-format)) |
+| `⚠ theme not used: <file> (<rule>) · agent-pane validate says more` | a theme file did not load, so its agent draws as the pane's own. The dashboard's header says it too (see [docs/THEMES.md](THEMES.md#writing-and-checking-a-theme)) |
 | `newest session here · --session picks another`, `⚠ may be the wrong session · --session picks another` | see [Which session](#which-session) |
 
 ## The sessions command
@@ -390,3 +411,37 @@ file is in two project folders is listed once, as the copy last written.
   and with two sessions in one folder, so the view line says `newest session here · --session picks another`, without
   a `⚠`: it is so every time, and the folder beside the id says which session it took. Use `agent-pane sessions` to
   find the one you want.
+
+## Off a terminal
+
+Off a terminal, `agent-pane` with no arguments prints its usage and exits 0. With the dashboard's own flags it is
+refused, exit 2: one given right points at `agent-pane sessions`, which lists to a pipe, and a bad `--since` value is
+refused for its format. A flag agent-pane doesn't have is refused by name when `agent-pane` alone is given it, or when
+it comes first (one spelled with anything but letters, digits and `-` is not echoed). `follow` and `sessions` given a
+flag they don't take print the list of the flags they do. `follow` also refuses to run without a terminal, exit 2.
+
+## The plugin's notices
+
+The plugin's `/agent-pane` draws a view line too, with its own notices for what it could not read. Each shows with `⚠`:
+
+| It says | Meaning |
+|---|---|
+| `agents could not be read` | what the plugin holds of the agents or their transcripts couldn't be read |
+| `n agents could not be read` | some agents' held events couldn't be read (`1 agent` for one) |
+| `the session's end could not be read` | the session's own events couldn't be read |
+| `n over 4 MiB: agent-pane in a shell reads them` | transcripts over the plugin's cap |
+| `can't read token counts · agent-pane may need an update`, the same for transcript lines, tool calls and agent names | Claude Code's transcript format changed |
+| `n transcript lines skipped`, `n tool blocks lost` | lines or calls of a transcript couldn't be read |
+| `n transcript files refused` | transcript files were not opened |
+| `n events not recorded` | the plugin failed to record them |
+| `n transcripts not read yet` | left for a later pass |
+| `asks could not be read`, `n asks lost` | prompts it could not record or read back |
+
+An open pane with no report to show says why under its `report unavailable:` label: `no report text` (the turn ended
+with no text), `the report could not be read`, or `transcript over 4 MiB: agent-pane in a shell reads it`.
+
+The plugin finds transcripts under `$CLAUDE_CONFIG_DIR`, else `$HOME/.claude`, and reads at most 64 agent files and 32
+MiB of transcript text in one pass; the rest wait for the next one. It passes colour as truecolor, which Claude Code
+reduces to its own depth, and does not read `NO_COLOR`. Its buttons follow the screen: `o` (open) only when no pane is
+open, `c` (close) only when one is, `n` and `p` only with two or more agents, and `k` only when strips are drawn. A frame
+that fails to draw reads `Agents could not be drawn.`

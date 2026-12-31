@@ -28,8 +28,8 @@ the pane cuts what it draws by terminal cells, so a wide title clips sooner.
 |---|---|---|
 | `spec` | yes | always `"agent-pane-theme/0.3"` |
 | `theme_id` | yes | the theme's name: lower-case letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most 64 |
-| `theme_version` | yes | its version, three numbers such as `0.1.0` |
-| `agent.name` or `agent.profile` | one, never both | what it binds to: one agent by the name Claude Code reports (`my-reviewer`, `Explore`, `plugin:agent`), or every agent of a profile (`socrates`), as under Shipped themes and profiles below |
+| `theme_version` | yes | its version, three numbers such as `0.1.0`, at most 32 |
+| `agent.name` or `agent.profile` | one, never both | what it binds to: one agent by the name Claude Code reports (`my-reviewer`, `Explore`, `plugin:agent`; letters, digits, `_` and `-`, up to 128), or every agent of a profile (`socrates`: lower-case words joined by `-`, up to 48), as under [Shipped themes and profiles](#shipped-themes-and-profiles) |
 | `display.title` | yes | the pane's title, up to 32 |
 | `display.epigraph` | no | the line under the title, up to 60 |
 | `voice.labels.file_ledger`, `.findings`, `.counters`, `.report` | no | captions in place of `FILES`, `FINDINGS`, `ACTIVITY` and `REPORT`, up to 20 each. The token meter takes none |
@@ -39,9 +39,9 @@ the pane cuts what it draws by terminal cells, so a wide title clips sooner.
 | `sprite.glyph` | yes | the one-cell stand-in: a letter or an ASCII mark other than `~`, never a digit |
 | `sprite.legend` | yes | one-character keys, each mapped to `ink`, `accent`, `muted` or `transparent`; at least two, one of them `transparent` |
 | `sprite.emblem` | yes | 6 rows of 6 legend characters |
-| `sprite.icon` | no | 24 rows of 24 legend characters (see The icon, below) |
+| `sprite.icon` | no | 24 rows of 24 legend characters (see [The icon](#the-icon)) |
 
-The drawn text (title, epigraph, captions, closing and status words) also passes the word fence, below.
+The drawn text (title, epigraph, captions, closing and status words) also passes [the word fence](#the-word-fence).
 A whole theme, which `agent-pane validate` accepts:
 
 ```json
@@ -71,7 +71,9 @@ A whole theme, which `agent-pane validate` accepts:
 }
 ```
 
-**The icon.** A theme may also carry an `icon`, drawn in place of the body and emblem. It is 24 rows
+## The icon
+
+A theme may also carry an `icon`, drawn in place of the body and emblem. It is 24 rows
 of 24 characters through the same `legend` as the emblem, which maps one character to each role:
 
 ```json
@@ -99,6 +101,8 @@ The icon keeps its colours whatever the agent's state, which the state cell says
 dropped on the terminal (below), it draws as ink, so an icon's accent and ink cells draw alike there;
 `agent-pane validate` says so for a theme whose icon paints both. No shipped theme carries an icon yet.
 
+## Writing and checking a theme
+
 Put a `*.theme.json` directly in `~/.uluops/panes/` and bind it to the name Claude Code reports for
 the agent. An unthemed pane shows that name as its title. A themed one is titled by the theme's
 `display.title` when it has one, and its `standard` and open panes show the reported name too, the open
@@ -111,8 +115,8 @@ pane while there is room:
 ```bash
 agent-pane init theme my-reviewer      # a starter for the agent my-reviewer, which loads as written
 agent-pane validate ~/.uluops/panes/my-reviewer.theme.json
-                                       # every problem and every dropped field, a dropped accent
-                                       # and a light ground; in a folder follow reads, what it
+                                       # problems (up to 40, then `and N more`), dropped fields, a dropped
+                                       # accent and a light ground; in a folder follow reads, what it
                                        # overrides and what overrides it; exits 0 when it loads,
                                        # dropped fields or not, 2 when not
 agent-pane preview ~/.uluops/panes/my-reviewer.theme.json
@@ -162,15 +166,30 @@ contrast floor. At most 64 files are read. A themes folder that is there but can
 view line too, and `validate` exits 2 for a file in it, since nothing there loads; a missing one says
 nothing.
 
-**Shipped themes and profiles.** The package's `themes/` holds 57 themes made in the sprite studio, 32
-bound by profile (a family of agents: every `socrates-…`) and 25 by name, and loads under the same rules. Which UluOps agent belongs to which
-profile and archetype comes from `profiles.json`, generated from the ADL corpus and committed, so an
-agent named `socrates-analyst` takes the `socrates` profile's theme. A name is all the pane has, so your
-own agent given a corpus agent's name takes that agent's profile too. `validate` prints the rung a theme
-binds on, as information: `binds by name: scout (not in the shipped profiles: your own agent, or a
-misspelled one)`, or `binds by profile: socrates (2 agents in the shipped profiles)`.
+When two of your files bind the same agent name, or the same profile, the first in name order wins,
+so a prefix chooses: `10-socrates.theme.json` comes before `socrates.theme.json`. Use two digits, since
+`10-` sorts before `9-`. The order is by character code after Unicode normalization, never your locale,
+so `B` comes before `a` and a folder sorts the same on every machine. The other file still loads, and
+the view line counts it, `1 theme overridden`, without `⚠`. Your own themes come before any other
+source's, whichever key binds them: a profile theme of yours beats a shipped theme for one agent of
+that profile.
 
-**The word fence.** Theme text sits where the pane draws facts, so a few things are kept out of it,
+## Shipped themes and profiles
+
+The package's `themes/` holds 57 themes made in the sprite studio, 32 bound by profile (a family of agents: every
+`socrates-…`) and 25 by name, and loads under the same rules. Which UluOps agent belongs to which profile and archetype
+comes from `profiles.json`, generated from the ADL corpus and committed, so an agent named `socrates-analyst` takes the
+`socrates` profile's theme. A name is all the pane has, so your own agent given a corpus agent's name takes that agent's
+profile too.
+
+`validate`'s last line says, as information, how a theme would bind. Its forms: `binds by name: scout (not in the
+shipped profiles: your own agent, or a misspelled one)`, `binds by name: docs-validator (in the shipped profiles,
+archetype validator)`, `binds by profile: socrates (2 agents in the shipped profiles)`, and `binds by profile: mine (no
+agent in the shipped profiles carries it)`.
+
+## The word fence
+
+Theme text sits where the pane draws facts, so a few things are kept out of it,
 to stop a theme reading as a fact by accident: a number in a caption, the word `done` as a working
 word, a mark such as `·` or `…` in a title. It drops the field, not the theme: the field draws as the
 pane's own (no epigraph, the default caption, the pane's state word, no closing, the agent's name as
@@ -178,47 +197,12 @@ the title), the rest of the theme loads, and the view line says so as informatio
 `theme field dropped: socrates.theme.json voice.labels.findings (pane word)`, or a count for several.
 `validate` lists each under `loads`, with the word it matched, and still exits 0:
 
-```
+```text
 socrates.theme.json: loads
   fence: /voice/labels/findings "reported" is a pane word
   binds by profile: socrates (2 agents in the shipped profiles)
+in your themes folder
 ```
-
-The last line says how the theme would bind, as information. Its forms: `binds by name: scout (not in
-the shipped profiles: your own agent, or a misspelled one)`, `binds by name: docs-validator (in the
-shipped profiles, archetype validator)`, `binds by profile: socrates (2 agents in the shipped
-profiles)`, `binds by profile: mine (no agent in the shipped profiles carries it)`, and `binds to
-nothing` for a theme with neither key.
-
-**What the palette leaves undrawn.** Only the open pane stands on a theme's ground, so `ground`, `ink`
-and `muted` draw there and nowhere else; every other pane, and every row, stands on the terminal's,
-which is taken to be dark. So `validate` measures the accent against `#1e1e1e` at each depth, and names
-the depths where it falls under 3.0:1, where it is dropped: off the open pane, a selected border draws
-grey instead. On a dark theme's open pane the accent stands on the theme's own ground, which the
-contrast floor already holds it to, so it is drawn there at every depth. A theme whose ground is light
-(luminance over 0.4) is drawn on the terminal's background, its ground, ink and muted unused, and its
-accent, where kept, still marks the cursor and everything else the accent marks. Neither is a problem: the theme loads and `validate` exits 0.
-
-```
-kuhn.theme.json: loads
-  accent: dropped on the terminal at truecolor, ansi256 (2.85:1, 2.97:1; needs 3.0:1 on #1e1e1e)
-  ground: light (luminance 0.87, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used
-  binds by profile: kuhn (2 agents in the shipped profiles)
-```
-
-A sprite off the open pane's ground needs both colours of a half-block cell named, so its outline is a
-fixed light ink, again assuming a dark terminal; on a light one the outline is faint. A dropped accent
-draws as that ink, and where an emblem cell and the body would then share one colour in one cell, the
-emblem's half alone is drawn, so its edge stays apart from the outline. At 16 colours a finished
-agent's body draws in ink, not grey.
-
-`#1e1e1e` is darker than most terminal themes' backgrounds, so an accent just over 3.0:1 can read
-under it on yours; and the 16-colour ratio uses xterm's default sixteen, which terminal themes remap,
-so at 16 colours the line can be wrong either way. At 16 colours the pane draws no grey: borders and labels
-off the open pane take the terminal's own text colour, since some terminal themes (Solarized Dark among
-them) map `bright_black`, the 16-colour grey, to their own background. For the same reason an open
-pane draws its muted words in its `ink` at 16 colours, so a `muted.ansi16` of `bright_black`, as each
-worked theme's is, is not read there.
 
 - **Every drawn field** (the title, epigraph, captions, closing and status words) refuses a number in
   any script and the pane's marks (`·`, `—`, `…`, `›`, `~`, `#`, `+`, the state and severity glyphs,
@@ -234,16 +218,35 @@ worked theme's is, is not read there.
   and fullwidth letters pass it. The pane vouches for its own marks: the state cell, the rules, and
   the source in front of every verdict. A themed word or caption is the theme author's text.
 
-When two of your files bind the same agent name, or the same profile, the first in name order wins,
-so a prefix chooses: `10-socrates.theme.json` comes before `socrates.theme.json`. Use two digits, since
-`10-` sorts before `9-`. The order is by character code after Unicode normalization, never your locale,
-so `B` comes before `a` and a folder sorts the same on every machine. The other file still loads, and
-the view line counts it, `1 theme overridden`, without `⚠`. Your own themes come before any other
-source's, whichever key binds them: a profile theme of yours beats a shipped theme for one agent of
-that profile.
+## What the palette leaves undrawn
 
-A pane prints a definition's version only where agent-metrics is installed and its spawn record says
-the file that ran is under `~/.claude/agents`. A repo's own agent, even one named like yours, prints
-none. The model is read from the transcript, so an agent has one from its first real response: it is
-what the API answered with (`message.model`), not the `model:` the definition or the `Agent` call
-asked for. An agent whose only responses are Claude Code's own `<synthetic>` (API errors) shows none.
+Only the open pane stands on a theme's ground, so `ground`, `ink`
+and `muted` draw there and nowhere else; every other pane, and every row, stands on the terminal's,
+which is taken to be dark. So `validate` measures the accent against `#1e1e1e` at each depth, and names
+the depths where it falls under 3.0:1, where it is dropped: off the open pane, a selected border draws
+grey instead. On a dark theme's open pane the accent stands on the theme's own ground, which the
+contrast floor already holds it to, so it is drawn there at every depth. A theme whose ground is light
+(luminance over 0.4) is drawn on the terminal's background, its ground, ink and muted unused, and its
+accent, where kept, still marks the cursor and everything else the accent marks. Neither is a problem: the theme loads and `validate` exits 0.
+
+```text
+kuhn.theme.json: loads
+  accent: dropped on the terminal at truecolor, ansi256 (2.85:1, 2.97:1; needs 3.0:1 on #1e1e1e)
+  ground: light (luminance 0.87, over 0.4), so the pane is drawn in the terminal's own colours; ground, ink and muted not used
+  binds by profile: kuhn (2 agents in the shipped profiles)
+in your themes folder
+```
+
+A sprite off the open pane's ground needs both colours of a half-block cell named, so its outline is a
+fixed light ink, again assuming a dark terminal; on a light one the outline is faint. A dropped accent
+draws as that ink, and where an emblem cell and the body would then share one colour in one cell, the
+emblem's half alone is drawn, so its edge stays apart from the outline. At 16 colours a finished
+agent's body draws in ink, not grey.
+
+`#1e1e1e` is darker than most terminal themes' backgrounds, so an accent just over 3.0:1 can read
+under it on yours; and the 16-colour ratio uses xterm's default sixteen, which terminal themes remap,
+so at 16 colours the line can be wrong either way. At 16 colours the pane draws no grey: borders and labels
+off the open pane take the terminal's own text colour, since some terminal themes (Solarized Dark among
+them) map `bright_black`, the 16-colour grey, to their own background. For the same reason an open
+pane draws its muted words in its `ink` at 16 colours, so a `muted.ansi16` of `bright_black`, as each
+worked theme's is, is not read there.

@@ -198,3 +198,8 @@ test would be flaky on a loaded machine, so `draw_cost.mjs` is its only check.
 Two changelogs. `CHANGELOG.pre-release.md` is the development record from before the first publish,
 review provenance and all, closed at 0.1.0; it stays in the repository and does not ship. `CHANGELOG.md`
 records changes from the first publish on.
+
+## Contracts
+
+`schemas/event-0.3.schema.json` and `schemas/layout-0.2.schema.json` are the only copy: the design spec's prototypes
+read them, and an edit to a contract starts here.
