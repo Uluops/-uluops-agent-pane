@@ -149,7 +149,8 @@ terminal at user scope loads in the desktop app's sessions too.
 The repository is private, so the install works only for someone who can read it on GitHub and whose
 machine already holds a git credential for github.com (an SSH key, or `gh auth login` then
 `gh auth setup-git`); the install never asks for one. The plugin needs neither Node nor the npm package:
-it carries its own copy of the core. It was measured in live sessions on Claude Code 2.1.316; for a newer
+it carries its own copy of the core. It was measured in live sessions on Claude Code 2.1.316, and tried live on 2.1.354
+(2026-12-31: panes for running and finished subagents, and agents started before it loaded); for a newer
 build, the plugin is type-checked against that build's API types and its tests run in Claude Code's plugin
 test runtime, not in a live session.
 

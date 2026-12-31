@@ -116,7 +116,7 @@ main thread is not an agent here. A hook that fails to record an event counts it
 call or turn go on. It does wait for each write to be answered, so an engine slow to answer holds the call up;
 no live session has been seen to do that. A write holds an agent's latest events, 200 at
 most, and older ones are kept in pages, so its cost does not grow with the agent's length: about 3 ms a tool call in
-Claude Code's plugin test runtime, from the first call to the 4,000th. The cost in a live session has not been measured. The plugin was last run live on Claude Code 2.1.316; on later versions only its tests have run.
+Claude Code's plugin test runtime, from the first call to the 4,000th. The cost in a live session has not been measured. The plugin was last run live on Claude Code 2.1.354, a trial of 0.1.0 on 2026-12-31 (panes for running and finished agents, agents started before it loaded, a resumed session) that measured nothing; on later versions only its tests have run.
 
 The pane draws again when something happens and, while an agent runs, every 10 seconds, so an agent that has gone
 quiet reads `STALLED` in time and its ages move. The terminal draws every second. Each draw reads every event held. The
