@@ -51,6 +51,21 @@ export const TITLE_CAP = 60;
 
 /** The report of a background task, as Claude Code writes it: `<task-id>` and a final `<status>` (dashboard §5.7). */
 const NOTIFICATION = '<task-notification>';
+/**
+ * The session's own lines, found by their `type` or `subtype` before a line is parsed. JSON may put spaces between a
+ * key and its value, so these allow them. Matched on the exact compact spelling, a Claude Code that wrote
+ * `"type": "user"` would have lost the title, the turn end, the prompt and the end with no notice (lens run #90,
+ * Sunzi F-1, Seneca SF-1). Each is matched again on the parsed line.
+ */
+const SESSION_LINE = /"type"\s*:\s*"(?:user|cost-state|ai-title)"|"subtype"\s*:\s*"turn_duration"/;
+const CALL_STARTED = /"type"\s*:\s*"call-started"/;
+/**
+ * How long a turn's end may wait for its turn-end line before the list says it can't show your turn. Measured
+ * 2026-12-30 on the real store: all 4,202 `end_turn` replies in terminal sessions were followed by `turn_duration`,
+ * the slowest after 5.7 s (p99 1.8 s); none ended a file without one. Ten times the slowest, so a renamed line is
+ * said while the session waits, not only after the next prompt (lens run #90).
+ */
+export const TURN_LINE_GRACE_MS = 60_000;
 const REPORT_TAGS = /<task-id>(\w+)<\/task-id>|<status>(?:completed|failed|killed|stopped)<\/status>/g;
 
 /** The tasks a line reports on: each `<task-id>`, paired with the final `<status>` after it. One pass over the tags:
@@ -115,6 +130,10 @@ function typedPrompt(line: Doc): boolean {
 export interface TurnFacts {
   /** The newest turn-end line's time (`system` `turn_duration`), or null. */
   readonly endedAt: number | null;
+  /** The time of a main reply that ended its turn (`end_turn`) with no turn-end line after it yet, or null. The
+   *  line follows within seconds where Claude Code writes it, so one long overdue says it no longer does
+   *  (`TURN_LINE_GRACE_MS`, lens run #90). */
+  readonly endDueAt: number | null;
   /** Whether that line's `pendingBackgroundAgentCount` is above 0. Claude Code omits the key at zero (DB-75),
    *  so absent reads as none pending: a known fail-open (dashboard §8). */
   readonly agentsPending: boolean;
@@ -303,6 +322,8 @@ export class Ingest {
   private promptAt: number | null = null;
   /** A main reply ended its turn (`end_turn`) and no turn-end line has followed. */
   private endDue = false;
+  /** That reply's time, when it has one. */
+  private endDueAt: number | null = null;
   /** A typed prompt came while one was due. Measured 2026-12-26: 0 of 1,513 such prompts in terminal sessions. */
   private endLost = false;
   private interrupted = false;
@@ -503,7 +524,7 @@ export class Ingest {
   /** Your turn's facts (dashboard DB-59): read for every session, drawn only by the dashboard. */
   get turn(): TurnFacts {
     const { turnEnd } = this;
-    return { endedAt: turnEnd?.t ?? null, agentsPending: turnEnd?.agentsPending ?? false, tasks: new Map(this.tasks), promptAt: this.promptAt, endLost: this.endLost, interrupted: this.interrupted };
+    return { endedAt: turnEnd?.t ?? null, endDueAt: this.endDueAt, agentsPending: turnEnd?.agentsPending ?? false, tasks: new Map(this.tasks), promptAt: this.promptAt, endLost: this.endLost, interrupted: this.interrupted };
   }
 
   /** A main transcript that starts over took the answers with it, so the prompts they answered go
@@ -528,6 +549,7 @@ export class Ingest {
     this.tasks.clear();
     this.promptAt = null;
     this.endDue = false;
+    this.endDueAt = null;
     this.endLost = false;
     this.interrupted = false;
   }
@@ -609,14 +631,12 @@ export class Ingest {
     // A line with usage and no tool says only that a request was made (D147); an interrupt marker,
     // that a prompt was refused (D149); a `call-started`, that it was approved (DB-138). None is gated: the gate covers the tool lines this file
     // was read for, and a bad text line hides no call.
-    const watched = tools || text.includes('"usage"') || text.includes('[Request interrupted') || text.includes('"type":"call-started"');
+    const watched = tools || text.includes('"usage"') || text.includes('[Request interrupted') || CALL_STARTED.test(text);
     // D311 and the dashboard's your turn (§5.7): the session's end, its title, the turn-end line and a
     // background task's report. Each is matched again on the parsed line, so a tool result quoting one opens nothing.
     const notified = text.includes(NOTIFICATION);
     // DB-102, DB-110: a `user` line or a `queued_command` attachment may be a typed prompt. Neither follows an end.
-    const prompt = text.includes('"type":"user"') || text.includes('"queued_command"');
-    const session =
-      notified || prompt || text.includes('"type":"cost-state"') || text.includes('"type":"ai-title"') || text.includes('"subtype":"turn_duration"');
+    const session = notified || text.includes('"queued_command"') || SESSION_LINE.test(text);
     if (!watched && !session) return;
     const line = parse(text);
     if (tools) this.gate.checkMain(line);
@@ -660,12 +680,16 @@ export class Ingest {
     }
     if (type === 'system' && line['subtype'] === 'turn_duration') {
       this.endDue = false;
+      this.endDueAt = null;
       this.endLost = false;
       this.interrupted = false;
     }
     if (type === 'user' && stoppedByPerson(line)) this.interrupted = true;
     else if (type === 'assistant' || typedPrompt(line)) this.interrupted = false;
-    if (type === 'assistant') this.endDue = isDoc(line['message']) && line['message']['stop_reason'] === 'end_turn';
+    if (type === 'assistant') {
+      this.endDue = isDoc(line['message']) && line['message']['stop_reason'] === 'end_turn';
+      this.endDueAt = this.endDue && Number.isFinite(t) ? t : null;
+    }
     if (typedPrompt(line)) {
       if (this.endDue) this.endLost = true;
       if (Number.isFinite(t) && (this.promptAt === null || t >= this.promptAt)) this.promptAt = t;

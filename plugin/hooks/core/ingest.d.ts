@@ -32,6 +32,13 @@ export interface FinishedRecord {
 export type SourceRecord = LineRecord | FinishedRecord | HookRecord;
 /** The cap on a session's title, in code points (dashboard spec §0). */
 export declare const TITLE_CAP = 60;
+/**
+ * How long a turn's end may wait for its turn-end line before the list says it can't show your turn. Measured
+ * 2026-12-30 on the real store: all 4,202 `end_turn` replies in terminal sessions were followed by `turn_duration`,
+ * the slowest after 5.7 s (p99 1.8 s); none ended a file without one. Ten times the slowest, so a renamed line is
+ * said while the session waits, not only after the next prompt (lens run #90).
+ */
+export declare const TURN_LINE_GRACE_MS = 60000;
 /** The tasks a line reports on: each `<task-id>`, paired with the final `<status>` after it. One pass over the tags:
  *  one pattern for the pair searched to the line's end again from every `<task-id>` with no status, and 1.3 MB of
  *  those in a tool's result held the view for 15 s (run #68). */
@@ -40,6 +47,10 @@ export declare function reportedTasks(text: string): string[];
 export interface TurnFacts {
     /** The newest turn-end line's time (`system` `turn_duration`), or null. */
     readonly endedAt: number | null;
+    /** The time of a main reply that ended its turn (`end_turn`) with no turn-end line after it yet, or null. The
+     *  line follows within seconds where Claude Code writes it, so one long overdue says it no longer does
+     *  (`TURN_LINE_GRACE_MS`, lens run #90). */
+    readonly endDueAt: number | null;
     /** Whether that line's `pendingBackgroundAgentCount` is above 0. Claude Code omits the key at zero (DB-75),
      *  so absent reads as none pending: a known fail-open (dashboard §8). */
     readonly agentsPending: boolean;
@@ -141,6 +152,8 @@ export declare class Ingest {
     private promptAt;
     /** A main reply ended its turn (`end_turn`) and no turn-end line has followed. */
     private endDue;
+    /** That reply's time, when it has one. */
+    private endDueAt;
     /** A typed prompt came while one was due. Measured 2026-12-26: 0 of 1,513 such prompts in terminal sessions. */
     private endLost;
     private interrupted;

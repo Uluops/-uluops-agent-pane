@@ -735,6 +735,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`your turn` no longer goes quiet when Claude Code changes how it writes the session's lines** (lens run #90,
+  sunzi-analyst F-1 and seneca-forecaster SF-1, both reproduced). The main transcript's title, turn-end, typed-prompt,
+  `cost-state` and `call-started` lines were found by their exact compact JSON (`"type":"user"`) before parsing, and
+  outside the shape gate that names every other format change. Written as `"type": "user"`, all of them were lost and
+  the list said nothing; a renamed `turn_duration` was said only after the next typed prompt. Two changes:
+  - The match now allows spaces between a key and its value. The test reads the same session compact and spaced and
+    gets the same title, turn end, prompt and end; it fails on the old match, as does a spaced `call-started`.
+  - A turn that ended (`end_turn`) and still has no turn-end line after `TURN_LINE_GRACE_MS` (60 s) marks the row
+    `can't show your turn`, while the session waits. Measured on the real store 2026-12-30: all 4,202 `end_turn`
+    replies in terminal sessions had the line, the slowest after 5.7 s (p99 1.8 s), and no terminal session ended
+    its file without one; the 780 turn ends without it were all in entrypoints that never write it, which already
+    read as unseen. `TurnFacts` gains `endDueAt`.
+  - Still unsaid: a renamed `ai-title` (the row shows the project slug, not a title) and a renamed `cost-state` (the end
+    comes only from an installed `SessionEnd` hook).
+
 - **A report, and the open pane's body, are no longer read through a linked `subagents/` folder** (ship run #87,
   security I-1, reproduced). The F-4 fix gave transcripts and `meta.json` a canonical root, but the report read
   (`pipeline.ts`) and the open pane's read (`tty.ts`) went through `readBody`, which opened its `Tail` with none. A

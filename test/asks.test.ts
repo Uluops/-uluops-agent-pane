@@ -128,6 +128,21 @@ test('a call-started line in the main transcript closes the prompt it answers; e
   assert.deepEqual([ingest.mainThread.starts, [...ingest.mainThread.tools]], [[], []], 'a transcript that starts over');
 });
 
+test('lens run #90: a call-started line with JSON spaced from its key still closes the prompt it answers', () => {
+  // Control (old code): matched on the compact spelling, the Yes was never read and the prompt stood.
+  const s = session();
+  appendFileSync(s.hooks, s.line(T0 + 100));
+  const line = JSON.stringify({ type: 'call-started', sessionId: SID, timestamp: new Date(T0 + 5_000).toISOString(), toolUseId: 'toolu_1', name: 'Bash', input: {} });
+  const spaced = line.replace(/":/g, '": ').replace(/,"/g, ', "');
+  assert.ok(spaced.includes('"type": "call-started"'));
+  const ingest = new Ingest(s.binding, s.hooks);
+  ingest.poll();
+  assert.equal(mainBlock(ingest.mainThread), T0 + 100, 'standing');
+  appendFileSync(s.binding.transcript, `${spaced}\n`);
+  ingest.poll();
+  assert.equal(mainBlock(ingest.mainThread), null, 'the Yes');
+});
+
 test('while a view catches up, a prompt\'s time moves its clock as a transcript line\'s does', () => {
   // Control (mutant "a hook line is no source time").
   const s = session();

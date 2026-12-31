@@ -332,6 +332,50 @@ test('ship run #74: a finished turn and then a prompt with no turn-end line betw
   assert.equal(lost(ended(1000, 'm1')), false);
 });
 
+test('lens run #90: the session lines are read when JSON spaces a key from its value', () => {
+  // Control (old code): the title, the turn end, the prompt and the end were all lost with no notice.
+  const spaced = (line: object) => JSON.stringify(line).replace(/":/g, '": ').replace(/,"/g, ', "');
+  const ended = { ...reply(1000, 'm1'), message: { id: 'm1', usage, content: [], stop_reason: 'end_turn' } };
+  const lines = [{ type: 'ai-title', sessionId: SID, aiTitle: 'Spaced' }, typed(500), ended, turnEnd(1100), COST_STATE];
+  const read = (write: (l: object) => object | string) => {
+    const s = session();
+    s.main(...lines.map(write));
+    s.mtime(10_000);
+    const p = new Pipeline(s.binding);
+    settled(p);
+    return [p.title, p.turn.endedAt, p.turn.promptAt, standingEnd(p.facts, mainActivityAt(p.mainThread))];
+  };
+  const compact = read((l) => l);
+  assert.deepEqual(compact, ['Spaced', T0 + 1100, T0 + 500, { t: T0 + 10_000, reason: 'exit' }]);
+  assert.ok(spaced(COST_STATE).includes('"type": "cost-state"'), 'the fixture is spaced');
+  assert.deepEqual(read(spaced), compact);
+});
+
+test('lens run #90: a finished turn is due its turn-end line until the line comes', () => {
+  const ended = (ms: number, id: string, stop = 'end_turn') => ({ ...reply(ms, id), message: { id, usage, content: [], stop_reason: stop } });
+  const due = (...lines: object[]) => {
+    const s = session();
+    s.main(...lines);
+    const p = new Pipeline(s.binding);
+    settled(p);
+    return p.turn.endDueAt;
+  };
+  assert.equal(due(typed(500), ended(1000, 'm1')), T0 + 1000);
+  assert.equal(due(ended(1000, 'm1'), { ...turnEnd(1100), subtype: 'turn_finished' }), T0 + 1000, 'renamed: still due');
+  // Controls: the line came; the reply went on to a tool; a later reply that is not an end takes it back.
+  assert.equal(due(ended(1000, 'm1'), turnEnd(1100)), null);
+  assert.equal(due(ended(1000, 'm1', 'tool_use')), null);
+  assert.equal(due(ended(1000, 'm1'), ended(2000, 'm2', 'tool_use')), null);
+  const s = session();
+  s.main(ended(1000, 'm1'));
+  const p = new Pipeline(s.binding);
+  settled(p);
+  assert.equal(p.turn.endDueAt, T0 + 1000);
+  s.replace(typed(500));
+  settled(p);
+  assert.equal(p.turn.endDueAt, null, 'a main restart drops it');
+});
+
 test('DA-2: the newest turn-end line is kept with its pending agents; one with a bad timestamp is ignored', () => {
   // Controls (mutants "the turn-end line never passes the filter", "the pending count is never read",
   // "a turn-end line's time need not parse").

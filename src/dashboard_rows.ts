@@ -7,7 +7,7 @@ import { spawnOrder } from './arrange.js';
 import { agentCounts, asking, atEnd, derive, finished, needsOf, newestPrompt, stalled, stoppedAt, yourTurn, type MainFacts, type Needs, type Signal } from './derive.js';
 import { age } from './apply_layout.js';
 import type { AgentFacts, Facts } from './fold.js';
-import type { TurnFacts } from './ingest.js';
+import { TURN_LINE_GRACE_MS, type TurnFacts } from './ingest.js';
 import { project, type ViewHealth } from './project.js';
 import type { Back, DoorFacts, Findings, ListRow, ListState, Spend } from './dashboard_view.js';
 import { resolve, type Candidate, type Theme } from './resolve.js';
@@ -924,6 +924,8 @@ export interface RowFaults {
   readonly viewFailed?: boolean;
 }
 
+/** A turn's end still waiting for its turn-end line past `TURN_LINE_GRACE_MS`. */
+export const turnLineOverdue = (endDueAt: number | null, now: number): boolean => endDueAt !== null && now - endDueAt > TURN_LINE_GRACE_MS;
 const blockAge = (now: number, t: number) => age(Math.max(0, Math.floor((now - t) / 1000))) as string;
 const oldest = (times: readonly number[]) => times.reduce<number | null>((least, t) => (least === null || t < least ? t : least), null);
 
@@ -954,7 +956,8 @@ export function listRowOf(row: Row, settled: Settled | undefined, now: number, f
     state,
     settled: settled !== undefined,
     // Somewhere that writes no turn-end line, a Claude Code that stopped writing it (ship run #74), or a reply stopped with `esc` (ship run #83).
-    turnUnseen: !found.headless && ((typeof found.entrypoint === 'string' && found.entrypoint !== 'cli' && (needs?.turn.endedAt ?? null) === null) || needs?.turn.endLost === true || needs?.turn.interrupted === true),
+    // And a turn's end whose turn-end line is long overdue: the line renamed, said while the session waits (lens run #90).
+    turnUnseen: !found.headless && ((typeof found.entrypoint === 'string' && found.entrypoint !== 'cli' && (needs?.turn.endedAt ?? null) === null) || needs?.turn.endLost === true || needs?.turn.interrupted === true || turnLineOverdue(needs?.turn.endDueAt ?? null, now)),
     stale: settled !== undefined && !row.caughtUp,
     failed: faults.failed,
     hookFault: faults.hookFault,

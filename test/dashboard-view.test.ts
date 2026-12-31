@@ -23,7 +23,7 @@ import { type EmptyList,
   type ListView,
 } from '../src/dashboard_view.js';
 import type { Needs } from '../src/derive.js';
-import type { TurnFacts } from '../src/ingest.js';
+import { TURN_LINE_GRACE_MS, type TurnFacts } from '../src/ingest.js';
 import { SESSIONS_SHOWN } from '../src/sessions.js';
 import { DEPTHS } from '@uluops/agent-pane-theme/colour';
 import { GREY, RESET, screenRows, sgr, styleOf, type HeaderSpan } from '../src/style.js';
@@ -626,7 +626,7 @@ test('DA-4 (DB-104): a span past the width is cut with the line, and the cut\'s 
 // --- The builder (listRowOf) ---------------------------------------------------------------------------------------
 
 const NOW = Date.parse('2026-12-07T12:00:00.000Z');
-const NO_TURN: TurnFacts = { endedAt: null, agentsPending: false, tasks: new Map(), promptAt: null, endLost: false, interrupted: false };
+const NO_TURN: TurnFacts = { endedAt: null, endDueAt: null, agentsPending: false, tasks: new Map(), promptAt: null, endLost: false, interrupted: false };
 const needs = (over: Partial<Needs> = {}): Needs => ({ ended: null, mainPrompts: [], agentPrompts: [], stalls: [], turn: NO_TURN, mainActiveAt: null, ...over });
 const settledOf = (n: Needs): Settled => ({ needs: n, running: 1, finished: 2, spend: { total: 5, estimated: false, available: true }, title: 'T', door: NO_DOOR, error: false });
 const foundOf = (over: Partial<Found> = {}): Found => ({ id: sid('0b0b0b0b'), slug: '-w', transcript: '/x/a.jsonl', recency: NOW - 60_000, inWindow: true, agents: 2, entrypoint: 'cli', headless: false, firstLineAt: NOW - 3_600_000, prompts: [], candidates: [], spool: undefined, ...over });
@@ -834,6 +834,12 @@ test('ship run #71: only an open interactive session known not to be a terminal 
   const unseen = (over: Partial<Found>, turn: TurnFacts = NO_TURN) => listRowOf(new Row(foundOf(over)), settledOf(needs({ turn })), NOW, OK).turnUnseen;
   assert.equal(unseen({ entrypoint: 'cli' }, { ...NO_TURN, endedAt: 1, endLost: true }), true, 'a terminal session whose turn-end line is gone (ship run #74)');
   assert.equal(unseen({ entrypoint: 'cli', headless: true }, { ...NO_TURN, endLost: true }), false);
+  // Lens run #90: a turn's end whose line is long overdue says so while the session waits, not only after a prompt.
+  const due = (ms: number): TurnFacts => ({ ...NO_TURN, endDueAt: NOW - ms });
+  assert.equal(unseen({ entrypoint: 'cli' }, due(TURN_LINE_GRACE_MS + 1)), true, 'overdue');
+  assert.equal(unseen({ entrypoint: 'cli' }, due(TURN_LINE_GRACE_MS)), false, 'at the grace, not yet');
+  assert.equal(unseen({ entrypoint: 'cli' }, due(5_700)), false, 'the slowest line measured');
+  assert.equal(unseen({ entrypoint: 'cli', headless: true }, due(TURN_LINE_GRACE_MS + 1)), false);
   assert.equal(unseen({ entrypoint: 'claude-desktop' }), true);
   assert.equal(unseen({ entrypoint: 'cli' }), false, 'a terminal session writes its turn ends');
   assert.equal(unseen({ entrypoint: null }), false, 'not found: nothing is claimed of it');
