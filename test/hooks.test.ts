@@ -339,10 +339,32 @@ function linkableNode(): string {
   if (linkable !== undefined) return linkable;
   const real = realpathSync(process.execPath);
   if ((statSync(real).mode & 0o022) === 0) return (linkable = real);
-  const copy = join(tmp('node'), 'node');
+  const root = tmp('node');
+  mkdirSync(join(root, 'bin'));
+  const copy = join(root, 'bin', 'node');
   copyFileSync(real, copy);
   chmodSync(copy, 0o755);
+  withNodeLibs(root);
   return (linkable = copy);
+}
+
+/**
+ * A `node` built with a shared library finds it beside its own `bin`: Homebrew's links `@rpath/libnode.<n>.dylib`
+ * and looks in `@loader_path/../lib`. A layout's linked or copied `node` has no such library there, so it could not
+ * start: on Homebrew Node 26, 46 of 1677 tests failed with dyld unable to load it (lens run #90, Seneca SF-5), on a
+ * layout the README names as supported. The real `lib`'s `libnode` files are linked into the layout's, by symlink,
+ * which the loader follows; a static `node` has none and nothing is linked.
+ */
+function withNodeLibs(prefix: string): void {
+  const from = join(dirname(dirname(realpathSync(process.execPath))), 'lib');
+  let names: string[];
+  try {
+    names = readdirSync(from).filter((name) => name.startsWith('libnode.'));
+  } catch {
+    return;
+  }
+  mkdirSync(join(prefix, 'lib'), { recursive: true });
+  for (const name of names) symlinkSync(join(from, name), join(prefix, 'lib', name));
 }
 
 /** A real global layout: `<prefix>/bin/node` and `<prefix>/lib/node_modules/@uluops/agent-pane`. */
@@ -358,6 +380,7 @@ function globalInstall(root: string) {
     copyFileSync(realpathSync(process.execPath), node);
     chmodSync(node, 0o755);
   }
+  withNodeLibs(prefix);
   cpSync(join(BUILT, 'dist'), join(pkg, 'dist'), { recursive: true });
   copyFileSync(join(BUILT, 'package.json'), join(pkg, 'package.json'));
   withTheme(pkg);

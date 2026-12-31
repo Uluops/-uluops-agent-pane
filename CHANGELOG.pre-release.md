@@ -750,6 +750,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Still unsaid: a renamed `ai-title` (the row shows the project slug, not a title) and a renamed `cost-state` (the end
     comes only from an installed `SessionEnd` hook).
 
+- **The suite runs on a Node built with a shared library, as Homebrew's is** (lens run #90, seneca-forecaster SF-5,
+  reproduced). The hook tests' layouts link or copy `node` into a prefix of their own, and Homebrew's `node` loads
+  `libnode` from `../lib` beside it, so it could not start there: 39 of 134 hook tests failed on Homebrew Node 26,
+  on the layout the README names as supported and whose provenance check is weakest. The layouts now link the real
+  `libnode` files into their `lib`. The suite passes 1,698 of 1,698 on Homebrew Node 26.13.1. CI adds Node 26 (it
+  ran 22 and 24); its runners' Node is static, so the shared-library case stays a local check.
+
 - **A report, and the open pane's body, are no longer read through a linked `subagents/` folder** (ship run #87,
   security I-1, reproduced). The F-4 fix gave transcripts and `meta.json` a canonical root, but the report read
   (`pipeline.ts`) and the open pane's read (`tty.ts`) went through `readBody`, which opened its `Tail` with none. A
