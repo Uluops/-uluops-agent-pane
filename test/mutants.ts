@@ -8728,6 +8728,27 @@ function count(value: number): string {
   { file: PIPELINE, name: `#87 I-1: the report read is not opened as canonical`, from: `readBody(path, undefined, this.open)`, to: `readBody(path, undefined)` },
   { file: TTY, name: `#87 I-1: the open pane's read is not opened as canonical`, from: `readBody(path, asked, this.pipeline.open)`, to: `readBody(path, asked)` },
   { file: REPORT, name: `#87 I-1: readBody drops its canonical root`, from: `const tail = new Tail(path, open);`, to: `const tail = new Tail(path, open && {});` },
+  {
+    file: ROWS,
+    name: `#87 I-2: the carry is re-split at each read`,
+    from: `      const lines = buffer.toString('utf8').split('\\n');
+      // The last piece runs on into what the later read carried; inside a line over the cap it is more of that line.
+      const last = lines.length - 1;
+      lines[last] = skipping ? '' : (lines[last] as string) + carry;`,
+    to: `      const lines = (buffer.toString('utf8') + carry).split('\\n');
+      const last = lines.length - 1;
+      lines[last] = skipping ? '' : (lines[last] as string);`,
+    equivalent: `Time only, and bounded by the cap: 64 MiB of lines just under LINE_CAP screens in ~200 ms against ~20 ms joined (12-30, idle laptop). No bound that holds under the runner's load tells them apart; the 2.9 s of run #87 was the missing cap, which \`the carry is never dropped\` and the timing test hold.`,
+  },
+  { file: ROWS, name: `#87 I-2: a long line's start is never found again`, from: `      if (last > 0) skipping = false;`, to: `` },
+  { file: ROWS, name: `#87 I-2: a line over the cap is parsed`, from: `if (line === '' || line.length > LINE_CAP) continue;`, to: `if (line === '' || line.length > LINE_CAP + 1) continue;` },
+  {
+    file: ROWS,
+    name: `#87 I-2: the carry is never dropped`,
+    from: `      if (carry.length > LINE_CAP) {`,
+    to: `      if (false) {`,
+    equivalent: `A bound on memory only: the carry is joined, never re-split, so it costs no time, and \`line.length > LINE_CAP\` refuses the completed line. Nothing the screen returns changes.`,
+  },
   { file: INGEST, name: `#85 F-4: a transcript is not opened as canonical`, from: `this.main = new Tail(transcript, this.open);`, to: `this.main = new Tail(transcript);` },
   { file: INGEST, name: `#87 I-3: an agent file is not opened as canonical`, from: `new Tail(join(this.folder, entry.name), this.open)`, to: `new Tail(join(this.folder, entry.name))` },
   { file: INGEST, name: `#87 I-3: a meta.json is not opened as canonical`, from: `safeOpen(agent.metaPath, this.open)`, to: `safeOpen(agent.metaPath)` },

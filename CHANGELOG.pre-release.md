@@ -743,6 +743,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   both callers pass the projects root `Ingest` uses. The test fails on the old code (the verdict reads the planted
   report); each of the two reads fails it on its own; three standing mutants are killed.
 
+- **The dashboard's spool screen skips a line over 4 MiB instead of holding it** (ship run #87, security I-2). The
+  screen reads a spool back from its end in 64 KiB pieces, and the piece carried over to the next read had no cap and
+  was split again with each one: a 64 MiB spool with no newline held all of it and took 2.9 s (3.3 s measured on the
+  old code here; about 20 ms now). A carry over `LINE_CAP` is now dropped and the screen reads back to that line's
+  start, a completed line over `LINE_CAP` characters is skipped, as `Tail` skips one, and the carry is joined to the
+  next piece rather than split again. Prompts on both sides of a long line are kept. A spool's lines are written by the
+  hooks and are small, so no real spool reaches this.
+
 - **CI runs again on Linux.** Every run failed from 2026-12-04 to 2026-12-23 (41 runs). First, the hook tests linked
   their `node` to the runner's, which GitHub leaves group-writable, so D295 rightly refused each install; the tests now
   link to a private copy on such a machine. Then, from 12-18, `npm ci` could not read the restricted

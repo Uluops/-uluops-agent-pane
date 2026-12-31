@@ -3,10 +3,11 @@
 // `test/mutants.ts` under the same words.
 import assert from 'node:assert/strict';
 import { appendFileSync, chmodSync, mkdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { BLOCKED_HOLD_MS, DISCOVERY_SLACK_MS, Discovery, ENTRYPOINT_READ } from '../src/dashboard_rows.js';
+import { LINE_CAP } from '../src/tail.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -412,4 +413,65 @@ test('ship run #79: a linked project folder is told of, holds back the claim tha
   symlinkSync(join(projects, '..', 'away'), join(projects, '-away'));
   d.run(NOW, WINDOW);
   assert.deepEqual([d.linked, d.any, d.failed.size], [['-away'], true, 0]);
+});
+
+// --- run #87's fixes --------------------------------------------------------------------------------
+
+test('ship run #87, I-2: a spool line over LINE_CAP is skipped to its start, and the prompts on both sides of it stand', () => {
+  // Control (mutants "#87 I-2: ..."): the old screen held and re-split the whole long line at each 64 KiB read.
+  const s = store();
+  const old = NOW - 3 * HOUR;
+  s.session(SID, old - MIN);
+  // Enough prompts before the long line that some cross a read's edge: those are read only once the skip has ended.
+  const before = Array.from({ length: 2000 }, (_, n) => ({ event: 'PermissionRequest', t: old + n }));
+  s.spool(SID, before);
+  const path = s.spoolPath(SID);
+  // Not a multiple of the read size, so the long line starts and ends inside a read.
+  appendFileSync(path, `${'x'.repeat(LINE_CAP + 3 * 64 * 1024 + 123)}\n`);
+  s.spool(SID, [{ event: 'PermissionRequest', t: old + MIN }]);
+  const want = [...before.map(({ t }) => ({ t, agent: null })), { t: old + MIN, agent: null }];
+  assert.deepEqual(tp(s.discovery().run(NOW, WINDOW)[0]?.prompts), want);
+  // A long line at the file's start, with nothing before it, leaves the one after.
+  const t = store();
+  t.session(SID, old - MIN);
+  mkdirSync(join(dirname(t.spoolPath(SID))), { recursive: true });
+  writeFileSync(t.spoolPath(SID), `${'y'.repeat(LINE_CAP + 1)}\n`);
+  t.spool(SID, [{ event: 'PermissionRequest', t: old }]);
+  assert.deepEqual(tp(t.discovery().run(NOW, WINDOW)[0]?.prompts), [{ t: old, agent: null }]);
+  // A prompt line padded to LINE_CAP reads; one character more is skipped, as Tail skips one. LINE_CAP is a whole number
+  // of reads, so the longer line's first two bytes sit in the read before: the carry stays under the cap and only the
+  // line's own length can refuse it.
+  for (const [extra, kept] of [[0, true], [1, false]] as const) {
+    const u = store();
+    u.session(SID, old - MIN);
+    u.spool(SID, [{ event: 'PermissionRequest', t: old }]);
+    const line = JSON.stringify({ event: 'PermissionRequest', t_recv: (old + MIN) / 1000, payload: { session_id: SID } });
+    appendFileSync(u.spoolPath(SID), `${line.padEnd(LINE_CAP + extra, ' ')}\n`);
+    u.touch(u.spoolPath(SID), old + MIN);
+    const want = kept ? [{ t: old, agent: null }, { t: old + MIN, agent: null }] : [{ t: old, agent: null }];
+    assert.deepEqual(tp(u.discovery().run(NOW, WINDOW)[0]?.prompts), want, `LINE_CAP + ${extra}`);
+  }
+});
+
+test('ship run #87, I-2: a 64 MiB spool, newline-free or of lines just under the cap, is screened in linear time', () => {
+  // Controls (the old screen; mutant "#87 I-2: the carry is re-split at each read"): the old screen took 2.9 s on the first
+  // spool (ship run #87). The bound is far under that and far over a linear read.
+  const s = store();
+  s.session(SID, NOW - 3 * HOUR - MIN);
+  s.spool(SID, [{ event: 'PermissionRequest', t: NOW - 3 * HOUR }]);
+  appendFileSync(s.spoolPath(SID), 'z'.repeat(64 * 1024 * 1024));
+  const began = performance.now();
+  const found = s.discovery().run(NOW, WINDOW);
+  const took = performance.now() - began;
+  assert.deepEqual(ids(found), [SID], 'the prompt before the long line still holds the session');
+  assert.ok(took < 1000, `${Math.round(took)} ms`);
+  // Lines just under the cap: each is read, and joined once, not split again at each of its 64 reads.
+  const t = store();
+  t.session(SID, NOW - 3 * HOUR - MIN);
+  t.spool(SID, [{ event: 'PermissionRequest', t: NOW - 3 * HOUR }]);
+  for (let n = 0; n < 16; n += 1) appendFileSync(t.spoolPath(SID), `${'z'.repeat(LINE_CAP - 100)}\n`);
+  const from = performance.now();
+  assert.deepEqual(ids(t.discovery().run(NOW, WINDOW)), [SID]);
+  const near = performance.now() - from;
+  assert.ok(near < 1000, `${Math.round(near)} ms`);
 });

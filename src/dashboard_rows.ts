@@ -16,7 +16,7 @@ import { closeQuietly, safeOpen, statOf } from './safe_open.js';
 import { clean } from './sanitize.js';
 import { AGENT_FILE, linkedFolders, newestCopies, SESSION_ID, SLUG, sessionAge, type Session } from './sessions.js';
 import { spoolPath } from './spool.js';
-import { READ_BUDGET } from './tail.js';
+import { LINE_CAP, READ_BUDGET } from './tail.js';
 
 /** The door facts' value types live with the stage that words them (`dashboard_view.ts`), since a stage imports only stages. */
 export type { Back, DoorFacts, Findings, Spend } from './dashboard_view.js';
@@ -405,6 +405,9 @@ function screen(path: string, now: number): Prompt[] | undefined {
   try {
     let end = stat.size;
     let carry = '';
+    // Inside a line over `LINE_CAP`, read back to its start: what is read of it is dropped, never held or split again
+    // (ship run #87, I-2: a 64 MiB newline-free spool held all of it and re-split it at each chunk, 2.9 s).
+    let skipping = false;
     while (end > 0) {
       const start = Math.max(0, end - SCREEN_CHUNK);
       const buffer = Buffer.alloc(end - start);
@@ -414,11 +417,19 @@ function screen(path: string, now: number): Prompt[] | undefined {
         if (took === 0) return undefined;
         at += took;
       }
-      const lines = (buffer.toString('utf8') + carry).split('\n');
+      const lines = buffer.toString('utf8').split('\n');
+      // The last piece runs on into what the later read carried; inside a line over the cap it is more of that line.
+      const last = lines.length - 1;
+      lines[last] = skipping ? '' : (lines[last] as string) + carry;
+      if (last > 0) skipping = false; // A newline in this read is where the long line began. The cap counts characters.
       // The first piece may be the tail of a line the next read (further back) completes.
       carry = start > 0 ? (lines.shift() as string) : '';
+      if (carry.length > LINE_CAP) {
+        carry = '';
+        skipping = true;
+      }
       for (const line of lines.reverse()) {
-        if (line === '') continue;
+        if (line === '' || line.length > LINE_CAP) continue;
         let doc: unknown;
         try {
           doc = JSON.parse(line);
