@@ -18,6 +18,59 @@ Of its colours, the open pane draws its ground, ink and muted, and its accent co
 border, the title, the glyph where it is drawn, and the accent cells of the emblem or icon. A colour
 gives `truecolor` and `ansi16`; `ansi256` can be left out, and is then derived from the hex.
 
+### The fields
+
+A theme file is one JSON object with these keys and no others; any other key fails `schema`. The shape is the theme
+package's schema, `@uluops/agent-pane-theme/schemas/theme-0.3.schema.json`. Lengths count characters (code points);
+the pane cuts what it draws by terminal cells, so a wide title clips sooner.
+
+| Field | Needed | What it sets |
+|---|---|---|
+| `spec` | yes | always `"agent-pane-theme/0.3"` |
+| `theme_id` | yes | the theme's name: lower-case letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most 64 |
+| `theme_version` | yes | its version, three numbers such as `0.1.0` |
+| `agent.name` or `agent.profile` | one, never both | what it binds to: one agent by the name Claude Code reports (`my-reviewer`, `Explore`, `plugin:agent`), or every agent of a profile (`socrates`), as under Shipped themes and profiles below |
+| `display.title` | yes | the pane's title, up to 32 |
+| `display.epigraph` | no | the line under the title, up to 60 |
+| `voice.labels.file_ledger`, `.findings`, `.counters`, `.report` | no | captions in place of `FILES`, `FINDINGS`, `ACTIVITY` and `REPORT`, up to 20 each. The token meter takes none |
+| `voice.closing` | no | the line under the report, up to 120 |
+| `status_words.working`, `status_words.done` | no | the state word while it works and once it is done, up to 24 each; one left out keeps the pane's own |
+| `palette.ground`, `.ink`, `.accent`, `.alert`, `.muted` | yes, all five | each a colour: `truecolor` (`#rrggbb`) and `ansi16` (`black` … `white`, or a `bright_` one), with `ansi256` (0 to 255) optional. `alert` is drawn only in the sprite's error mood |
+| `sprite.glyph` | yes | the one-cell stand-in: a letter or an ASCII mark other than `~`, never a digit |
+| `sprite.legend` | yes | one-character keys, each mapped to `ink`, `accent`, `muted` or `transparent`; at least two, one of them `transparent` |
+| `sprite.emblem` | yes | 6 rows of 6 legend characters |
+| `sprite.icon` | no | 24 rows of 24 legend characters (see The icon, below) |
+
+The drawn text (title, epigraph, captions, closing and status words) also passes the word fence, below.
+A whole theme, which `agent-pane validate` accepts:
+
+```json
+{
+  "spec": "agent-pane-theme/0.3",
+  "theme_id": "my-reviewer",
+  "theme_version": "0.1.0",
+  "agent": { "name": "my-reviewer" },
+  "display": { "title": "Reviewer", "epigraph": "Read it as the next person will." },
+  "voice": {
+    "labels": { "file_ledger": "PAGES", "findings": "NOTES", "counters": "EFFORT", "report": "THE REVIEW" },
+    "closing": "Leave it clearer than you found it."
+  },
+  "status_words": { "working": "reviewing", "done": "reviewed" },
+  "palette": {
+    "ground": { "truecolor": "#1c1c1c", "ansi256": 234, "ansi16": "black" },
+    "ink":    { "truecolor": "#e4e4e4", "ansi256": 254, "ansi16": "white" },
+    "accent": { "truecolor": "#5fafd7", "ansi256": 74,  "ansi16": "cyan" },
+    "alert":  { "truecolor": "#d75f5f", "ansi256": 167, "ansi16": "red" },
+    "muted":  { "truecolor": "#8a8a8a", "ansi16": "bright_black" }
+  },
+  "sprite": {
+    "glyph": "r",
+    "legend": { "#": "ink", "a": "accent", ".": "transparent" },
+    "emblem": ["..##..", ".#aa#.", "#a..a#", "#a..a#", ".#aa#.", "..##.."]
+  }
+}
+```
+
 **The icon.** A theme may also carry an `icon`, drawn in place of the body and emblem. It is 24 rows
 of 24 characters through the same `legend` as the emblem, which maps one character to each role:
 

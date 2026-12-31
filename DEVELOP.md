@@ -11,6 +11,24 @@ npm run test:mutants -- --shard=1/4      # the first of four parts, to run side 
 npm run test:mutants -- --log=m1.jsonl    # writes each result as it lands; the same command goes on after a stop
 ```
 
+## Install a build
+
+To run a build of the repository as a global install, install its tarball. No npm login is needed: its one dependency
+is public.
+
+```bash
+git clone git@github.com:Uluops/-uluops-agent-pane.git    # private for now
+cd ./-uluops-agent-pane                                    # ./ since a leading - reads as an option
+npm ci
+npm run build                                              # npm pack does not build
+npm pack                                                   # writes uluops-agent-pane-<version>.tgz
+npm install -g ./uluops-agent-pane-*.tgz
+agent-pane --version
+```
+
+`npm link` and `npm install -g .` won't do: both leave a link to the checkout, which `hooks install` refuses. A new
+build is a new version to the hooks, by its build stamp ([docs/HOOKS.md](docs/HOOKS.md#re-pinning-after-an-upgrade)).
+
 ## Shipped data
 
 The themes, archetype bodies and profiles are generated or taken, never edited here:

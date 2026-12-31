@@ -52,7 +52,8 @@ counts: an `h` in pasted text does nothing. The offer never writes `settings.jso
 neither does anything else in the views; nor does `sessions`.
 
 Spools untouched for seven days are removed by whatever reads them: by `follow` when it starts, and
-by the dashboard once it has listed the sessions, then hourly. A reader first marks what it shows as
+by the dashboard once it has listed the sessions, then hourly. The hooks never remove one, so while no view runs the
+spools stay, however old. A reader first marks what it shows as
 fresh (`follow` its session, the dashboard every session it lists), so a session open in one view is
 not cleared by another. If something due could not be removed, or a session could not be marked, the view says so once on stderr when
 it quits, `hook records in ~/.uluops/panes/data could not all be kept or cleared (EACCES); what was shown was
@@ -143,12 +144,27 @@ that writer and a re-pin, so press it only after an upgrade you made. Two limits
 after a real upgrade and before you press `h` rides that upgrade's offer, and nothing here can tell it
 apart; `hooks install` by hand has the same gap. And `h` is read as a key only when it arrives alone,
 which stops a paste, but not something that can type into your terminal (`tmux send-keys`, say), which
-could run `hooks install` itself. A build of the repository is a new version by its build stamp: see [Upgrade](../README.md#upgrade). Under `auto`, Claude Code's permission mode that runs tools without asking, Claude Code may
-refuse to let an agent run `hooks install`, as self-modification: run it yourself, or approve it.
+could run `hooks install` itself. Under `auto`, Claude Code's permission mode that runs tools without asking, Claude
+Code may refuse to let an agent run `hooks install`, as self-modification: run it yourself, or approve it.
+
+## Re-pinning after an upgrade
+
+The README's [Upgrade](../README.md#upgrade) has the steps. `hooks install` re-pins only when the version changed;
+`npm install` never does. The version includes the build: `npm run build` writes `dist/build-stamp.js`, a digest of
+what it built (with the commit in front, for reading), and install pins it after the package's version
+(`ver=0.1.0+b72fa08.98c3ff43ff50` in `settings.json`). A new build is therefore a new version, and
+`agent-pane hooks install` re-pins it, keeping the spools; so does `h`. Code changed in place keeps the old stamp,
+`hooks install` refuses it, and the view says `hooks refused` with no offer: look at what changed it. To pin it anyway,
+run `agent-pane hooks uninstall`, then `agent-pane hooks install`. `hooks uninstall` also removes every spool, so the
+views forget the prompts and session ends recorded until then; the transcripts, and so the panes, are untouched.
+
+After `brew upgrade node`, or after removing the nvm version the hooks were installed with, the entries name a `node`
+that is gone: the view shows `hooks: off · h installs them`, and `h` (or `agent-pane hooks install`) installs them
+again. Only entries this same install wrote are offered a re-pin.
 
 ## Hardening (optional)
 
-Nothing here is needed to use the pane. It is for anyone who runs Claude Code under `auto`, where
+Nothing here is needed to use agent-pane. It is for anyone who runs Claude Code under `auto`, where
 Claude Code's file tools can write `settings.json` and the global install directly, with no prompt.
 An agent then never needs `hooks install` to add a hook of its own. That is the harness's permission
 model, and only a deny rule closes it. Measured on Claude Code 2.1.316, a deny rule

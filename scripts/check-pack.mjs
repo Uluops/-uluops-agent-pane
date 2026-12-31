@@ -13,6 +13,7 @@ const REQUIRED = [
   'README.md',
   'CHANGELOG.md',
   'docs/HOOKS.md',
+  'docs/PANES.md',
   'docs/THEMES.md',
   'schemas/event-0.3.schema.json',
   'schemas/layout-0.2.schema.json',

@@ -673,6 +673,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The README is rewritten for someone installing the package, and its renderer detail is `docs/PANES.md`**
+  (consumer-validate run #92: bored-observer 57/100, accurate but tedious). It had grown to 750 lines by accretion.
+  - Requirements (macOS or Linux, Node 22, the npm login, the plugin's GitHub access and git credential) now come
+    before the commands that need them. Upgrade leads with the command and `h`; the reasons follow, shorter. Tables
+    carry the keys and the marks; the "what waits on you" wall is a table of the rule's messages.
+  - New `docs/PANES.md`, "Reading the views": the dashboard's list (rule messages, when marks mislead, a row, the
+    header, the window), the rows table, a pane (sizes, the open pane's header and sprite and what a narrow pane drops,
+    under the band, the look rule, verdict sources, findings and how they are counted, states, the recorder, cards,
+    colour and where it comes from), the view line's notices, the `sessions` command's detail and which session
+    `follow` binds. It ships (`docs/*.md`); `check:pack` requires it and the page checks in `test/readme.test.ts` read it.
+  - The README's Themes and Hooks sections are short summaries of `docs/THEMES.md` and `docs/HOOKS.md`. Facts only the
+    README held moved into those docs: the build stamp and re-pinning (`docs/HOOKS.md`, Re-pinning after an upgrade),
+    and installing a build of the repository (`DEVELOP.md`, Install a build).
+  - `docs/THEMES.md` names every field a theme can set, read from the theme package's 0.3 schema, with a whole theme
+    that `agent-pane validate` accepts (checked with the built CLI).
+  - Corrected while moving: the seven-day spool removal happens only when a view runs (`follow` at start, the
+    dashboard after its first listing and hourly); the hooks never remove a spool. The plugin needs no
+    `settings.json` hooks; it works through a `PermissionRequest` hook of its own. Rows are a pane size, the smallest
+    of five, as `src/arrange.ts` treats them. "Pane" in the new text means an agent's cell (and the plugin's
+    component); the terminal is the terminal or window. The measured Claude Code versions are stated once, under
+    Status and limits, and the docs' install path for npm readers is named once
+    (`$(npm root -g)/@uluops/agent-pane/docs/`).
+  - `CHANGELOG.md`'s 0.1.0 entry adds the 2.1.354 live trial of the plugin (2026-12-31), as the README words it.
+
 - **Which fenced block is a report's JSON block** (spec §5.2.4; Alex 2026-12-22, uluops-scripts-remediation
   decision 7, option (a) with the fall back; tracker `b5cd809a`). It is now the last fenced span that parses as a
   JSON object: openers are tried from the last fence back, closers from the nearest on (`lastJsonBlock`,

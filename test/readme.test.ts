@@ -135,7 +135,7 @@ test('R3-6: the plugin path check fails on a README without the lines, or one na
 // Contracts and Develop sections (ship run #84). Hidden characters are refused because npm's page for the theme package
 // showed no README while its README held two.
 const NPM_README = 65_536;
-const PAGES = ['README.md', 'DEVELOP.md', 'docs/HOOKS.md', 'docs/THEMES.md'];
+const PAGES = ['README.md', 'DEVELOP.md', 'docs/HOOKS.md', 'docs/PANES.md', 'docs/THEMES.md'];
 const page = (name: string) => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
 const anchors = (markdown: string) => [...markdown.matchAll(/^#+ (.+)$/gm)].map((m) => (m[1] as string).toLowerCase().replace(/[^a-z0-9 _-]/g, '').replaceAll(' ', '-'));
 
