@@ -1061,6 +1061,23 @@ test('a file that is no longer a regular file after the read is refused, with it
   expect(w.caught()?.refused).toBe(1)
 })
 
+test('ship run #89 O-2: an agent whose id is an Object.prototype name is listed like any other', async ($, on) => {
+  // The pass keys plain objects by agent id. In Node, `caught['__proto__'] = v` sets the prototype and makes no
+  // entry, which is what run #89 read. The engine runs hooks with `Object.prototype` frozen, and there the
+  // assignment makes an own property (probed 2026-12-30: keys ["__proto__","constructor"]), so both agents are
+  // listed, and the old code passed this test. The pass and its merge now key by objects with no prototype, so the
+  // ids are listed whatever the engine does; this test cannot tell the two apart here, and holds the outcome.
+  const disk = baseDisk()
+  for (const id of ['__proto__', 'constructor', 'aaaaaaaa01']) disk[`${FOLDER}/agent-${id}.jsonl`] = { kind: 'file', text: transcript(1) }
+  const w = engine(on, disk)
+
+  await open($)
+
+  const agents = w.caught()?.agents ?? {}
+  expect(Object.keys(agents).sort()).toEqual(['__proto__', 'aaaaaaaa01', 'constructor'])
+  expect(Object.hasOwn(agents, '__proto__') && Object.hasOwn(agents, 'constructor')).toBe(true)
+})
+
 test('the size check counts bytes: a non-ASCII transcript is read, and one appended to after the read is kept', async ($, on) => {
   const disk = baseDisk()
   const wide = `${FOLDER}/agent-aaaaaaaa01.jsonl`

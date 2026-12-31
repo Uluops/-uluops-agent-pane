@@ -750,6 +750,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Still unsaid: a renamed `ai-title` (the row shows the project slug, not a title) and a renamed `cost-state` (the end
     comes only from an installed `SessionEnd` hook).
 
+- **The list's prompt screen keeps the spool lines the follower keeps** (ship run #89, code-auditor I-5, reproduced).
+  The screen weighed a line against `LINE_CAP` in characters, `Tail` in bytes, so a prompt line of multibyte text
+  over the cap in bytes was on the list while the follower skipped it. The screen now weighs each line in bytes. Its
+  reads also start on a character now: a read cut inside one decoded its two halves as replacement characters, which
+  weigh more bytes than the file holds. The test writes a line of `€` exactly at the cap and one byte over, and
+  checks the screen and `Tail` agree; it fails on the old screen, and two mutants are killed.
+- **Catch-up keys its agents by objects with no prototype** (ship run #89, security O-2, not reproduced). An agent
+  named `__proto__` or `constructor` would have been lost by a plain object under Node. The engine runs hooks with
+  `Object.prototype` frozen, and there both were already listed, so the new test passes on the old code too; the
+  change makes the outcome independent of that.
+
 - **The suite runs on a Node built with a shared library, as Homebrew's is** (lens run #90, seneca-forecaster SF-5,
   reproduced). The hook tests' layouts link or copy `node` into a prefix of their own, and Homebrew's `node` loads
   `libnode` from `../lib` beside it, so it could not start there: 39 of 134 hook tests failed on Homebrew Node 26,

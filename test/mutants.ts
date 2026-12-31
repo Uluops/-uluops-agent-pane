@@ -8731,17 +8731,17 @@ function count(value: number): string {
   {
     file: ROWS,
     name: `#87 I-2: the carry is re-split at each read`,
-    from: `      const lines = buffer.toString('utf8').split('\\n');
+    from: `      const lines = buffer.subarray(lead).toString('utf8').split('\\n');
       // The last piece runs on into what the later read carried; inside a line over the cap it is more of that line.
       const last = lines.length - 1;
       lines[last] = skipping ? '' : (lines[last] as string) + carry;`,
-    to: `      const lines = (buffer.toString('utf8') + carry).split('\\n');
+    to: `      const lines = (buffer.subarray(lead).toString('utf8') + carry).split('\\n');
       const last = lines.length - 1;
       lines[last] = skipping ? '' : (lines[last] as string);`,
     equivalent: `Time only, and bounded by the cap: 64 MiB of lines just under LINE_CAP screens in ~200 ms against ~20 ms joined (12-30, idle laptop). No bound that holds under the runner's load tells them apart; the 2.9 s of run #87 was the missing cap, which \`the carry is never dropped\` and the timing test hold.`,
   },
   { file: ROWS, name: `#87 I-2: a long line's start is never found again`, from: `      if (last > 0) skipping = false;`, to: `` },
-  { file: ROWS, name: `#87 I-2: a line over the cap is parsed`, from: `if (line === '' || line.length > LINE_CAP) continue;`, to: `if (line === '' || line.length > LINE_CAP + 1) continue;` },
+  { file: ROWS, name: `#87 I-2: a line over the cap is parsed`, from: `if (line === '' || line.length > LINE_CAP || Buffer.byteLength(line, 'utf8') > LINE_CAP) continue;`, to: `if (line === '' || line.length > LINE_CAP + 1 || Buffer.byteLength(line, 'utf8') > LINE_CAP + 1) continue;` },
   {
     file: ROWS,
     name: `#87 I-2: the carry is never dropped`,
@@ -8757,6 +8757,8 @@ function count(value: number): string {
   { file: INSTALL, name: `#74: the folder node is in is not checked`, from: `for (let dir = dirname(node); !above.has(dir); dir = dirname(dir)) above.add(dir);`, to: `` },
   { file: INSTALL, name: `#74: a folder admin can write is refused`, from: `ownerRefusal(admins ?`, to: `ownerRefusal(false ?` },
   { file: INSTALL, name: `#74: a check that fails leaves no marker`, from: `w(o(p+"/hook-failed"`, to: `void(o(p+"/hook-failed"` },
+  { file: ROWS, name: `#89 I-5: a read may start inside a character`, from: `if (start > 0) while (lead < 3`, to: `if (start < 0) while (lead < 3` },
+  { file: ROWS, name: `#89 I-5: the screen measures a line in characters`, from: ` || Buffer.byteLength(line, 'utf8') > LINE_CAP) continue;`, to: `) continue;` },
   { file: INGEST, name: `#90: the session lines are matched on the compact spelling only`, from: `/"type"\\s*:\\s*"(?:user|cost-state|ai-title)"|"subtype"\\s*:\\s*"turn_duration"/`, to: `/"type":"(?:user|cost-state|ai-title)"|"subtype":"turn_duration"/` },
   { file: INGEST, name: `#90: a start line is matched on the compact spelling only`, from: `/"type"\\s*:\\s*"call-started"/`, to: `/"type":"call-started"/` },
   { file: INGEST, name: `#90: a turn's end is never due its line`, from: `this.endDueAt = this.endDue && Number.isFinite(t) ? t : null;`, to: `this.endDueAt = null;` },

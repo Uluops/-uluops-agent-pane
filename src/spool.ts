@@ -30,7 +30,12 @@ export function homeFolder(named: () => string = homedir, account: () => string 
   return own;
 }
 
-/** `~/.uluops/panes`, resolved once. Its `data` folder is never followed. */
+/**
+ * `~/.uluops/panes`, resolved once. A `data` folder that is a link is refused by the writes and sweeps here
+ * (`appendSpool`, `sweepSpools`) and followed by the reads (discovery, `follow`): only the user can make it in a
+ * folder created 0700, and whoever can could write the spool itself (spec §9.1). Until ship run #89 (O-1) this said
+ * the folder is never followed.
+ */
 export function panesRoot(home: string): string {
   return realpathOrSelf(join(home, '.uluops', 'panes'));
 }

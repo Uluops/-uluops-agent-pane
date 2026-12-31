@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './tmp.js';
 import { BLOCKED_HOLD_MS, DISCOVERY_SLACK_MS, Discovery, ENTRYPOINT_READ } from '../src/dashboard_rows.js';
-import { LINE_CAP } from '../src/tail.js';
+import { LINE_CAP, Tail } from '../src/tail.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -450,6 +450,27 @@ test('ship run #87, I-2: a spool line over LINE_CAP is skipped to its start, and
     u.touch(u.spoolPath(SID), old + MIN);
     const want = kept ? [{ t: old, agent: null }, { t: old + MIN, agent: null }] : [{ t: old, agent: null }];
     assert.deepEqual(tp(u.discovery().run(NOW, WINDOW)[0]?.prompts), want, `LINE_CAP + ${extra}`);
+  }
+});
+
+test('ship run #89, I-5: the screen measures a spool line in bytes, as Tail does, so the two keep the same lines', () => {
+  // Control (old code; mutant "#89 I-5: the screen measures a line in characters"): a line of three-byte characters
+  // over the cap in bytes and far under it in characters was a prompt on the list that the follower skipped.
+  const old = NOW - 30 * MIN;
+  for (const [over, kept] of [[0, true], [1, false]] as const) {
+    const u = store();
+    u.session(SID, old - MIN);
+    u.spool(SID, [{ event: 'PermissionRequest', t: old }]);
+    const at = (pad: string) => JSON.stringify({ event: 'PermissionRequest', t_recv: (old + MIN) / 1000, payload: { session_id: SID, pad } });
+    const room = LINE_CAP + over - Buffer.byteLength(at(''));
+    const line = at('\u20ac'.repeat(Math.floor(room / 3)) + 'x'.repeat(room % 3));
+    assert.equal(Buffer.byteLength(line), LINE_CAP + over);
+    assert.ok(line.length < LINE_CAP / 2, 'far under the cap in characters');
+    appendFileSync(u.spoolPath(SID), `${line}\n`);
+    u.touch(u.spoolPath(SID), old + MIN);
+    const want = kept ? [{ t: old, agent: null }, { t: old + MIN, agent: null }] : [{ t: old, agent: null }];
+    assert.deepEqual(tp(u.discovery().run(NOW, WINDOW)[0]?.prompts), want, `LINE_CAP + ${over} bytes`);
+    assert.equal(new Tail(u.spoolPath(SID)).read().lines.length, kept ? 2 : 1, 'and Tail keeps the same lines');
   }
 });
 

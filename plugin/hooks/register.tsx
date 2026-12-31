@@ -140,7 +140,7 @@ function keeper($: EngineInterface): Keeper {
       // One write per pass. An agent Adapter A took during the pass is left out, and dropped if held before.
       const listed = new Set((await again($, () => read($, roster))).ids)
       await again($, () => update($, transcripts, (t: Transcripts): Transcripts => {
-        const agents: Record<string, Caught> = {}
+        const agents: Record<string, Caught> = Object.create(null) as Record<string, Caught> // Ids may be prototype names (run #89, O-2).
         for (const [id, caught] of [...Object.entries(t.agents), ...Object.entries(result.caught)]) {
           if (!listed.has(id) && !older(caught, agents[id])) agents[id] = caught
         }
@@ -406,10 +406,12 @@ async function redraw($: EngineInterface): Promise<void> {
 function keepTime($: EngineInterface, held: Timer | undefined): Timer | undefined {
   try {
     held?.cancel()
-    // AUDIT-OK(no_empty_catch): redraw and fault never reject (each await is inside its own try); the handlers keep a
-    // later await outside one from rejecting in an engine timer with nothing observing it (ship run #87).
+    // AUDIT-OK(no_empty_catch): redraw never rejects (each await is inside its own try); the handler keeps a later
+    // await outside one from rejecting in an engine timer with nothing observing it (ship run #87).
     return $.clock.every(TICK_MS, () => void redraw($).catch(() => undefined))
   } catch {
+    // AUDIT-OK(no_empty_catch): fault never rejects (its await is inside a try, its log and toast return void, each in
+    // its own try); the handler is there for a later change that breaks that (ship run #89, I-3).
     void fault($).catch(() => undefined)
     return undefined
   }

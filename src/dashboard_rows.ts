@@ -417,19 +417,26 @@ function screen(path: string, now: number): Prompt[] | undefined {
         if (took === 0) return undefined;
         at += took;
       }
-      const lines = buffer.toString('utf8').split('\n');
+      // Each read starts on a character: the bytes that end one cut by the read's start are left to the read before,
+      // which then ends with it whole. Decoded in halves, a character became two replacement characters, and the line
+      // weighed more bytes than its file holds (ship run #89, I-5). Every byte is still read once.
+      let lead = 0;
+      if (start > 0) while (lead < 3 && lead < buffer.length - 1 && ((buffer[lead] ?? 0) & 0xc0) === 0x80) lead += 1;
+      const lines = buffer.subarray(lead).toString('utf8').split('\n');
       // The last piece runs on into what the later read carried; inside a line over the cap it is more of that line.
       const last = lines.length - 1;
       lines[last] = skipping ? '' : (lines[last] as string) + carry;
-      if (last > 0) skipping = false; // A newline in this read is where the long line began. The cap counts characters.
+      if (last > 0) skipping = false; // A newline in this read is where the long line began.
       // The first piece may be the tail of a line the next read (further back) completes.
       carry = start > 0 ? (lines.shift() as string) : '';
+      // The carry is weighed in characters, which is cheap and never more than its bytes, so only a line over the cap
+      // is dropped here; each whole line is then weighed in bytes, as `Tail` weighs it (ship run #89, I-5).
       if (carry.length > LINE_CAP) {
         carry = '';
         skipping = true;
       }
       for (const line of lines.reverse()) {
-        if (line === '' || line.length > LINE_CAP) continue;
+        if (line === '' || line.length > LINE_CAP || Buffer.byteLength(line, 'utf8') > LINE_CAP) continue;
         let doc: unknown;
         try {
           doc = JSON.parse(line);
@@ -446,7 +453,7 @@ function screen(path: string, now: number): Prompt[] | undefined {
         const agent = typeof payload['agent_id'] === 'string' && SESSION_ID.test(payload['agent_id']) ? payload['agent_id'] : null;
         prompts.push({ t, agent, recv: doc['t_recv'] * 1000 });
       }
-      end = start;
+      end = start + lead;
     }
   } catch {
     return undefined; // Not cached: the next run screens it again.

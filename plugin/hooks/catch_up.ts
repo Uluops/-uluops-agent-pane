@@ -218,7 +218,8 @@ export async function catchUpSession($: EngineInterface, keeper: Keeper): Promis
     waiting.push({ id, name: entry.name, size: entry.size, mtimeMs: entry.mtimeMs, metaMs })
   }
   waiting.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.id < b.id ? -1 : 1))
-  const caught: Record<string, Caught> = {}
+  // Keyed by agent id, which may be an Object.prototype name (`__proto__`, `constructor`): no prototype to meet (ship run #89, O-2).
+  const caught: Record<string, Caught> = Object.create(null) as Record<string, Caught>
   let files = 0
   let bytes = 0
   let unread = 0
