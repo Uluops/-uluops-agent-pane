@@ -72,6 +72,13 @@ for (const flag of flags) {
 }
 
 const before = checkoutHash();
+/** Whether `value` has the shape a result is logged in, below: each field is read when the result is used. */
+function isResult(value) {
+  return (
+    typeof value === 'object' && value !== null && typeof value.name === 'string' && typeof value.green === 'boolean' &&
+    typeof value.timedOut === 'boolean' && Array.isArray(value.failing) && value.failing.every((line) => typeof line === 'string')
+  );
+}
 /** Results already in the log, by name. Its first line is the hash of the code they are about: another's are refused. */
 const done = new Map();
 if (log !== null) {
@@ -87,14 +94,18 @@ if (log !== null) {
       let result;
       try {
         result = JSON.parse(line);
-      } catch {
+        // AUDIT-OK(no_empty_catch): Not JSON leaves `result` undefined, which the shape check below refuses.
+      } catch {}
+      // A line that parses to something this script never writes (`null`, a number, a result missing a field) is as
+      // unreadable as one that doesn't parse: read on, it threw a TypeError at `result.name` (ship run #87, O-1).
+      if (!isResult(result)) {
         if (n < lines.length - 1) {
           console.error(`mutants: ${log}: line ${number} is not a result: remove it, or name another log`);
           process.exit(2);
         }
         // The last line, cut by a killed run or a full disk: taken out, so the next result isn't appended to it, and
         // its mutant runs again.
-        console.error(`mutants: ${log}: line ${number} is cut short; skipped, and its mutant runs again`);
+        console.error(`mutants: ${log}: line ${number} is cut short or no result; skipped, and its mutant runs again`);
         truncateSync(log, Buffer.byteLength(text.slice(0, text.lastIndexOf(line))));
         break;
       }
