@@ -5,6 +5,7 @@
 import { constants, openSync, readFileSync, writeSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { earlyRefusal } from './floor.js';
 
 const USAGE = `Usage: agent-pane [--since <age>] [--plain] [--no-mouse]
                               the dashboard: sessions whose age reads 1h or less, or --since
@@ -45,6 +46,14 @@ function version(): string {
   return 'unknown';
 }
 
+/**
+ * `value?.[key]`. This file is written in ES2019 syntax, with no `?.` or `??`, so that a Node too old for the rest of
+ * the package can still parse it and be told why (`floor.ts`; test/old-node.test.ts).
+ */
+function fieldOf(value: unknown, key: string): unknown {
+  return value === null || value === undefined ? undefined : (value as Record<string, unknown>)[key];
+}
+
 /** How much of an internal failure is printed. */
 const FAILURE_CAP = 400;
 
@@ -54,7 +63,7 @@ const FAILURE_CAP = 400;
  * `command.ts`: the file that is missing can be that one, or `sanitize.js`.
  */
 async function internalText(error: unknown): Promise<string> {
-  if ((error as { code?: unknown } | null)?.code === 'ERR_MODULE_NOT_FOUND') return 'this install is missing files; run npm install -g @uluops/agent-pane again';
+  if (fieldOf(error, 'code') === 'ERR_MODULE_NOT_FOUND') return 'this install is missing files; run npm install -g @uluops/agent-pane again';
   try {
     const { clean } = await import('./sanitize.js');
     return `internal error: ${clean(String(error), FAILURE_CAP)}`;
@@ -118,7 +127,7 @@ async function checked(command: 'validate' | 'preview', args: readonly string[])
     return undefined;
   }
   const [{ checkTheme }, { homeFolder, panesRoot }, { realpathOrSelf }] = await Promise.all([import('./check.js'), import('./spool.js'), import('./sessions.js')]);
-  return checkTheme(args[0] as string, { user: panesRoot(homeFolder()), shipped: realpathOrSelf(SHIPPED_THEMES), uid: process.getuid?.() });
+  return checkTheme(args[0] as string, { user: panesRoot(homeFolder()), shipped: realpathOrSelf(SHIPPED_THEMES), uid: process.getuid === undefined ? undefined : process.getuid() });
 }
 
 /** `validate <file>`: prints what the theme loader makes of the file; 2 when it would not load. */
@@ -153,7 +162,7 @@ async function hooksCommand(args: readonly string[]): Promise<number> {
   } catch (error) {
     // A system error (it has a `syscall`) is real I/O: fixed text, since its message carries a path. Anything
     // else is not what the fixed text says, so it shows its cause, cleaned and capped as `follow stopped` is.
-    if (typeof (error as { syscall?: unknown } | null)?.syscall === 'string') {
+    if (typeof fieldOf(error, 'syscall') === 'string') {
       // Fixed text: a failed read or write carries the path it failed on, and none of it is echoed (§7.4).
       const { HOOKS_IO_FAILED } = await import('./command.js');
       process.stderr.write(`agent-pane: ${HOOKS_IO_FAILED}\n`);
@@ -287,7 +296,7 @@ async function looks(panes: string, plain: boolean): Promise<import('./tty.js').
     import('./themes.js'),
     import('./versions.js'),
   ]);
-  const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid?.() ?? -1 });
+  const own = themes.loadThemes(panes, { source: 'user', uid: process.getuid === undefined ? -1 : process.getuid() });
   const [{ hookOffer: offerFor }, { homeFolder }] = await Promise.all([import('./install_run.js'), import('./spool.js')]);
   const hookOffer = offerFor({ execPath: process.execPath, packageDir: PACKAGE_DIR, cwd: workingFolder(), settings: (await import('./install.js')).settingsPath(process.env, homeFolder()) });
   const shipped = themes.loadThemes(realpathOrSelf(SHIPPED_THEMES), { source: 'shipped' });
@@ -331,7 +340,7 @@ async function drawn(name: 'follow' | 'dashboard', view: import('./tty.js').View
   // waits for it, then stops the view, instead of killing the process on the alternate screen (review run #76). A
   // handler runs only once this synchronous code has returned, so `shell` is set by then.
   let shell: import('./tty.js').Running | undefined;
-  const stop = (code: number) => shell?.stop(code);
+  const stop = (code: number) => (shell === undefined ? undefined : shell.stop(code));
   const signals: [NodeJS.Signals, number][] = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', HUNG_UP]];
   for (const [signal, code] of signals) process.once(signal, () => stop(code));
   // A backstop for any way out that skipped the rest: the terminal is given back once, whatever ran first.
@@ -422,7 +431,7 @@ async function sessions(args: readonly string[]): Promise<number> {
     process.stderr.write('agent-pane: the folder you are running this from has been deleted, so --folder needs a full path\n');
     return 2;
   }
-  const slug = folder === undefined ? undefined : folderSlug(folder, here ?? '/');
+  const slug = folder === undefined ? undefined : folderSlug(folder, here === undefined ? '/' : here);
   const nowMs = Date.now();
   const faults: import('./sessions.js').ReadFault[] = [];
   const panes = panesRoot(homeFolder());
@@ -456,6 +465,12 @@ function main(args: readonly string[]): number | Promise<number> {
     return 2;
   }
   if (first === 'hook' && args.length === 1) return import('./hook.js').then(({ hook }) => hook(process.stdin));
+  // A Node that can't load the other modules is told so here, before one is loaded (tracker 223af432).
+  const tooOld = earlyRefusal(process.versions.node);
+  if (tooOld !== undefined) {
+    process.stderr.write(`agent-pane: ${tooOld}\n`);
+    return 2;
+  }
   // No arguments, or flags: the dashboard, which prints usage off a terminal with none (§5.5, DB-10).
   return import('./command.js').then(({ asksHelp, forDashboard, nodeRefusal, unknownFlag }) => {
     // Help still prints, and hooks can still be taken out: neither needs what an older Node lacks.
@@ -491,7 +506,7 @@ function command(args: readonly string[], flag: string | undefined): number | Pr
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code === 'EPIPE') process.exit(0);
   // A full disk, a closed descriptor: one line, never a stack (ship run #72).
-  process.stderr.write(`agent-pane: the output could not be written (${error.code ?? 'unknown'})\n`);
+  process.stderr.write(`agent-pane: the output could not be written (${error.code === undefined ? 'unknown' : error.code})\n`);
   process.exit(1);
 });
 // Nor is a stderr that can't be written (`2>&1 | head`, a full disk): what it carries is a note or a refusal, whose

@@ -24,8 +24,8 @@ Run it in a second terminal beside a Claude Code session that starts subagents. 
 ## Requirements
 
 - **Claude Code, on macOS or Linux only.**
-- **Node 22 or later**, for the terminal side. An older Node is refused by name, except for `--help`, `--version` and
-  `hooks uninstall`. A `node` from nvm, fnm, mise, asdf (0.18), Volta, nodejs.org, Homebrew or a Linux distribution
+- **Node 22 or later**, for the terminal side. An older Node, back to 12.22, is refused by name, except for `--help` and
+  `--version`, and, from Node 16, `hooks uninstall`. A `node` from nvm, fnm, mise, asdf (0.18), Volta, nodejs.org, Homebrew or a Linux distribution
   works if it is 22 or later (Debian 13's is 20).
 - **An npm login that can read the `@uluops` scope.** The package is restricted to the `uluops` npm organization;
   without such a login npm answers 404, as if the package did not exist. Its one dependency,

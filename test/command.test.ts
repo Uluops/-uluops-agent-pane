@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asksHelp, bindingOf, DASHBOARD_NO_TTY, DASHBOARD_USAGE, dashboardCall, dashboardSetup, DEFAULT_WINDOW, forDashboard, NODE_FLOOR, nodeRefusal, noSessionsText, onTerminal, SINCE_REFUSED, sessionsSaid, sweepFailedText, uninstallSaid } from '../src/command.js';
+import { earlyRefusal, LOAD_FLOOR } from '../src/floor.js';
 import type { Binding } from '../src/binding.js';
 import { found } from './rows-fixture.js';
 import { parseSince } from '../src/sessions.js';
@@ -125,6 +126,16 @@ test('PC-5: a Node under the floor is refused by name, and the floor is package.
   for (const fine of ['22.0.0', '24.14.1', '100.0.0', 'v22.1.0', '']) assert.equal(nodeRefusal(fine), undefined, fine);
   const { engines } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { engines: { node: string } };
   assert.equal(engines.node, `>=${NODE_FLOOR}.0.0`);
+});
+
+test('PC-5, tracker 223af432: below the load floor everything is refused before a module loads; from it, command.ts decides', () => {
+  assert.equal(LOAD_FLOOR, 16);
+  assert.equal(earlyRefusal('12.22.9'), 'needs Node 22 or later; this is Node 12.22.9');
+  assert.equal(earlyRefusal('v14.17.6'), 'needs Node 22 or later; this is Node v14.17.6');
+  assert.equal(earlyRefusal('15.14.0'), 'needs Node 22 or later; this is Node 15.14.0');
+  for (const later of ['16.0.0', '18.20.8', '21.99.0', '22.0.0', '24.14.1', '']) assert.equal(earlyRefusal(later), undefined, later);
+  // 16 to 21 are still refused, later, by the same words: only the point where it happens differs.
+  assert.equal(nodeRefusal('16.20.2'), 'needs Node 22 or later; this is Node 16.20.2');
 });
 
 test('PC-5: an empty listing names the filter that may have emptied it, and never --all', () => {

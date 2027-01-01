@@ -42,6 +42,7 @@ const ROWS = 'src/dashboard_rows.ts';
 const VIEW = 'src/dashboard_view.ts';
 const DASH = 'src/dashboard.ts';
 const COMMAND = 'src/command.ts';
+const FLOOR = 'src/floor.ts';
 // No CLI mutants: its tests spawn the built `dist/cli.js`, which the runner's copy doesn't mutate, so its
 // must-die control refuses them. Spawned tests in `test/cli.test.ts` hold the CLI.
 const TTY = 'src/tty.ts';
@@ -8579,8 +8580,12 @@ function count(value: number): string {
   { file: RUN, name: `PC-5: a missing settings folder is an I/O error`, from: `  if (!existsSync(dirname(where.settings))) return { ok: false, text: NO_SETTINGS_FOLDER, line: NO_SETTINGS_FOLDER_LINE };
 `, to: `` },
   { file: RUN, name: `PC-5: the missing folder has no words for the line`, from: `, text: NO_SETTINGS_FOLDER, line: NO_SETTINGS_FOLDER_LINE };`, to: `, text: NO_SETTINGS_FOLDER };` },
-  { file: COMMAND, name: `PC-5: Node 20 passes`, from: `export const NODE_FLOOR = 22;`, to: `export const NODE_FLOOR = 20;` },
-  { file: COMMAND, name: `PC-5: a Node version that can't be read is refused`, from: `return major === undefined || Number(major) >= NODE_FLOOR`, to: `return Number(major) >= NODE_FLOOR` },
+  { file: FLOOR, name: `PC-5: Node 20 passes`, from: `export const NODE_FLOOR = 22;`, to: `export const NODE_FLOOR = 20;` },
+  { file: FLOOR, name: `PC-5: a Node version that can't be read is refused`, from: `return major === undefined || major >= NODE_FLOOR ?`, to: `return (major as number) >= NODE_FLOOR ?` },
+  { file: FLOOR, name: `223af432: the load floor drops to 14`, from: `export const LOAD_FLOOR = 16;`, to: `export const LOAD_FLOOR = 14;` },
+  { file: FLOOR, name: `223af432: Node 16 is refused early`, from: `major >= LOAD_FLOOR ? undefined`, to: `major > LOAD_FLOOR ? undefined` },
+  { file: FLOOR, name: `223af432: the early refusal says nothing`, from: `? undefined : nodeRefusal(version);`, to: `? undefined : undefined;` },
+  { file: FLOOR, name: `223af432: the major is read from the patch`, from: `Number(match[1])`, to: `Number(match[0])` },
   { file: COMMAND, name: `PC-5: an empty listing forgets one of two filters`, from: `if (filters.since && filters.folder) return`, to: `if (false) return` },
   { file: ROWS, name: `PC-5: an unlisted folder counts as none`, from: `this.any = met.length > 0 || failed.size > 0 ||`, to: `this.any = met.length > 0 ||` },
   { file: ROWS, name: `PC-5: a session outside the window counts as none`, from: `this.any = met.length > 0 ||`, to: `this.any = found.length > 0 ||` },

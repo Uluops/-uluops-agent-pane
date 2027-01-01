@@ -765,6 +765,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A Node too old to parse the package is told why, not shown a `SyntaxError`** (consumer-validate run #92, dx I-1,
+  tracker 223af432). The README said an older Node is refused by name, but on Node 12.22, Ubuntu 22.04's apt
+  `nodejs`, `dist/cli.js` stopped at `SyntaxError: Unexpected token '.'`: the check lived in `command.js`, which loads
+  after `cli.js` has parsed, and both use syntax Node 12 can't read. The floor and its refusal move to the new
+  `floor.ts`, which imports nothing and which `cli.ts` imports statically; both are written in ES2019 syntax. Below
+  Node 16, which can't load `install.js` (`??=`), everything but a bare `--help` or `--version` is refused there, before
+  any other module loads; from 16 the rule is unchanged, so `hooks uninstall` still runs on 16 to 21. Measured in
+  containers on 12.22, 14.17, 16 and 18. `test/old-node.test.ts` parses `cli.js` and its static imports and fails on
+  syntax newer than ES2019, and holds that set to `cli.js` and `floor.js`; it failed on the old code (eight uses of
+  `?.` and `??`). A `cli.test.ts` case fakes the version with a preload and fails with the early check disabled. Node
+  before 12.22 was not tried; one before 12.20 can't read an ES module's `node:` imports and still stops at a
+  `SyntaxError`.
+
 - **`your turn` no longer goes quiet when Claude Code changes how it writes the session's lines** (lens run #90,
   sunzi-analyst F-1 and seneca-forecaster SF-1, both reproduced). The main transcript's title, turn-end, typed-prompt,
   `cost-state` and `call-started` lines were found by their exact compact JSON (`"type":"user"`) before parsing, and

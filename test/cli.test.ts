@@ -333,3 +333,28 @@ test('run #65: --help or -h after any command prints usage and does nothing else
     }
   }
 });
+
+test('PC-5, tracker 223af432: on a Node below the load floor cli.js refuses by name before loading a module; from it, command.ts decides', () => {
+  // A preload stands in for an old Node's version string; the real ones (12.22, 14.17, 16, 18) were run in containers
+  // on 2026-12-31. `follow --help` tells the two floors apart: refused below 16, where `follow.js` can't load, and
+  // printed from 16, where command.ts lets help through.
+  const home = tempDir('agent-pane-cli-old-');
+  const on = (version: string, args: string[]) =>
+    spawnSync(process.execPath, ['--import', `data:text/javascript,Object.defineProperty(process.versions,"node",{value:"${version}"})`, cli, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude') },
+    });
+  const low = on('12.22.9', ['follow', '--help']);
+  assert.equal(low.status, 2);
+  assert.equal(low.stdout, '');
+  assert.equal(low.stderr, 'agent-pane: needs Node 22 or later; this is Node 12.22.9\n');
+  const uninstall = on('14.17.6', ['hooks', 'uninstall']);
+  assert.equal(uninstall.status, 2);
+  assert.equal(uninstall.stderr, 'agent-pane: needs Node 22 or later; this is Node 14.17.6\n');
+  const version = on('12.22.9', ['--version']);
+  assert.equal(version.status, 0);
+  assert.equal(version.stdout, `${manifest.version}\n`);
+  const sixteen = on('16.20.2', ['follow', '--help']);
+  assert.equal(sixteen.status, 0);
+  assert.ok(sixteen.stdout.startsWith('Usage: agent-pane'), sixteen.stdout);
+});

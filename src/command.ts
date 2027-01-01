@@ -2,7 +2,8 @@
 // the built `dist/cli.js`, which the mutant runner's copy does not mutate, so a decision made in `cli.ts` can carry
 // no mutant. This module holds the decisions and their fixed texts, and how the dashboard is put together (review
 // run #76: wiring left in `cli.ts` could be broken with every test passing); `cli.ts` does the I/O. It imports types
-// only, so loading it loads nothing else, and `hook`, loaded on every permission prompt, never loads it.
+// only, and `floor.js`, which imports nothing, so loading it loads nothing else, and `hook`, loaded on every
+// permission prompt, never loads it.
 import type { Binding } from './binding.js';
 import type { Found, RowPipeline, RowsOptions } from './dashboard_rows.js';
 import type { ReadFault } from './sessions.js';
@@ -47,17 +48,8 @@ export const DASHBOARD_NO_TTY = 'the dashboard draws to a terminal; stdin and st
 export const HOOKS_IO_FAILED =
   "hooks not changed: a file could not be read or written. Check that Claude Code's settings folder (usually ~/.claude) is yours to write, then try again";
 
-/** The oldest Node this runs on, by major version: `engines.node`'s floor, held to it by a test. */
-export const NODE_FLOOR = 22;
-
-/**
- * What an older Node is told, or undefined (PC-5; Alex 2026-12-23). npm only warns at install; after that 18 and 20 ran
- * untested, and 16 stopped at `structuredClone is not defined`. A version that can't be read is not refused.
- */
-export function nodeRefusal(version: string): string | undefined {
-  const major = /^v?(\d+)\./.exec(version)?.[1];
-  return major === undefined || Number(major) >= NODE_FLOOR ? undefined : `needs Node ${NODE_FLOOR} or later; this is Node ${version}`;
-}
+// The floor and its refusal live in `floor.ts`, which `cli.ts` loads before this module (tracker 223af432).
+export { NODE_FLOOR, nodeRefusal } from './floor.js';
 
 /** What `sessions` says on stderr when it lists nothing (PC-5): it printed nothing at all. `--all` is no help here: it
  *  lifts the 20-session cut, and a cut leaves some. */
