@@ -5,8 +5,8 @@ The theme format, what the pane draws of it, and what `agent-pane validate` chec
 
 ## The format
 
-The theme format, 0.3, is a draft until the public release: a later 0.x may change it, and a theme written now may then
-need an edit. `validate` says so if one stops loading.
+The theme format is 0.3, and it is fixed: a change to it would be a new format version, so a theme that loads now keeps
+loading under 0.3.
 
 A theme gives one agent its own title, epigraph, status words for `working` and `done`, captions,
 and a one-cell glyph. It can't move or hide a fact, or change a state: `BLOCKED`, `STALLED` and

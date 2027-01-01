@@ -11,10 +11,9 @@ any agent its own look.
 
 ## Quickstart
 
-Needs macOS or Linux, Node 22 or later, and an npm login that can read `@uluops` (see [Requirements](#requirements)).
+Needs macOS or Linux and Node 22 or later (see [Requirements](#requirements)).
 
 ```bash
-npm login                           # once, for the @uluops scope
 npm install -g @uluops/agent-pane
 agent-pane                          # your recent sessions; ⏎ enters one, esc comes back, q quits
 ```
@@ -27,37 +26,28 @@ Run it in a second terminal beside a Claude Code session that starts subagents. 
 - **Node 22 or later**, for the terminal side. An older Node, back to 12.22, is refused by name, except for `--help` and
   `--version`, and, from Node 16, `hooks uninstall`. A `node` from nvm, fnm, mise, asdf (0.18), Volta, nodejs.org, Homebrew or a Linux distribution
   works if it is 22 or later (Debian 13's is 20).
-- **An npm login that can read the `@uluops` scope.** The package is restricted to the `uluops` npm organization;
-  without such a login npm answers 404, as if the package did not exist. Its one dependency,
-  `@uluops/agent-pane-theme`, is public and needs no login.
-- **For the plugin:** read access to the private GitHub repository `Uluops/-uluops-agent-pane`, and a git credential
-  for github.com already on the machine (an SSH key, or `gh auth login` then `gh auth setup-git`). The install never
-  asks for one. The plugin needs neither Node nor the npm package: it carries its own copy of the core.
+- **For the plugin:** nothing more. It installs from this repository's marketplace, needs neither Node nor the npm
+  package, and carries its own copy of the core.
 
 ## Install
 
 ### In a terminal
 
 ```bash
-npm login                                  # once; `npm whoami` says who you are
 npm install -g @uluops/agent-pane
 agent-pane --version
 ```
 
 Install it globally: `hooks install` refuses any other copy ([Hooks](#hooks)). If your global folder needs `sudo` to
-write to (a Linux distribution's own `node`, often), root may not see your login: run `sudo npm login` first, or point
-npm at a folder you own (`npm config set prefix ~/.local`).
+write to (a Linux distribution's own `node`, often), point npm at a folder you own instead
+(`npm config set prefix ~/.local`).
 
-The docs ship in the package. The repository is private, so the `docs/` links on the npm page do not open; after a
-global install the files are in `$(npm root -g)/@uluops/agent-pane/docs/`.
-
-To run a build of the repository instead, with no npm login, you need GitHub access to the private repository; install
-its tarball as [DEVELOP.md](DEVELOP.md#install-a-build) says (that file is in the repository, not the package). `npm link` and `npm install -g .` won't do: both leave a link to the
+To run a build of the repository instead, install its tarball as [DEVELOP.md](DEVELOP.md#install-a-build) says. `npm link` and `npm install -g .` won't do: both leave a link to the
 checkout, which `hooks install` refuses.
 
 ### In a Claude Code session
 
-The plugin installs from the marketplace this repository holds, not from npm; it needs the GitHub access above. Type
+The plugin installs from the marketplace this repository holds, not from npm. Type
 the first line at the prompt of a terminal session, or run the second in a shell:
 
 ```text
@@ -272,8 +262,8 @@ agent-pane preview ~/.uluops/panes/my-reviewer.theme.json      # one frame of a 
 
 Yours come before the shipped ones. Themes load when the dashboard or `follow` starts: restart it to see a change. A
 file that does not load is named on the view line. A field that would read as one of the pane's own facts (a number
-in a caption, `done` as a working word) is dropped, and the rest of the theme loads. The theme format is a
-[draft](#status-and-limits).
+in a caption, `done` as a working word) is dropped, and the rest of the theme loads. The theme format, 0.3, is
+[fixed](#status-and-limits).
 
 [docs/THEMES.md](docs/THEMES.md) has every field a theme can set with a whole example, icons, which colours are drawn
 where, the words a theme may not use, which file wins when two bind one agent, and checking a theme from your own code.
@@ -316,7 +306,7 @@ that ([hardening](docs/HOOKS.md#hardening-optional)).
 
 ## Status and limits
 
-An early release, 0.x, restricted to the `uluops` npm organization.
+An early release, 0.x.
 
 - **Measured on.** The terminal side's hooks were measured on Claude Code 2.1.316 and 2.1.354. The plugin was measured
   in live sessions on Claude Code 2.1.316, and tried live on 2.1.354 (2026-12-31: panes for running and finished
@@ -326,8 +316,8 @@ An early release, 0.x, restricted to the `uluops` npm organization.
 - **Not run live yet.** The plugin's redraw every 10 seconds, and the way it keeps a long agent's events, have run only
   in the plugin's test runtime.
 - **Not yet:** your own themes in the plugin.
-- **Drafts.** The theme format (0.3) and the event and layout schemas are drafts until the public release: a later 0.x
-  may change them. `validate` says so if a theme stops loading.
+- **Formats.** The theme format (0.3), the event schema (0.3) and the layout schema (0.2) are fixed: a change to any
+  of them is a new version of that format, not an edit to these.
 
 ## Commands
 
@@ -377,7 +367,7 @@ The event schema states each field's sensitivity class in its description: `id`,
 or `path` (relative to the agent's working folder). Prompts, tool input and output, report bodies and Bash commands
 never appear in an event.
 
-All three are [drafts](#status-and-limits). The `$id` URLs are identifiers, not hosted yet; no command reads a layout
+All three are [fixed at these versions](#status-and-limits). The `$id` URLs are identifiers, not hosted yet; no command reads a layout
 yet; and the section and `D` numbers in the schemas refer to a design spec that is not published. The theme schema
 (`https://uluops.ai/schemas/agent-pane/theme/0.3.json`) is `@uluops/agent-pane-theme`'s, with the validator. To load a
 schema, install this package in your project (`npm install @uluops/agent-pane`) and import it with its type:

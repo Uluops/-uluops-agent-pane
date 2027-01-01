@@ -17,7 +17,7 @@
   "license": "MIT",
   "author": "UluOps",
   "publishConfig": {
-    "access": "restricted"
+    "access": "public"
   },
   "exports": {
     "./schemas/*": "./schemas/*",
