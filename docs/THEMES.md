@@ -29,7 +29,7 @@ the pane cuts what it draws by terminal cells, so a wide title clips sooner.
 | `spec` | yes | always `"agent-pane-theme/0.3"` |
 | `theme_id` | yes | the theme's name: lower-case letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most 64 |
 | `theme_version` | yes | its version, three numbers such as `0.1.0`, at most 32 |
-| `agent.name` or `agent.profile` | one, never both | what it binds to: one agent by the name Claude Code reports (`my-reviewer`, `Explore`, `plugin:agent`; letters, digits, `_` and `-`, up to 128), or every agent of a profile (`socrates`: lower-case words joined by `-`, up to 48), as under [Shipped themes and profiles](#shipped-themes-and-profiles) |
+| `agent.name` or `agent.profile` | one, never both | what it binds to: one agent by the name Claude Code reports (`my-reviewer`, `Explore`, `plugin:agent`; letters, digits, `_` and `-`, starting with a letter or digit, with at most one `:`, up to 128), or every agent of a profile (`socrates`: lower-case words joined by `-`, up to 48), as under [Shipped themes and profiles](#shipped-themes-and-profiles) |
 | `display.title` | yes | the pane's title, up to 32 |
 | `display.epigraph` | no | the line under the title, up to 60 |
 | `voice.labels.file_ledger`, `.findings`, `.counters`, `.report` | no | captions in place of `FILES`, `FINDINGS`, `ACTIVITY` and `REPORT`, up to 20 each. The token meter takes none |

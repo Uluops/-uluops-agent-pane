@@ -213,7 +213,7 @@ agent-pane follow --no-mouse           # leave the mouse to the terminal: no whe
 | `q`, `Q`, ctrl-c | quit, exit 0 |
 
 With only one agent, its pane opens by itself; in a session entered from the dashboard, `esc` then goes straight back
-to the list. It draws in the terminal's alternate screen, and quitting gives the terminal back. The wheel reaches the view
+to the list (press it twice if you pressed `⏎` on that agent). It draws in the terminal's alternate screen, and quitting gives the terminal back. The wheel reaches the view
 through mouse reporting, so a plain drag no longer selects text while it runs: in iTerm2 hold Option to select, or run
 with `--no-mouse`.
 
@@ -310,12 +310,9 @@ unless you run the command or press `h`.
 - **They run only the code install pinned.** A changed package does nothing until you pin it again
   ([Upgrade](#upgrade)), and the view says `hooks refused` or `hooks changed`.
 
-[docs/HOOKS.md](docs/HOOKS.md) has the rest: every case an end is or isn't recorded, what a failed hook leaves behind,
-each thing install checks, the limits of the pin, two rare races (an
-edit another program saves just as install, uninstall or `h` replaces `settings.json` can be lost; a session idle seven
-days that wakes as its spool is removed can lose that line), and the optional
-[hardening](docs/HOOKS.md#hardening-optional): under `auto`, Claude Code's own file tools can write `settings.json` and
-the global install with no prompt, and only a deny rule closes that.
+[docs/HOOKS.md](docs/HOOKS.md) has the rest, two rare races included. One thing to know now: under `auto`, Claude
+Code's own file tools can write `settings.json` and the global install with no prompt, and only a deny rule closes
+that ([hardening](docs/HOOKS.md#hardening-optional)).
 
 ## Status and limits
 

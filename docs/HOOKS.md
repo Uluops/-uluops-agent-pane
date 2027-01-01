@@ -9,14 +9,9 @@ What `agent-pane hooks install` writes, what each hook records, what install ref
 
 ## What they do
 
-```bash
-agent-pane hooks install     # PermissionRequest and SessionEnd, in ~/.claude/settings.json
-                             # ($CLAUDE_CONFIG_DIR/settings.json when that is set)
-```
-
-```bash
-agent-pane hooks uninstall   # removes them, every spool, and ~/.uluops/panes and ~/.uluops once empty
-```
+`agent-pane hooks install` adds a `PermissionRequest` and a `SessionEnd` hook to `~/.claude/settings.json`
+(`$CLAUDE_CONFIG_DIR/settings.json` when that is set); the README's [Uninstall](../README.md#uninstall) says what
+`hooks uninstall` removes.
 
 ### The two hooks
 
@@ -198,20 +193,16 @@ by its group or by others.
 
 ## Re-pinning after an upgrade
 
-The README's [Upgrade](../README.md#upgrade) has the steps and what to do when the code changed in place or `node`
-moved. The version includes the build: `npm run build` writes `dist/build-stamp.js`, a digest of what it built (with the
-commit in front, for reading), and install pins it after the package's version (`ver=0.1.0+b72fa08.98c3ff43ff50` in
-`settings.json`). A new build is therefore a new version, and `agent-pane hooks install` re-pins it, keeping the spools;
-so does `h`. Code changed in place keeps the old stamp and is refused. Re-pinning by hand through `hooks uninstall`
-removes every spool, so the views forget the prompts and session ends recorded until then.
+The README's [Upgrade](../README.md#upgrade) has the steps. What it leaves out is how the version is made and where
+the pin stops.
 
-Running install again over our entry re-pins only when the package's version changed since the last pin. The same
-version with different code is refused, since re-pinning would bless whatever changed it. `h` in the dashboard and
-`follow` re-pins on the same terms, when you press it, and only entries that name this same install.
+The version includes the build: `npm run build` writes `dist/build-stamp.js`, a digest of what it built (with the
+commit in front, for reading), and install pins it after the package's version (`ver=0.1.0+b72fa08.98c3ff43ff50` in
+`settings.json`). A new build is a new version, so `hooks install` or `h` re-pins it. The same version with different
+code is refused, since re-pinning would bless whatever changed it.
 
 The version it compares is the package's own claim, so a writer who can change the package can also write a new build
-stamp and get the offer; the offer is what keeps you between that writer and a re-pin, so press it only after an upgrade
-you made. Two limits remain:
+stamp and get the offer. Two limits remain:
 
 - An edit made after a real upgrade and before you press `h` rides that upgrade's offer, and nothing here can tell it
   apart; `hooks install` by hand has the same gap.
