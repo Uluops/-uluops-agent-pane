@@ -1,6 +1,6 @@
 {
   "name": "@uluops/agent-pane",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "A terminal dashboard and in-session plugin for Claude Code: a pane per subagent, and the sessions that wait on you",
   "keywords": [

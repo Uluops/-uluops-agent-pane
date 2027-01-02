@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2027-01-01
+
 ### Changed
 
 - **Public.** The package is public on npm and the repository on GitHub: installing needs no npm login, and the
@@ -16,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The formats are fixed.** 0.1.0 said the theme format 0.3 and the event and layout schemas were drafts that might
   change before the public release. This is that release: theme 0.3, event 0.3 and layout 0.2 are fixed, and a
   change to one of them would be a new version of that format.
+- **The README** has screenshots of the grid, an open pane and a themed pane, and names `hook`, the command Claude
+  Code runs, among the commands the Node check lets through.
 
 ## [0.1.0] - 2026-12-31
 
