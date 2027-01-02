@@ -8,15 +8,11 @@ The theme format, what the pane draws of it, and what `agent-pane validate` chec
 The theme format is 0.3, and it is fixed: a change to it would be a new format version, so a theme that loads now keeps
 loading under 0.3.
 
-A theme gives one agent its own title, epigraph, status words for `working` and `done`, captions,
-and a one-cell glyph. It can't move or hide a fact, or change a state: `BLOCKED`, `STALLED` and
-`ERROR` are the pane's, not the theme's. Its emblem (6 × 6 over its `legend`) is drawn in the window
-of the agent's body in the sprite, at cards, `standard` and the open pane; the glyph stands in for the
-sprite in rows and grid tiles.
-
-Of its colours, the open pane draws its ground, ink and muted, and its accent colours a selected
-border, the title, the glyph where it is drawn, and the accent cells of the emblem or icon. A colour
-gives `truecolor` and `ansi16`; `ansi256` can be left out, and is then derived from the hex.
+What a theme sets, and that it can't change a state, is in the README's [Themes](../README.md#themes). Its emblem
+(6 × 6 over its `legend`) is drawn in the window of the agent's body in the sprite, at cards, `standard` and the open
+pane; the glyph stands in for the sprite in rows and grid tiles. Which colour is drawn where is in
+[docs/PANES.md](PANES.md#colour). A colour gives `truecolor` and `ansi16`; `ansi256` can be left out, and is then
+derived from the hex.
 
 ### The fields
 

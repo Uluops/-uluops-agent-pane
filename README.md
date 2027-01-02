@@ -24,8 +24,9 @@ Run it in a second terminal beside a Claude Code session that starts subagents. 
 
 - **Claude Code, on macOS or Linux only.**
 - **Node 22 or later**, for the terminal side. An older Node, back to 12.22, is refused by name, except for `--help` and
-  `--version`, and, from Node 16, `hooks uninstall`. A `node` from nvm, fnm, mise, asdf (0.18), Volta, nodejs.org, Homebrew or a Linux distribution
-  works if it is 22 or later (Debian 13's is 20).
+  `--version`, and, from Node 16, `hooks uninstall`; `hook`, which Claude Code runs with the `node` the hooks were
+  installed with, is not checked. A `node` from nvm, fnm, mise, asdf (0.18), Volta, nodejs.org, Homebrew or a Linux
+  distribution works if it is 22 or later (Debian 13's is 20).
 - **For the plugin:** nothing more. It installs from this repository's marketplace, needs neither Node nor the npm
   package, and carries its own copy of the core.
 
@@ -33,12 +34,8 @@ Run it in a second terminal beside a Claude Code session that starts subagents. 
 
 ### In a terminal
 
-```bash
-npm install -g @uluops/agent-pane
-agent-pane --version
-```
-
-Install it globally: `hooks install` refuses any other copy ([Hooks](#hooks)). If your global folder needs `sudo` to
+Install it globally, as the [Quickstart](#quickstart) does, and `agent-pane --version` checks it: `hooks install`
+refuses any other copy ([Hooks](#hooks)). If your global folder needs `sudo` to
 write to (a Linux distribution's own `node`, often), point npm at a folder you own instead
 (`npm config set prefix ~/.local`).
 

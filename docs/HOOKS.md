@@ -15,13 +15,10 @@ What `agent-pane hooks install` writes, what each hook records, what install ref
 
 ### The two hooks
 
-Two hooks, both optional: everything else comes from transcripts.
-
 - They show `BLOCKED` and the session's end.
 - They make `waited` mean something: from the question to the asked call's result, so an approved command's own run
   time is in it.
 - Each is `async`, prints nothing and exits 0.
-- No account or API key is needed.
 
 A session already running when you install gets the hooks on its next prompt, with no restart, and one running when you
 uninstall stops firing them at its next (interactive sessions, measured on Claude Code 2.1.354). If one doesn't get
