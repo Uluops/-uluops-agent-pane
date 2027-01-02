@@ -5,6 +5,8 @@ each session's subagents, one pane per agent: who it is, its status, tokens, wha
 is doing now. It is also a Claude Code plugin, whose `/agent-pane` draws the same panes beside the chat. A theme gives
 any agent its own look.
 
+![follow's grid: eight finished review agents, each pane with its sprite, state, task, tokens, finding counts by severity and verdict](https://raw.githubusercontent.com/Uluops/-uluops-agent-pane/main/docs/images/follow-grid.png)
+
 [Quickstart](#quickstart) · [Requirements](#requirements) · [Install](#install) · [Dashboard](#the-dashboard) ·
 [Follow](#follow-one-session) · [Marks](#what-the-marks-mean) · [Themes](#themes) · [Hooks](#hooks) ·
 [Limits](#status-and-limits) · [Commands](#commands) · [Contracts](#contracts)
@@ -210,6 +212,8 @@ pane is always `focus`. The last line is the view line: `⚠` marks something to
 prompt in the main thread, which has no pane. [docs/PANES.md](docs/PANES.md#the-view-line) lists every notice and what
 to do about it.
 
+![An open pane: the Security agent's sprite, activity, tokens, recorder band, findings most severe first and the start of its report, with the other agents as rows below](https://raw.githubusercontent.com/Uluops/-uluops-agent-pane/main/docs/images/open-pane.png)
+
 ## What the marks mean
 
 Each region of a pane names its glyphs on its own header line. The recorder's marks are in
@@ -261,6 +265,8 @@ Yours come before the shipped ones. Themes load when the dashboard or `follow` s
 file that does not load is named on the view line. A field that would read as one of the pane's own facts (a number
 in a caption, `done` as a working word) is dropped, and the rest of the theme loads. The theme format, 0.3, is
 [fixed](#status-and-limits).
+
+![The Socrates theme on an open pane: its own epigraph, the status word APORIA REACHED, and captions QUESTIONS ASKED, TEXTS EXAMINED, OBJECTIONS and THE DIALOGUE](https://raw.githubusercontent.com/Uluops/-uluops-agent-pane/main/docs/images/theme-socrates.png)
 
 [docs/THEMES.md](docs/THEMES.md) has every field a theme can set with a whole example, icons, which colours are drawn
 where, the words a theme may not use, which file wins when two bind one agent, and checking a theme from your own code.

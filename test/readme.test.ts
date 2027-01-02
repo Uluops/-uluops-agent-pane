@@ -5,7 +5,7 @@
 // block missing the dashboard line fails the equality (see the second test).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const cli = new URL('../../dist/cli.js', import.meta.url).pathname;
@@ -155,4 +155,35 @@ test('every link between the pages leads to a file and a heading that are there'
     }
   }
   assert.ok(links > 20, `links found: ${links}`);
+});
+
+// Public release (D364): the README's screenshots render on GitHub and on npm. npm does not ship docs/images/
+// (package.json `files`) and resolves a relative image against nothing useful, so each image is an absolute
+// raw.githubusercontent.com URL on this repository's main branch, naming a file that is in docs/images/.
+const imagesRoot = (): string => `https://raw.githubusercontent.com/${repoOf()}/main/docs/images/`;
+
+/** What the page's images get wrong. */
+function imageFaults(markdown: string): string[] {
+  const faults: string[] = [];
+  for (const [, alt, src] of markdown.matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)) {
+    if ((alt as string).trim().length < 20) faults.push(`${src}: alt text too short to say what it shows`);
+    if (!(src as string).startsWith(imagesRoot())) { faults.push(`${src}: not under ${imagesRoot()}`); continue; }
+    const file = (src as string).slice(imagesRoot().length);
+    if (!existsSync(new URL(`../../docs/images/${file}`, import.meta.url))) faults.push(`${src}: no docs/images/${file}`);
+  }
+  return faults;
+}
+
+test('the README\'s screenshots are absolute URLs on this repository, to files in docs/images/', () => {
+  assert.ok([...readme.matchAll(/!\[/g)].length >= 3, 'screenshots found');
+  assert.deepEqual(imageFaults(readme), []);
+});
+
+test('the screenshot check fails on a relative image, another repository and a missing file (controls)', () => {
+  const alt = 'an alt text long enough to pass';
+  assert.equal(imageFaults(`![${alt}](docs/images/follow-grid.png)`).length, 1);
+  assert.equal(imageFaults(`![${alt}](https://raw.githubusercontent.com/someone/else/main/docs/images/follow-grid.png)`).length, 1);
+  assert.equal(imageFaults(`![${alt}](${imagesRoot()}no-such.png)`).length, 1);
+  assert.equal(imageFaults(`![x](${imagesRoot()}follow-grid.png)`).length, 1);
+  assert.deepEqual(imageFaults(`![${alt}](${imagesRoot()}follow-grid.png)`), []);
 });
